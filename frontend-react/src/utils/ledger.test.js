@@ -63,6 +63,17 @@ describe('applyTransaction', () => {
   });
 });
 
+describe('applyTransaction — walidacja', () => {
+  it('odrzuca kupno i sprzedaż z ilością ≤ 0 albo bez niej i z ujemną ceną', () => {
+    const s = { holdings: [{ symbol: 'CDR.WA', qty: 5, avgPrice: 10, currency: 'PLN' }], cash: { PLN: 100 } };
+    for (const tx of [buy(-3, 10), buy(0, 10), buy(null, 10), sell(-1, 10), buy(1, -10)]) {
+      expect(() => applyTransaction(s, tx, { positions: true, cash: true })).toThrow();
+    }
+    // kupno za 0 (akcje bonusowe) dozwolone
+    expect(applyTransaction(s, buy(1, 0)).holdings[0].qty).toBe(6);
+  });
+});
+
 describe('revertTransaction', () => {
   it('cofnięcie BUY przywraca ilość, średnią i gotówkę', () => {
     const start = { holdings: [{ symbol: 'CDR.WA', qty: 10, avgPrice: 100, currency: 'PLN' }], cash: { PLN: 5000 } };
