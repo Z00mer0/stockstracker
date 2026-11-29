@@ -211,6 +211,9 @@ export function AppProvider({ children }) {
   const fetchData = useCallback(async () => {
     if (!authed) return;
     if (writeInProgressRef.current > 0) { refetchPendingRef.current = true; return; }
+    // Grupa: skład znany dopiero po wczytaniu grup — wcześniej adres był bez
+    // portfeli i na chwilę pokazywał się pusty portfel.
+    if (groupIdOf(activePortfolioId) && !groupsLoaded) return;
     const writeGen = writeGenRef.current;
     // Guard against out-of-order responses: if activePortfolioId changes while a
     // fetch is in flight, an older (e.g. "all") request can resolve AFTER a newer
@@ -238,8 +241,9 @@ export function AppProvider({ children }) {
       if (myFetchId !== fetchIdRef.current) return; // stale error, ignore
       if (err.response?.status === 401) {
         handleUnauthorizedRef.current();
-      } else if (err.response?.status === 403 && !isAggregateView(activePortfolioId)) {
+      } else if ([400, 403].includes(err.response?.status) && !isAggregateView(activePortfolioId)) {
         // stale portfolio id in localStorage — fall back to aggregate view
+        // (403: cudzy/usunięty portfel, 400: identyfikator w złym formacie)
         switchPortfolio('all');
       } else {
         setError(err.response?.data?.error ?? err.message);
@@ -247,7 +251,7 @@ export function AppProvider({ children }) {
     } finally {
       if (myFetchId === fetchIdRef.current) setLoading(false);
     }
-  }, [authed, activePortfolioId, fetchUrl, labelsKey]);
+  }, [authed, activePortfolioId, fetchUrl, labelsKey, groupsLoaded]);
 
   fetchDataRef.current = fetchData;
 
@@ -704,6 +708,7 @@ export function AppProvider({ children }) {
   }
 
   async function importBrokerTransactions(newTxs) {
+    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
     assertLoaded();
     const rd = rawDataRef.current;
     const importId = `imp_${Date.now()}`;
@@ -843,6 +848,7 @@ export function AppProvider({ children }) {
   }
 
   async function clearBrokerImport(importId) {
+    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
     assertLoaded();
     const rd = rawDataRef.current;
     const filtered = (rd?.transactions ?? []).filter(t =>
@@ -944,6 +950,7 @@ export function AppProvider({ children }) {
   }
 
   async function addOtherAsset({ name, category, value: val, currency, note, deposit, future }) {
+    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
     assertLoaded();
     const rd = rawDataRef.current;
     const assets = rd?.otherAssets ?? [];
@@ -960,6 +967,7 @@ export function AppProvider({ children }) {
   }
 
   async function editOtherAsset(id, changes) {
+    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
     assertLoaded();
     const rd = rawDataRef.current;
     const assets = rd?.otherAssets ?? [];
@@ -993,6 +1001,7 @@ export function AppProvider({ children }) {
   }
 
   async function deleteOtherAsset(id) {
+    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
     assertLoaded();
     const rd = rawDataRef.current;
     const assets = rd?.otherAssets ?? [];
