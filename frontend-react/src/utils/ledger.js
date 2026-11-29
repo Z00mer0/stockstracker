@@ -84,14 +84,37 @@ export function applyTransaction({ holdings = [], cash = {} }, tx, { positions =
 // Cofa `effect` transakcji. Pozycja, którą w międzyczasie usunięto, przy
 // cofnięciu zakupu zostaje usunięta; przy cofnięciu sprzedaży wraca po
 // koszcie z dnia sprzedaży.
-export function revertTransaction({ holdings = [], cash = {} }, tx) {
+// Pozycja symbolu z historii po usunięciu zakupu `tx` — albo null, gdy historia
+// nie zgadza się z pozycją (import stanu, ręczne korekty) i nie jest
+// wiarygodna. Rzuca, gdy bez tego zakupu późniejsza sprzedaż przekroczyłaby
+// stan: takiej historii nie da się przeliczyć, trzeba najpierw usunąć sprzedaż.
+function buyRemovedFromHistory(transactions, tx, h) {
+  const before = holdingsAt(transactions).get(tx.symbol);
+  const after = holdingsAt(transactions.filter(x => x !== tx)).get(tx.symbol) ?? { qty: 0, avg: 0 };
+  if (after.oversold && !before?.oversold) {
+    throw new Error(tStatic('err_tx_needed_by_sale').replace('{symbol}', tx.symbol));
+  }
+  const held = h?.qty ?? 0;
+  return before && Math.abs(before.qty - held) <= 1e-6 * Math.max(1, held) ? after : null;
+}
+
+// `transactions` (cała historia portfela, razem z `tx`) — przy usuwaniu zakupu
+// ilość i średnia liczone są z historii. Dawniej ilość zakupu odejmowano od
+// bieżącej pozycji: kupno 10 → sprzedaż 10 → kupno 5 i usunięcie pierwszego
+// kupna kasowało pozycję razem z 5 nowymi akcjami.
+export function revertTransaction({ holdings = [], cash = {} }, tx, transactions) {
   const e = tx.effect;
   if (!e) return { holdings, cash };
   const cur = tx.currency || 'PLN';
   let nextHoldings = holdings;
   const h = holdings.find(x => x.symbol === tx.symbol);
+  const fromHistory = e.qty > 0 && transactions ? buyRemovedFromHistory(transactions, tx, h) : null;
 
-  if (e.qty > 0 && h) {
+  if (fromHistory && h) {
+    nextHoldings = fromHistory.qty <= EPS
+      ? holdings.filter(x => x !== h)
+      : holdings.map(x => x === h ? { ...x, qty: fromHistory.qty, avgPrice: fromHistory.avg } : x);
+  } else if (e.qty > 0 && h) {
     const left = h.qty - e.qty;
     if (left <= EPS) {
       nextHoldings = holdings.filter(x => x !== h);

@@ -37,6 +37,7 @@ export default {
   err_tx_currency:      'Position {symbol} is in {have}, but the transaction is in {got}',
   err_not_enough_shares: 'Not enough {symbol} shares in the portfolio (you have {qty})',
   err_position_missing: 'Position not found',
+  err_tx_needed_by_sale: 'Cannot delete this {symbol} purchase: a later sale needs these shares. Delete the sale first.',
   err_data_loading:     'Portfolio data has not loaded yet — try again in a moment.',
   err_bad_split:        'Invalid split ratio',
   err_pick_portfolio:   'Pick a single portfolio to save changes',
