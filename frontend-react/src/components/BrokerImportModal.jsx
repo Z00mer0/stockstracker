@@ -9,6 +9,7 @@ import { fetchQuoteCurrencies, withQuoteCurrency } from '../utils/quoteCurrency.
 import { useT } from '../context/LanguageContext';
 import { Button, Callout, Field, FileDrop, Modal, Select } from './ui';
 import { isAggregateView } from '../utils/portfolioView.js';
+import { formatNumber } from '../utils/format.js';
 
 export default function BrokerImportModal({ existingTransactions, existingPortfolio = [], existingCash = {}, onSave, onReconcile, onClose }) {
   const t = useT();
@@ -113,7 +114,7 @@ export default function BrokerImportModal({ existingTransactions, existingPortfo
     type === 'closed_positions' ? 'Closed Positions' :
     type === 'cash_operations'  ? 'Cash Operations'  :
     type === 'open_positions'   ? `Open Positions — ${t('bi_open_positions_note')}` : t('bi_type_unknown');
-  const fmtQty = q => (q % 1 === 0 ? q : q.toFixed(4));
+  const fmtQty = q => formatNumber(q, q % 1 === 0 ? 0 : 4);
 
   return (
     <Modal
@@ -189,7 +190,7 @@ export default function BrokerImportModal({ existingTransactions, existingPortfo
               <p className="text-label font-semibold uppercase text-dim">{t('bi_preview_changes')}</p>
               {!hasChanges && <p className="text-faint">{t('bi_closed_only_history')}</p>}
               {added.map(x => (
-                <p key={x.symbol} className="text-up">+ {x.symbol} {fmtQty(x.qty)} {t('bi_pcs_at')} {x.avgPrice?.toFixed(2)} {x.currency}</p>
+                <p key={x.symbol} className="text-up">+ {x.symbol} {fmtQty(x.qty)} {t('bi_pcs_at')} {x.avgPrice != null ? formatNumber(x.avgPrice, 2) : ''} {x.currency}</p>
               ))}
               {modified.map(x => (
                 <p key={x.symbol} className="text-dim">~ {x.symbol}: {fmtQty(x.oldQty)} → {fmtQty(x.qty)}</p>
@@ -198,10 +199,10 @@ export default function BrokerImportModal({ existingTransactions, existingPortfo
                 <p key={x.symbol} className="text-down">− {x.symbol} ({t('bi_position_closed')})</p>
               ))}
               {Object.entries(cashAdded).map(([cur, v]) => (
-                <p key={'add_' + cur} className="text-up">{t('bi_cash')} +{v.toFixed(2)} {cur}</p>
+                <p key={'add_' + cur} className="text-up">{t('bi_cash')} +{formatNumber(v, 2)} {cur}</p>
               ))}
               {Object.entries(cashRemoved).map(([cur, v]) => (
-                <p key={'rm_' + cur} className="text-down">{t('bi_cash')} −{v.toFixed(2)} {cur}</p>
+                <p key={'rm_' + cur} className="text-down">{t('bi_cash')} −{formatNumber(v, 2)} {cur}</p>
               ))}
             </div>
           );

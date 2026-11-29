@@ -17,7 +17,7 @@ function fmtPct(val) {
 
 function fmtX(val) {
   if (val == null) return '—';
-  return val.toFixed(1) + 'x';
+  return formatNumber(val, 1) + 'x';
 }
 
 const fmtLarge = (val, locale = 'pl-PL') => formatLarge(val, 1, locale);
@@ -418,7 +418,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
       setData(d);
       setUploadOpen(false);
     } catch (e) {
-      setUploadError(`Błąd: ${e.message}`);
+      setUploadError(`${t('error')}: ${e.message}`);
     } finally {
       setUploading(false);
     }
@@ -469,7 +469,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
     } catch (e) {
       if (e.message === 'parse_failed') setUploadError(t('fin_ocr_failed'));
       else if (e.message === 'api_key_missing') setUploadError('Brak klucza API na serwerze');
-      else setUploadError(`Błąd: ${e.message}`);
+      else setUploadError(`${t('error')}: ${e.message}`);
     } finally {
       setUploading(false);
     }

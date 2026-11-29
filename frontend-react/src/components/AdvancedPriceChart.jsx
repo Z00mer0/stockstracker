@@ -8,6 +8,7 @@ import { useTechnicalIndicators } from '../hooks/useTechnicalIndicators';
 import { useT } from '../context/LanguageContext';
 import { Button, Callout, IconButton, Modal, SegmentedControl, Skeleton } from './ui';
 import { cx } from './ui/cx.js';
+import { formatNumber } from '../utils/format.js';
 
 const PERIODS = ['1D', '1W', '1M', '3M', '6M', '1Y', 'ALL'];
 
@@ -93,10 +94,10 @@ export default function AdvancedPriceChart({ symbol, onClose }) {
                 [t('ac_low'), sc.low ?? sc.close, ''],
                 [t('ac_close'), sc.close, sc.close >= sc.open ? 'text-up' : 'text-down'],
               ].map(([lbl, val, cls]) => (
-                <span key={lbl}><span className="text-faint">{lbl} </span><span className={cx('font-semibold', cls || 'text-fg')}>{val?.toFixed(2)}</span></span>
+                <span key={lbl}><span className="text-faint">{lbl} </span><span className={cx('font-semibold', cls || 'text-fg')}>{val != null ? formatNumber(val, 2) : ''}</span></span>
               ))}
               {sc.volume != null && (
-                <span><span className="text-faint">{t('ac_volume')} </span><span className="font-semibold text-fg">{(sc.volume / 1_000_000).toFixed(2)}M</span></span>
+                <span><span className="text-faint">{t('ac_volume')} </span><span className="font-semibold text-fg">{formatNumber(sc.volume / 1_000_000, 2)}M</span></span>
               )}
             </div>
           </div>

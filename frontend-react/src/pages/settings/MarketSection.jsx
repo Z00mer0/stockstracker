@@ -8,6 +8,7 @@ import { lsSet } from '../../utils/safeStorage.js';
 import { Badge, Button, Card, Input } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { Row } from './common.jsx';
+import { formatNumber } from '../../utils/format.js';
 
 function DividendTaxCard() {
   const t = useT();
@@ -46,7 +47,7 @@ function CurrencyRatesCard() {
     <Card title={t('currency_rates')}>
       <div className="px-4 pb-4">
         {['USD', 'EUR', 'GBP'].map(cur => (
-          <Row key={cur} label={`${cur} / PLN`} value={`${fxRates[cur] != null ? fxRates[cur].toFixed(4) : '—'} zł`} />
+          <Row key={cur} label={`${cur} / PLN`} value={`${fxRates[cur] != null ? formatNumber(fxRates[cur], 4) : '—'} zł`} />
         ))}
         <p className="pt-2 text-[11px] text-faint">{t('currency_rates_info')}</p>
       </div>

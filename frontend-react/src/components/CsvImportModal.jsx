@@ -1,4 +1,4 @@
-import { formatDate } from '../utils/format.js';
+import { formatNumber, formatDate } from '../utils/format.js';
 import { useState, useEffect } from 'react';
 import { TriangleAlert, Upload, X } from 'lucide-react';
 import { parseCsv, parseXtbExcel, mergeBySymbol } from '../utils/holdingsImport.js';
@@ -96,7 +96,7 @@ export default function CsvImportModal({ existingHoldings, onSave, onClose }) {
     }
   }
 
-  const fmtQty = q => (q % 1 === 0 ? q : q.toFixed(4));
+  const fmtQty = q => formatNumber(q, q % 1 === 0 ? 0 : 4);
 
   return (
     <Modal
@@ -172,7 +172,7 @@ export default function CsvImportModal({ existingHoldings, onSave, onClose }) {
                     ),
                   },
                   { key: 'qty', header: t('col_qty'), align: 'right', render: p => fmtQty(p.qty) },
-                  { key: 'avgPrice', header: t('col_price'), align: 'right', mobile: 'aside', render: p => `${p.avgPrice.toFixed(2)} ${p.currency}` },
+                  { key: 'avgPrice', header: t('col_price'), align: 'right', mobile: 'aside', render: p => `${formatNumber(p.avgPrice, 2)} ${p.currency}` },
                   { key: 'date', header: t('col_date'), align: 'right', render: p => <span className="text-faint">{formatDate(p.date, locale)}</span> },
                 ]}
                 rows={preview}

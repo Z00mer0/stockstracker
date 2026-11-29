@@ -120,7 +120,7 @@ function HealthBar({ label, score, tooltip }) {
             </Tooltip>
           )}
         </span>
-        <span style={{ fontSize: 12, fontWeight: 700, color, fontFamily: 'var(--font-mono)' }}>{score.toFixed(1)} / 10</span>
+        <span style={{ fontSize: 12, fontWeight: 700, color, fontFamily: 'var(--font-mono)' }}>{formatNumber(score, 1)} / 10</span>
       </div>
       <div style={{ height: 4, borderRadius: 2, background: 'var(--panel-2)' }}>
         <div style={{ height: '100%', width: `${score * 10}%`, background: color, borderRadius: 2, transition: 'width 0.4s' }} />
@@ -182,7 +182,7 @@ function DuPontAnalysis({ netMargin, assetTurnover, leverage, roe }) {
   const t = useT();
   if (netMargin == null && roe == null) return null;
   const fmtM = v => v != null ? `${formatNumber((v * 100), 1)}%` : '—';
-  const fmtX = v => v != null ? `${v.toFixed(1)}x` : '—';
+  const fmtX = v => v != null ? `${formatNumber(v, 1)}x` : '—';
   const boxes = [
     {
       label: t('ks_net_margin'),
@@ -485,7 +485,7 @@ function PeerComparison({ symbol, pe, netMargin }) {
               {companyName} <span style={{ fontSize: 9, color: 'var(--text-faint)', fontWeight: 400 }}>{symbol}</span>
             </td>
             <td style={{ textAlign: 'right', padding: '5px 8px', color: 'var(--text)', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
-              {pe != null ? `${pe.toFixed(1)}x` : '—'}
+              {pe != null ? `${formatNumber(pe, 1)}x` : '—'}
             </td>
             <td style={{ textAlign: 'right', padding: '5px 0', color: '#008751', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -502,7 +502,7 @@ function PeerComparison({ symbol, pe, netMargin }) {
                 {p.name} <span style={{ fontSize: 9, color: 'var(--text-faint)' }}>{p.ticker}</span>
               </td>
               <td style={{ textAlign: 'right', padding: '5px 8px', color: 'var(--text-dim)', fontFamily: 'var(--font-mono)' }}>
-                {p.pe != null ? `${p.pe.toFixed(1)}x` : '—'}
+                {p.pe != null ? `${formatNumber(p.pe, 1)}x` : '—'}
               </td>
               <td style={{ textAlign: 'right', padding: '5px 0', color: 'var(--text-dim)', fontFamily: 'var(--font-mono)' }}>
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -544,7 +544,7 @@ function InvestmentChecklist({ psRatio, roic, netDebtEbitda }) {
     {
       label: 'C/P < 1,0',
       pass: psRatio != null ? psRatio < 1.0 : null,
-      value: psRatio != null ? `${psRatio.toFixed(2)}x` : null,
+      value: psRatio != null ? `${formatNumber(psRatio, 2)}x` : null,
       tooltip: t('ks_ps_tip'),
     },
     {
@@ -556,7 +556,7 @@ function InvestmentChecklist({ psRatio, roic, netDebtEbitda }) {
     {
       label: t('ks_netdebt_label'),
       pass: netDebtEbitda != null ? netDebtEbitda < 2.0 : null,
-      value: netDebtEbitda != null ? `${netDebtEbitda.toFixed(2)}x` : null,
+      value: netDebtEbitda != null ? `${formatNumber(netDebtEbitda, 2)}x` : null,
       tooltip: t('ks_netdebt_tip'),
     },
   ];

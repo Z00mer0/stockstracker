@@ -6,6 +6,7 @@ import { useLanguage, useT } from '../context/LanguageContext';
 import { Card, EmptyState, Skeleton, Stat, Table } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
 import { tooltipProps } from '../components/charts/theme.js';
+import { formatNumber } from '../utils/format.js';
 
 // Publiczny widok portfela — tylko struktura w %, bez kwot i ilości.
 // Renderowany bez logowania (route /s/:token omija AuthGate).
@@ -31,7 +32,7 @@ function renderSliceLabel({ cx, cy, midAngle, innerRadius, outerRadius, percent,
   return (
     <text x={x} y={y} fill="#fff" textAnchor="middle" dominantBaseline="central"
       style={{ fontSize: 11, fontWeight: 700, textShadow: '0 1px 2px rgba(0,0,0,0.55)' }}>
-      {payload.symbol} {pct.toFixed(pct >= 10 ? 0 : 1)}%
+      {payload.symbol} {formatNumber(pct, pct >= 10 ? 0 : 1)}%
     </text>
   );
 }

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../../hooks/useApi';
 import AuthScreen from './AuthScreen';
 import RecoveryCodes from './RecoveryCodes';
+import { useT } from '../../context/LanguageContext';
 
 /**
  * Bridges AuthScreen (pure UI) with the myfund REST API.
@@ -10,6 +11,7 @@ import RecoveryCodes from './RecoveryCodes';
  * then completes the login, so the user cannot miss them.
  */
 export default function AuthGate({ onLogin }) {
+  const t = useT();
   // { token, displayName, codes } — set after registration, before entering the app
   const [pendingCodes, setPendingCodes] = useState(null);
 
@@ -20,7 +22,7 @@ export default function AuthGate({ onLogin }) {
       const res = await api.post('/api/login', { username, password, ...(code ? { code } : {}) });
       onLogin(res.data.display_name);
     } catch (err) {
-      const e = new Error(err.response?.data?.error ?? 'Błąd logowania — spróbuj ponownie', { cause: err });
+      const e = new Error(err.response?.data?.error ?? t('auth_err_login'), { cause: err });
       e.need2fa = !!err.response?.data?.need_2fa;
       throw e;
     }
@@ -35,7 +37,7 @@ export default function AuthGate({ onLogin }) {
         password,
       });
     } catch (err) {
-      throw new Error(err.response?.data?.error ?? 'Błąd rejestracji — spróbuj ponownie', { cause: err });
+      throw new Error(err.response?.data?.error ?? t('auth_err_register'), { cause: err });
     }
     try {
       // Bez nagłówka — ciasteczko sesji ustawiła już odpowiedź na /api/register.
@@ -55,7 +57,7 @@ export default function AuthGate({ onLogin }) {
       const res = await api.post('/api/demo', {});
       onLogin(res.data.display_name, { demo: true });
     } catch (err) {
-      throw new Error(err.response?.data?.error ?? 'Nie udało się uruchomić demo — spróbuj ponownie', { cause: err });
+      throw new Error(err.response?.data?.error ?? t('auth_demo_err'), { cause: err });
     }
   }
 
@@ -67,7 +69,7 @@ export default function AuthGate({ onLogin }) {
         new_password: newPassword,
       });
     } catch (err) {
-      throw new Error(err.response?.data?.error ?? 'Nie udało się zresetować hasła', { cause: err });
+      throw new Error(err.response?.data?.error ?? t('auth_err_reset'), { cause: err });
     }
   }
 

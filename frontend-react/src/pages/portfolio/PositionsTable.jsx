@@ -16,6 +16,7 @@ import { Button, Card, IconButton, Menu, Select, Spinner } from '../../component
 import { cx } from '../../components/ui/cx.js';
 import { fmt, renderCell } from './positionCells.jsx';
 import { isWatched } from './watchlistLocal.js';
+import { formatNumber } from '../../utils/format.js';
 
 // Tabela pozycji z paskiem narzędzi (filtry, eksport/import, „+ Dodaj",
 // wybór kolumn). Na komputerze — tabela z sortowaniem po nagłówku
@@ -345,7 +346,7 @@ export default function PositionsTable({
         {sectorLabel(sec)}
         <span className="sg-count">· {list.length}</span>
         <span className="sg-val">
-          {(sv / 1000).toFixed(1)}k · {positionsValuePLN > 0 ? ((sv / positionsValuePLN) * 100).toFixed(1) : 0}%
+          {formatNumber(sv / 1000, 1)}k · {formatNumber(positionsValuePLN > 0 ? (sv / positionsValuePLN) * 100 : 0, 1)}%
         </span>
       </div>
     );

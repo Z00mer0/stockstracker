@@ -1,12 +1,13 @@
 import { formatDate, formatNumber } from '../utils/format.js';
 import { useRef, useState, useEffect, useMemo } from 'react';
-import { useLanguage } from '../context/LanguageContext';
+import { useLanguage, useT } from '../context/LanguageContext';
 
 const M = { top: 10, right: 56, bottom: 28, left: 10 };
 const H = 220;
 
 export default function ReturnRateChart({ data, benchData = [], benchLabel = '' }) {
   const { locale } = useLanguage();
+  const t = useT();
 
   function fmtXDate(iso) {
     if (!iso) return '';
@@ -180,7 +181,7 @@ export default function ReturnRateChart({ data, benchData = [], benchLabel = '' 
         >
           <p className="font-semibold text-slate-300 mb-1.5">{formatDate(tooltip.date, locale)}</p>
           <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-slate-400">
-            <span>Portfel</span>
+            <span>{t('nav_portfolio')}</span>
             <span className={`text-right font-semibold ${(tooltip.portfolioPct ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
               {(tooltip.portfolioPct ?? 0) >= 0 ? '+' : ''}{formatNumber((tooltip.portfolioPct ?? 0), 2, locale)}%
             </span>

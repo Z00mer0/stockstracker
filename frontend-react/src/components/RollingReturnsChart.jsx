@@ -1,6 +1,6 @@
 import { formatDate, formatNumber } from '../utils/format.js';
 import { useRef, useState, useEffect, useMemo } from 'react';
-import { useLanguage } from '../context/LanguageContext';
+import { useLanguage, useT } from '../context/LanguageContext';
 
 const M = { top: 10, right: 56, bottom: 28, left: 10 };
 const H = 190;
@@ -29,6 +29,7 @@ const DISPLAY_PERIODS_KEYS = [
 
 export default function RollingReturnsChart({ data }) {
   const { locale } = useLanguage();
+  const t = useT();
   const DISPLAY_PERIODS = DISPLAY_PERIODS_KEYS.map(p => ({ ...p, label: locale === 'pl-PL' ? p.pl : p.en }));
 
   function fmtXDate(iso) {
@@ -229,7 +230,7 @@ export default function RollingReturnsChart({ data }) {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '2px 16px', color: 'var(--text-faint)' }}>
               {tooltip.v3m != null && (
                 <>
-                  <span>Rolling 3M</span>
+                  <span>{t('rolling_3m')}</span>
                   <span style={{ textAlign: 'right', fontWeight: 600, fontFamily: 'var(--font-mono)', color: tooltip.v3m >= 0 ? 'var(--info)' : 'var(--down)' }}>
                     {tooltip.v3m >= 0 ? '+' : ''}{formatNumber(tooltip.v3m, 2, locale)}%
                   </span>
@@ -237,7 +238,7 @@ export default function RollingReturnsChart({ data }) {
               )}
               {tooltip.v6m != null && (
                 <>
-                  <span>Rolling 6M</span>
+                  <span>{t('rolling_6m')}</span>
                   <span style={{ textAlign: 'right', fontWeight: 600, fontFamily: 'var(--font-mono)', color: tooltip.v6m >= 0 ? 'var(--warn)' : 'var(--down)' }}>
                     {tooltip.v6m >= 0 ? '+' : ''}{formatNumber(tooltip.v6m, 2, locale)}%
                   </span>
@@ -250,11 +251,11 @@ export default function RollingReturnsChart({ data }) {
         <div style={{ display: 'flex', gap: 20, marginTop: 10, fontSize: 12, color: 'var(--text-faint)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <svg width="16" height="4"><line x1="0" y1="2" x2="16" y2="2" stroke="var(--info)" strokeWidth="2" /></svg>
-            Rolling 3M
+            {t('rolling_3m')}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <svg width="16" height="4"><line x1="0" y1="2" x2="16" y2="2" stroke="var(--warn)" strokeWidth="1.5" strokeDasharray="5,3" /></svg>
-            Rolling 6M
+            {t('rolling_6m')}
           </div>
         </div>
       </div>
