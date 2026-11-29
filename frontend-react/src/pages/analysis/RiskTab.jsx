@@ -279,8 +279,8 @@ function FxBreakdownCard({ enriched }) {
         columns={[
           { key: 'symbol', header: t('col_symbol'), mobile: 'title', render: p => <span className="font-semibold text-fg">{p.symbol}</span> },
           { key: 'currency', header: t('col_currency'), render: p => <span className="text-dim">{p.currency}</span> },
-          { key: 'buy', header: t('col_buy_rate'), align: 'right', render: p => cell(p, 'purchaseFx', v => <span className="text-dim">{v?.toFixed(4) ?? '—'}</span>) },
-          { key: 'cur', header: t('col_current_rate'), align: 'right', render: p => cell(p, 'currentFx', v => <span className="text-dim">{v?.toFixed(4) ?? '—'}</span>) },
+          { key: 'buy', header: t('col_buy_rate'), align: 'right', render: p => cell(p, 'purchaseFx', v => <span className="text-dim">{v != null ? formatNumber(v, 4, locale) : '—'}</span>) },
+          { key: 'cur', header: t('col_current_rate'), align: 'right', render: p => cell(p, 'currentFx', v => <span className="text-dim">{v != null ? formatNumber(v, 4, locale) : '—'}</span>) },
           { key: 'asset', header: t('col_asset_return'), align: 'right', render: both('assetReturn', 'stockPLN') },
           { key: 'fx', header: t('col_fx_impact'), align: 'right', render: both('fxReturn', 'fxPLN') },
           { key: 'total', header: t('col_total_pln'), align: 'right', mobile: 'aside', render: both('totalReturn', 'totalPLN', true) },

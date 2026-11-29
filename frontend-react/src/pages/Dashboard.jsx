@@ -17,7 +17,7 @@ import useMissingDividends from '../hooks/useMissingDividends';
 import GoalsCard from '../components/GoalsCard';
 import ShareModal from '../components/ShareModal';
 import { useSplitDetector } from '../hooks/useSplitDetector';
-import { formatPercent } from '../utils/format.js';
+import { formatNumber, formatPercent } from '../utils/format.js';
 import InsightStrip from '../components/shared/InsightStrip';
 import StackedAllocation from '../components/shared/StackedAllocation';
 import WinnersLosers from '../components/shared/WinnersLosers';
@@ -496,7 +496,7 @@ export default function Dashboard() {
           onClick={() => { lsSet('myfund_analysis_tab', 'allocation'); navigate('/analysis'); }}
           className="mb-4"
         >
-          {drift.map(d => `${d.symbol} ${d.dev > 0 ? '+' : '−'}${Math.abs(d.dev).toFixed(1)} ${t('pp_short')}`).join(' · ')} — {t('drift_hint')}
+          {drift.map(d => `${d.symbol} ${d.dev > 0 ? '+' : '−'}${formatNumber(Math.abs(d.dev), 1)} ${t('pp_short')}`).join(' · ')} — {t('drift_hint')}
         </Callout>
       )}
 

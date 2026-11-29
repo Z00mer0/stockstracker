@@ -1,4 +1,4 @@
-import { formatDate } from '../utils/format.js';
+import { formatNumber, formatDate } from '../utils/format.js';
 import { useState } from 'react';
 import { CircleCheck, Upload } from 'lucide-react';
 import { useLanguage, useT } from '../context/LanguageContext';
@@ -77,7 +77,7 @@ export default function SnapshotImportModal({ onSave, onClose }) {
     }
   }
 
-  const fmtQty = q => (q % 1 === 0 ? q : q.toFixed(5));
+  const fmtQty = q => formatNumber(q, q % 1 === 0 ? 0 : 5);
 
   return (
     <Modal
@@ -118,8 +118,8 @@ export default function SnapshotImportModal({ onSave, onClose }) {
                 columns={[
                   { key: 'symbol', header: t('col_symbol'), mobile: 'title', render: p => <span className="font-mono font-bold text-fg">{p.symbol}</span> },
                   { key: 'qty', header: t('col_qty'), align: 'right', render: p => fmtQty(p.qty) },
-                  { key: 'price', header: t('col_price'), align: 'right', render: p => p.price.toFixed(2) },
-                  { key: 'value', header: t('col_value'), align: 'right', mobile: 'aside', render: p => `${p.value.toFixed(2)} ${p.currency}` },
+                  { key: 'price', header: t('col_price'), align: 'right', render: p => formatNumber(p.price, 2) },
+                  { key: 'value', header: t('col_value'), align: 'right', mobile: 'aside', render: p => `${formatNumber(p.value, 2)} ${p.currency}` },
                 ]}
                 rows={result.positions}
                 rowKey={p => p.symbol}

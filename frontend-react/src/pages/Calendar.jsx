@@ -8,6 +8,7 @@ import useDividendEvents from '../hooks/useDividendEvents';
 import { PageSkeleton } from '../components/RouteFallback';
 import { Button, Card, EmptyState, IconButton, Select, Skeleton, Spinner } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
+import { formatNumber } from '../utils/format.js';
 
 function getMonday(date) {
   const d = new Date(date);
@@ -248,7 +249,7 @@ export default function Calendar() {
                       <div className="min-w-0 flex-1 text-[13px]">
                         <span className="font-semibold text-fg">{ev.symbol}</span>
                         <span className="ml-2 text-xs text-dim">{t('ex_dividend')}</span>
-                        {ev.amount != null && <span className="ml-2 text-xs font-medium text-warn">{Number(ev.amount).toFixed(2)} {ev.currency ?? ''}</span>}
+                        {ev.amount != null && <span className="ml-2 text-xs font-medium text-warn">{formatNumber(Number(ev.amount), 2)} {ev.currency ?? ''}</span>}
                         {ev.projected && <span className="ml-2 text-xs text-faint">{t('forecast_approx')}</span>}
                         {ev.isManual && <span className="ml-2 text-xs text-faint">{t('manual_source')}</span>}
                       </div>

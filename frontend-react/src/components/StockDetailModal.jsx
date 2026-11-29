@@ -171,7 +171,7 @@ function MiniChart({ data, symbol, period, benchData = [], benchLabel = '', curr
               <line x1={CM.left} y1={y} x2={CM.left + chartW} y2={y} style={{ stroke: 'var(--border)' }} strokeWidth={1} />
               <text x={CM.left - 6} y={y + 3} style={{ fill: muted, fontFamily: 'var(--font-mono)' }} fontSize={9} textAnchor="end">
                 {showBench
-                  ? `${v >= 0 ? '+' : ''}${v.toFixed(yDecimals)}%`
+                  ? `${v >= 0 ? '+' : ''}${formatNumber(v, yDecimals)}%`
                   : v.toLocaleString(locale, { minimumFractionDigits: yDecimals, maximumFractionDigits: yDecimals })}
               </text>
             </g>
@@ -237,7 +237,7 @@ function MiniChart({ data, symbol, period, benchData = [], benchLabel = '', curr
             ))}
             {hasVol && d.volume > 0 && (
               <div className="mt-0.5 text-faint">
-                {d.volume >= 1_000_000 ? (d.volume / 1_000_000).toFixed(1) + 'M' : d.volume >= 1000 ? Math.round(d.volume / 1000) + 'K' : String(d.volume)}
+                {d.volume >= 1_000_000 ? formatNumber(d.volume / 1_000_000, 1) + 'M' : d.volume >= 1000 ? Math.round(d.volume / 1000) + 'K' : String(d.volume)}
               </div>
             )}
           </div>

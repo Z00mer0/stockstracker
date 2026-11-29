@@ -64,9 +64,9 @@ export default function SummaryTab({ symbol, livePrice }) {
       .then(r => r.json())
       .then(json => {
         if (json.summary) setSummary(json.summary);
-        else setSummaryError(json.error || 'Brak danych finansowych — załaduj dane w zakładce Finanse');
+        else setSummaryError(json.error || t('fin_summary_missing'));
       })
-      .catch(() => setSummaryError('Błąd połączenia z serwerem'))
+      .catch(() => setSummaryError(t('connection_error')))
       .finally(() => setSummaryLoading(false));
   }
 

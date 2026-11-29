@@ -12,6 +12,7 @@ import { runway } from '../utils/runway.js';
 import { Badge, Button, Card, Field, Input, Select, Stat, Table } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
 import { axisProps, gridProps, legendProps, tooltipProps } from '../components/charts/theme.js';
+import { formatNumber } from '../utils/format.js';
 
 function dteToDateStr(days) {
   const d = new Date();
@@ -80,7 +81,7 @@ function fmtDollar(n) {
 
 // Opcje w łańcuchu: „$strike · mid · IV · Δ".
 function contractLabel(c) {
-  return `$${c.strike} · mid ${c.mid != null ? `$${c.mid.toFixed(2)}` : '—'} · IV ${c.iv != null ? `${(c.iv * 100).toFixed(0)}%` : '—'} · Δ ${c.delta != null ? c.delta.toFixed(2) : '—'}`;
+  return `$${c.strike} · mid ${c.mid != null ? `$${formatNumber(c.mid, 2)}` : '—'} · IV ${c.iv != null ? `${formatNumber(c.iv * 100, 0)}%` : '—'} · Δ ${c.delta != null ? formatNumber(c.delta, 2) : '—'}`;
 }
 
 export default function ScenarioLab() {
@@ -371,7 +372,7 @@ export default function ScenarioLab() {
             <Field
               label={t('scenario_entry_price')}
               error={strategy === 'covered-call' && livePrice != null && Math.abs((entry - livePrice) / livePrice) > 0.15
-                ? `${t('scenario_price_warning')} (${livePrice.toFixed(2)})` : undefined}
+                ? `${t('scenario_price_warning')} (${formatNumber(livePrice, 2)})` : undefined}
             >
               {num(entry, setEntry, 100, { min: '0.01', step: '0.01' })}
             </Field>
@@ -434,16 +435,16 @@ export default function ScenarioLab() {
           )}
           <Stat label={t('scenario_max_profit')} value={fmtDollar(kpis.maxProfit)} tone={kpis.maxProfit >= 0 ? 'up' : 'down'} />
           <Stat label={t('scenario_max_loss')} value={fmtDollar(kpis.maxLoss)} tone={kpis.maxLoss >= 0 ? 'up' : 'down'} />
-          <Stat label="PoP" value={(kpis.pop * 100).toFixed(1) + '%'} />
+          <Stat label="PoP" value={formatNumber(kpis.pop * 100, 1) + '%'} />
           {kpis.bpe > 0 && <Stat label={t('scenario_bpe')} value={fmtDollar(kpis.bpe)} />}
-          {kpis.moic != null && <Stat label="MOIC" value={kpis.moic.toFixed(2) + 'x'} />}
+          {kpis.moic != null && <Stat label="MOIC" value={formatNumber(kpis.moic, 2) + 'x'} />}
           {isFinite(kpis.maxProfit) && isFinite(kpis.maxLoss) && kpis.maxLoss !== 0 && (
-            <Stat label="R/R Ratio" value={(Math.abs(kpis.maxProfit) / Math.abs(kpis.maxLoss)).toFixed(2) + ' : 1'} />
+            <Stat label="R/R Ratio" value={formatNumber(Math.abs(kpis.maxProfit) / Math.abs(kpis.maxLoss), 2) + ' : 1'} />
           )}
           {kpis.bpe > 0 && isFinite(kpis.maxProfit) && (
-            <Stat label="Return on Capital" value={((kpis.maxProfit / kpis.bpe) * 100).toFixed(1) + '%'} tone={kpis.maxProfit >= 0 ? 'up' : 'down'} />
+            <Stat label="Return on Capital" value={formatNumber((kpis.maxProfit / kpis.bpe) * 100, 1) + '%'} tone={kpis.maxProfit >= 0 ? 'up' : 'down'} />
           )}
-          {sigma != null && <Stat label={t('scenario_sigma_range')} value={'±$' + sigma.toFixed(2)} />}
+          {sigma != null && <Stat label={t('scenario_sigma_range')} value={'±$' + formatNumber(sigma, 2)} />}
         </div>
       )}
 
@@ -453,10 +454,10 @@ export default function ScenarioLab() {
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={chartData} margin={{ top: 8, right: 12, bottom: 0, left: 8 }}>
               <CartesianGrid {...gridProps} />
-              <XAxis dataKey="price" type="number" domain={priceDomain} {...axisProps} tickFormatter={v => '$' + v.toFixed(0)} tickCount={10} />
+              <XAxis dataKey="price" type="number" domain={priceDomain} {...axisProps} tickFormatter={v => '$' + formatNumber(v, 0)} tickCount={10} />
               <YAxis {...axisProps} width={72} tickFormatter={v => fmtDollar(v)}
                 label={{ value: t('scenario_pnl_axis'), angle: -90, position: 'insideLeft', fill: 'var(--text-faint)', fontSize: 11, dx: -2 }} />
-              <Tooltip {...tooltipProps} labelFormatter={v => '$' + Number(v).toFixed(2)} formatter={(v, name) => [fmtDollar(v), name]} />
+              <Tooltip {...tooltipProps} labelFormatter={v => '$' + formatNumber(Number(v), 2)} formatter={(v, name) => [fmtDollar(v), name]} />
               <Legend {...legendProps} />
               <ReferenceLine x={entry} stroke="var(--text-faint)" strokeDasharray="2 4" label={refLabel('Entry', 'var(--text)')} />
               {sigma > 0 && entry - sigma > priceDomain[0] && (
@@ -476,8 +477,8 @@ export default function ScenarioLab() {
       {/* Grecy */}
       {greeks && (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
-          <Stat label="Δ Delta" value={greeks.posDelta.toFixed(3)} tone={greeks.posDelta >= 0 ? 'up' : 'down'} hint={t('scenario_delta_sub')} />
-          <Stat label={t('scenario_theta_label')} value={greeks.posTheta.toFixed(4)} tone={greeks.posTheta >= 0 ? 'up' : 'down'} hint={t('scenario_theta_sub')} />
+          <Stat label="Δ Delta" value={formatNumber(greeks.posDelta, 3)} tone={greeks.posDelta >= 0 ? 'up' : 'down'} hint={t('scenario_delta_sub')} />
+          <Stat label={t('scenario_theta_label')} value={formatNumber(greeks.posTheta, 4)} tone={greeks.posTheta >= 0 ? 'up' : 'down'} hint={t('scenario_theta_sub')} />
         </div>
       )}
 
@@ -532,7 +533,7 @@ function RunwayCalculator() {
                 {t('runway_years_months').replace('{y}', years).replace('{m}', months)}
               </div>
               <div className="mt-1 text-small text-dim">
-                {t('runway_real_return')}: {t('runway_rate_line').replace('{r}', (r * 100).toFixed(2)).replace('{m}', (res.rm * 100).toFixed(3))}
+                {t('runway_real_return')}: {t('runway_rate_line').replace('{r}', formatNumber(r * 100, 2)).replace('{m}', formatNumber(res.rm * 100, 3))}
               </div>
             </>
           )}

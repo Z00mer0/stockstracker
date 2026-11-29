@@ -44,7 +44,7 @@ export default function PortfolioHeatmap({ positions, onOpen, height = 300 }) {
           const w = r.w - GAP, h = r.h - GAP;
           const big = w >= 64 && h >= 44;
           const small = !big && w >= 36 && h >= 22;
-          const label = `${p.symbol}: ${t('heatmap_share').replace('{n}', share.toFixed(1))}, ${p.dailyChg != null ? `${t('heatmap_today')} ${pct(p.dailyChg, 2)}` : t('heatmap_no_change')}`;
+          const label = `${p.symbol}: ${t('heatmap_share').replace('{n}', formatNumber(share, 1))}, ${p.dailyChg != null ? `${t('heatmap_today')} ${pct(p.dailyChg, 2)}` : t('heatmap_no_change')}`;
           return (
             <button
               key={p.symbol}

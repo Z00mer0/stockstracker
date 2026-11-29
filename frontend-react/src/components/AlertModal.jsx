@@ -74,7 +74,7 @@ export default function AlertModal({ symbol, currency, livePrice, fallbackPrice 
       size="sm"
       title={`${t('alert_title')} — ${symbol}`}
       description={displayPrice != null
-        ? `${livePrice?.price != null ? `${t('alert_current_price')} ` : ''}${Number(displayPrice).toFixed(2)} ${currency ?? ''}`
+        ? `${livePrice?.price != null ? `${t('alert_current_price')} ` : ''}${formatNumber(Number(displayPrice), 2)} ${currency ?? ''}`
         : undefined}
       onClose={onClose}
       footer={
@@ -105,7 +105,7 @@ export default function AlertModal({ symbol, currency, livePrice, fallbackPrice 
           <Field
             label={t('alert_kind_cost')}
             hint={t('alert_cost_hint')
-              .replace('{avg}', `${Number(avgCost).toFixed(2)} ${currency ?? ''}`.trim())
+              .replace('{avg}', `${formatNumber(Number(avgCost), 2)} ${currency ?? ''}`.trim())
               .replace('{now}', pctNow != null ? `${pctNow >= 0 ? '+' : ''}${formatNumber(pctNow, 1)}%` : '—')}
           >
             <Input type="number" min="0" step="any" inputMode="decimal" placeholder={t('alert_pct_placeholder')} value={pct} onChange={e => setPct(e.target.value)} suffix="%" />

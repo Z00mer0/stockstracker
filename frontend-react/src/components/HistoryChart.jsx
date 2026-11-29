@@ -211,7 +211,7 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
             <span className={`text-slate-100 text-right font-semibold${isPrivate ? ' privacy-blur' : ''}`}>{fmtVal(tooltip.total)} {currLabel}</span>
             {hasInvested && tooltip.invested != null && (
               <>
-                <span>Zainwest.</span>
+                <span>{t('invested_label_short')}</span>
                 <span className={`text-slate-400 text-right${isPrivate ? ' privacy-blur' : ''}`}>{fmtVal(tooltip.invested)} {currLabel}</span>
                 <span>P&L</span>
                 <span className={`text-right font-semibold ${tooltip.pl >= 0 ? 'text-emerald-400' : 'text-rose-400'}${isPrivate ? ' privacy-blur' : ''}`}>

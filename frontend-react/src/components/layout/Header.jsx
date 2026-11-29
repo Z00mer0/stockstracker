@@ -11,6 +11,7 @@ const StockDetailModal = lazy(() => import('../StockDetailModal'));
 import NotificationBell from '../NotificationBell';
 import { Sun, Moon, Eye, EyeOff, Search, CalendarDays } from 'lucide-react';
 import { lsSet } from '../../utils/safeStorage.js';
+import { formatNumber } from '../../utils/format.js';
 
 function isEuropeDST() {
   const now = new Date();
@@ -85,7 +86,7 @@ const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
 function formatPrice(key, price, locale = 'pl-PL') {
   if (price == null) return '—';
-  if (FX_KEYS.has(key)) return price.toFixed(3);
+  if (FX_KEYS.has(key)) return formatNumber(price, 3);
   return Math.round(price).toLocaleString(locale).replace(/\u00A0/g, ' ');
 }
 

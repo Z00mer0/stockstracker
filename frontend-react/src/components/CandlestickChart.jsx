@@ -2,6 +2,7 @@
 import { useRef, useState, useEffect } from 'react';
 import { useT } from '../context/LanguageContext';
 import { INDICATOR_COLORS as C } from './IndicatorPanel.jsx';
+import { formatNumber } from '../utils/format.js';
 
 const M = { top: 12, right: 62, bottom: 25, left: 8 };
 const MAIN_H = 280;
@@ -33,7 +34,7 @@ function YAxis({ min, max, height, top, chartRight, count = 5 }) {
             <line x1={M.left} x2={chartRight} y1={y} y2={y}
               style={{ stroke: 'var(--border)' }} strokeDasharray="3,3" strokeWidth={0.5} />
             <text x={chartRight + 4} y={y + 4} style={{ fill: 'var(--text-faint)' }} fontSize={10} textAnchor="start">
-              {v >= 1000 ? v.toFixed(0) : v.toFixed(2)}
+              {formatNumber(v, v >= 1000 ? 0 : 2)}
             </text>
           </g>
         );
@@ -310,20 +311,20 @@ export default function CandlestickChart({ candles, start = 0, indicators, techn
           </p>
           <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 tabular-nums text-dim">
             <span>{t('ac_open')}</span>
-            <span className="text-right text-fg">{tooltip.candle.open?.toFixed(2)}</span>
+            <span className="text-right text-fg">{tooltip.candle.open != null ? formatNumber(tooltip.candle.open, 2) : ''}</span>
             <span>{t('ac_close')}</span>
             <span className={`text-right font-semibold ${tooltip.candle.close >= tooltip.candle.open ? 'text-up' : 'text-down'}`}>
-              {tooltip.candle.close?.toFixed(2)}
+              {tooltip.candle.close != null ? formatNumber(tooltip.candle.close, 2) : ''}
             </span>
             <span>{t('ac_high')}</span>
-            <span className="text-right text-fg">{(tooltip.candle.high ?? tooltip.candle.close)?.toFixed(2)}</span>
+            <span className="text-right text-fg">{(tooltip.candle.high ?? tooltip.candle.close) != null ? formatNumber(tooltip.candle.high ?? tooltip.candle.close, 2) : ''}</span>
             <span>{t('ac_low')}</span>
-            <span className="text-right text-fg">{(tooltip.candle.low ?? tooltip.candle.close)?.toFixed(2)}</span>
+            <span className="text-right text-fg">{(tooltip.candle.low ?? tooltip.candle.close) != null ? formatNumber(tooltip.candle.low ?? tooltip.candle.close, 2) : ''}</span>
             {tooltip.rsi != null && (
-              <><span>RSI</span><span className="text-right" style={{ color: C.rsi }}>{tooltip.rsi.toFixed(1)}</span></>
+              <><span>RSI</span><span className="text-right" style={{ color: C.rsi }}>{formatNumber(tooltip.rsi, 1)}</span></>
             )}
             {tooltip.macd != null && (
-              <><span>MACD</span><span className="text-right" style={{ color: C.macd }}>{tooltip.macd.toFixed(4)}</span></>
+              <><span>MACD</span><span className="text-right" style={{ color: C.macd }}>{formatNumber(tooltip.macd, 4)}</span></>
             )}
           </div>
         </div>
