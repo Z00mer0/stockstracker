@@ -22,11 +22,11 @@ function fmtDate(ts, locale = 'pl-PL') {
 // Stale modulowe trzymaja klucze i18n, nie gotowy tekst — t() zyje w
 // komponencie, a te obiekty powstaja raz przy imporcie modulu.
 const REC_LABEL = {
-  'strong_buy':   ['ks_rec_strong_buy',   '#10b981'],
-  'buy':          ['ks_rec_buy',          '#34d399'],
-  'hold':         ['ks_rec_hold',         '#f59e0b'],
-  'underperform': ['ks_rec_underperform', '#f43f5e'],
-  'sell':         ['ks_rec_sell',         '#ef4444'],
+  'strong_buy':   ['ks_rec_strong_buy',   'var(--up)'],
+  'buy':          ['ks_rec_buy',          'var(--up)'],
+  'hold':         ['ks_rec_hold',         'var(--warn)'],
+  'underperform': ['ks_rec_underperform', 'var(--down)'],
+  'sell':         ['ks_rec_sell',         'var(--down)'],
 };
 
 // Hardcoded per-symbol overrides for metrics unavailable via keystats API
@@ -62,10 +62,10 @@ function Tooltip({ text, children }) {
       {show && (
         <div style={{
           position: 'absolute', bottom: 'calc(100% + 6px)', left: 0,
-          background: '#1e293b', color: '#94a3b8',
+          background: 'var(--panel-2)', color: 'var(--text-dim)',
           fontSize: 10, lineHeight: 1.5, padding: '6px 10px', borderRadius: 6,
-          width: 220, zIndex: 200, border: '1px solid #334155',
-          boxShadow: '0 4px 16px rgba(0,0,0,0.35)', pointerEvents: 'none',
+          width: 220, zIndex: 200, border: '1px solid var(--border-strong)',
+          boxShadow: 'var(--shadow-pop)', pointerEvents: 'none',
         }}>
           {text}
         </div>
@@ -79,7 +79,7 @@ function Row({ label, value, color, tooltip }) {
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '7px 0', borderBottom: '1px solid var(--border)' }}>
       {tooltip
-        ? <Tooltip text={tooltip}><span style={{ fontSize: 12, color: 'var(--text-dim)', borderBottom: '1px dashed rgba(100,116,139,0.35)', paddingBottom: 1 }}>{label}</span></Tooltip>
+        ? <Tooltip text={tooltip}><span style={{ fontSize: 12, color: 'var(--text-dim)', borderBottom: '1px dashed var(--border-strong)', paddingBottom: 1 }}>{label}</span></Tooltip>
         : <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{label}</span>
       }
       <span style={{ fontSize: 12, fontWeight: 600, color: color || 'var(--text)', fontFamily: 'var(--font-mono)' }}>{value}</span>
@@ -102,9 +102,9 @@ function Section({ title, children, wide = false }) {
 
 // ─── Health bar ───────────────────────────────────────────────────────────────
 function scoreColor(s) {
-  if (s >= 7) return '#10b981';
-  if (s >= 5) return '#f59e0b';
-  return '#f43f5e';
+  if (s >= 7) return 'var(--up)';
+  if (s >= 5) return 'var(--warn)';
+  return 'var(--down)';
 }
 
 function HealthBar({ label, score, tooltip }) {
@@ -169,7 +169,7 @@ function GrowthDrivers({ symbol, roic }) {
         {items.map(({ label, value, highlight }) => (
           <div key={label} style={{ background: 'var(--panel-2)', borderRadius: 8, padding: '8px 10px' }}>
             <div style={{ fontSize: 9, color: 'var(--text-faint)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{label}</div>
-            <div style={{ fontSize: 13, fontWeight: 700, color: highlight ? '#008751' : 'var(--text)', fontFamily: 'var(--font-mono)' }}>{value}</div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: highlight ? 'var(--up)' : 'var(--text)', fontFamily: 'var(--font-mono)' }}>{value}</div>
           </div>
         ))}
       </div>
@@ -187,7 +187,7 @@ function DuPontAnalysis({ netMargin, assetTurnover, leverage, roe }) {
     {
       label: t('ks_net_margin'),
       value: fmtM(netMargin),
-      color: '#10b981',
+      color: 'var(--up)',
       tooltip: t('ks_net_margin_tip'),
     },
     {
@@ -199,7 +199,7 @@ function DuPontAnalysis({ netMargin, assetTurnover, leverage, roe }) {
     {
       label: t('ks_leverage'),
       value: fmtX(leverage),
-      color: '#f59e0b',
+      color: 'var(--warn)',
       tooltip: t('ks_leverage_tip'),
     },
   ];
@@ -211,7 +211,7 @@ function DuPontAnalysis({ netMargin, assetTurnover, leverage, roe }) {
             <div style={{ flex: 1, background: 'var(--panel-2)', borderRadius: 8, padding: '7px 6px', textAlign: 'center' }}>
               <div style={{ fontSize: 8, color: 'var(--text-faint)', marginBottom: 3, lineHeight: 1.2 }}>{box.label}</div>
               <Tooltip text={box.tooltip}>
-                <span style={{ fontSize: 13, fontWeight: 700, color: box.color, fontFamily: 'var(--font-mono)', borderBottom: '1px dashed rgba(100,116,139,0.3)', paddingBottom: 1, cursor: 'help' }}>
+                <span style={{ fontSize: 13, fontWeight: 700, color: box.color, fontFamily: 'var(--font-mono)', borderBottom: '1px dashed var(--border-strong)', paddingBottom: 1, cursor: 'help' }}>
                   {box.value}
                 </span>
               </Tooltip>
@@ -221,11 +221,11 @@ function DuPontAnalysis({ netMargin, assetTurnover, leverage, roe }) {
         ))}
         <span style={{ fontSize: 14, color: 'var(--text-faint)', flexShrink: 0, userSelect: 'none' }}>=</span>
         <div style={{
-          flex: 1, background: 'rgba(0,135,81,0.08)', border: '1px solid rgba(0,135,81,0.22)',
+          flex: 1, background: 'var(--up-soft)', border: '1px solid color-mix(in srgb, var(--up) 22%, transparent)',
           borderRadius: 8, padding: '7px 6px', textAlign: 'center',
         }}>
           <div style={{ fontSize: 8, color: 'var(--text-faint)', marginBottom: 3 }}>ROE</div>
-          <div style={{ fontSize: 13, fontWeight: 700, color: '#008751', fontFamily: 'var(--font-mono)' }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--up)', fontFamily: 'var(--font-mono)' }}>
             {roe != null ? `${formatNumber(roe, 1)}%` : '—'}
           </div>
         </div>
@@ -263,14 +263,14 @@ function ValuationGauge({ currentPrice, dcfValue, analystTarget }) {
             position: 'absolute', top: 0, height: '100%',
             left: `${Math.min(dcfX, priceX)}%`,
             width: `${Math.abs(priceX - dcfX)}%`,
-            background: isUndervalued ? 'rgba(0,135,81,0.25)' : 'rgba(244,63,94,0.18)',
+            background: isUndervalued ? 'color-mix(in srgb, var(--up) 25%, transparent)' : 'var(--down-soft)',
             borderRadius: 2,
           }} />
         )}
         {dcfX != null && (
           <div style={{ position: 'absolute', top: '50%', left: `${dcfX}%`, transform: 'translate(-50%, -50%)', zIndex: 3 }}>
-            <div style={{ width: 0, height: 0, borderLeft: '5px solid transparent', borderRight: '5px solid transparent', borderBottom: '9px solid #008751' }} />
-            <div style={{ position: 'absolute', top: 14, left: '50%', transform: 'translateX(-50%)', fontSize: 9, color: '#008751', whiteSpace: 'nowrap', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
+            <div style={{ width: 0, height: 0, borderLeft: '5px solid transparent', borderRight: '5px solid transparent', borderBottom: '9px solid var(--up)' }} />
+            <div style={{ position: 'absolute', top: 14, left: '50%', transform: 'translateX(-50%)', fontSize: 9, color: 'var(--up)', whiteSpace: 'nowrap', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
               DCF {dcfValue.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
           </div>
@@ -283,8 +283,8 @@ function ValuationGauge({ currentPrice, dcfValue, analystTarget }) {
         </div>
         {targetX != null && (
           <div style={{ position: 'absolute', top: '50%', left: `${targetX}%`, transform: 'translate(-50%, -50%)', zIndex: 3 }}>
-            <div style={{ width: 2, height: 14, background: '#f59e0b', marginLeft: -1 }} />
-            <div style={{ position: 'absolute', top: 14, left: '50%', transform: 'translateX(-50%)', fontSize: 9, color: '#f59e0b', whiteSpace: 'nowrap', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
+            <div style={{ width: 2, height: 14, background: 'var(--warn)', marginLeft: -1 }} />
+            <div style={{ position: 'absolute', top: 14, left: '50%', transform: 'translateX(-50%)', fontSize: 9, color: 'var(--warn)', whiteSpace: 'nowrap', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
               TP {analystTarget.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
           </div>
@@ -293,7 +293,7 @@ function ValuationGauge({ currentPrice, dcfValue, analystTarget }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, marginTop: -6 }}>
         <span style={{ color: 'var(--text-faint)' }}>{t('ks_dcf_note')}</span>
         {dcfPremium != null && (
-          <span style={{ color: isUndervalued ? '#008751' : '#f43f5e', fontWeight: 600 }}>
+          <span style={{ color: isUndervalued ? 'var(--up)' : 'var(--down)', fontWeight: 600 }}>
             {dcfPremium < 0
               ? `Dyskonto: ${formatNumber(dcfPremium, 1, locale)}%`
               : `Premia rynkowa: +${formatNumber(dcfPremium, 1, locale)}%`}
@@ -461,9 +461,9 @@ function PeerComparison({ symbol, pe, netMargin }) {
           {tip && (
             <div style={{
               position: 'absolute', bottom: 'calc(100% + 6px)', left: 0,
-              background: '#1e293b', color: '#94a3b8', fontSize: 10, lineHeight: 1.5,
+              background: 'var(--panel-2)', color: 'var(--text-dim)', fontSize: 10, lineHeight: 1.5,
               padding: '6px 10px', borderRadius: 6, width: 240, zIndex: 200,
-              border: '1px solid #334155', boxShadow: '0 4px 16px rgba(0,0,0,0.35)', pointerEvents: 'none',
+              border: '1px solid var(--border-strong)', boxShadow: 'var(--shadow-pop)', pointerEvents: 'none',
             }}>
               {t('ks_peer_intro')}
             </div>
@@ -480,17 +480,17 @@ function PeerComparison({ symbol, pe, netMargin }) {
           </tr>
         </thead>
         <tbody>
-          <tr style={{ background: 'rgba(0,135,81,0.06)' }}>
+          <tr style={{ background: 'color-mix(in srgb, var(--up) 6%, transparent)' }}>
             <td style={{ padding: '5px 0', color: 'var(--text)', fontWeight: 600 }}>
               {companyName} <span style={{ fontSize: 9, color: 'var(--text-faint)', fontWeight: 400 }}>{symbol}</span>
             </td>
             <td style={{ textAlign: 'right', padding: '5px 8px', color: 'var(--text)', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
               {pe != null ? `${formatNumber(pe, 1)}x` : '—'}
             </td>
-            <td style={{ textAlign: 'right', padding: '5px 0', color: '#008751', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
+            <td style={{ textAlign: 'right', padding: '5px 0', color: 'var(--up)', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                 <div style={{ width: 36, height: 3, borderRadius: 2, background: 'var(--panel-2)', overflow: 'hidden' }}>
-                  <div style={{ height: '100%', width: `${maxMarginPct > 0 ? (currentMarginPct / maxMarginPct) * 100 : 0}%`, background: '#008751', borderRadius: 2 }} />
+                  <div style={{ height: '100%', width: `${maxMarginPct > 0 ? (currentMarginPct / maxMarginPct) * 100 : 0}%`, background: 'var(--up)', borderRadius: 2 }} />
                 </div>
                 {netMargin != null ? `${formatNumber(currentMarginPct, 1)}%` : '—'}
               </div>
@@ -507,7 +507,7 @@ function PeerComparison({ symbol, pe, netMargin }) {
               <td style={{ textAlign: 'right', padding: '5px 0', color: 'var(--text-dim)', fontFamily: 'var(--font-mono)' }}>
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   <div style={{ width: 36, height: 3, borderRadius: 2, background: 'var(--panel-2)', overflow: 'hidden' }}>
-                    <div style={{ height: '100%', width: `${maxMarginPct > 0 && p.netMargin != null ? (p.netMargin / maxMarginPct) * 100 : 0}%`, background: '#64748b', borderRadius: 2 }} />
+                    <div style={{ height: '100%', width: `${maxMarginPct > 0 && p.netMargin != null ? (p.netMargin / maxMarginPct) * 100 : 0}%`, background: 'var(--text-faint)', borderRadius: 2 }} />
                   </div>
                   {p.netMargin != null ? `${formatNumber(p.netMargin, 1)}%` : '—'}
                 </div>
@@ -523,13 +523,13 @@ function PeerComparison({ symbol, pe, netMargin }) {
 
 // ─── Investment Checklist ─────────────────────────────────────────────────────
 function CheckItem({ label, pass, value, tooltip }) {
-  const color = pass === true ? '#008751' : pass === false ? '#f43f5e' : 'var(--text-faint)';
+  const color = pass === true ? 'var(--up)' : pass === false ? 'var(--down)' : 'var(--text-faint)';
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', borderBottom: '1px solid var(--border)', opacity: pass === null ? 0.38 : 1 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <span style={{ fontSize: 13, color, lineHeight: 1 }}>{pass === true ? '✓' : pass === false ? '✗' : '–'}</span>
         {tooltip
-          ? <Tooltip text={tooltip}><span style={{ fontSize: 12, color: 'var(--text-dim)', borderBottom: '1px dashed rgba(100,116,139,0.35)', paddingBottom: 1 }}>{label}</span></Tooltip>
+          ? <Tooltip text={tooltip}><span style={{ fontSize: 12, color: 'var(--text-dim)', borderBottom: '1px dashed var(--border-strong)', paddingBottom: 1 }}>{label}</span></Tooltip>
           : <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{label}</span>
         }
       </div>
@@ -682,7 +682,7 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
           {psRatio        != null && <Row label={t('ks_ps')}           value={fmtL(psRatio,  { decimals: 1, suffix: 'x' })} tooltip={t('ks_ps_tip2')} />}
           {evEbitda       != null && <Row label="EV/EBITDA"     value={fmtL(evEbitda, { decimals: 1, suffix: 'x' })} tooltip={t('ks_evebitda_tip')} />}
           {pfcf           != null && <Row label={t('ks_pfcf')}         value={fmtL(pfcf,     { decimals: 1, suffix: 'x' })} tooltip={t('ks_pfcf_tip')} />}
-          {fcfYield       != null && <Row label="FCF Yield"     value={fmtL(fcfYield, { decimals: 2, suffix: '%' })} color={fcfYield > 0 ? '#10b981' : '#f43f5e'} tooltip={t('ks_fcfyield_tip')} />}
+          {fcfYield       != null && <Row label="FCF Yield"     value={fmtL(fcfYield, { decimals: 2, suffix: '%' })} color={fcfYield > 0 ? 'var(--up)' : 'var(--down)'} tooltip={t('ks_fcfyield_tip')} />}
           {raw?.priceToBook != null && <Row label={t('ks_pb')}  value={fmtL(raw.priceToBook, { decimals: 2, suffix: 'x' })} tooltip={t('ks_pb_tip')} />}
           {raw?.pegRatio    != null && <Row label="PEG"          value={fmtL(raw.pegRatio,    { decimals: 2 })} tooltip={t('ks_peg_tip')} />}
           {liveMarketCap    != null && <Row label={t('ks_mcap')} value={fmtLargeL(liveMarketCap)} />}
@@ -691,7 +691,7 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
             <Row
               label={t('ks_eps_rev')}
               value={`↑${raw.epsRevisionsUp30d ?? 0} ↓${raw.epsRevisionsDown30d ?? 0}`}
-              color={(raw.epsRevisionsUp30d ?? 0) > (raw.epsRevisionsDown30d ?? 0) ? '#10b981' : (raw.epsRevisionsDown30d ?? 0) > (raw.epsRevisionsUp30d ?? 0) ? '#f43f5e' : undefined}
+              color={(raw.epsRevisionsUp30d ?? 0) > (raw.epsRevisionsDown30d ?? 0) ? 'var(--up)' : (raw.epsRevisionsDown30d ?? 0) > (raw.epsRevisionsUp30d ?? 0) ? 'var(--down)' : undefined}
               tooltip={t('ks_revisions_tip')}
             />
           )}
@@ -709,11 +709,11 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
                 ? `Przychody TTM (${raw.revenueGrowthYoY >= 0 ? '+' : ''}${formatNumber((raw.revenueGrowthYoY * 100), 1, locale)}% r/r)`
                 : 'Przychody TTM'}
               value={fmtLargeL(raw.ttmRevenue)}
-              color={raw?.revenueGrowthYoY != null ? (raw.revenueGrowthYoY >= 0 ? '#10b981' : '#f43f5e') : undefined}
+              color={raw?.revenueGrowthYoY != null ? (raw.revenueGrowthYoY >= 0 ? 'var(--up)' : 'var(--down)') : undefined}
             />
           )}
           {raw?.bookPerShare != null && <Row label={t('ks_book_per_share')} value={fmtL(raw.bookPerShare, { decimals: 2 })} />}
-          {netMargin != null && <Row label={t('ks_net_margin')} value={fmtL(netMargin * 100, { decimals: 1, suffix: '%' })} color={netMargin > 0 ? '#10b981' : '#f43f5e'} tooltip={t('ks_netmargin_tip2')} />}
+          {netMargin != null && <Row label={t('ks_net_margin')} value={fmtL(netMargin * 100, { decimals: 1, suffix: '%' })} color={netMargin > 0 ? 'var(--up)' : 'var(--down)'} tooltip={t('ks_netmargin_tip2')} />}
         </Section>
       )}
 
@@ -728,7 +728,7 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
             <Row
               label={t('ks_change_1y')}
               value={`${yearChangePct >= 0 ? '+' : ''}${formatNumber(yearChangePct, 1, locale)}%`}
-              color={yearChangePct >= 0 ? '#10b981' : '#f43f5e'}
+              color={yearChangePct >= 0 ? 'var(--up)' : 'var(--down)'}
             />
           )}
         </Section>
@@ -742,7 +742,7 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
             <Row
               label="Payout Ratio"
               value={`${formatNumber((raw.payoutRatio * 100), 0, locale)}%`}
-              color={raw.payoutRatio > 1 ? '#f43f5e' : raw.payoutRatio > 0.7 ? '#f59e0b' : '#10b981'}
+              color={raw.payoutRatio > 1 ? 'var(--down)' : raw.payoutRatio > 0.7 ? 'var(--warn)' : 'var(--up)'}
               tooltip={t('ks_payout_tip')}
             />
           )}
@@ -757,7 +757,7 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
             <Row
               label={t('ks_div_growth')}
               value={raw.dividendGrowthStreak > 0 ? `${raw.dividendGrowthStreak} lat` : '0 lat'}
-              color={raw.dividendGrowthStreak >= 5 ? '#10b981' : raw.dividendGrowthStreak >= 1 ? '#f59e0b' : undefined}
+              color={raw.dividendGrowthStreak >= 5 ? 'var(--up)' : raw.dividendGrowthStreak >= 1 ? 'var(--warn)' : undefined}
             />
           )}
         </Section>
@@ -807,14 +807,14 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
             <Row
               label={t('ks_analyst_target')}
               value={`${fmtL(raw.targetMeanPrice, { decimals: 2 })}  ${analystUpside >= 0 ? '+' : ''}${formatNumber(analystUpside, 1, locale)}% ${analystUpside >= 0 ? '▲' : '▼'}`}
-              color={analystUpside >= 0 ? '#10b981' : '#f43f5e'}
+              color={analystUpside >= 0 ? 'var(--up)' : 'var(--down)'}
             />
           )}
           {dcfUpside != null && (
             <Row
               label={t('ks_dcf_value')}
               value={fmtL(raw.dcfFairValue, { decimals: 2 })}
-              color={dcfUpside <= 0 ? '#008751' : '#f43f5e'}
+              color={dcfUpside <= 0 ? 'var(--up)' : 'var(--down)'}
             />
           )}
         </Section>
