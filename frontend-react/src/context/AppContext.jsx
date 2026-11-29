@@ -509,7 +509,7 @@ export function AppProvider({ children }) {
     const rd = rawDataRef.current;
     const tx = (rd.transactions ?? []).find(x => x.id === id);
     if (!tx) return;
-    const r = revertTransaction({ holdings: rd?.portfolio?.holdings ?? [], cash: rd?.cash ?? {} }, tx);
+    const r = revertTransaction({ holdings: rd?.portfolio?.holdings ?? [], cash: rd?.cash ?? {} }, tx, rd.transactions ?? []);
     await postUpdate({
       ...rd,
       portfolio: { ...rd.portfolio, holdings: r.holdings },

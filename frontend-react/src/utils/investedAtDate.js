@@ -41,6 +41,8 @@ export function holdingsAt(transactions, date = '9999-12-31') {
         h.currency = h.currency || cur;
       }
     } else {
+      // Sprzedaż większa niż stan z historii — historia jest niepełna albo sprzeczna.
+      if (tx.qty > h.qty + 1e-9) h.oversold = true;
       h.qty = Math.max(0, h.qty - tx.qty);
       if (h.qty === 0) h.avg = 0;
     }

@@ -85,6 +85,70 @@ describe('revertTransaction', () => {
     expect(back.cash.PLN).toBe(0);
   });
 
+  // Historia: wszystkie transakcje po kolei, każda przez applyTransaction.
+  function play(txs, start = { holdings: [], cash: { PLN: 100000 } }) {
+    let s = start;
+    const done = [];
+    for (const tx of txs) {
+      s = applyTransaction(s, tx, { positions: true, cash: true });
+      done.push(s.tx);
+    }
+    return { state: { holdings: s.holdings, cash: s.cash }, txs: done };
+  }
+
+  it('usunięcie starego zakupu nie kasuje akcji kupionych po sprzedaży', () => {
+    // kupno 10 → sprzedaż 10 → kupno 5 po 70: dawniej pozycja znikała w całości.
+    // Bez pierwszego kupna sprzedaż 10 nie ma pokrycia — usunięcie odrzucone.
+    const { state, txs } = play([
+      buy(10, 50, { id: 'b1', date: '2026-01-02' }),
+      sell(10, 60, { id: 's1', date: '2026-02-02' }),
+      buy(5, 70, { id: 'b2', date: '2026-03-02' }),
+    ]);
+    expect(() => revertTransaction(state, txs[0], txs)).toThrow(/sprzeda|sale/i);
+    expect(state.holdings).toMatchObject([{ symbol: 'CDR.WA', qty: 5, avgPrice: 70 }]);
+  });
+
+  it('usunięcie zakupu po częściowej sprzedaży: ilość i średnia z historii', () => {
+    // 10 po 50 + 5 po 70 → sprzedaż 5 → usunięcie kupna po 70 zostawia 5 po 50.
+    // Dawniej średnią liczono od bieżącej pozycji: wychodziło 43,33.
+    const { state, txs } = play([
+      buy(10, 50, { id: 'b1', date: '2026-01-02' }),
+      buy(5, 70, { id: 'b2', date: '2026-01-03' }),
+      sell(5, 80, { id: 's1', date: '2026-01-04' }),
+    ]);
+    const back = revertTransaction(state, txs[1], txs);
+    expect(back.holdings).toMatchObject([{ symbol: 'CDR.WA', qty: 5, avgPrice: 50 }]);
+    expect(back.cash.PLN).toBe(state.cash.PLN + 350);
+  });
+
+  it('nie pozwala usunąć zakupu, którego wymaga późniejsza sprzedaż', () => {
+    const { state, txs } = play([
+      buy(10, 50, { id: 'b1', date: '2026-01-02' }),
+      buy(10, 100, { id: 'b2', date: '2026-01-03' }),
+      sell(15, 90, { id: 's1', date: '2026-01-04' }),
+    ]);
+    expect(() => revertTransaction(state, txs[1], txs)).toThrow(/sprzeda|sale/i);
+  });
+
+  it('usunięcie zakupu po splicie liczy ilość i średnią z historii', () => {
+    const { state, txs } = play([
+      buy(2, 1000, { id: 'b1', date: '2026-01-02' }),
+      buy(2, 1200, { id: 'b2', date: '2026-01-03' }),
+      { id: 'sp', type: 'SPLIT', symbol: 'CDR.WA', ratio: 10, currency: 'PLN', date: '2026-01-10' },
+    ]);
+    expect(state.holdings[0]).toMatchObject({ qty: 40, avgPrice: 110 });
+    const back = revertTransaction(state, txs[1], txs);
+    expect(back.holdings[0]).toMatchObject({ qty: 20, avgPrice: 100 });
+  });
+
+  it('pozycja rozjechana z historią (import stanu): dotychczasowe cofnięcie', () => {
+    // 100 akcji z importu bez transakcji + kupno 10 w aplikacji
+    const { state, txs } = play([buy(10, 200, { id: 'b1' })],
+      { holdings: [{ symbol: 'CDR.WA', qty: 100, avgPrice: 100, currency: 'PLN' }], cash: { PLN: 5000 } });
+    const back = revertTransaction(state, txs[0], txs);
+    expect(back.holdings[0]).toMatchObject({ qty: 100, avgPrice: 100 });
+  });
+
   it('transakcja bez effect niczego nie zmienia', () => {
     const state = { holdings: [{ symbol: 'X', qty: 1, avgPrice: 1 }], cash: { PLN: 1 } };
     expect(revertTransaction(state, buy(1, 1))).toEqual(state);
