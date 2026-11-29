@@ -32,6 +32,7 @@ export default {
   err_not_enough_shares: 'Za mało akcji {symbol} w portfelu (jest {qty})',
   err_position_missing: 'Nie znaleziono pozycji',
   err_tx_needed_by_sale: 'Nie można usunąć tego zakupu {symbol}: późniejsza sprzedaż wymaga tych akcji. Najpierw usuń sprzedaż.',
+  err_data_conflict:    'Dane portfela zmieniły się w innym oknie lub na innym urządzeniu. Wczytano aktualne — powtórz zmianę.',
   err_data_loading:     'Dane portfela jeszcze się nie załadowały — spróbuj ponownie za chwilę.',
   err_bad_split:        'Nieprawidłowy podział',
   err_pick_portfolio:   'Wybierz konkretny portfel, aby zapisać zmiany',

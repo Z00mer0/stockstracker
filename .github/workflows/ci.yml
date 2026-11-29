@@ -97,3 +97,4 @@ jobs:
       # Powiadomienia: wyniki kwartalne jutro i koncentracja portfela.
       - run: python test_alert_extra.py
       - run: python test_totp.py
+      - run: python test_data_version.py

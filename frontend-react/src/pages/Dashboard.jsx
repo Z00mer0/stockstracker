@@ -308,7 +308,8 @@ export default function Dashboard() {
         [portfolios[0].id]: { total: totalValue, invested: investedValue, fx: fxSnapshot, capital, capitalNative: native },
       });
     } else {
-      saveSnapshot(totalValue, investedValue, fxSnapshot, { capital, native });
+      // Automatyczny zapis — przy konflikcie wersji AppContext sam wczyta świeże dane.
+      saveSnapshot(totalValue, investedValue, fxSnapshot, { capital, native }).catch(() => {});
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [positionsValueKey, loading]);

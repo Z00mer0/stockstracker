@@ -98,6 +98,12 @@ _MAX_BODY_DATA   =   8 * 1024 * 1024   #   8 MB  — portfolio JSON
 _MAX_SYMBOLS     = 30
 _USERNAME_RE     = re.compile(r'^[a-z0-9_\-]{1,64}$')
 
+
+class VersionConflict(Exception):
+    """Zapis portfela oparty na starszej wersji danych — od odczytu zapisała
+    inna karta, inne urządzenie albo serwer (wartość dnia). Każdy zapis niesie
+    cały portfel, więc bez tej kontroli wygrywał ostatni i kasował cudze zmiany."""
+
 # ── CORS ───────────────────────────────────────────────────────────────────────
 _ALLOWED_ORIGINS = {'https://stockstracker.onrender.com'}
 _extra_origin = os.environ.get('CORS_EXTRA_ORIGIN', '').strip()
@@ -1275,6 +1281,7 @@ if DATABASE_URL:
                     currency   TEXT NOT NULL DEFAULT 'PLN',
                     created_at TIMESTAMP DEFAULT NOW()
                 )""")
+            cur.execute("ALTER TABLE portfolio_list ADD COLUMN IF NOT EXISTS data_version BIGINT NOT NULL DEFAULT 0")
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS portfolio_holdings (
                     id           TEXT PRIMARY KEY,
@@ -1699,7 +1706,22 @@ if DATABASE_URL:
                               tx.get('brokerPositionId'), json.dumps(extra))
         return list(rows.values())
 
-    def save_portfolio_data(portfolio_id, data):
+    def _bump_data_version(cur, portfolio_id):
+        """Każda zmiana danych portfela (także serwerowa wartość dnia) podbija wersję."""
+        cur.execute("UPDATE portfolio_list SET data_version = data_version + 1 WHERE id=%s RETURNING data_version",
+                    (portfolio_id,))
+        row = cur.fetchone()
+        return row[0] if row else None
+
+    def get_data_version(portfolio_id):
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("SELECT data_version FROM portfolio_list WHERE id=%s", (portfolio_id,))
+            row = cur.fetchone()
+            return row[0] if row else 0
+
+    def save_portfolio_data(portfolio_id, data, expected_version=None):
+        """Zwraca nową wersję. expected_version (z odczytu klienta) — gdy dane
+        zmieniły się od tamtej pory, VersionConflict i nic nie jest zapisane."""
         data = _clean_portfolio_data(data, portfolio_id)
         holdings = data.get('portfolio', {}).get('holdings', [])
         transactions = data.get('transactions', [])
@@ -1715,7 +1737,10 @@ if DATABASE_URL:
             # wstawionych przez pierwszy, więc usunięta pozycja wracała, a zdublowany
             # snapshot kończył się błędem 500. Blokada wiersza portfela ustawia
             # zapisy jeden po drugim.
-            cur.execute("SELECT 1 FROM portfolio_list WHERE id=%s FOR UPDATE", (portfolio_id,))
+            cur.execute("SELECT data_version FROM portfolio_list WHERE id=%s FOR UPDATE", (portfolio_id,))
+            row = cur.fetchone()
+            if expected_version is not None and row and row[0] != expected_version:
+                raise VersionConflict()
             cur.execute("DELETE FROM portfolio_holdings WHERE portfolio_id=%s", (portfolio_id,))
             # Identyfikatory są unikalne w całej bazie, nie w portfelu. Ten sam id
             # w innym portfelu (np. kopia zapasowa przywrócona obok oryginału)
@@ -1781,6 +1806,7 @@ if DATABASE_URL:
             cur.execute("""INSERT INTO portfolio_bonds (portfolio_id, bonds_json) VALUES (%s, %s)
                            ON CONFLICT (portfolio_id) DO UPDATE SET bonds_json = EXCLUDED.bonds_json""",
                         (portfolio_id, json.dumps(bonds, ensure_ascii=False)))
+            return _bump_data_version(cur, portfolio_id)
 
     def save_snapshot_row(portfolio_id, date, total, invested, fx_map=None, capital=None, cap_native=None):
         """Sama wartość dnia — bez przepisywania całego portfela. Wcześniej
@@ -1797,6 +1823,7 @@ if DATABASE_URL:
                         (portfolio_id, date, total, invested,
                          json.dumps(fx_map) if isinstance(fx_map, dict) and fx_map else None,
                          capital, json.dumps(cap_native) if isinstance(cap_native, dict) else None))
+            _bump_data_version(cur, portfolio_id)
 
     def load_layout(portfolio_id):
         with _conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
@@ -2000,9 +2027,17 @@ else:
             return json.loads(f.read_text(encoding='utf-8'))
         return {'portfolio': {'holdings': []}, 'transactions': [], 'snapshots': {}, 'snapshotsInvested': {}, 'cash': {}}
 
-    def save_portfolio_data(portfolio_id, data):
+    def get_data_version(portfolio_id):
         f = BASE / f'pdata_{portfolio_id}.json'
-        f.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
+        return json.loads(f.read_text(encoding='utf-8')).get('_version', 0) if f.exists() else 0
+
+    def save_portfolio_data(portfolio_id, data, expected_version=None):
+        f = BASE / f'pdata_{portfolio_id}.json'
+        current = json.loads(f.read_text(encoding='utf-8')).get('_version', 0) if f.exists() else 0
+        if expected_version is not None and current != expected_version:
+            raise VersionConflict()
+        f.write_text(json.dumps({**data, '_version': current + 1}, ensure_ascii=False), encoding='utf-8')
+        return current + 1
 
     def load_watchlist(username):
         f = BASE / f'watchlist_{username}.json'
@@ -2132,7 +2167,7 @@ else:
         'load_users', 'save_user', 'save_recovery_codes', 'save_totp_secret',
         'load_data', 'save_data', '_read_pfile', '_write_pfile',
         'list_portfolios', 'create_portfolio', 'update_portfolio', 'delete_portfolio',
-        'load_portfolio_data', 'save_portfolio_data',
+        'load_portfolio_data', 'save_portfolio_data', 'get_data_version',
         'load_watchlist', 'save_watchlist', 'load_goals', 'save_goals', 'load_groups', 'save_groups',
         'load_insights', 'save_insights',
         'load_journal', 'save_journal',
@@ -2879,6 +2914,7 @@ def _backfill_snapshot_fx(portfolio_id):
                     "UPDATE portfolio_snapshots SET fx_json=%s WHERE portfolio_id=%s AND date=%s::date",
                     updates
                 )
+                _bump_data_version(cur, portfolio_id)
             log.info(f'[fx-backfill] {portfolio_id}: {len(updates)} snapshotów uzupełnione')
     except Exception as e:
         log.warning(f'[fx-backfill] {portfolio_id}: {e}')
@@ -4563,7 +4599,11 @@ class Handler(SimpleHTTPRequestHandler):
                     portfolios = list_portfolios(username)
                     if not any(p['id'] == pid for p in portfolios):
                         self.send_json(403, {'error': 'forbidden'}); return
+                    # Wersja PRZED danymi: przy zapisie w międzyczasie klient
+                    # dostanie fałszywy konflikt, a nie nadpisze cudzej zmiany.
+                    version = get_data_version(pid)
                     data = load_portfolio_data(pid)
+                    data['_version'] = version
                 self.send_json(200, data)
             except Exception as e:
                 self.send_json(500, {'error': str(e)})
@@ -6341,6 +6381,17 @@ async function doRecover() {
                     self.send_json(413, {'error': 'too large'}); return
                 raw = self.rfile.read(max(0, length))
                 data = json.loads(raw)
+                if not isinstance(data, dict):
+                    self.send_json(400, {'error': 'expected object'}); return
+                # Wersja, na której klient zbudował zapis (_baseVersion). Odczyt
+                # zwraca ją jako _version, a starsze wersje aplikacji odsyłają
+                # cały odczyt z tym polem i nigdy go nie aktualizują — dlatego
+                # sprawdzamy tylko osobne pole, a _version odrzucamy. Bez
+                # _baseVersion zapis bez kontroli, jak dotąd.
+                data.pop('_version', None)
+                expected = data.pop('_baseVersion', None)
+                if isinstance(expected, bool) or not isinstance(expected, int):
+                    expected = None
                 # Safety net: refuse writes that would silently wipe most of a
                 # portfolio's transaction history (e.g. frontend race conditions
                 # writing with a stale/empty rawData snapshot). Legitimate large
@@ -6358,8 +6409,11 @@ async function doRecover() {
                             f'odśwież stronę i spróbuj ponownie.'
                         )})
                         return
-                save_portfolio_data(pid, data)
-                self.send_json(200, {'ok': True})
+                version = save_portfolio_data(pid, data, expected)
+                self.send_json(200, {'ok': True, 'version': version})
+            except VersionConflict:
+                self.send_json(409, {'conflict': True,
+                                     'error': 'Dane portfela zmieniły się w innym oknie lub na innym urządzeniu.'})
             except (ValueError, json.JSONDecodeError) as e:
                 self.send_json(400, {'error': str(e)})
             except Exception as e:
@@ -7500,6 +7554,7 @@ def _run_daily_snapshots():
                             capital=COALESCE(portfolio_snapshots.capital, EXCLUDED.capital),
                             capital_native=COALESCE(portfolio_snapshots.capital_native, EXCLUDED.capital_native)
                 """, (pid, today, total, invested, fx_json, capital, capital_native))
+                _bump_data_version(cur, pid)
             saved += 1
 
         if skipped:
@@ -7578,6 +7633,7 @@ def _repair_partial_snapshots_2026():
                         SET total=%s, invested=%s
                         WHERE portfolio_id=%s AND date=%s
                     """, (prev['total'], prev['invested'], pid, tgt))
+                    _bump_data_version(cur, pid)
                 log.info(f'[repair] pid={pid} {tgt}: {tgt_total:.2f} → {prev_total:.2f} '
                       f'(z {prev["date"]})')
                 fixed += 1

@@ -38,6 +38,7 @@ export default {
   err_not_enough_shares: 'Not enough {symbol} shares in the portfolio (you have {qty})',
   err_position_missing: 'Position not found',
   err_tx_needed_by_sale: 'Cannot delete this {symbol} purchase: a later sale needs these shares. Delete the sale first.',
+  err_data_conflict:    'The portfolio changed in another window or on another device. The latest data has been loaded — please repeat your change.',
   err_data_loading:     'Portfolio data has not loaded yet — try again in a moment.',
   err_bad_split:        'Invalid split ratio',
   err_pick_portfolio:   'Pick a single portfolio to save changes',
