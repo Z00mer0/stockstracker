@@ -7,6 +7,7 @@ import SymbolInput from '../../components/shared/SymbolInput.jsx';
 import { usePriceOnDate } from '../../hooks/usePriceOnDate.js';
 import { currencyForSymbol } from '../../utils/priceOnDate.js';
 import { parseLabels } from '../../utils/labels.js';
+import { formatNumber } from '../../utils/format.js';
 
 const TYPES = ['BUY', 'SELL', 'DIV', 'CASH'];
 const TYPE_LABEL = { BUY: 'type_buy', SELL: 'type_sell', DIV: 'type_div', CASH: 'type_cash' };
@@ -16,7 +17,7 @@ const TYPE_LABEL = { BUY: 'type_buy', SELL: 'type_sell', DIV: 'type_div', CASH: 
 export default function AddTransactionModal({ onSave, onClose, initial = null }) {
   const t = useT();
   const { locale } = useLanguage();
-  const { portfolio = [] } = useApp();
+  const { portfolio = [], cash = {} } = useApp();
   const [form, setForm] = useState({
     type: 'BUY',
     symbol: '',
@@ -65,6 +66,12 @@ export default function AddTransactionModal({ onSave, onClose, initial = null })
     const fee = isTrade ? parseFloat(form.fee) : NaN;
     const tax = isDiv ? parseFloat(form.tax) : NaN;
     if (fee < 0 || tax < 0) { setError(t('err_enter_price_short')); return; }
+    // Wypłata ponad saldo dawała ujemną gotówkę.
+    const balance = cash[currency] ?? 0;
+    if (isCash && withdrawal && price > balance + 1e-9) {
+      setError(t('err_not_enough_cash').replace('{amount}', `${formatNumber(balance, 2, locale)} ${currency}`));
+      return;
+    }
     setSaving(true);
     setError('');
     try {

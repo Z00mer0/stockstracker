@@ -38,6 +38,12 @@ export function cashAmount(tx) {
 export function applyTransaction({ holdings = [], cash = {} }, tx, { positions = true, cash: toCash = false } = {}) {
   const type = normalizeType(tx.type);
   const cur = tx.currency || 'PLN';
+  // Ostatnia linia obrony dla każdej ścieżki zapisu (formularze, import):
+  // ujemna ilość „kupna” zmniejszała pozycję, ujemna cena dopisywała gotówkę.
+  if (type === 'BUY' || type === 'SELL') {
+    if (!(Number(tx.qty) > 0)) throw new Error(`${tx.symbol}: ${tStatic('err_enter_qty_short')}`);
+    if (!(Number(tx.price) >= 0)) throw new Error(`${tx.symbol}: ${tStatic('err_enter_price_short')}`);
+  }
   const effect = {};
   let nextHoldings = holdings;
   let nextCash = cash;
