@@ -61,7 +61,7 @@ function NoteEditor({ symbol, initial, onSave, onCancel }) {
 export default function PositionsTable({
   positions, positionsValuePLN, notes, onSaveNote, alertsPerSymbol, metricsLoading,
   fxRates, divBySymbol, displayCurrency, portToDisp, portCurrLabel,
-  onOpen, onRenameTicker, onFixCurrency, onAction, onExport, onImport, onAdd, alertDisabled,
+  onOpen, onRenameTicker, onFixCurrency, onAction, onExport, onImport, onAdd, alertDisabled, readOnly = false,
 }) {
   const t = useT();
   const { locale } = useLanguage();
@@ -144,17 +144,20 @@ export default function PositionsTable({
   // ── Menu ⋯ przy pozycji ──
   const rowMenuItems = pos => {
     const watched = isWatched(pos.symbol);
+    // Obserwowanie, alert i notatka są użytkownika, nie portfela — zostają też w widoku zbiorczym.
     return [
-      { icon: Plus, label: t('buy_more'), onSelect: () => onAction('buy', pos) },
-      { icon: ArrowDownRight, label: t('pf_sell'), onSelect: () => onAction('sell', pos) },
-      { icon: Pencil, label: t('edit_position'), onSelect: () => onAction('edit', pos) },
-      { icon: Coins, label: t('pf_dividend'), onSelect: () => onAction('dividend', pos) },
+      ...(readOnly ? [] : [
+        { icon: Plus, label: t('buy_more'), onSelect: () => onAction('buy', pos) },
+        { icon: ArrowDownRight, label: t('pf_sell'), onSelect: () => onAction('sell', pos) },
+        { icon: Pencil, label: t('edit_position'), onSelect: () => onAction('edit', pos) },
+        { icon: Coins, label: t('pf_dividend'), onSelect: () => onAction('dividend', pos) },
+      ]),
       { icon: watched ? EyeOff : Eye, label: watched ? t('unwatch') : t('watch'), onSelect: () => onAction('watch', pos) },
       { icon: ChartColumn, label: t('pf_fundamentals'), onSelect: () => onOpen(pos) },
       { icon: Bell, label: t('pf_set_alert'), onSelect: () => onAction('alert', pos), disabled: alertDisabled, title: alertDisabled ? t('pf_alert_migrating') : undefined },
       { separator: true },
       { icon: StickyNote, label: t('pf_note'), onSelect: () => setNoteEditing(n => (n === pos.symbol ? null : pos.symbol)) },
-      { icon: Trash2, label: t('delete_position'), danger: true, onSelect: () => onAction('delete', pos) },
+      ...(readOnly ? [] : [{ icon: Trash2, label: t('delete_position'), danger: true, onSelect: () => onAction('delete', pos) }]),
     ];
   };
   const rowMenu = pos => (
@@ -179,7 +182,7 @@ export default function PositionsTable({
         )}
         {(pos.notFound || pos.staleSince) && editTicker?.oldSymbol === pos.symbol ? (
           <form
-            onSubmit={e => { e.preventDefault(); e.stopPropagation(); onRenameTicker(pos.symbol, editTicker.value).then(() => setEditTicker(null)); }}
+            onSubmit={e => { e.preventDefault(); e.stopPropagation(); onRenameTicker(pos.symbol, editTicker.value).then(ok => { if (ok !== false) setEditTicker(null); }); }}
             onClick={e => e.stopPropagation()}
             className="flex items-center gap-1"
           >
@@ -199,6 +202,7 @@ export default function PositionsTable({
             type="button"
             title={t('quote_not_found')}
             aria-label={t('quote_not_found')}
+            disabled={!onRenameTicker}
             onClick={e => { e.stopPropagation(); setEditTicker({ oldSymbol: pos.symbol, value: suggestYahooSymbol(pos.symbol) }); }}
             className="shrink-0 text-down hover:brightness-125"
           >
@@ -223,6 +227,7 @@ export default function PositionsTable({
             type="button"
             title={`${t('quote_stale_since').replace('{date}', new Date(pos.staleSince * 1000).toLocaleDateString(locale))} — ${t('pf_rename_ticker')}`}
             aria-label={`${t('quote_stale_since').replace('{date}', new Date(pos.staleSince * 1000).toLocaleDateString(locale))} — ${t('pf_rename_ticker')}`}
+            disabled={!onRenameTicker}
             onClick={e => { e.stopPropagation(); setEditTicker({ oldSymbol: pos.symbol, value: suggestYahooSymbol(pos.symbol) }); }}
             className="shrink-0 text-warn hover:brightness-125"
           >
@@ -267,9 +272,11 @@ export default function PositionsTable({
     { icon: FileSpreadsheet, label: t('pf_exp_transactions'), hint: 'Excel', onSelect: () => onExport('transactions', 'xlsx') },
     { icon: FileText, label: t('pf_exp_history'), hint: 'CSV', onSelect: () => onExport('history', 'csv') },
     { icon: FileSpreadsheet, label: t('pf_exp_history'), hint: 'Excel', onSelect: () => onExport('history', 'xlsx') },
-    { separator: true },
-    { heading: t('import_btn') },
-    { icon: Upload, label: t('pf_import_file'), onSelect: onImport },
+    ...(onImport ? [
+      { separator: true },
+      { heading: t('import_btn') },
+      { icon: Upload, label: t('pf_import_file'), onSelect: onImport },
+    ] : []),
   ];
   const addItems = [
     { icon: TrendingUp, label: t('pf_add_stocks'), onSelect: () => onAdd('stock') },
@@ -312,18 +319,20 @@ export default function PositionsTable({
         items={exportItems}
         trigger={
           <Button size="sm" icon={Download}>
-            {isMobile ? t('export') : `${t('export')} / ${t('import_btn')}`}
+            {isMobile || !onImport ? t('export') : `${t('export')} / ${t('import_btn')}`}
             <ChevronDown size={13} aria-hidden />
           </Button>
         }
       />
-      <Menu
-        align="right"
-        width={184}
-        label={t('add')}
-        items={addItems}
-        trigger={<Button size="sm" variant="primary" icon={Plus}>{t('add')}<ChevronDown size={13} aria-hidden /></Button>}
-      />
+      {onAdd && (
+        <Menu
+          align="right"
+          width={184}
+          label={t('add')}
+          items={addItems}
+          trigger={<Button size="sm" variant="primary" icon={Plus}>{t('add')}<ChevronDown size={13} aria-hidden /></Button>}
+        />
+      )}
       <ColumnPicker cols={cols} onChange={handleColChange} />
     </div>
   );

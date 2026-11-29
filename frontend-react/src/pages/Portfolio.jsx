@@ -178,12 +178,20 @@ export default function Portfolio() {
 
   const dailyChange = dailyChangePLN(enriched);
 
+  // Zwraca false przy błędzie — pole edycji zostaje otwarte. Wcześniej błąd
+  // (np. odrzucony zapis) leciał do konsoli bez słowa dla użytkownika.
   async function handleTickerRename(oldSymbol, newSymbol) {
     const sym = newSymbol.trim().toUpperCase();
-    if (!sym || sym === oldSymbol) return;
-    await renameSymbol(oldSymbol, sym);
+    if (!sym || sym === oldSymbol) return true;
+    try {
+      await renameSymbol(oldSymbol, sym);
+    } catch (e) {
+      showToast(e.response?.data?.error ?? e.message, { type: 'error' });
+      return false;
+    }
     showToast(`${oldSymbol} → ${sym}`, { type: 'success' });
     refresh();
+    return true;
   }
 
   function handleSaveNote(symbol, text) {
@@ -458,12 +466,14 @@ export default function Portfolio() {
         portToDisp={portToDisp}
         portCurrLabel={portCurrLabel}
         onOpen={setSelectedItem}
-        onRenameTicker={handleTickerRename}
+        // Widok zbiorczy jest tylko do odczytu — bez akcji zmieniających dane.
+        readOnly={isAggregateView(activePortfolioId)}
+        onRenameTicker={!isAggregateView(activePortfolioId) ? handleTickerRename : undefined}
         onFixCurrency={!isAggregateView(activePortfolioId) ? (sym, ccy) => setSymbolCurrency(sym, ccy) : undefined}
         onAction={handleAction}
         onExport={handleExport}
-        onImport={() => setShowImport(true)}
-        onAdd={kind => (kind === 'crypto' ? setShowAddCrypto(true) : kind === 'fund' ? setShowAddFund(true) : setShowAdd(true))}
+        onImport={!isAggregateView(activePortfolioId) ? () => setShowImport(true) : undefined}
+        onAdd={!isAggregateView(activePortfolioId) ? kind => (kind === 'crypto' ? setShowAddCrypto(true) : kind === 'fund' ? setShowAddFund(true) : setShowAdd(true)) : undefined}
         alertDisabled={watchlistMigrationPending}
       />
 
