@@ -80,6 +80,14 @@ export function AppProvider({ children }) {
   // zdejmowałby blokadę odświeżania drugiemu).
   const writeInProgressRef          = useRef(0);
   const postChainRef                = useRef(Promise.resolve());
+  // Wersja danych portfela z serwera — zapis jej nie zgodny (inna karta,
+  // urządzenie, serwerowa wartość dnia) jest odrzucany zamiast nadpisać zmiany.
+  const versionRef                  = useRef(null);
+  // Licznik rozpoczętych zapisów: odczyt, w trakcie którego ruszył zapis, niesie
+  // stan sprzed niego — nie może nadpisać ekranu ani być bazą kolejnego zapisu.
+  const writeGenRef                 = useRef(0);
+  const refetchPendingRef           = useRef(false);
+  const fetchDataRef                = useRef(null);
   const fetchIdRef                  = useRef(0);
   // Mirrors rawData, always current regardless of which render a callback's closure
   // came from — write functions read this instead of the `rawData` variable directly,
@@ -202,7 +210,8 @@ export function AppProvider({ children }) {
 
   const fetchData = useCallback(async () => {
     if (!authed) return;
-    if (writeInProgressRef.current > 0) return;
+    if (writeInProgressRef.current > 0) { refetchPendingRef.current = true; return; }
+    const writeGen = writeGenRef.current;
     // Guard against out-of-order responses: if activePortfolioId changes while a
     // fetch is in flight, an older (e.g. "all") request can resolve AFTER a newer
     // one and overwrite rawData with the wrong portfolio's data. Only the response
@@ -216,7 +225,14 @@ export function AppProvider({ children }) {
         api.get(fetchUrl),
       ]);
       if (myFetchId !== fetchIdRef.current) return; // stale response, ignore
+      if (writeGenRef.current !== writeGen) {
+        // W trakcie odczytu ruszył zapis — odczyt jest starszy niż ekran.
+        if (writeInProgressRef.current > 0) refetchPendingRef.current = true;
+        else setTimeout(() => fetchDataRef.current?.(), 0);
+        return;
+      }
       setPortfolios(portfoliosRes.data);
+      versionRef.current = isAggregateView(activePortfolioId) ? null : (dataRes.data?._version ?? null);
       setRawData(labelView(dataRes.data, labelsKey));
     } catch (err) {
       if (myFetchId !== fetchIdRef.current) return; // stale error, ignore
@@ -232,6 +248,8 @@ export function AppProvider({ children }) {
       if (myFetchId === fetchIdRef.current) setLoading(false);
     }
   }, [authed, activePortfolioId, fetchUrl, labelsKey]);
+
+  fetchDataRef.current = fetchData;
 
   useEffect(() => {
     if (authed) fetchData();
@@ -343,10 +361,35 @@ export function AppProvider({ children }) {
   // Zapisy portfela idą do serwera po kolei. Każdy niesie cały portfel, więc
   // gdy dwa leciały naraz (np. automatyczny zapis wartości dnia i usunięcie
   // pozycji), starszy mógł dojść później i przywrócić usuniętą pozycję.
+  // Wersja dołączana przy wysyłce, nie przy budowaniu zapisu: kolejny zapis
+  // z kolejki jest zbudowany na poprzednim, więc ma dostać jego nową wersję.
   function postSerialized(updated) {
-    const run = postChainRef.current.catch(() => {}).then(() => api.post(dataUrl, updated));
+    writeGenRef.current += 1;
+    const url = dataUrl;
+    const run = postChainRef.current.catch(() => {}).then(async () => {
+      const body = versionRef.current != null ? { ...updated, _baseVersion: versionRef.current } : updated;
+      try {
+        const res = await api.post(url, body);
+        if (res.data?.version != null) versionRef.current = res.data.version;
+        return res;
+      } catch (e) {
+        if (e.response?.status === 409 && e.response.data?.conflict) {
+          refetchPendingRef.current = true;   // świeże dane po zakończeniu zapisów
+          throw new Error(tStatic('err_data_conflict'), { cause: e });
+        }
+        throw e;
+      }
+    });
     postChainRef.current = run;
     return run;
+  }
+
+  function endWrite() {
+    writeInProgressRef.current -= 1;
+    if (writeInProgressRef.current === 0 && refetchPendingRef.current) {
+      refetchPendingRef.current = false;
+      setTimeout(() => fetchDataRef.current?.(), 0);
+    }
   }
 
   async function postUpdate(updated) {
@@ -361,7 +404,7 @@ export function AppProvider({ children }) {
       setRawData(cur => (cur === updated ? prev : cur));
       throw e;
     } finally {
-      writeInProgressRef.current -= 1;
+      endWrite();
     }
   }
 
@@ -795,7 +838,7 @@ export function AppProvider({ children }) {
       await postSerialized(updated); // save first — state only updates after confirmed save
       setRawData(updated);
     } finally {
-      writeInProgressRef.current -= 1;
+      endWrite();
     }
   }
 
@@ -829,7 +872,7 @@ export function AppProvider({ children }) {
       await postSerialized(updated); // save first
       setRawData(updated);
     } finally {
-      writeInProgressRef.current -= 1;
+      endWrite();
     }
   }
 
