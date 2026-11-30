@@ -554,6 +554,7 @@ export default {
   rolling_returns:      'Rolling Returns',
   rolling_3m:           'Rolling 3M',
   rolling_6m:           'Rolling 6M',
+  bench_no_data:        'No data for {name} in the selected period',
   fin_summary_missing:  'No financial data — load it in the Financials tab',
   entries:              'entries',
   invested_label:       'Invested',

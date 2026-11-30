@@ -17,6 +17,7 @@ export default [
       // Odwołują się do pomocników, których nigdzie nie importują, bo nie są
       // modułami — same z siebie dawały 246 z 265 błędów.
       'design_handoff_stockstracker_redesign/**',
+      'test-results/**', 'playwright-report/**',
     ],
   },
 
@@ -67,8 +68,16 @@ export default [
     languageOptions: { globals: { ...globals.node } },
   },
 
+  // Testy E2E (Playwright) działają w Node. `use` w fixture'ach to nie hook
+  // Reacta, a pusty wzorzec `{}` jest w Playwright wymagany składniowo.
   {
-    files: ['vite.config.js', 'tailwind.config.js', 'postcss.config.js', 'eslint.config.js'],
+    files: ['e2e/**/*.js'],
+    languageOptions: { globals: { ...globals.node } },
+    rules: { 'react-hooks/rules-of-hooks': 'off', 'no-empty-pattern': 'off' },
+  },
+
+  {
+    files: ['vite.config.js', 'tailwind.config.js', 'postcss.config.js', 'eslint.config.js', 'playwright.config.js'],
     languageOptions: { globals: { ...globals.node } },
   },
 ];
