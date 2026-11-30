@@ -60,6 +60,10 @@ export default function Portfolio() {
   const [addSymbol, setAddSymbol] = useState('');
   const [sellTarget, setSellTarget] = useState(null);
   const [divTarget, setDivTarget] = useState(null);
+  // Stały obiekt: okno dywidendy wypełnia się od nowa przy każdej zmianie
+  // initialData. Obiekt tworzony w JSX zmieniał się przy każdym renderze
+  // (np. odświeżenie kursów) i kasował wpisaną datę i kwotę.
+  const divInitial = useMemo(() => ({ symbol: divTarget, exDate: '', payDate: '', amount: '' }), [divTarget]);
   const [editTarget, setEditTarget] = useState(null);
   const [confirmDel, setConfirmDel] = useState(null);
   const [selectedItem, setSelectedItem] = useState(null);
@@ -311,7 +315,7 @@ export default function Portfolio() {
       {divTarget && (
         <AddDividendModal
           isOpen={!!divTarget}
-          initialData={{ symbol: divTarget, exDate: '', payDate: '', amount: '' }}
+          initialData={divInitial}
           onSave={async ({ tax, toCash, ...data }) => {
             const heldQty = portfolio.find(p => p.symbol === divTarget)?.qty;
             const newTx = {

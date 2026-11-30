@@ -452,7 +452,9 @@ export default function History() {
           <ReturnRateChart
             data={stats.series.map(p => ({ date: p.date, total: p.index }))}
             benchData={benchView}
-            benchLabel={BENCHMARKS.find(b => b.key === benchmark)?.label}
+            // Bez wybranego indeksu nie ma etykiety — wcześniej „Brak” (nazwa opcji)
+            // dawało komunikat „Brak danych dla Brak w wybranym okresie”.
+            benchLabel={benchmark ? BENCHMARKS.find(b => b.key === benchmark)?.label : undefined}
           />
           <p className="mt-2 text-small text-faint">
             {twrPct != null && mwrPct != null

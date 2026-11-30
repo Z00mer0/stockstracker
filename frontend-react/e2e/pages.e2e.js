@@ -1,0 +1,85 @@
+// Przegląd całej aplikacji: każda strona w obu językach (nagłówek, brak
+// NaN/undefined, brak błędów JS), wersja na telefon, kreator powitalny.
+import { test, expect, seedPortfolio, openApp, closeOverlays, day, wizardHandler } from './fixtures.js';
+
+const ROUTES = ['/', '/portfolio', '/history', '/transactions', '/closed', '/dividends', '/calendar', '/market', '/watchlist',
+  '/moves', '/public', '/report', '/alerts', '/scenario', '/oki', '/analysis', '/ai', '/news', '/settings'];
+const BAD = /\b(NaN|undefined|Infinity)\b|\[object Object\]|null zł|null%/;
+
+async function seedFull(request) {
+  const snapshots = Object.fromEntries(Array.from({ length: 120 }, (_, i) => [day(-120 + i), 9000 + i * 15]));
+  return seedPortfolio(request, {
+    name: 'Pełny',
+    holdings: [
+      { symbol: 'PKO.WA', qty: 100, avgPrice: 50, currency: 'PLN' },
+      { symbol: 'AAPL', qty: 10, avgPrice: 150, currency: 'USD' },
+      { symbol: 'MRVL', qty: 20, avgPrice: 70, currency: 'USD' },
+    ],
+    cash: { PLN: 1500, USD: 200 },
+    snapshots,
+    transactions: [
+      { id: 'p1', type: 'BUY', symbol: 'PKO.WA', qty: 150, price: 50, currency: 'PLN', date: day(-200) },
+      { id: 'p2', type: 'SELL', symbol: 'PKO.WA', qty: 50, price: 58, currency: 'PLN', date: day(-100) },
+      { id: 'p3', type: 'BUY', symbol: 'AAPL', qty: 10, price: 150, currency: 'USD', date: day(-180) },
+      { id: 'p4', type: 'BUY', symbol: 'MRVL', qty: 20, price: 70, currency: 'USD', date: day(-90) },
+      { id: 'p5', type: 'DIV', symbol: 'PKO.WA', qty: 100, price: 1.5, currency: 'PLN', date: day(-40), tax: 28.5 },
+      { id: 'p6', type: 'CASH', symbol: '', qty: null, price: 20000, currency: 'PLN', date: day(-210) },
+    ],
+  });
+}
+
+for (const lang of ['pl', 'en']) {
+  test(`wszystkie strony (${lang}) wczytują się bez błędów`, async ({ page, context, user }) => {
+    test.setTimeout(240_000);
+    const p = await seedFull(context.request);
+    await openApp(page, user, { portfolioId: p.id, lang });
+    const problems = [];
+    for (const route of ROUTES) {
+      await page.goto(route);
+      await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
+      await closeOverlays(page);
+      const heading = page.locator('main h1, main h2').first();
+      if (!await heading.isVisible().catch(() => false)) problems.push(`${route}: brak nagłówka`);
+      const text = await page.locator('main').innerText();
+      const m = text.match(BAD);
+      if (m) problems.push(`${route}: „${text.slice(Math.max(0, m.index - 30), m.index + 30).replace(/\n/g, ' ')}”`);
+      // Wersja angielska bez polskiego menu
+      if (lang === 'en' && /Transakcje|Dywidendy|Ustawienia/.test(await page.locator('aside').innerText())) problems.push(`${route}: polskie menu w wersji angielskiej`);
+    }
+    expect(problems).toEqual([]);
+  });
+}
+
+test.describe('telefon', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test('dolny pasek, menu „Więcej” i brak przewijania w bok', async ({ page, context, user }) => {
+    test.setTimeout(180_000);
+    const p = await seedFull(context.request);
+    await openApp(page, user, { portfolioId: p.id });
+    for (const [label, path] of [['Portfel', '/portfolio'], ['Transakcje', '/transactions'], ['Dywidendy', '/dividends'], ['Dashboard', '/']]) {
+      await page.locator('nav.fixed').getByRole('link', { name: label }).click();
+      await expect(page).toHaveURL(new RegExp(`${path === '/' ? '/$' : path}`));
+      await closeOverlays(page);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), `przewijanie w bok na ${path}`).toBe(false);
+    }
+    await page.locator('nav.fixed').getByRole('button', { name: 'Więcej' }).click();
+    await page.getByRole('link', { name: 'Kalendarz', exact: true }).click();
+    await expect(page).toHaveURL(/\/calendar/);
+  });
+});
+
+test('kreator powitalny nowego konta da się pominąć i nie wraca', async ({ page, context, user }) => {
+  await seedPortfolio(context.request, {});   // pusty portfel — wtedy kreator się pokazuje
+  await page.removeLocatorHandler(wizardHandler.get(page));
+  // Bez openApp — ten zamyka nakładki, a tu kreator ma być widoczny.
+  await page.addInitScript(name => { localStorage.setItem('myfund_authed', '1'); localStorage.setItem('myfund_display_name', name); }, user.username);
+  await page.goto('/');
+  const wizard = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Witaj w MyFund!' }) });
+  await expect(wizard).toBeVisible();
+  await wizard.getByRole('button', { name: 'Pomiń' }).click();
+  await expect(wizard).toBeHidden();
+  await page.reload();
+  await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
+  await expect(wizard).toBeHidden();
+});

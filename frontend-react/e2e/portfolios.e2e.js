@@ -1,0 +1,107 @@
+// Portfele: tworzenie, przełączanie, widok „Wszystkie” tylko do odczytu,
+// grupy, usuwanie, link publiczny, konflikt zapisu z dwóch kart.
+import { test, expect, seedPortfolio, serverData, openApp, closeOverlays, rowMenu, confirm } from './fixtures.js';
+
+const switcher = page => page.locator('aside button[aria-expanded]').first();
+async function choose(page, name) {
+  await switcher(page).click();
+  await page.locator('aside').getByRole('button', { name: new RegExp(`^${name}`) }).first().click();
+  await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
+}
+
+test('nowy portfel, przełączanie, „Wszystkie” tylko do odczytu, usuwanie', async ({ page, context, user }) => {
+  await seedPortfolio(context.request, { name: 'Akcje PL', holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }] });
+  await openApp(page, user, { path: '/portfolio' });
+
+  // Nowy portfel z menu bocznego — staje się aktywny
+  await switcher(page).click();
+  await page.getByRole('button', { name: /Nowy portfel/ }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Nazwa').fill('Akcje USA');
+  await dlg.getByRole('button', { name: 'Utwórz portfel' }).click();
+  await expect(switcher(page)).toContainText('Akcje USA');
+  const list = await (await context.request.get('/api/portfolios')).json();
+  const usa = list.find(p => p.name === 'Akcje USA');
+  expect(usa).toBeTruthy();
+  await context.request.post(`/api/portfolios/${usa.id}/data`, { data: { portfolio: { holdings: [{ symbol: 'AAPL', qty: 5, avgPrice: 150, currency: 'USD' }] }, transactions: [], cash: {} } });
+  await page.reload(); await closeOverlays(page);
+  await expect(page.locator('table tbody tr').filter({ hasText: 'AAPL' })).toBeVisible();
+  await expect(page.locator('table tbody tr').filter({ hasText: 'PKO.WA' })).toHaveCount(0);
+
+  // „Wszystkie”: obie pozycje, bez akcji zmieniających dane
+  await choose(page, 'Wszystkie');
+  await expect(page.locator('table tbody tr').filter({ hasText: 'AAPL' })).toBeVisible();
+  await expect(page.locator('table tbody tr').filter({ hasText: 'PKO.WA' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Dodaj$/ })).toHaveCount(0);
+  const items = await (await rowMenu(page, 'AAPL')).getByRole('menuitem').allInnerTexts();
+  await page.keyboard.press('Escape');
+  expect(items).toEqual(expect.arrayContaining(['Obserwuj', 'Notatka']));
+  expect(items).not.toContain('Usuń pozycję');
+  expect(items).not.toContain('Sprzedaj');
+  await page.goto('/transactions'); await closeOverlays(page);
+  await expect(page.getByRole('button', { name: 'Dodaj', exact: true }).first()).toBeDisabled();
+
+  // Usunięcie portfela w Ustawieniach
+  await page.goto('/settings'); await closeOverlays(page);
+  const row = page.locator('div').filter({ hasText: /^Akcje USA/ }).filter({ has: page.getByRole('button', { name: 'Usuń' }) }).last();
+  await row.getByRole('button', { name: 'Usuń' }).click();
+  await confirm(page, 'Usuń portfel');
+  await expect.poll(async () => (await (await context.request.get('/api/portfolios')).json()).map(p => p.name)).toEqual(['Akcje PL']);
+});
+
+test('grupa portfeli pokazuje tylko wybrane portfele', async ({ page, context, user }) => {
+  await seedPortfolio(context.request, { name: 'IKE', holdings: [{ symbol: 'PZU.WA', qty: 10, avgPrice: 40, currency: 'PLN' }] });
+  await seedPortfolio(context.request, { name: 'Zwykły', holdings: [{ symbol: 'MSFT', qty: 1, avgPrice: 400, currency: 'USD' }] });
+  await openApp(page, user, { path: '/settings' });
+  await page.getByRole('button', { name: 'Nowa grupa' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Nazwa grupy').fill('Emerytura');
+  await dlg.getByText('IKE', { exact: true }).click();
+  await dlg.getByRole('button', { name: 'Zapisz' }).click();
+  await expect(dlg).toBeHidden();
+  await page.goto('/portfolio'); await closeOverlays(page);
+  await choose(page, 'Emerytura');
+  await expect(page.locator('table tbody tr').filter({ hasText: 'PZU.WA' })).toBeVisible();
+  await expect(page.locator('table tbody tr').filter({ hasText: 'MSFT' })).toHaveCount(0);
+});
+
+test('link publiczny pokazuje portfel bez logowania', async ({ page, context, user, browser }) => {
+  const p = await seedPortfolio(context.request, { name: 'Pokazowy', holdings: [{ symbol: 'NVDA', qty: 4, avgPrice: 120, currency: 'USD' }] });
+  await openApp(page, user, { portfolioId: p.id, path: '/' });
+  await page.getByRole('button', { name: /Pokaż znajomym/ }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByRole('button', { name: 'Wygeneruj link' }).click();
+  const url = (await dlg.getByText(/\/s\//).first().innerText()).trim();
+  expect(url).toMatch(/\/s\/[\w-]+$/);
+  const anon = await browser.newContext();
+  const pub = await anon.newPage();
+  await pub.goto('/s/' + url.split('/s/')[1]);
+  await expect(pub.locator('body')).toContainText('NVDA');
+  await expect(pub.locator('body')).not.toContainText('Zaloguj się');
+  await anon.close();
+});
+
+test('dwie karty: zapis na starszych danych jest zatrzymany, nie nadpisuje zmian', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { holdings: ['PKO.WA', 'CDR.WA', 'PZU.WA'].map(s => ({ symbol: s, qty: 1, avgPrice: 50, currency: 'PLN' })) });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const second = await context.newPage();
+  await second.goto('/portfolio'); await closeOverlays(second);
+  await expect(second.locator('table tbody tr').filter({ hasText: 'CDR.WA' })).toBeVisible();
+
+  await (await rowMenu(page, 'PKO.WA')).getByRole('menuitem', { name: 'Usuń pozycję' }).click();
+  await confirm(page);
+  await expect.poll(async () => (await serverData(context.request, p.id)).portfolio.holdings.length).toBe(2);
+
+  // Druga karta ma jeszcze PKO.WA — jej zapis nie może go przywrócić
+  await (await rowMenu(second, 'CDR.WA')).getByRole('menuitem', { name: 'Usuń pozycję' }).click();
+  await confirm(second);
+  await expect(second.getByText(/Dane portfela zmieniły się w innym oknie/)).toBeVisible();
+  let syms = (await serverData(context.request, p.id)).portfolio.holdings.map(h => h.symbol).sort();
+  expect(syms).toEqual(['CDR.WA', 'PZU.WA']);
+  // Po wczytaniu świeżych danych ponowienie przechodzi
+  await expect(second.locator('table tbody tr').filter({ hasText: 'PKO.WA' })).toHaveCount(0);
+  await (await rowMenu(second, 'CDR.WA')).getByRole('menuitem', { name: 'Usuń pozycję' }).click();
+  await confirm(second);
+  await expect.poll(async () => (await serverData(context.request, p.id)).portfolio.holdings.map(h => h.symbol)).toEqual(['PZU.WA']);
+  await second.close();
+});

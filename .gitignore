@@ -22,3 +22,7 @@ watchlist_*.json
 insights_*.json
 journal_*.json
 share_links.json
+
+# Wyniki testów E2E (Playwright) — raporty i zrzuty z nieudanych testów.
+frontend-react/test-results/
+frontend-react/playwright-report/

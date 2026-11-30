@@ -554,6 +554,7 @@ export default {
   rolling_returns:      'Rolling Returns — kroczące stopy zwrotu',
   rolling_3m:           'Kroczące 3M',
   rolling_6m:           'Kroczące 6M',
+  bench_no_data:        'Brak danych dla {name} w wybranym okresie',
   fin_summary_missing:  'Brak danych finansowych — załaduj dane w zakładce Finanse',
   entries:              'wpisów',
   invested_label:       'Zainwestowano',

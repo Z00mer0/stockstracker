@@ -98,3 +98,47 @@ jobs:
       - run: python test_alert_extra.py
       - run: python test_totp.py
       - run: python test_data_version.py
+
+  # Testy E2E całej aplikacji w przeglądarce: prawdziwy server.py na Postgresie
+  # i Vite, kursy i źródła zewnętrzne podstawione w e2e/fixtures.js.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: st
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: frontend-react
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/st
+      PYTHON: python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend-react/package-lock.json
+      - run: pip install -r ../requirements.txt
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            frontend-react/playwright-report
+            frontend-react/test-results
+          retention-days: 7
