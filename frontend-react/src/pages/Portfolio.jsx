@@ -316,8 +316,9 @@ export default function Portfolio() {
         <AddDividendModal
           isOpen={!!divTarget}
           initialData={divInitial}
-          onSave={async ({ tax, toCash, ...data }) => {
-            const heldQty = portfolio.find(p => p.symbol === divTarget)?.qty;
+          // Liczba akcji z dnia odcięcia liczy okno (jak na stronie Dywidendy) —
+          // wcześniej brana była dzisiejsza pozycja, z akcjami dokupionymi później.
+          onSave={async ({ tax, toCash, qty: heldQty, ...data }) => {
             const newTx = {
               id: Math.random().toString(36).slice(2, 10),
               type: 'DIV',

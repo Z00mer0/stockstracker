@@ -455,7 +455,7 @@ export default {
   with_dividends:       'Including dividends',
   fee_label:            'Commission',
   div_tax_label:        'Tax withheld',
-  div_tax_hint:         'In total, as deducted by the broker. Without it, net is estimated from the usual rate.',
+  div_tax_hint:         'In total, as deducted by the broker. An estimate is filled in (Warsaw 19%, abroad — withholding tax); correct it if the broker took a different amount.',
   div_payout:           'Dividend payout',
   sale_proceeds:        'Sale proceeds',
   proceeds_to_cash:     'Add to cash',

@@ -95,7 +95,8 @@ export default function SellStockModal({ holding, onSave, onClose }) {
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={t('sell_qty_label')}>
             <div className="flex gap-2">
-              <Input type="number" min="0" step="any" inputMode="decimal" className="min-w-0 flex-1" placeholder={`max ${holding?.qty}`} value={qty} onChange={e => setQty(e.target.value)} />
+              {/* Etykieta Field trafia w otaczający div (pole stoi obok przycisku) — stąd aria-label. */}
+              <Input aria-label={t('sell_qty_label')} type="number" min="0" step="any" inputMode="decimal" className="min-w-0 flex-1" placeholder={`max ${holding?.qty}`} value={qty} onChange={e => setQty(e.target.value)} />
               <Button size="sm" className="h-9" onClick={() => setQty(String(holding?.qty ?? ''))}>{t('sell_all')}</Button>
             </div>
           </Field>

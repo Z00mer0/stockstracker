@@ -455,7 +455,7 @@ export default {
   with_dividends:       'Z dywidendami',
   fee_label:            'Prowizja',
   div_tax_label:        'Podatek pobrany',
-  div_tax_hint:         'Łącznie, tyle ile potrąciło biuro. Bez tego netto liczy się z szacunku stawki.',
+  div_tax_hint:         'Łącznie, tyle ile potrąciło biuro. Wpisany jest szacunek (GPW 19%, zagranica — podatek u źródła); popraw, jeśli biuro pobrało inną kwotę.',
   div_payout:           'Wypłata dywidendy',
   sale_proceeds:        'Przychód ze sprzedaży',
   proceeds_to_cash:     'Dodaj do gotówki',

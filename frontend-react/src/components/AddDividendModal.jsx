@@ -1,15 +1,20 @@
 import { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { useT } from '../context/LanguageContext';
+import { getTaxRate, withholdingRate } from '../services/dividendService.js';
+import { sharesHeldBefore } from '../utils/missingDividends.js';
+import { splitAdjusted } from '../utils/splits.js';
 import { Button, Field, Input, Modal, SegmentedControl, Select } from './ui';
 
 const EMPTY = { symbol: '', exDate: '', payDate: '', amount: '', currency: 'PLN', note: '', tax: '', toCash: true };
 
 export default function AddDividendModal({ isOpen, onClose, onSave, initialData = null }) {
-  const { portfolio } = useApp();
+  const { portfolio, transactions = [], activePortfolio } = useApp();
   const t = useT();
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
+  // Podatek: dopóki użytkownik go nie wpisze, pole pokazuje szacunek.
+  const [taxTouched, setTaxTouched] = useState(false);
   const [error, setError] = useState('');
   // Waluta pozycji — dywidenda z AAPL jest w $, nie w zł. Wcześniej okno
   // otwarte z Portfela zawsze proponowało PLN, więc 0,25 $ zapisywało się
@@ -19,6 +24,7 @@ export default function AddDividendModal({ isOpen, onClose, onSave, initialData 
   useEffect(() => {
     if (isOpen) {
       setError('');
+      setTaxTouched(false);
       setForm(initialData
         ? { symbol: initialData.symbol ?? '', exDate: initialData.exDate ?? '', payDate: initialData.payDate ?? '',
             amount: String(initialData.amount ?? ''),
@@ -36,10 +42,22 @@ export default function AddDividendModal({ isOpen, onClose, onSave, initialData 
   // jej nie zawierała i pole spółki wyglądało na puste.
   const symbols = [...new Set([...portfolio.map(p => p.symbol), form.symbol].filter(Boolean))].sort();
   const amount = parseFloat(form.amount);
-  const tax = parseFloat(form.tax);
-  const valid = form.symbol && form.exDate && amount > 0 && !(tax < 0);
   // Podatek i gotówka dotyczą nowej wypłaty — edycja zmienia tylko wpis w kalendarzu.
   const isNew = !initialData?.id;
+  // Dywidenda należy się od akcji trzymanych w dniu odcięcia (dokupione później
+  // nie dają wypłaty); bez historii — dzisiejsza pozycja.
+  const exQty = form.symbol && form.exDate ? sharesHeldBefore(splitAdjusted(transactions), form.symbol, form.exDate) : 0;
+  const shares = exQty > 0 ? exQty : (portfolio.find(p => p.symbol === form.symbol)?.qty ?? 0);
+  // Szacunek podatku pobranego przez biuro: GPW 19% (IKE/IKZE 0), zagranica —
+  // podatek u źródła kraju spółki. Bez tego dywidenda trafiała do gotówki brutto.
+  const domestic = form.symbol?.includes('.WA') || form.currency === 'PLN';
+  const rate = domestic
+    ? getTaxRate(form.symbol, form.currency, activePortfolio?.accountType)
+    : withholdingRate(form.symbol, form.currency);
+  const taxEstimate = isNew && amount > 0 && shares > 0 ? Math.round(amount * shares * rate * 100) / 100 : null;
+  const taxValue = taxTouched ? form.tax : (taxEstimate != null ? String(taxEstimate) : form.tax);
+  const tax = parseFloat(taxValue);
+  const valid = form.symbol && form.exDate && amount > 0 && !(tax < 0);
 
   function set(field, value) { setForm(prev => ({ ...prev, [field]: value })); }
 
@@ -60,6 +78,7 @@ export default function AddDividendModal({ isOpen, onClose, onSave, initialData 
         amount,
         currency: form.currency, note: form.note.trim(),
         ...(isNew && tax >= 0 ? { tax } : {}),
+        ...(isNew && shares > 0 ? { qty: shares } : {}),
         ...(isNew ? { toCash: form.toCash } : {}),
       });
       onClose();
@@ -110,7 +129,7 @@ export default function AddDividendModal({ isOpen, onClose, onSave, initialData 
         {isNew && (
           <>
             <Field label={t('div_tax_label')} hint={t('div_tax_hint')}>
-              <Input type="number" min="0" step="any" inputMode="decimal" placeholder="0.00" suffix={form.currency} value={form.tax} onChange={e => set('tax', e.target.value)} />
+              <Input type="number" min="0" step="any" inputMode="decimal" placeholder="0.00" suffix={form.currency} value={taxValue} onChange={e => { setTaxTouched(true); set('tax', e.target.value); }} />
             </Field>
             <Field label={t('div_payout')}>
               <SegmentedControl block aria-label={t('div_payout')} options={[{ value: 'cash', label: t('proceeds_to_cash') }, { value: 'out', label: t('proceeds_out') }]} value={form.toCash ? 'cash' : 'out'} onChange={v => set('toCash', v === 'cash')} />
