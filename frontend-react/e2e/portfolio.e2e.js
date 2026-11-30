@@ -37,7 +37,7 @@ test('cykl życia pozycji: dodaj → dokup → sprzedaj → edytuj → dywidenda
   // Sprzedaż 5 po 210
   await (await rowMenu(page, 'AAPL')).getByRole('menuitem', { name: 'Sprzedaj' }).click();
   const sell = page.getByRole('dialog');
-  await sell.getByRole('spinbutton').first().fill('5');
+  await sell.getByLabel(/Ilość akcji/).fill('5');
   await sell.getByLabel(/Cena sprzedaży/).fill('210');
   await sell.getByRole('button', { name: /^Sprzedaj/ }).last().click();
   await expect(sell).toBeHidden();
@@ -48,7 +48,7 @@ test('cykl życia pozycji: dodaj → dokup → sprzedaj → edytuj → dywidenda
   // Sprzedaż większa niż stan — odrzucona
   await (await rowMenu(page, 'AAPL')).getByRole('menuitem', { name: 'Sprzedaj' }).click();
   const over = page.getByRole('dialog');
-  await over.getByRole('spinbutton').first().fill('500');
+  await over.getByLabel(/Ilość akcji/).fill('500');
   await over.getByLabel(/Cena sprzedaży/).fill('210');
   await over.getByRole('button', { name: /^Sprzedaj/ }).last().click();
   await expect(over.locator('[role=alert], .text-down').first()).toBeVisible();
@@ -68,6 +68,8 @@ test('cykl życia pozycji: dodaj → dokup → sprzedaj → edytuj → dywidenda
   const div = page.getByRole('dialog');
   await div.getByLabel(/Ex-date/).fill(day(-10));
   await div.getByLabel(/Kwota \/ akcję/).fill('0.25');
+  // Podatek wypełnia się szacunkiem: 15 akcji × 0,25 USD × 15% (podatek u źródła w USA)
+  await expect(div.getByLabel('Podatek pobrany')).toHaveValue('0.56');
   await div.getByRole('button', { name: /Zapisz/ }).click();
   await expect(div).toBeHidden();
   await expect.poll(async () => (await serverData(context.request, p.id)).transactions.filter(t => t.type === 'DIV').length).toBe(1);

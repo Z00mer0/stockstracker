@@ -290,14 +290,13 @@ export default function Dividends() {
 
   function openAdd() { setEditTarget(null); setModalOpen(true); }
   function openEdit(div) { setEditTarget(div); setModalOpen(true); }
-  async function handleSave({ tax, toCash, ...formData }) {
+  async function handleSave({ tax, toCash, qty, ...formData }) {
     if (editTarget?.id) {
       editDividend(editTarget.id, formData);
     } else {
       // Dywidenda należy się od akcji trzymanych w dniu odcięcia, nie od
       // dzisiejszej pozycji — dokupione później nie podwajają wypłaty.
-      const exQty = formData.exDate ? sharesHeldBefore(splitAdjusted(transactions), formData.symbol, formData.exDate) : 0;
-      const heldQty = exQty > 0 ? exQty : portfolio.find(p => p.symbol === formData.symbol)?.qty;
+      const heldQty = qty;
       const newTx = {
         id: Date.now().toString(),
         type: 'DIV',

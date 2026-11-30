@@ -119,3 +119,26 @@ test('język, motyw i ukrywanie wartości', async ({ page, context, user }) => {
   await page.getByRole('button', { name: 'Ukryj wartości' }).click();
   await expect(page.locator('.privacy-blur').first()).toBeVisible();
 });
+
+test('dywidenda: akcje z dnia odcięcia, podatek szacowany, do gotówki netto', async ({ page, context, user }) => {
+  // 100 akcji przed dniem odcięcia, 50 dokupionych po nim — dywidenda od 100.
+  const p = await seedPortfolio(context.request, {
+    holdings: [{ symbol: 'PKO.WA', qty: 150, avgPrice: 50, currency: 'PLN' }], cash: { PLN: 1000 },
+    transactions: [
+      { id: 'd1', type: 'BUY', symbol: 'PKO.WA', qty: 100, price: 50, currency: 'PLN', date: day(-30) },
+      { id: 'd2', type: 'BUY', symbol: 'PKO.WA', qty: 50, price: 50, currency: 'PLN', date: day(-5) },
+    ],
+  });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  await (await rowMenu(page, 'PKO.WA')).getByRole('menuitem', { name: 'Dywidenda' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel(/Ex-date/).fill(day(-10));
+  await dlg.getByLabel(/Kwota \/ akcję/).fill('2');
+  // 100 akcji × 2 zł × 19% = 38 zł
+  await expect(dlg.getByLabel('Podatek pobrany')).toHaveValue('38');
+  await dlg.getByRole('button', { name: 'Zapisz' }).click();
+  await expect(dlg).toBeHidden();
+  await expect.poll(async () => (await serverData(context.request, p.id)).cash.PLN).toBe(1162);
+  const div = (await serverData(context.request, p.id)).transactions.find(t => t.type === 'DIV');
+  expect(div).toMatchObject({ qty: 100, price: 2, tax: 38 });
+});
