@@ -17,13 +17,51 @@ export function shiftMonth(month, n) {
   return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
 }
 
-// snapshots: [{ date, total, capital }] (PLN). → raport albo null bez danych.
+// Okres raportu: 'RRRR-MM' (miesiąc), 'RRRR-Qn' (kwartał) albo 'RRRR' (rok).
+export const isPeriod = p => /^\d{4}(-(0[1-9]|1[0-2]|Q[1-4]))?$/.test(p || '');
+export const periodKind = p => (/^\d{4}$/.test(p) ? 'year' : /-Q[1-4]$/.test(p) ? 'quarter' : 'month');
+
+// Okres danego rodzaju, w którym leży miesiąc.
+export function periodOf(month, kind) {
+  const y = month.slice(0, 4);
+  if (kind === 'year') return y;
+  if (kind === 'quarter') return `${y}-Q${Math.ceil(Number(month.slice(5, 7)) / 3)}`;
+  return month;
+}
+
+// Pierwszy i ostatni miesiąc okresu.
+export function periodMonths(p) {
+  const y = p.slice(0, 4);
+  const kind = periodKind(p);
+  if (kind === 'year') return [`${y}-01`, `${y}-12`];
+  if (kind === 'quarter') {
+    const q = Number(p.slice(6));
+    return [`${y}-${String(q * 3 - 2).padStart(2, '0')}`, `${y}-${String(q * 3).padStart(2, '0')}`];
+  }
+  return [p, p];
+}
+
+export function periodBounds(p) {
+  const [first, last] = periodMonths(p);
+  const a = monthBounds(first);
+  return { start: a.start, end: monthBounds(last).end, prevEnd: a.prevEnd };
+}
+
+export function shiftPeriod(p, n) {
+  const kind = periodKind(p);
+  if (kind === 'year') return String(Number(p) + n);
+  if (kind === 'quarter') return periodOf(shiftMonth(periodMonths(p)[0], 3 * n), 'quarter');
+  return shiftMonth(p, n);
+}
+
+// snapshots: [{ date, total, capital }] (PLN). month: dowolny okres (miesiąc,
+// kwartał, rok — zob. periodBounds). → raport albo null bez danych.
 export function monthlyReport({ snapshots = [], transactions = [], fxRates = {}, hist = null, month }) {
-  const { start, end } = monthBounds(month);
+  const { start, end } = periodBounds(month);
   const asc = [...snapshots].filter(s => s.total > 0).sort((a, b) => a.date.localeCompare(b.date));
   const endSnap = [...asc].reverse().find(s => s.date <= end && s.date >= start);
   if (!endSnap) return null;
-  // Start: ostatni dzień poprzedniego miesiąca; nowy portfel — pierwszy dzień w miesiącu.
+  // Start: ostatni dzień przed okresem; nowy portfel — pierwszy dzień w okresie.
   const before = [...asc].reverse().find(s => s.date < start);
   const startSnap = before ?? asc.find(s => s.date >= start);
   const partial = !before;

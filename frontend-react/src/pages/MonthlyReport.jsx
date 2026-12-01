@@ -5,16 +5,18 @@ import { useApp } from '../context/AppContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
-import { monthlyReport, monthBounds, shiftMonth, changePct } from '../utils/monthlyReport.js';
+import {
+  monthlyReport, periodBounds, periodKind, periodMonths, periodOf, isPeriod, shiftPeriod, shiftMonth, changePct,
+} from '../utils/monthlyReport.js';
 import { fetchPriceOnDate } from '../utils/priceOnDate.js';
 import { normalizeType } from '../utils/transactions.js';
 import TickerLogo from '../components/shared/TickerLogo';
 import { Button, Card, EmptyState, IconButton, PageHeader, Stat } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
 
-// Raport miesięczny: wynik bez wpłat, aktywność, najlepsze i najsłabsze
-// spółki miesiąca i portfel na tle WIG20 i S&P 500. Otwierany też z pusha
-// wysyłanego pierwszego dnia miesiąca (?m=RRRR-MM).
+// Raport za miesiąc, kwartał albo rok: wynik bez wpłat, aktywność, najlepsze
+// i najsłabsze spółki okresu i portfel na tle WIG20 i S&P 500. Otwierany też
+// z pusha wysyłanego po zakończeniu okresu (?m=RRRR-MM, RRRR-Qn albo RRRR).
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 
 async function wig20On(date) {
@@ -35,7 +37,8 @@ export default function MonthlyReport() {
   const { snapshots, transactions, fxRates, portfolio, displayCurrency } = useApp();
   const { histFx } = usePortfolioMetrics(portfolio, transactions, fxRates);
   const param = new URLSearchParams(search).get('m');
-  const month = /^\d{4}-\d{2}$/.test(param || '') ? param : shiftMonth(thisMonth(), -1);
+  const month = isPeriod(param) ? param : shiftMonth(thisMonth(), -1);
+  const kind = periodKind(month);
   const go = m => navigate(`/report?m=${m}`, { replace: true });
 
   const report = useMemo(
@@ -44,7 +47,7 @@ export default function MonthlyReport() {
   );
 
   // Spółki miesiąca: posiadane dziś i sprzedane w tym miesiącu.
-  const { prevEnd, start, end } = monthBounds(month);
+  const { prevEnd, start, end } = periodBounds(month);
   const today = new Date().toISOString().slice(0, 10);
   const until = end < today ? end : today;
   const symbols = useMemo(() => {
@@ -72,20 +75,35 @@ export default function MonthlyReport() {
   const money = (v, sign = false) => `${sign && v > 0 ? '+' : ''}${(v / dispFx).toLocaleString(locale, { maximumFractionDigits: 0 })} ${cur}`;
   const pct = v => (v == null ? '—' : `${v > 0 ? '+' : ''}${v.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`);
   const tone = v => (v == null ? 'text-faint' : v >= 0 ? 'text-up' : 'text-down');
-  const label = new Date(`${month}-15T12:00:00`).toLocaleDateString(locale, { month: 'long', year: 'numeric' });
+  const q = Number(month.slice(6));
+  const label = kind === 'year' ? month
+    : kind === 'quarter' ? t('report_quarter_label').replace('{r}', ['I', 'II', 'III', 'IV'][q - 1]).replace('{n}', q).replace('{y}', month.slice(0, 4))
+      : new Date(`${month}-15T12:00:00`).toLocaleDateString(locale, { month: 'long', year: 'numeric' });
+  // Zmiana rodzaju: okres zawierający ostatni miesiąc obecnego wyboru (nie dalej niż dziś).
+  const switchKind = k => {
+    const last = periodMonths(month)[1];
+    go(periodOf(last > thisMonth() ? thisMonth() : last, k));
+  };
   const best = movers?.slice(0, 3) ?? [];
   const worst = movers ? [...movers].reverse().slice(0, 3).filter(m => !best.includes(m)) : [];
 
   const nav = (
-    <div className="flex items-center gap-1">
-      <IconButton icon={ChevronLeft} label={t('report_prev')} onClick={() => go(shiftMonth(month, -1))} />
-      <IconButton icon={ChevronRight} label={t('report_next')} disabled={month >= thisMonth()} onClick={() => go(shiftMonth(month, 1))} />
+    <div className="flex flex-wrap items-center gap-1">
+      <div className="mr-1 flex gap-1" role="group" aria-label={t('report_period')}>
+        {['month', 'quarter', 'year'].map(k => (
+          <Button key={k} size="sm" variant={kind === k ? 'primary' : 'secondary'} aria-pressed={kind === k} onClick={() => kind !== k && switchKind(k)}>
+            {t(`report_kind_${k}`)}
+          </Button>
+        ))}
+      </div>
+      <IconButton icon={ChevronLeft} label={t('report_prev')} onClick={() => go(shiftPeriod(month, -1))} />
+      <IconButton icon={ChevronRight} label={t('report_next')} disabled={month >= periodOf(thisMonth(), kind)} onClick={() => go(shiftPeriod(month, 1))} />
     </div>
   );
 
   return (
     <div className="space-y-4">
-      <PageHeader title={`${t('report_title')} — ${label}`} subtitle={report ? `${new Date(`${report.startDate}T12:00:00`).toLocaleDateString(locale)} → ${new Date(`${report.endDate}T12:00:00`).toLocaleDateString(locale)}${report.partial ? ` · ${t('report_partial')}` : ''}` : undefined} actions={nav} />
+      <PageHeader title={`${t(kind === 'month' ? 'report_title' : `report_title_${kind}`)} — ${label}`} subtitle={report ? `${new Date(`${report.startDate}T12:00:00`).toLocaleDateString(locale)} → ${new Date(`${report.endDate}T12:00:00`).toLocaleDateString(locale)}${report.partial ? ` · ${t('report_partial')}` : ''}` : undefined} actions={nav} />
       {!report ? (
         <EmptyState icon={CalendarRange} title={t('report_empty')} description={t('report_empty_hint')} className="py-16" />
       ) : (

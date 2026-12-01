@@ -36,6 +36,19 @@ check('Portfel: 13 900 zł' in body and 'Wpłaty: +2 000 zł' in body and 'Dywid
 title, body = server._monthly_report_text({**s, 'net': False, 'flows': 0}, D(2026, 10, 1), 0, 'en')
 check(title.startswith('📅 October: +900 zł') and 'Deposits' not in body and 'Dividends' not in body, f'en: {title!r} {body!r}')
 
+# Kwartał i rok: okresy kończące się z danym miesiącem i tekst pusha.
+P = server._report_periods
+check([p[0] for p in P(D(2026, 11, 30))] == ['month'], f'listopad: {P(D(2026, 11, 30))}')
+check(P(D(2026, 9, 30))[1] == ('quarter', D(2026, 7, 1), 'quarterly:2026-Q3', '2026-Q3'), f'wrzesień: {P(D(2026, 9, 30))}')
+check(P(D(2026, 12, 31))[1] == ('year', D(2026, 1, 1), 'yearly:2026', '2026') and len(P(D(2026, 12, 31))) == 2, f'grudzień: {P(D(2026, 12, 31))}')
+check(P(D(2026, 3, 31))[1][3] == '2026-Q1', 'marzec')
+title, _ = server._monthly_report_text(s, D(2026, 7, 1), 0, 'pl', 'quarter')
+check(title.startswith('📅 III kwartał 2026: +900 zł'), f'kwartał: {title!r}')
+title, _ = server._monthly_report_text(s, D(2026, 7, 1), 0, 'en', 'quarter')
+check(title.startswith('📅 Q3 2026: +900 zł'), f'quarter en: {title!r}')
+title, _ = server._monthly_report_text(s, D(2026, 1, 1), 0, 'pl', 'year')
+check(title.startswith('📅 Rok 2026: +900 zł'), f'rok: {title!r}')
+
 if fails:
     print('FAIL:'); [print(' -', f) for f in fails]; sys.exit(1)
 print('OK test_monthly_report')
