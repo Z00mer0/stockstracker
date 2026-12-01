@@ -17,6 +17,7 @@ import { cx } from '../../components/ui/cx.js';
 import { fmt, renderCell } from './positionCells.jsx';
 import { isWatched } from './watchlistLocal.js';
 import { formatNumber } from '../../utils/format.js';
+import Chip from '../../components/shared/Chip';
 
 // Tabela pozycji z paskiem narzędzi (filtry, eksport/import, „+ Dodaj",
 // wybór kolumn). Na komputerze — tabela z sortowaniem po nagłówku
@@ -24,6 +25,7 @@ import { formatNumber } from '../../utils/format.js';
 // dawało przewijanie w bok z przyklejonym symbolem.
 
 const SECTOR_OTHER = 'Inne';
+const VIEW_KEY = 'myfund_pf_mobile_view';
 const SECTOR_COLORS = {
   Technology: '#7c9eff', Tech: '#7c9eff',
   Gaming: '#a78bfa', Energy: '#ffb020',
@@ -80,6 +82,14 @@ export default function PositionsTable({
   const [noteEditing, setNoteEditing] = useState(null);
   const [editTicker, setEditTicker] = useState(null); // { oldSymbol, value }
   const [ccyFix, setCcyFix] = useState(null);         // { symbol, currency }
+  // Telefon: kompaktowy (2 linie na pozycję) albo szczegółowy (karta z polami).
+  const [mobileView, setMobileView] = useState(() => {
+    try { return localStorage.getItem(VIEW_KEY) === 'detailed' ? 'detailed' : 'compact'; } catch { return 'compact'; }
+  });
+  function changeMobileView(v) {
+    setMobileView(v);
+    try { localStorage.setItem(VIEW_KEY, v); } catch { /* tryb prywatny */ }
+  }
 
   function handleColChange(newCols) {
     setCols(newCols);
@@ -140,6 +150,13 @@ export default function PositionsTable({
   }, [filteredSorted, grouped]);
 
   const shareOf = pos => (filteredValuePLN > 0 ? (worth(pos) / filteredValuePLN) * 100 : 0);
+
+  const tot = filteredSorted.reduce((a, p) => ({
+    value: a.value + (p.valuePLN ?? 0),
+    pl: a.pl + (p.plPLN ?? 0),
+    cost: a.cost + (p.costPLN ?? 0),
+  }), { value: 0, pl: 0, cost: 0 });
+  const totRetPct = tot.cost > 0 ? (tot.pl / tot.cost) * 100 : null;
   const sectorLabel = sec => (sec === SECTOR_OTHER ? t('pf_sector_other') : sec);
 
   // ── Menu ⋯ przy pozycji ──
@@ -287,7 +304,7 @@ export default function PositionsTable({
   const sortOptions = [['symbol', t('col_symbol')], ...cols.filter(k => SORT_GETTERS[k]).map(k => [k, getColLabel(k, t)])];
 
   const toolbar = (
-    <div className="card-head gap-2">
+    <div className={cx('card-head gap-2', isMobile && '!flex-nowrap !px-3 !py-2.5')}>
       <Menu
         label={t('filter')}
         items={filterItems}
@@ -299,8 +316,8 @@ export default function PositionsTable({
         }
       />
       {isMobile && (
-        <div className="flex items-center gap-1">
-          <Select aria-label={t('pf_sort_by')} value={sortCol} onChange={e => setSortCol(e.target.value)} className="w-36">
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          <Select aria-label={t('pf_sort_by')} value={sortCol} onChange={e => setSortCol(e.target.value)} className="min-w-0 flex-1">
             {sortOptions.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
           </Select>
           <IconButton
@@ -311,30 +328,50 @@ export default function PositionsTable({
           />
         </div>
       )}
-      <div className="flex-1" />
+      {!isMobile && <div className="flex-1" />}
       {metricsLoading && <Spinner size="sm" label={t('loading_prices')} />}
-      <Menu
-        align="right"
-        width={232}
-        label={t('export')}
-        items={exportItems}
-        trigger={
-          <Button size="sm" icon={Download}>
-            {isMobile || !onImport ? t('export') : `${t('export')} / ${t('import_btn')}`}
-            <ChevronDown size={13} aria-hidden />
-          </Button>
-        }
-      />
+      {isMobile ? (
+        // Telefon: jeden rząd — widok, eksport i import w menu „⋯”.
+        <Menu
+          align="right"
+          width={232}
+          label={t('pf_more_actions')}
+          items={[
+            { heading: t('pf_view') },
+            { label: t('pf_view_compact'), checked: mobileView === 'compact', onSelect: () => changeMobileView('compact') },
+            { label: t('pf_view_detailed'), checked: mobileView === 'detailed', onSelect: () => changeMobileView('detailed') },
+            { separator: true },
+            ...exportItems,
+          ]}
+          trigger={<IconButton icon={Ellipsis} size="sm" label={t('pf_more_actions')} />}
+        />
+      ) : (
+        <Menu
+          align="right"
+          width={232}
+          label={t('export')}
+          items={exportItems}
+          trigger={
+            <Button size="sm" icon={Download}>
+              {onImport ? `${t('export')} / ${t('import_btn')}` : t('export')}
+              <ChevronDown size={13} aria-hidden />
+            </Button>
+          }
+        />
+      )}
       {onAdd && (
         <Menu
           align="right"
           width={184}
           label={t('add')}
           items={addItems}
-          trigger={<Button size="sm" variant="primary" icon={Plus}>{t('add')}<ChevronDown size={13} aria-hidden /></Button>}
+          trigger={isMobile
+            ? <Button size="sm" variant="primary" icon={Plus} aria-label={t('add')} title={t('add')} />
+            : <Button size="sm" variant="primary" icon={Plus}>{t('add')}<ChevronDown size={13} aria-hidden /></Button>}
         />
       )}
-      <ColumnPicker cols={cols} onChange={handleColChange} />
+      {/* Kolumny dotyczą tabeli i szczegółowych kart — w widoku kompaktowym nic nie zmieniają. */}
+      {!(isMobile && mobileView === 'compact') && <ColumnPicker cols={cols} onChange={handleColChange} />}
     </div>
   );
 
@@ -401,18 +438,65 @@ export default function PositionsTable({
         {noteEditing === pos.symbol && noteEditor(pos)}
       </li>
     );
+    // Kompaktowo: dwie linie na pozycję — symbol i zmiana dzienna / wartość i zysk.
+    // Ilość i cena są w oknie spółki (stuknięcie w pozycję).
+    const compactCard = pos => (
+      <li key={pos.id ?? pos.symbol}>
+        <div className="flex items-center gap-1 py-2 pl-3 pr-1.5">
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => onOpen(pos)}
+            onKeyDown={e => { if (e.key === 'Enter') onOpen(pos); }}
+            aria-label={t('pf_open_details').replace('{symbol}', pos.symbol)}
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
+          >
+            <TickerLogo symbol={pos.symbol} size={30} />
+            <div className="min-w-0 flex-1">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className="truncate text-[13px] font-bold text-info">{pos.symbol}</span>
+                {symbolBadges(pos)}
+              </div>
+              <div className="mt-0.5 flex items-center gap-1.5 text-[11px]">
+                {pos.dailyChg != null && <Chip value={pos.dailyChg} />}
+                <span className={cx('whitespace-nowrap text-faint', isPrivate && 'privacy-blur')}>{fmt(shareOf(pos), 1, locale)}%</span>
+              </div>
+            </div>
+            <div className="shrink-0 text-right text-[13px] leading-tight">
+              <div className={blurCls('valuePLN')}>{renderCell('valuePLN', pos, fxRates, divBySymbol, locale, displayCurrency)}</div>
+              <div className={cx('mt-1 text-xs', blurCls('plPLN'))}>{renderCell('plPLN', pos, fxRates, divBySymbol, locale, displayCurrency)}</div>
+            </div>
+          </div>
+          {rowMenu(pos)}
+        </div>
+        {noteEditing === pos.symbol && noteEditor(pos)}
+      </li>
+    );
+    const item = mobileView === 'compact' ? compactCard : card;
+    const sign = v => (v >= 0 ? '+' : '');
     return (
       <Card>
         {toolbar}
+        {/* Suma pozycji (po filtrach) — odpowiednik wiersza „Razem” z tabeli na komputerze. */}
+        {filteredSorted.length > 0 && (
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-y border-line bg-panel-2 px-3 py-2 text-xs">
+            <span className="text-faint">{t('totals')} · {filteredSorted.length}</span>
+            <span className={cx('font-semibold text-fg', isPrivate && 'privacy-blur')}>{fmt(portToDisp(tot.value), 2, locale)} {portCurrLabel}</span>
+            <span className={cx('font-semibold', tot.pl >= 0 ? 'text-up' : 'text-down', isPrivate && 'privacy-blur')}>
+              {sign(tot.pl)}{fmt(portToDisp(tot.pl), 2, locale)} {portCurrLabel}
+              {totRetPct != null && ` (${sign(totRetPct)}${fmt(totRetPct, 1, locale)}%)`}
+            </span>
+          </div>
+        )}
         <ul className="divide-y divide-line">
           {grouped && groupedPositions
             ? groupedPositions.map(([sec, list]) => (
               <Fragment key={sec}>
                 <li className="sector-group bg-panel-2 px-4 py-2">{sectorHeader(sec, list)}</li>
-                {list.map(card)}
+                {list.map(item)}
               </Fragment>
             ))
-            : filteredSorted.map(card)}
+            : filteredSorted.map(item)}
         </ul>
       </Card>
     );
@@ -468,13 +552,6 @@ export default function PositionsTable({
       </Fragment>
     );
   };
-
-  const tot = filteredSorted.reduce((a, p) => ({
-    value: a.value + (p.valuePLN ?? 0),
-    pl: a.pl + (p.plPLN ?? 0),
-    cost: a.cost + (p.costPLN ?? 0),
-  }), { value: 0, pl: 0, cost: 0 });
-  const totRetPct = tot.cost > 0 ? (tot.pl / tot.cost) * 100 : null;
 
   return (
     <Card>
