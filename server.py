@@ -49,6 +49,11 @@ logging.basicConfig(
 )
 log = logging.getLogger('myfund')
 
+# Model tekstowy Groq. llama-3.3-70b-versatile Groq wyłączył 16.08.2026 — każda
+# analiza AI kończyła się błędem. gpt-oss-120b to model rozumujący: jego tokeny
+# „myślenia” wliczają się do max_tokens, stąd reasoning_effort='low'.
+GROQ_TEXT_MODEL = 'openai/gpt-oss-120b'
+
 BASE       = Path(__file__).parent
 REACT_DIST = BASE / 'frontend-react' / 'dist'
 
@@ -5201,7 +5206,7 @@ class Handler(SimpleHTTPRequestHandler):
                 from groq import Groq as _GroqClient
                 client = _GroqClient(api_key=api_key)
                 resp = client.chat.completions.create(
-                    model='llama-3.3-70b-versatile',
+                    model=GROQ_TEXT_MODEL, reasoning_effort='low',
                     max_tokens=1200,
                     messages=[{'role': 'user', 'content': prompt}],
                 )
@@ -5519,7 +5524,7 @@ class Handler(SimpleHTTPRequestHandler):
                             + '\n\n'.join(prompt_parts)
                         )
                         resp = client.chat.completions.create(
-                            model='llama-3.3-70b-versatile',
+                            model=GROQ_TEXT_MODEL, reasoning_effort='low',
                             max_tokens=4000,
                             messages=[{'role': 'user', 'content': prompt}],
                         )
@@ -5796,7 +5801,7 @@ class Handler(SimpleHTTPRequestHandler):
                             'Dane wejściowe:\n' + json.dumps(ai_input, ensure_ascii=False)
                         )
                         resp = client.chat.completions.create(
-                            model='llama-3.3-70b-versatile',
+                            model=GROQ_TEXT_MODEL, reasoning_effort='low',
                             max_tokens=4000,
                             temperature=0.3,
                             response_format={'type': 'json_object'},
@@ -6781,7 +6786,7 @@ async function doRecover() {
                         {'role': 'system', 'content': system_prompt},
                         {'role': 'user', 'content': user_prompt},
                     ],
-                    model='llama-3.3-70b-versatile',
+                    model=GROQ_TEXT_MODEL, reasoning_effort='low',
                     max_tokens=2000,
                     stream=True,
                 )
@@ -6906,7 +6911,7 @@ async function doRecover() {
                         {'role': 'system', 'content': system_prompt},
                         {'role': 'user', 'content': user_prompt},
                     ],
-                    model='llama-3.3-70b-versatile',
+                    model=GROQ_TEXT_MODEL, reasoning_effort='low',
                     max_tokens=1500,
                     stream=True,
                 )
