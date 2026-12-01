@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { monthlyReport, monthBounds, shiftMonth, changePct } from './monthlyReport.js';
+import { monthlyReport, monthBounds, shiftMonth, changePct, isPeriod, periodKind, periodOf, periodBounds, shiftPeriod } from './monthlyReport.js';
 
 describe('monthBounds / shiftMonth', () => {
   it('granice miesiąca i przesunięcie', () => {
@@ -43,5 +43,41 @@ describe('monthlyReport', () => {
   it('changePct', () => {
     expect(changePct(100, 110)).toBeCloseTo(10, 6);
     expect(changePct(null, 110)).toBeNull();
+  });
+});
+
+describe('okresy: kwartał i rok', () => {
+  it('rozpoznaje i przesuwa okresy', () => {
+    expect(['2026-11', '2026-Q4', '2026'].map(isPeriod)).toEqual([true, true, true]);
+    expect(['2026-13', '2026-Q5', '26', ''].map(isPeriod)).toEqual([false, false, false, false]);
+    expect(['2026-11', '2026-Q4', '2026'].map(periodKind)).toEqual(['month', 'quarter', 'year']);
+    expect(periodOf('2026-11', 'quarter')).toBe('2026-Q4');
+    expect(periodOf('2026-03', 'year')).toBe('2026');
+    expect(shiftPeriod('2026-Q1', -1)).toBe('2025-Q4');
+    expect(shiftPeriod('2026-Q4', 1)).toBe('2027-Q1');
+    expect(shiftPeriod('2026', -1)).toBe('2025');
+    expect(shiftPeriod('2026-01', -1)).toBe('2025-12');
+  });
+  it('granice kwartału i roku', () => {
+    expect(periodBounds('2026-Q1')).toEqual({ start: '2026-01-01', end: '2026-03-31', prevEnd: '2025-12-31' });
+    expect(periodBounds('2026-Q3')).toEqual({ start: '2026-07-01', end: '2026-09-30', prevEnd: '2026-06-30' });
+    expect(periodBounds('2025')).toEqual({ start: '2025-01-01', end: '2025-12-31', prevEnd: '2024-12-31' });
+    expect(periodBounds('2026-02')).toEqual(monthBounds('2026-02'));
+  });
+  it('raport kwartalny liczy wynik od końca poprzedniego kwartału', () => {
+    const snapshots = [
+      { date: '2026-06-30', total: 10000, capital: 9000 },
+      { date: '2026-08-15', total: 12000, capital: 10000 },
+      { date: '2026-09-30', total: 12500, capital: 10000 },
+      { date: '2026-10-31', total: 99999, capital: 10000 },
+    ];
+    const transactions = [
+      { type: 'BUY', date: '2026-07-10', qty: 1, price: 10, currency: 'PLN' },
+      { type: 'BUY', date: '2026-10-10', qty: 1, price: 10, currency: 'PLN' },
+    ];
+    const r = monthlyReport({ snapshots, transactions, month: '2026-Q3' });
+    expect(r).toMatchObject({ startDate: '2026-06-30', endDate: '2026-09-30', startValue: 10000, endValue: 12500, flows: 1000, result: 1500, buys: 1, partial: false });
+    const y = monthlyReport({ snapshots, transactions, month: '2026' });
+    expect(y).toMatchObject({ startDate: '2026-06-30', endDate: '2026-10-31', partial: true, buys: 2 });
   });
 });

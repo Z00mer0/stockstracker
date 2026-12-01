@@ -3600,11 +3600,32 @@ _MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
               'August', 'September', 'October', 'November', 'December']
 
 
-def _monthly_report_text(summary, month_start, dividends, lang):
-    """Tytuł i treść pusha z raportem miesięcznym. dividends: netto w zł."""
+def _report_periods(month_end):
+    """Okresy zakończone ostatniego dnia miesiąca month_end: zawsze miesiąc,
+    po marcu/czerwcu/wrześniu także kwartał, po grudniu rok (zamiast IV kwartału —
+    trzy pushe jednego ranka to za dużo). → [(rodzaj, początek, klucz wysyłki, okres w URL)]."""
+    y, m = month_end.year, month_end.month
+    out = [('month', month_end.replace(day=1), f'monthly:{month_end:%Y-%m}', f'{month_end:%Y-%m}')]
+    if m == 12:
+        out.append(('year', datetime.date(y, 1, 1), f'yearly:{y}', f'{y}'))
+    elif m % 3 == 0:
+        q = m // 3
+        out.append(('quarter', datetime.date(y, m - 2, 1), f'quarterly:{y}-Q{q}', f'{y}-Q{q}'))
+    return out
+
+
+def _monthly_report_text(summary, month_start, dividends, lang, kind='month'):
+    """Tytuł i treść pusha z raportem za miesiąc, kwartał (month_start = pierwszy
+    dzień kwartału) albo rok. dividends: netto w zł."""
     en = lang == 'en'
-    name = (_MONTHS_EN if en else _MONTHS_PL)[month_start.month - 1]
-    name = name[0].upper() + name[1:]
+    if kind == 'year':
+        name = f"{'Year' if en else 'Rok'} {month_start.year}"
+    elif kind == 'quarter':
+        q = (month_start.month - 1) // 3 + 1
+        name = f'Q{q} {month_start.year}' if en else f"{['I', 'II', 'III', 'IV'][q - 1]} kwartał {month_start.year}"
+    else:
+        name = (_MONTHS_EN if en else _MONTHS_PL)[month_start.month - 1]
+        name = name[0].upper() + name[1:]
     r = summary['result']
     pct = f" ({summary['pct']:+.1f}%)" if summary['pct'] is not None else ''
     title = f"📅 {name}: {r:+,.0f} zł{pct}".replace(',', ' ')
@@ -3983,42 +4004,43 @@ def _run_push_checks():
         except Exception as e:
             log.warning(f'[push] weekly {username}: {e}')
 
-        # ── 1e'. Raport miesięczny (opt-in): od 1. dnia miesiąca 9:00 —
-        # snapshot ostatniego dnia poprzedniego miesiąca zapisał się o 22:00.
+        # ── 1e'. Raporty okresowe (opt-in): od 1. dnia miesiąca 9:00 — za miesiąc,
+        # a po kwartale i roku także za nie. Snapshot ostatniego dnia okresu
+        # zapisał się o 22:00.
         try:
             now_warsaw = datetime.datetime.now(_WARSAW)
             if now_warsaw.day <= 3 and now_warsaw.hour >= 9:
                 month_end = now_warsaw.date().replace(day=1) - datetime.timedelta(days=1)
-                month_start = month_end.replace(day=1)
-                key = f'monthly:{month_start:%Y-%m}'
                 with _conn() as c, c.cursor() as cur:
                     cur.execute("SELECT monthly_report, notification_language FROM portfolio_alerts WHERE username=%s",
                                 (username,))
                     mrow_m = cur.fetchone()
-                if mrow_m and mrow_m[0] and not _already_sent(username, key):
+                for kind, period_start, key, period_param in (_report_periods(month_end) if mrow_m and mrow_m[0] else []):
+                    if _already_sent(username, key):
+                        continue
                     with _conn() as c, c.cursor() as cur:
                         cur.execute("""SELECT s.portfolio_id, s.date, s.total, s.capital
                                        FROM portfolio_snapshots s JOIN portfolio_list p ON p.id = s.portfolio_id
                                        WHERE p.user_id=%s AND s.date > %s AND s.date <= %s AND s.total IS NOT NULL
                                        ORDER BY s.date""",
-                                    (username, month_start - datetime.timedelta(days=15), month_end))
+                                    (username, period_start - datetime.timedelta(days=15), month_end))
                         snaps = {}
                         for pid, d, total, cap in cur.fetchall():
                             snaps.setdefault(pid, []).append((d, float(total), float(cap) if cap is not None else None))
                         cur.execute("""SELECT t.price, t.qty, t.currency, t.extra_json FROM portfolio_transactions t
                                        JOIN portfolio_list p ON p.id = t.portfolio_id
                                        WHERE p.user_id=%s AND upper(t.type) IN ('DIV','DIVIDEND') AND t.date BETWEEN %s AND %s""",
-                                    (username, month_start, month_end))
+                                    (username, period_start, month_end))
                         div_rows = cur.fetchall()
-                    summary = _week_result(_month_pairs(snaps, month_start, month_end))
+                    summary = _week_result(_month_pairs(snaps, period_start, month_end))
                     if summary:
                         fx = _nbp_rates() if any((r[2] or 'PLN') != 'PLN' for r in div_rows) else {}
                         dividends = 0.0
                         for price, qty, cur_code, extra in div_rows:
                             tax = (json.loads(extra or '{}') or {}).get('tax') or 0
                             dividends += ((float(qty) if qty else 1) * float(price or 0) - float(tax)) * fx.get(cur_code or 'PLN', 1.0)
-                        title, body = _monthly_report_text(summary, month_start, dividends, mrow_m[1] or 'pl')
-                        if _send_push(username, title, body, f'/report?m={month_start:%Y-%m}'):
+                        title, body = _monthly_report_text(summary, period_start, dividends, mrow_m[1] or 'pl', kind)
+                        if _send_push(username, title, body, f'/report?m={period_param}'):
                             _mark_sent(username, key)
                             stats['monthly'] += 1
         except Exception as e:
