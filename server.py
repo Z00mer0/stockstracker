@@ -54,6 +54,25 @@ log = logging.getLogger('myfund')
 # „myślenia” wliczają się do max_tokens, stąd reasoning_effort='low'.
 GROQ_TEXT_MODEL = 'openai/gpt-oss-120b'
 
+
+def _compact_financials(fin, keep=8):
+    """Dane finansowe do promptu AI: ostatnie `keep` okresów, bez pustych pól,
+    kwoty od 100 tys. w milionach. Pełny JSON z SEC (dziesiątki okresów, surowe
+    liczby) przekraczał limit tokenów na minutę darmowego konta Groq — zapytanie
+    było odrzucane w całości."""
+    def num(v):
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return v
+        return round(v / 1e6, 1) if abs(v) >= 1e5 else round(v, 4)
+
+    def clean(d):
+        return {k: num(v) for k, v in d.items() if v is not None and v != '' and not isinstance(v, (list, dict))}
+
+    out = clean(fin)
+    periods = sorted((p for p in fin.get('periods') or [] if isinstance(p, dict)), key=lambda p: str(p.get('date', '')))
+    out['periods'] = [clean(p) for p in periods[-keep:]]
+    return out
+
 BASE       = Path(__file__).parent
 REACT_DIST = BASE / 'frontend-react' / 'dist'
 
@@ -903,22 +922,60 @@ def _sec_get_cik(symbol):
     return str(entry['cik_str']).zfill(10) if entry else None
 
 
+# Pojęcia us-gaap z SEC pobierane pojedynczo (companyconcept, kilka–kilkadziesiąt KB)
+# zamiast całego companyfacts: ten ma u dużych spółek dziesiątki MB JSON-a, czyli
+# setki MB w Pythonie — trzy równoległe odświeżenia (start serwera po uśpieniu)
+# przekraczały limit pamięci na Renderze i restartowały serwer.
+_SEC_CONCEPT_CACHE = _BoundedCache(256)   # (cik, pojęcie) → (czas, dane albo None)
+_SEC_CONCEPT_TTL   = 3600
+_SEC_RATE = {'lock': __import__('threading').Lock(), 'last': 0.0}   # SEC: ≤10 zapytań/s
+
+
+def _sec_concept(cik, concept):
+    """{'units': {...}} jednego pojęcia us-gaap albo None (brak w raportach spółki)."""
+    hit = _SEC_CONCEPT_CACHE.get((cik, concept))
+    if hit and time.time() - hit[0] < _SEC_CONCEPT_TTL:
+        return hit[1]
+    with _SEC_RATE['lock']:
+        wait = _SEC_RATE['last'] + 0.12 - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        _SEC_RATE['last'] = time.time()
+    req = urllib.request.Request(
+        f'https://data.sec.gov/api/xbrl/companyconcept/CIK{cik}/us-gaap/{concept}.json',
+        headers={'User-Agent': _SEC_UA, 'Accept': 'application/json'})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = {'units': json.loads(r.read()).get('units', {})}
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            log.warning(f'[sec/concept] {cik} {concept}: HTTP {e.code}')
+            return None            # błąd przejściowy — bez zapisu w cache
+        data = None                # spółka nie raportuje tego pojęcia
+    except Exception as e:
+        log.warning(f'[sec/concept] {cik} {concept}: {e}')
+        return None
+    _SEC_CONCEPT_CACHE[(cik, concept)] = (time.time(), data)
+    return data
+
+
+class _SecConcepts:
+    """Zamiennik facts['facts']['us-gaap'] — pojęcia dociągane przy pierwszym .get()."""
+    def __init__(self, cik):
+        self.cik = cik
+
+    def get(self, concept, default=None):
+        data = _sec_concept(self.cik, concept)
+        return data if data is not None else default
+
+
 def _fetch_sec_edgar_financials(symbol, period):
     """Fetch financial data from SEC EDGAR XBRL API for US-listed stocks.
     Works from any IP — no API key, no rate-limiting issues."""
     cik = _sec_get_cik(symbol)
     if not cik:
         return None
-    try:
-        req = urllib.request.Request(
-            f'https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json',
-            headers={'User-Agent': _SEC_UA, 'Accept': 'application/json'})
-        facts = json.loads(urllib.request.urlopen(req, timeout=20).read())
-    except Exception as e:
-        log.warning(f'[sec/facts] {symbol}: {e}')
-        return None
-
-    usgaap = facts.get('facts', {}).get('us-gaap', {})
+    usgaap = _SecConcepts(cik)
 
     is_quarterly = period == 'quarterly'
 
@@ -6781,8 +6838,9 @@ async function doRecover() {
                 'Formatuj odpowiedź w Markdownie.'
             )
             user_prompt = (
-                f'Dane finansowe spółki {company_display} (dane {period}, waluta: {currency}):\n\n'
-                f'{json.dumps(fin_data, ensure_ascii=False)}\n\n'
+                f'Dane finansowe spółki {company_display} (dane {period}, waluta: {currency}; '
+                f'kwoty od 100 tys. podane w mln {currency}, marże i dynamiki jako ułamki):\n\n'
+                f'{json.dumps(_compact_financials(fin_data), ensure_ascii=False, separators=(",", ":"))}\n\n'
                 'Wygeneruj raport według struktury:\n\n'
                 '### 1. TEZA INWESTYCYJNA, FOSA I PERSPEKTYWY BRANŻY\n'
                 '(zidentyfikuj sektor/branżę, oceń perspektywy wzrostu całej branży, wskaż moat spółki na tle sektora)\n'
