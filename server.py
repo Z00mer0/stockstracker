@@ -54,6 +54,25 @@ log = logging.getLogger('myfund')
 # „myślenia” wliczają się do max_tokens, stąd reasoning_effort='low'.
 GROQ_TEXT_MODEL = 'openai/gpt-oss-120b'
 
+
+def _compact_financials(fin, keep=8):
+    """Dane finansowe do promptu AI: ostatnie `keep` okresów, bez pustych pól,
+    kwoty od 100 tys. w milionach. Pełny JSON z SEC (dziesiątki okresów, surowe
+    liczby) przekraczał limit tokenów na minutę darmowego konta Groq — zapytanie
+    było odrzucane w całości."""
+    def num(v):
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return v
+        return round(v / 1e6, 1) if abs(v) >= 1e5 else round(v, 4)
+
+    def clean(d):
+        return {k: num(v) for k, v in d.items() if v is not None and v != '' and not isinstance(v, (list, dict))}
+
+    out = clean(fin)
+    periods = sorted((p for p in fin.get('periods') or [] if isinstance(p, dict)), key=lambda p: str(p.get('date', '')))
+    out['periods'] = [clean(p) for p in periods[-keep:]]
+    return out
+
 BASE       = Path(__file__).parent
 REACT_DIST = BASE / 'frontend-react' / 'dist'
 
@@ -6781,8 +6800,9 @@ async function doRecover() {
                 'Formatuj odpowiedź w Markdownie.'
             )
             user_prompt = (
-                f'Dane finansowe spółki {company_display} (dane {period}, waluta: {currency}):\n\n'
-                f'{json.dumps(fin_data, ensure_ascii=False)}\n\n'
+                f'Dane finansowe spółki {company_display} (dane {period}, waluta: {currency}; '
+                f'kwoty od 100 tys. podane w mln {currency}, marże i dynamiki jako ułamki):\n\n'
+                f'{json.dumps(_compact_financials(fin_data), ensure_ascii=False, separators=(",", ":"))}\n\n'
                 'Wygeneruj raport według struktury:\n\n'
                 '### 1. TEZA INWESTYCYJNA, FOSA I PERSPEKTYWY BRANŻY\n'
                 '(zidentyfikuj sektor/branżę, oceń perspektywy wzrostu całej branży, wskaż moat spółki na tle sektora)\n'

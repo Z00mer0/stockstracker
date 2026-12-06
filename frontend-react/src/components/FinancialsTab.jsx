@@ -269,6 +269,8 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
   const [analysis, setAnalysis]               = useState('');
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [analysisError, setAnalysisError]     = useState('');
+  // Techniczny powód błędu z serwera (np. limit Groq) — bez niego nie da się zdiagnozować awarii.
+  const [analysisDebug, setAnalysisDebug]     = useState('');
   const [analysisLoaded, setAnalysisLoaded]   = useState(false);
 
   useEffect(() => {
@@ -488,6 +490,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
     setAnalysisLoading(true);
     setAnalysis('');
     setAnalysisError('');
+    setAnalysisDebug('');
     try {
       const resp = await fetch('/api/analyze', {
         method: 'POST',
@@ -513,7 +516,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
             if (payload === '[DONE]') { setAnalysisLoaded(true); break; }
             try {
               const parsed = JSON.parse(payload);
-              if (parsed.error) { setAnalysisError(parsed.error); break; }
+              if (parsed.error) { setAnalysisError(parsed.error); setAnalysisDebug(parsed.debug || ''); break; }
               if (parsed.text) setAnalysis(prev => prev + parsed.text);
             } catch (_) {}
           }
@@ -880,7 +883,10 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
         )}
 
         {analysisError && !analysisLoading && (
-          <p style={{ color: 'var(--down)', fontSize: 12, margin: '8px 0 0' }}>{t(analysisError) || analysisError}</p>
+          <>
+            <p style={{ color: 'var(--down)', fontSize: 12, margin: '8px 0 0' }}>{t(analysisError) || analysisError}</p>
+            {analysisDebug && <p className="mt-1 break-words font-mono text-[11px] text-faint">{analysisDebug}</p>}
+          </>
         )}
       </div>
     </div>
