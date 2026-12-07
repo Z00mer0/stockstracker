@@ -865,7 +865,9 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
 
         {!analysis && !analysisLoading && !analysisError && (
           <button
-            onClick={generateAnalysis}
+            // Bez strzałki dostawał zdarzenie kliknięcia jako `force` — JSON.stringify
+            // padał na cyklicznym obiekcie i zapytanie nigdy nie wychodziło.
+            onClick={() => generateAnalysis()}
             style={{ fontSize: 12, padding: '7px 16px', border: 'none', borderRadius: 6, background: 'var(--accent)', color: '#fff', cursor: 'pointer', fontWeight: 600 }}
           >
             {t('ai_analysis_generate')}
