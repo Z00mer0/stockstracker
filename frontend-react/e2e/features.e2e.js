@@ -142,3 +142,28 @@ test('dywidenda: akcje z dnia odcięcia, podatek szacowany, do gotówki netto', 
   const div = (await serverData(context.request, p.id)).transactions.find(t => t.type === 'DIV');
   expect(div).toMatchObject({ qty: 100, price: 2, tax: 38 });
 });
+
+test('analiza AI: „Generuj analizę” wysyła zapytanie, tekst się wyświetla, błąd ma powód', async ({ page, context, user }) => {
+  const periods = Array.from({ length: 4 }, (_, i) => ({ date: `${2022 + i}-12-31`, revenue: 1e9 * (1 + i / 5), netIncome: 1e8 * (i + 1), grossMargin: 0.5 }));
+  await context.route(/\/api\/financials\?/, route => route.fulfill({ json: { period: 'annual', currency: 'USD', source: 'sec', periods } }));
+  const sse = lines => ({ status: 200, contentType: 'text/event-stream', body: lines.map(l => `data: ${l}\n\n`).join('') });
+  let body = null;
+  await context.route(/\/api\/analyze$/, route => {
+    body = route.request().postDataJSON();
+    return route.fulfill(body.force
+      ? sse([JSON.stringify({ error: 'err_groq_failed', debug: 'APIStatusError: limit' }), '[DONE]'])
+      : sse([JSON.stringify({ text: '### 1. TEZA INWESTYCYJNA\n' }), JSON.stringify({ text: 'Przychody rosną.' }), '[DONE]']));
+  });
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'HOOD', qty: 10, avgPrice: 60, currency: 'USD' }] });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  await (await rowMenu(page, 'HOOD')).getByRole('menuitem', { name: 'Fundamenty' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByRole('tab', { name: 'Finanse' }).click();
+  // Przycisk przekazywał zdarzenie kliknięcia jako `force` → JSON.stringify padał, zapytanie nie wychodziło.
+  await dlg.getByRole('button', { name: 'Generuj analizę' }).click();
+  await expect(dlg.getByText('Przychody rosną.')).toBeVisible();
+  expect(body).toMatchObject({ symbol: 'HOOD', force: false });
+  await dlg.getByRole('button', { name: /Odśwież/ }).click();
+  await expect(dlg.getByText('Błąd generowania analizy')).toBeVisible();
+  await expect(dlg.getByText('APIStatusError: limit')).toBeVisible();
+});
