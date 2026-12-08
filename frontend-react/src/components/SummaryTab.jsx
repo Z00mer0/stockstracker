@@ -102,8 +102,9 @@ export default function SummaryTab({ symbol, livePrice }) {
       </div>
 
       {summary ? (
-        <div style={{ fontSize: 12, color: 'var(--text-dim)', lineHeight: 1.7 }}>
-          {summary}
+        <div style={{ fontSize: 12, color: 'var(--text-dim)', lineHeight: 1.7, whiteSpace: 'pre-line' }}>
+          {/* Model (gpt-oss) dopisuje Markdown — znaczniki ###/** pokazywały się dosłownie. */}
+          {summary.replace(/^#{1,6}\s*/gm, '').replace(/\*\*/g, '')}
           <span
             style={{ display: 'inline-block', marginLeft: 8, fontSize: 11, color: 'var(--text-faint)', cursor: 'pointer', textDecoration: 'underline' }}
             onClick={fetchSummary}
