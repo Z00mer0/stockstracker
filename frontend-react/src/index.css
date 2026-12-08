@@ -104,6 +104,9 @@
 /* ── Reset ── */
 *, *::before, *::after { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
+/* Przewija się <main>, nie dokument — przewinięty dokument na iPhonie
+   przesuwał całą aplikację razem z dolnym paskiem (zob. Layout). */
+html, body { overscroll-behavior: none; }
 
 body {
   background: var(--bg);

@@ -154,7 +154,12 @@ export default function Layout() {
       display: 'grid',
       gridTemplateColumns: isMobile ? '1fr' : `${collapsed ? 68 : 232}px 1fr`,
       transition: 'grid-template-columns 0.2s ease',
-      height: '100dvh',
+      // Przypięte do krawędzi ekranu zamiast height: 100dvh. Na iPhonie (PWA)
+      // po zamknięciu klawiatury lub powrocie z tła 100dvh potrafiło zostać
+      // nieaktualne, a dokument przewijał się w górę — dolny pasek wisiał
+      // nad pustym pasem i nie dało się go opuścić.
+      position: 'fixed',
+      inset: 0,
       // Telefon w poziomie: treść nie wchodzi pod wycięcie aparatu.
       paddingLeft: 'env(safe-area-inset-left)',
       paddingRight: 'env(safe-area-inset-right)',

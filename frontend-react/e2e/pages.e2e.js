@@ -68,6 +68,25 @@ test.describe('telefon', () => {
     await expect(page).toHaveURL(/\/calendar/);
   });
 
+  test('dolny pasek przylega do dołu ekranu, dokument się nie przewija', async ({ page, context, user }) => {
+    const p = await seedFull(context.request);
+    await openApp(page, user, { portfolioId: p.id });
+    const nav = page.locator('nav.fixed');
+    const check = async () => {
+      const box = await nav.boundingBox();
+      expect(Math.round(box.y + box.height)).toBe(844);
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    };
+    await check();
+    // Po przewinięciu treści i próbie przewinięcia dokumentu (jak po klawiaturze na iPhonie)
+    await page.locator('main').evaluate(m => m.scrollTo(0, 2000));
+    await page.evaluate(() => window.scrollTo(0, 400));
+    await check();
+    await page.getByPlaceholder(/Szukaj spółki/).first().focus();
+    await page.getByPlaceholder(/Szukaj spółki/).first().blur();
+    await check();
+  });
+
   test('bez internetu: komunikat pod nagłówkiem, nie pod paskiem statusu', async ({ page, context, user }) => {
     const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }] });
     await openApp(page, user, { portfolioId: p.id });
