@@ -175,7 +175,6 @@ export default function Layout() {
             z zewnętrznego API i już raz wywrócił całą aplikację ("tickers is
             not iterable"). Jego awaria ma go po prostu ukryć, nie zabierać
             użytkownikowi portfela. */}
-        <OfflineBanner />
         <ErrorBoundary name="header" fallback={null}>
           <Header
             theme={theme}
@@ -184,6 +183,10 @@ export default function Layout() {
             compact={headerCompact}
           />
         </ErrorBoundary>
+        {/* Pod nagłówkiem, nie nad nim: nagłówek ma odstęp na pasek statusu
+            iPhone'a (safe-area). Nad nim komunikat chował się pod zegarem,
+            a nagłówek dokładał drugi odstęp — pusty pas na górze. */}
+        <OfflineBanner />
         <main ref={mainRef} style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', padding: isMobile ? '16px 16px calc(var(--tabbar-h) + 28px)' : '24px 28px 60px', maxWidth: '1640px', width: '100%', margin: '0 auto', containerType: 'inline-size', containerName: 'app' }}>
           {/* Suspense tutaj, a nie wokół <Routes> — dzięki temu przy przejściu
               między stronami menu i nagłówek zostają na miejscu, a wymienia się
