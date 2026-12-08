@@ -370,12 +370,13 @@ export default function History() {
           value={period}
           onChange={setPeriod}
         />
-        <div className="flex items-center gap-2">
+        {/* flex-wrap: na telefonie wybór benchmarku wychodził poza ekran (408 px przy 390). */}
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Button size="sm" variant="ghost" icon={CalendarRange} onClick={() => navigate('/report')}>{t('report_open')}</Button>
           <label htmlFor="history-bench" className="text-small text-dim">{t('benchmark_label')}</label>
           <Select
             id="history-bench"
-            className="w-40"
+            className="w-40 max-w-full"
             value={benchmark ?? 'none'}
             onChange={e => setBenchmark(e.target.value === 'none' ? null : e.target.value)}
           >

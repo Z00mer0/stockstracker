@@ -322,6 +322,11 @@ body.privacy-mode .lg-pct {
   white-space: nowrap;
 }
 .seg button:hover { color: var(--text); }
+/* Ekran dotykowy: ~26 px wysokości to za mało na palec (zalecane ≥ 32). */
+@media (pointer: coarse) {
+  .seg button { min-height: 32px; padding: 6px 12px; }
+  .touch-target { min-height: 32px; }
+}
 .seg button.active {
   background: var(--panel);
   color: var(--text);
