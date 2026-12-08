@@ -22,6 +22,7 @@ import InsightStrip from '../components/shared/InsightStrip';
 import StackedAllocation from '../components/shared/StackedAllocation';
 import WinnersLosers from '../components/shared/WinnersLosers';
 import PortfolioHeatmap from '../components/shared/PortfolioHeatmap';
+import LogoGrid from '../components/shared/LogoGrid';
 import HistoryChart from '../components/HistoryChart';
 import UnrealizedPnlBar from '../components/shared/UnrealizedPnlBar';
 import { computePortfolioValue, dailyChangePLN } from '../utils/portfolioValue.js';
@@ -606,6 +607,23 @@ export default function Dashboard() {
 
       {showShare && <ShareModal onClose={() => setShowShare(false)} />}
       <GoalsCard value={kpi.totalValue} monthlyDividends={kpi.annualDivPLN / 12} dispFx={dispFx} currLabel={currLabel} />
+
+      {/* Spółki jako kafelki z logo; kropka = kierunek zmiany dnia */}
+      {allPositions.some(p => p.qty > 0) && (
+        <Card
+          className="mb-4"
+          title={t('logo_grid_title')}
+          actions={(() => {
+            const up = allPositions.filter(p => p.qty > 0 && p.dailyChg > 0).length;
+            const down = allPositions.filter(p => p.qty > 0 && p.dailyChg < 0).length;
+            return <span className="text-[12px] tabular-nums"><span className="text-up">▲ {up}</span> <span className="text-faint">·</span> <span className="text-down">▼ {down}</span></span>;
+          })()}
+        >
+          <div className="px-4 pb-4 pt-3">
+            <LogoGrid positions={allPositions} onOpen={setSelectedStock} />
+          </div>
+        </Card>
+      )}
 
       {/* Mapa portfela: wielkość = wartość, kolor = zmiana dnia */}
       {allPositions.some(p => p.valuePLN > 0) && (

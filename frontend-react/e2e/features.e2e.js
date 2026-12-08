@@ -167,3 +167,16 @@ test('analiza AI: „Generuj analizę” wysyła zapytanie, tekst się wyświetl
   await expect(dlg.getByText('Błąd generowania analizy')).toBeVisible();
   await expect(dlg.getByText('APIStatusError: limit')).toBeVisible();
 });
+
+test('Dashboard: kafelki spółek z logo, kropka zmiany dnia, otwarcie okna spółki', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { holdings: [
+    { symbol: 'AAPL', qty: 5, avgPrice: 150, currency: 'USD' }, { symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' },
+  ] });
+  await openApp(page, user, { portfolioId: p.id, path: '/' });
+  await expect(page.getByText('Twoje spółki dziś', { exact: true })).toBeVisible();
+  const tile = page.getByRole('button', { name: /^PKO\.WA: dziś/ });
+  await expect(tile).toBeVisible();
+  await expect(tile).toContainText('PKO');
+  await tile.click();
+  await expect(page.getByRole('dialog').getByRole('heading', { name: /PKO/ })).toBeVisible();
+});
