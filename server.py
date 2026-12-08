@@ -1298,6 +1298,60 @@ SESSIONS     = {}
 _ESPI_CACHE  = _BoundedCache(512)   # { cache_key: {'ts': float, 'data': dict} }
 _NEWS_CACHE  = _BoundedCache(512)   # { cache_key: {'ts': float, 'data': dict} }
 _logo_cache  = _BoundedCache(2048)  # symbol → domain (in-memory, populated by /api/logos)
+
+# ETF-y nie mają strony spółki — logo emitenta po nazwie funduszu.
+_ETF_ISSUERS = (
+    ('ishares', 'ishares.com'), ('vanguard', 'vanguard.com'), ('xtrackers', 'dws.com'),
+    ('amundi', 'amundi.com'), ('lyxor', 'amundi.com'), ('spdr', 'ssga.com'),
+    ('invesco', 'invesco.com'), ('wisdomtree', 'wisdomtree.com'), ('vaneck', 'vaneck.com'),
+    ('global x', 'globalxetfs.com'), ('hanetf', 'hanetf.com'), ('beta etf', 'betasecurities.pl'),
+    ('ark ', 'ark-funds.com'), ('schwab', 'schwab.com'), ('j.p. morgan', 'jpmorgan.com'),
+    ('jpmorgan', 'jpmorgan.com'), ('hsbc', 'hsbc.com'), ('ubs ', 'ubs.com'), ('franklin', 'franklintempleton.com'),
+    ('proshares', 'proshares.com'), ('direxion', 'direxion.com'), ('first trust', 'ftportfolios.com'),
+)
+
+
+def _domain_of(url):
+    netloc = urllib.parse.urlparse(url if '//' in url else f'https://{url}').netloc.lower()
+    return netloc[4:] if netloc.startswith('www.') else (netloc or None)
+
+
+def _resolve_logo_domain(sym):
+    """Domena, z której pobierane jest logo. Kolejno: strona spółki z Yahoo,
+    emitent ETF-u z nazwy funduszu, strona z profilu Finnhuba (USA).
+    → (domena albo None, czy któreś źródło zawiodło — wtedy bez zapisu „brak”)."""
+    errored = False
+    try:
+        res = _yf_quotesummary(sym, 'assetProfile,fundProfile,quoteType')
+        if res:
+            website = (res.get('assetProfile') or {}).get('website') or ''
+            if website and _domain_of(website):
+                return _domain_of(website), False
+            name = ' '.join(str(x or '') for x in (
+                (res.get('fundProfile') or {}).get('family'),
+                (res.get('quoteType') or {}).get('longName'),
+                (res.get('quoteType') or {}).get('shortName'))).lower() + ' '
+            for key, dom in _ETF_ISSUERS:
+                if key in name:
+                    return dom, False
+    except Exception as e:
+        log.warning(f'[logos/yahoo] {sym}: {e}')
+        errored = True
+    token = os.environ.get('FINNHUB_TOKEN', '')
+    # Finnhub: wspólny limit 60/min z kursami — logo tylko z wolnego budżetu.
+    if token and '.' not in sym and '-' not in sym and not _fh_reserve(1):
+        errored = True
+    elif token and '.' not in sym and '-' not in sym:
+        try:
+            url = f'https://finnhub.io/api/v1/stock/profile2?symbol={urllib.parse.quote(sym)}&token={token}'
+            with urllib.request.urlopen(urllib.request.Request(url, headers={'Accept': 'application/json'}), timeout=8) as r:
+                web = (json.loads(r.read()) or {}).get('weburl') or ''
+            if web and _domain_of(web):
+                return _domain_of(web), False
+        except Exception as e:
+            log.warning(f'[logos/finnhub] {sym}: {type(e).__name__}')
+            errored = True
+    return None, errored
 PORT         = int(os.environ.get('PORT', 8765))
 DATABASE_URL = os.environ.get('DATABASE_URL')
 VAPID_PRIVATE_KEY = os.environ.get('VAPID_PRIVATE_KEY', '').strip()
@@ -1411,6 +1465,14 @@ if DATABASE_URL:
                     currency     TEXT NOT NULL,
                     amount       NUMERIC NOT NULL DEFAULT 0,
                     PRIMARY KEY (portfolio_id, currency)
+                )""")
+            # Domeny do logo spółek (/api/logos) — przeżywają restart serwera.
+            # domain NULL = sprawdzone, nic nie znaleziono (ponowna próba po 7 dniach).
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS logo_domains (
+                    symbol     TEXT PRIMARY KEY,
+                    domain     TEXT,
+                    checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 )""")
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS financials (
@@ -4618,27 +4680,28 @@ class Handler(SimpleHTTPRequestHandler):
                        if s.strip() and re.fullmatch(r'[A-Z0-9.\-]{1,15}', s.strip())][:30]
             logos = {}
             uncached = [s for s in symbols if s not in _logo_cache]
+            # Najpierw zapisane w bazie (przeżywają restart): znaleziona domena
+            # albo świeże „brak” (< 7 dni) — bez ponownego pytania źródeł.
+            if uncached and DATABASE_URL:
+                try:
+                    with _conn() as c, c.cursor() as cur:
+                        cur.execute("""SELECT symbol, domain FROM logo_domains WHERE symbol = ANY(%s)
+                                       AND (domain IS NOT NULL OR checked_at > NOW() - INTERVAL '7 days')""", (uncached,))
+                        for sym, domain in cur.fetchall():
+                            _logo_cache[sym] = domain
+                except Exception as e:
+                    log.warning(f'[logos] db read: {e}')
+                uncached = [s for s in uncached if s not in _logo_cache]
             if uncached:
                 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as _FutTimeout
+                found = {}
                 def _fetch_logo(sym):
-                    try:
-                        res = _yf_quotesummary(sym, 'assetProfile')
-                        if res:
-                            website = (res.get('assetProfile') or {}).get('website', '')
-                            if website:
-                                netloc = urllib.parse.urlparse(website).netloc
-                                if netloc.startswith('www.'):
-                                    netloc = netloc[4:]
-                                _logo_cache[sym] = netloc
-                                return sym, netloc
-                    except Exception as e:
-                        # Błąd sieci albo limit Yahoo — bez zapisu w cache, żeby
-                        # następne zapytanie spróbowało jeszcze raz, zamiast
-                        # zostawiać spółkę bez logo do restartu serwera.
-                        log.warning(f'[logos] {sym}: {e}')
-                        return sym, None
-                    _logo_cache[sym] = None
-                    return sym, None
+                    domain, errored = _resolve_logo_domain(sym)
+                    # Błąd sieci albo limit — bez zapisu, następne zapytanie spróbuje znowu.
+                    if domain or not errored:
+                        _logo_cache[sym] = domain
+                        found[sym] = domain
+                    return sym, domain
                 try:
                     with ThreadPoolExecutor(max_workers=6) as ex:
                         futs = {ex.submit(_fetch_logo, s): s for s in uncached}
@@ -4651,6 +4714,15 @@ class Handler(SimpleHTTPRequestHandler):
                                 pass
                 except _FutTimeout:
                     log.warning(f'[logos] timed out waiting for {len(uncached)} symbols, returning partial results')
+                if found and DATABASE_URL:
+                    try:
+                        with _conn() as c, c.cursor() as cur:
+                            for sym, domain in list(found.items()):
+                                cur.execute("""INSERT INTO logo_domains (symbol, domain, checked_at) VALUES (%s, %s, NOW())
+                                               ON CONFLICT (symbol) DO UPDATE SET domain = EXCLUDED.domain, checked_at = NOW()""",
+                                            (sym, domain))
+                    except Exception as e:
+                        log.warning(f'[logos] db write: {e}')
             for s in symbols:
                 if s in _logo_cache and _logo_cache[s]:
                     logos.setdefault(s, _logo_cache[s])

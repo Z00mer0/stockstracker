@@ -351,6 +351,25 @@ body.privacy-mode .lg-pct {
   flex-shrink: 0;
   text-transform: uppercase;
 }
+/* Kafelek z logo (LogoGrid): logo wypełnia cały zaokrąglony kafelek. */
+.logo-tile .ticker-logo {
+  width: 100% !important;
+  height: 100% !important;
+  border: 0;
+  border-radius: 0;
+  font-size: 15px !important;
+}
+.logo-tile .ticker-logo img {
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 0 !important;
+  padding: 12%;
+}
+/* Loga to często przezroczyste PNG z ciemnym napisem — na ciemnym kafelku
+   znikały (Uber, Netflix). Jasne tło jak na ikonach aplikacji. */
+.logo-tile .ticker-logo:has(img) {
+  background: #fff !important;
+}
 .ticker-logo-lg {
   width: 56px;
   height: 56px;

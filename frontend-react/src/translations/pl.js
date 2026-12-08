@@ -1415,6 +1415,7 @@ export default {
   sd_notes_ph:          'Notatki do {symbol}…',
   sd_notes_clear:       'Wyczyść notatkę',
   heatmap_title:        'Mapa portfela',
+  logo_grid_title:      'Twoje spółki dziś',
   heatmap_share:        '{n}% portfela',
   heatmap_today:        'dziś',
   heatmap_no_change:    'brak zmiany dnia',

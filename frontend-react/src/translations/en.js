@@ -1415,6 +1415,7 @@ export default {
   sd_notes_ph:          'Notes for {symbol}…',
   sd_notes_clear:       'Clear note',
   heatmap_title:        'Portfolio map',
+  logo_grid_title:      'Your stocks today',
   heatmap_share:        '{n}% of portfolio',
   heatmap_today:        'today',
   heatmap_no_change:    'no daily change',

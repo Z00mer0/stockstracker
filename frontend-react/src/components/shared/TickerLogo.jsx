@@ -172,9 +172,27 @@ export default function TickerLogo({ symbol = '', size }) {
     );
   }
 
+  // Bez logo w żadnym źródle: monogram w stałym dla symbolu kolorze — jak
+  // ikona aplikacji, zamiast szarego kwadratu.
   return (
-    <span className={cls} style={sizeStyle ? { ...sizeStyle, fontSize: Math.max(8, Math.floor(px * 0.35)) } : undefined}>
+    <span
+      className={cls}
+      style={{
+        ...sizeStyle,
+        ...(sizeStyle ? { fontSize: Math.max(8, Math.floor(px * 0.35)) } : null),
+        background: monogramColor(symbol), color: '#fff', borderColor: 'transparent',
+      }}
+    >
       {chars}
     </span>
   );
+}
+
+// Bez zieleni i czerwieni — te kolory znaczą wzrost/spadek (kropka na kafelku).
+const MONOGRAM_COLORS = ['#2f6fdb', '#7b4fd6', '#c2410c', '#0e7490', '#a21caf', '#4338ca', '#b45309', '#475569', '#0369a1', '#6d28d9'];
+
+export function monogramColor(symbol) {
+  let h = 0;
+  for (const c of symbol.toUpperCase()) h = (h * 31 + c.charCodeAt(0)) % 9973;
+  return MONOGRAM_COLORS[h % MONOGRAM_COLORS.length];
 }
