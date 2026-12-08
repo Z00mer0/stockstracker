@@ -67,6 +67,20 @@ test.describe('telefon', () => {
     await page.getByRole('link', { name: 'Kalendarz', exact: true }).click();
     await expect(page).toHaveURL(/\/calendar/);
   });
+
+  test('bez internetu: komunikat pod nagłówkiem, nie pod paskiem statusu', async ({ page, context, user }) => {
+    const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }] });
+    await openApp(page, user, { portfolioId: p.id });
+    await context.setOffline(true);
+    const banner = page.getByRole('status').filter({ hasText: 'Brak połączenia' });
+    await expect(banner).toBeVisible();
+    const header = await page.locator('header').first().boundingBox();
+    const box = await banner.boundingBox();
+    expect(box.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+    await context.setOffline(false);
+    await expect(banner).toBeHidden();
+  });
 });
 
 test('kreator powitalny nowego konta da się pominąć i nie wraca', async ({ page, context, user }) => {
