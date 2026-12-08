@@ -55,6 +55,51 @@ log = logging.getLogger('myfund')
 GROQ_TEXT_MODEL = 'openai/gpt-oss-120b'
 
 
+def _news_norm_title(t):
+    return re.sub(r'[^a-z0-9]+', '', (t or '').lower())
+
+
+def _news_candidates(per_symbol, per_sym=4, total=48):
+    """Kandydaci do newsfeedu z wiadomości pobranych dla każdej spółki.
+    Odrzuca przeglądy rynku: ten sam artykuł przy 3+ spółkach z portfela albo
+    z długą listą powiązanych tickerów (Yahoo) — dawały ogólniki w stylu
+    „NVDA wymieniona wśród dużych przegranych” dla każdej spółki z listy."""
+    holders = {}
+    for sym, items in per_symbol.items():
+        for n in items:
+            holders.setdefault(_news_norm_title(n['title']), set()).add(sym)
+    out = []
+    for sym, items in per_symbol.items():
+        seen, picked = set(), []
+        for n in sorted(items, key=lambda n: n['publishedAt'], reverse=True):
+            key = _news_norm_title(n['title'])
+            if key in seen or len(holders.get(key, ())) >= 3 or len(n.get('related') or ()) > 4:
+                continue
+            seen.add(key)
+            picked.append(n)
+        out.extend(picked[:per_sym])
+    out.sort(key=lambda n: n['publishedAt'], reverse=True)
+    return out[:total]
+
+
+def _news_apply_ai(items, parsed, per_sym=3):
+    """Wynik AI: podsumowanie i sentyment, a wiadomości bez konkretu o spółce
+    (relevance 0) wypadają. Po 3 najświeższe na spółkę."""
+    by_i = {e.get('i'): e for e in (parsed or {}).get('items', []) if isinstance(e, dict)}
+    out, count = [], {}
+    for i, n in enumerate(items):
+        e = by_i.get(i)
+        if e is not None:
+            if e.get('relevance') == 0:
+                continue
+            n = {**n, 'summary': e.get('summary'), 'sentiment': e.get('sentiment')}
+        if count.get(n['symbol'], 0) >= per_sym:
+            continue
+        count[n['symbol']] = count.get(n['symbol'], 0) + 1
+        out.append(n)
+    return out
+
+
 def _compact_financials(fin, keep=8):
     """Dane finansowe do promptu AI: ostatnie `keep` okresów, bez pustych pól,
     kwoty od 100 tys. w milionach. Pełny JSON z SEC (dziesiątki okresów, surowe
@@ -5863,6 +5908,7 @@ class Handler(SimpleHTTPRequestHandler):
                                 'source': n.get('source'),
                                 'publishedAt': datetime.datetime.fromtimestamp(ts, tz=datetime.timezone.utc).isoformat(),
                                 'origin': 'finnhub',
+                                'lead': (n.get('summary') or '')[:300],
                             })
                         return out
                     except Exception as e:
@@ -5896,6 +5942,7 @@ class Handler(SimpleHTTPRequestHandler):
                                 'source': n.get('publisher'),
                                 'publishedAt': datetime.datetime.fromtimestamp(ts, tz=datetime.timezone.utc).isoformat(),
                                 'origin': 'yahoo',
+                                'related': related or [],
                             })
                         return out[:5]
                     except Exception as e:
@@ -5910,25 +5957,7 @@ class Handler(SimpleHTTPRequestHandler):
                 finnhub_map = dict(zip(symbols, finnhub_list))
                 yahoo_map   = dict(zip(symbols, yahoo_list))
 
-                def _norm_title(t):
-                    return re.sub(r'[^a-z0-9]+', '', (t or '').lower())
-
-                merged = []
-                for sym in symbols:
-                    combined = (finnhub_map.get(sym) or []) + (yahoo_map.get(sym) or [])
-                    combined.sort(key=lambda n: n['publishedAt'], reverse=True)
-                    dedup = []
-                    seen_titles = set()
-                    for n in combined:
-                        key = _norm_title(n['title'])
-                        if key in seen_titles:
-                            continue
-                        seen_titles.add(key)
-                        dedup.append(n)
-                    merged.extend(dedup[:5])
-
-                merged.sort(key=lambda n: n['publishedAt'], reverse=True)
-                merged = merged[:60]
+                merged = _news_candidates({sym: (finnhub_map.get(sym) or []) + (yahoo_map.get(sym) or []) for sym in symbols})
 
                 api_key = os.environ.get('GROQ_API_KEY', '').strip()
                 if merged and api_key:
@@ -5936,20 +5965,23 @@ class Handler(SimpleHTTPRequestHandler):
                         from groq import Groq as _GroqClient
                         client = _GroqClient(api_key=api_key)
                         ai_input = [
-                            {'i': i, 'symbol': n['symbol'], 'title': n['title']}
+                            {'i': i, 'symbol': n['symbol'], 'title': n['title'], **({'lead': n['lead']} if n.get('lead') else {})}
                             for i, n in enumerate(merged)
                         ]
                         prompt = (
-                            'Jesteś analitykiem finansowym. Dla każdej poniższej wiadomości '
-                            'przetłumacz/streść nagłówek na 1-2 zwięzłe zdania w języku polskim '
-                            'oraz sklasyfikuj sentyment DLA KONKRETNEJ SPÓŁKI ("symbol"), '
-                            'której dotyczy wiadomość — nagłówek może być neutralny dla rynku, '
-                            'ale pozytywny lub negatywny dla tej konkretnej spółki.\n\n'
-                            'Odpowiedz WYŁĄCZNIE w ścisłym formacie JSON, dokładnie w tym kształcie:\n'
-                            '{"items": [{"i": 0, "sentiment": "positive", "summary": '
-                            '"Krótkie polskie podsumowanie 1-2 zdania."}, ...]}\n\n'
-                            'sentiment musi być jedną z wartości: "positive", "negative", "neutral".\n\n'
-                            'Dane wejściowe:\n' + json.dumps(ai_input, ensure_ascii=False)
+                            'Jesteś analitykiem finansowym. Dostajesz wiadomości przypisane do spółek '
+                            '("symbol"): nagłówek i czasem pierwszy akapit ("lead").\n\n'
+                            'Dla każdej wiadomości:\n'
+                            '1. relevance: 2 — spółka jest głównym tematem; 1 — jest konkretna informacja '
+                            'o tej spółce (liczba, decyzja, wynik, powód ruchu kursu); 0 — spółka tylko '
+                            'wymieniona na liście, przegląd rynku albo brak konkretu o niej.\n'
+                            '2. summary (gdy relevance > 0): 1-2 zdania po polsku z KONKRETEM — co się '
+                            'stało, liczby (wyniki, %, kwoty, cena docelowa), przyczyna. Nie pisz ogólników '
+                            'typu „spółka wymieniona wśród…” ani nie powtarzaj samego nagłówka.\n'
+                            '3. sentiment DLA TEJ SPÓŁKI: "positive", "negative" albo "neutral".\n\n'
+                            'Odpowiedz WYŁĄCZNIE JSON-em w kształcie:\n'
+                            '{"items": [{"i": 0, "relevance": 2, "sentiment": "positive", "summary": "…"}, ...]}\n\n'
+                            'Dane wejściowe:\n' + json.dumps(ai_input, ensure_ascii=False, separators=(',', ':'))
                         )
                         resp = client.chat.completions.create(
                             model=GROQ_TEXT_MODEL, reasoning_effort='low',
@@ -5958,14 +5990,12 @@ class Handler(SimpleHTTPRequestHandler):
                             response_format={'type': 'json_object'},
                             messages=[{'role': 'user', 'content': prompt}],
                         )
-                        parsed = json.loads(resp.choices[0].message.content)
-                        for entry in parsed.get('items', []):
-                            idx = entry.get('i')
-                            if isinstance(idx, int) and 0 <= idx < len(merged):
-                                merged[idx]['summary'] = entry.get('summary')
-                                merged[idx]['sentiment'] = entry.get('sentiment')
+                        merged = _news_apply_ai(merged, json.loads(resp.choices[0].message.content))
                     except Exception as e:
                         log.warning(f'[newsfeed/ai] {e}')
+                        merged = _news_apply_ai(merged, None)
+                else:
+                    merged = _news_apply_ai(merged, None)
 
                 items = []
                 for n in merged:
