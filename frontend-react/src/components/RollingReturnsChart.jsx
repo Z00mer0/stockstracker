@@ -140,6 +140,9 @@ export default function RollingReturnsChart({ data }) {
         {DISPLAY_PERIODS.map(p => (
           <button
             key={p.key}
+            type="button"
+            className="touch-target"
+            aria-pressed={displayPeriod === p.key}
             onClick={() => setDisplayPeriod(p.key)}
             style={{
               padding: '3px 10px', fontSize: 11, borderRadius: 6, cursor: 'pointer',
