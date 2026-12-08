@@ -54,6 +54,50 @@ log = logging.getLogger('myfund')
 # „myślenia” wliczają się do max_tokens, stąd reasoning_effort='low'.
 GROQ_TEXT_MODEL = 'openai/gpt-oss-120b'
 
+# Modele Groq czytające obrazy (odczyt tabeli finansowej ze zrzutu). Llama 4 Scout
+# Groq wyłączył 17.07.2026; następcy zmieniają się często, więc lista kandydatów —
+# pierwszy działający jest zapamiętywany do restartu serwera.
+GROQ_VISION_MODELS = ('qwen/qwen3.8-27b', 'qwen/qwen3.6-27b', 'meta-models/muse-spark-open')
+_groq_vision_ok = {'model': None}
+
+
+def _groq_model_gone(e):
+    msg = str(e).lower()
+    return any(k in msg for k in ('decommissioned', 'model_not_found', 'does not exist', 'not found', 'deprecated'))
+
+
+def _groq_vision(client, content, max_tokens=4096):
+    """Treść odpowiedzi modelu obrazowego; wycofany/nieznany model → następny z listy."""
+    order = ([_groq_vision_ok['model']] if _groq_vision_ok['model'] else []) + \
+        [m for m in GROQ_VISION_MODELS if m != _groq_vision_ok['model']]
+    last = None
+    for model in order:
+        try:
+            resp = client.chat.completions.create(model=model, max_tokens=max_tokens,
+                                                  messages=[{'role': 'user', 'content': content}])
+            _groq_vision_ok['model'] = model
+            text = resp.choices[0].message.content or ''
+            # Modele „myślące” (Qwen) mogą dopisać rozumowanie w <think>…</think>.
+            return re.sub(r'<think>.*?</think>', '', text, flags=re.S).strip()
+        except Exception as e:
+            if not _groq_model_gone(e):
+                raise
+            log.warning(f'[groq/vision] {model}: {str(e)[:120]}')
+            last = e
+    raise last
+
+
+def _json_object_from(text):
+    """Obiekt JSON z odpowiedzi modelu (bez płotków ``` i tekstu wokół)."""
+    text = text.strip()
+    if text.startswith('```'):
+        text = text.split('\n', 1)[1].rsplit('```', 1)[0] if '\n' in text else ''
+    start, end = text.find('{'), text.rfind('}')
+    data = json.loads(text[start:end + 1] if start != -1 and end > start else text)
+    if not isinstance(data, dict):
+        raise json.JSONDecodeError('expected dict', text, 0)
+    return data
+
 
 def _news_norm_title(t):
     return re.sub(r'[^a-z0-9]+', '', (t or '').lower())
@@ -5729,7 +5773,10 @@ class Handler(SimpleHTTPRequestHandler):
                         def _flush(sym, buf):
                             if sym and buf:
                                 summaries[sym] = ' '.join(buf).strip()
-                        for line in resp.choices[0].message.content.strip().splitlines():
+                        for raw_line in resp.choices[0].message.content.strip().splitlines():
+                            # gpt-oss lubi Markdown („**PKO.WA:** …”, „- PKO.WA: …”) mimo zakazu
+                            # w prompcie — bez tego podsumowanie spółki znikało.
+                            line = re.sub(r'^[\s*#>\-•]+', '', raw_line).replace('**', '')
                             matched = None
                             for s in wa_syms:
                                 pfx1 = s + ':'
@@ -6785,26 +6832,11 @@ async function doRecover() {
                     _media_type = 'image/webp'
                 else:
                     _media_type = 'image/png'
-                resp = client.chat.completions.create(
-                    model='meta-llama/llama-4-scout-17b-16e-instruct',
-                    max_tokens=4096,
-                    messages=[{
-                        'role': 'user',
-                        'content': [
-                            {'type': 'image_url', 'image_url': {'url': f'data:{_media_type};base64,{image_b64}'}},
-                            {'type': 'text', 'text': prompt},
-                        ],
-                    }],
-                )
-                text = resp.choices[0].message.content.strip()
-                if text.startswith('```'):
-                    parts = text.split('\n', 1)
-                    if len(parts) < 2:
-                        raise json.JSONDecodeError('empty fence', text, 0)
-                    text = parts[1].rsplit('```', 1)[0].strip()
-                data = json.loads(text)
-                if not isinstance(data, dict):
-                    raise json.JSONDecodeError('expected dict', text, 0)
+                text = _groq_vision(client, [
+                    {'type': 'image_url', 'image_url': {'url': f'data:{_media_type};base64,{image_b64}'}},
+                    {'type': 'text', 'text': prompt},
+                ])
+                data = _json_object_from(text)
             except json.JSONDecodeError:
                 self.send_json(422, {'error': 'parse_failed'}); return
             except Exception as e:
