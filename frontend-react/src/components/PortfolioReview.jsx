@@ -5,27 +5,7 @@ import { useLanguage, useT } from '../context/LanguageContext';
 import { valueBond, fetchCpiSeries } from '../services/bondService';
 import { buildReviewContext } from '../utils/reviewContext.js';
 import { Button, Callout, Card, Spinner } from './ui';
-
-// ── mini-markdown (ten sam wzorzec co FinancialsTab) ─────────────────────────
-function parseInline(text) {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
-  return parts.map((part, i) => {
-    if (part.startsWith('**') && part.endsWith('**')) {
-      return <strong key={i} className="font-semibold text-fg">{part.slice(2, -2)}</strong>;
-    }
-    return part;
-  });
-}
-
-function renderReview(text) {
-  return text.split('\n').map((line, i) => {
-    if (line.startsWith('### ')) return <h3 key={i} className="mb-1.5 mt-4 text-label font-bold uppercase text-accent-text">{line.slice(4)}</h3>;
-    if (line.startsWith('## ')) return <h2 key={i} className="mb-1.5 mt-4 text-[14px] font-bold text-fg">{line.slice(3)}</h2>;
-    if (/^\s*[-*] /.test(line)) return <div key={i} className="mb-1 pl-3 text-small leading-relaxed text-dim">• {parseInline(line.replace(/^\s*[-*] /, ''))}</div>;
-    if (line.trim() === '') return <div key={i} className="h-1.5" />;
-    return <p key={i} className="mb-1 text-small leading-relaxed text-dim">{parseInline(line)}</p>;
-  });
-}
+import AiText from './shared/AiText';
 
 export default function PortfolioReview() {
   const {
@@ -126,7 +106,7 @@ export default function PortfolioReview() {
         {errorLabel && <Callout tone="down" icon={TriangleAlert}>{errorLabel}</Callout>}
         {text && (
           <div className="border-t border-line pt-1">
-            {renderReview(text)}
+            <AiText text={text} />
             {loading && <span className="text-accent-text">▍</span>}
           </div>
         )}

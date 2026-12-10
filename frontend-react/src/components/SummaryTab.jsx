@@ -1,6 +1,7 @@
 import { formatNumber } from '../utils/format.js';
 import { useState, useEffect } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
+import AiText from './shared/AiText';
 
 function fmt(val, decimals = 2, locale = 'pl-PL') {
   if (val == null || !isFinite(val)) return '—';
@@ -37,7 +38,7 @@ function UpsideCard({ label, value, upside, note }) {
   );
 }
 
-export default function SummaryTab({ symbol, livePrice }) {
+export default function SummaryTab({ symbol, livePrice, name }) {
   const t = useT();
   const [raw, setRaw] = useState(null);
   const [summary, setSummary] = useState(null);
@@ -56,10 +57,13 @@ export default function SummaryTab({ symbol, livePrice }) {
       .catch(() => {});
   }, [symbol]);
 
-  function fetchSummary() {
+  // force: „Odśwież” — bez niego serwer oddawał zapisane podsumowanie (cache 7 dni).
+  // Nazwa i kurs: bez nich AI zgadywało, czym jest spółka, i myliło wycenę z kursem.
+  function fetchSummary(force = false) {
     setSummaryLoading(true);
     setSummaryError(null);
-    fetch(`/api/financials/summary?symbol=${encodeURIComponent(symbol)}`, {
+    const qs = new URLSearchParams({ symbol, ...(name ? { name } : {}), ...(livePrice ? { price: String(livePrice) } : {}), ...(force ? { force: '1' } : {}) });
+    fetch(`/api/financials/summary?${qs}`, {
       })
       .then(r => r.json())
       .then(json => {
@@ -102,12 +106,11 @@ export default function SummaryTab({ symbol, livePrice }) {
       </div>
 
       {summary ? (
-        <div style={{ fontSize: 12, color: 'var(--text-dim)', lineHeight: 1.7, whiteSpace: 'pre-line' }}>
-          {/* Model (gpt-oss) dopisuje Markdown — znaczniki ###/** pokazywały się dosłownie. */}
-          {summary.replace(/^#{1,6}\s*/gm, '').replace(/\*\*/g, '')}
+        <div>
+          <AiText text={summary} />
           <span
             style={{ display: 'inline-block', marginLeft: 8, fontSize: 11, color: 'var(--text-faint)', cursor: 'pointer', textDecoration: 'underline' }}
-            onClick={fetchSummary}
+            onClick={() => fetchSummary(true)}
           >
             Odśwież
           </span>
@@ -115,7 +118,7 @@ export default function SummaryTab({ symbol, livePrice }) {
       ) : (
         <div>
           <button
-            onClick={fetchSummary}
+            onClick={() => fetchSummary()}
             disabled={summaryLoading}
             style={{
               fontSize: 12, padding: '6px 14px', borderRadius: 6,

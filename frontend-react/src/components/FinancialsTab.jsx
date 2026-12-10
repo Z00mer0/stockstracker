@@ -1,4 +1,5 @@
 import { formatNumber, formatLarge } from '../utils/format.js';
+import AiText from './shared/AiText';
 import { useState, useEffect, useRef } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { useIsMobile } from '../hooks/useIsMobile.js';
@@ -530,34 +531,6 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
     }
   }
 
-  function parseInline(text) {
-    const parts = text.split(/(\*\*[^*]+\*\*)/g);
-    return parts.map((part, i) => {
-      if (part.startsWith('**') && part.endsWith('**')) {
-        return <strong key={i}>{part.slice(2, -2)}</strong>;
-      }
-      return part;
-    });
-  }
-
-  function renderAnalysis(text) {
-    return text.split('\n').map((line, i) => {
-      if (line.startsWith('### ')) {
-        return <h3 key={i} style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)', margin: '16px 0 6px' }}>{line.slice(4)}</h3>;
-      }
-      if (line.startsWith('## ')) {
-        return <h2 key={i} style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', margin: '16px 0 6px' }}>{line.slice(3)}</h2>;
-      }
-      if (line.startsWith('- ')) {
-        return <div key={i} style={{ paddingLeft: 12, marginBottom: 3 }}>• {parseInline(line.slice(2))}</div>;
-      }
-      if (line.trim() === '') {
-        return <div key={i} style={{ height: 6 }} />;
-      }
-      return <div key={i}>{parseInline(line)}</div>;
-    });
-  }
-
   const periods  = data?.periods ?? [];
   const currency = data?.currency ?? '';
 
@@ -875,9 +848,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
         )}
 
         {analysis && (
-          <div style={{ fontSize: 12, lineHeight: 1.75, color: 'var(--text)' }}>
-            {renderAnalysis(analysis)}
-          </div>
+          <AiText text={analysis} />
         )}
 
         {analysisLoading && (
