@@ -107,6 +107,9 @@ html { scroll-behavior: smooth; }
 /* Przewija się <main>, nie dokument — przewinięty dokument na iPhonie
    przesuwał całą aplikację razem z dolnym paskiem (zob. Layout). */
 html, body { overscroll-behavior: none; }
+/* W aplikacji (po zalogowaniu) dokument w ogóle się nie przewija — zob.
+   hooks/useViewportReset. Ekran logowania przewija się normalnie. */
+html.app-shell, html.app-shell body { height: 100%; overflow: hidden; }
 
 body {
   background: var(--bg);

@@ -10,6 +10,7 @@ import Sidebar from './Sidebar';
 import Header from './Header';
 import BottomNav from './BottomNav';
 import OfflineBanner from './OfflineBanner.jsx';
+import useViewportReset from '../../hooks/useViewportReset.js';
 import NewPortfolioModal from '../NewPortfolioModal.jsx';
 import { wizardPending, WIZARD_DONE_EVENT } from '../SetupWizard.jsx';
 import { useApp } from '../../context/AppContext';
@@ -68,6 +69,7 @@ export default function Layout() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteStock, setPaletteStock] = useState(null);
   const [paletteAdd, setPaletteAdd] = useState(false);
+  useViewportReset();
 
   // ⌘K / Ctrl+K — paleta poleceń (wcześniej tylko fokus na wyszukiwarce).
   useEffect(() => {
