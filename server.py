@@ -543,18 +543,54 @@ def _annual_label(ts):
     return str(dt.year)
 
 
-def _dcf_fair_value(net_income_ttm, growth_rate, shares,
-                    discount_rate=0.10, terminal_growth=0.03, years=5):
-    if not net_income_ttm or net_income_ttm <= 0 or not shares or shares <= 0 or discount_rate <= terminal_growth:
+def _dcf_valuation(ttm_fcf, ttm_net_income, growth_rate, shares, liab_ratio=None,
+                   terminal_growth=0.03, years=10):
+    """Uproszczony DCF w trzech wariantach → {'low','base','high','basis','growth'} albo None.
+
+    Podstawa: wolne przepływy pieniężne (FCF = przepływy operacyjne − nakłady
+    inwestycyjne). Wcześniej zysk netto przez 5 lat ze stałym wzrostem
+    przychodów (obciętym do 20%) — w praktyce mnożnik 13-29× zysku, ślepy na
+    inwestycje (META) i identyczny dla każdej szybko rosnącej spółki.
+    - Instytucje finansowe (zobowiązania ≥ 75% aktywów: banki, brokerzy) —
+      zysk netto, bo FCF banku nie mówi nic o jego wartości.
+    - Ujemny FCF zwykłej spółki → brak wyceny zamiast liczby z kosmosu.
+    - Wzrost: od wzrostu przychodów (0-25%) liniowo wygasa do 3% przez 10 lat.
+    - Warianty: pesymistyczny (dyskonto 11%, połowa wzrostu), bazowy (10%),
+      optymistyczny (9%, wzrost ×1,25, maks. 30%).
+    """
+    financial = liab_ratio is not None and liab_ratio >= 0.75
+    if financial or ttm_fcf is None:
+        base_cf, basis = ttm_net_income, 'ni'
+    else:
+        base_cf, basis = ttm_fcf, 'fcf'
+    if not base_cf or base_cf <= 0 or not shares or shares <= 0:
         return None
-    g = min(max(growth_rate or 0.0, 0.0), 0.20)
-    pv, ni = 0.0, float(net_income_ttm)
-    for i in range(1, years + 1):
-        ni *= (1 + g)
-        pv += ni / (1 + discount_rate) ** i
-    tv = ni * (1 + terminal_growth) / (discount_rate - terminal_growth)
-    pv += tv / (1 + discount_rate) ** years
-    return pv / shares
+    g0 = min(max(growth_rate or 0.0, 0.0), 0.25)
+
+    def run(g_start, rate):
+        pv, cf = 0.0, float(base_cf)
+        for t in range(1, years + 1):
+            g = g_start + (terminal_growth - g_start) * (t - 1) / (years - 1)
+            cf *= 1 + g
+            pv += cf / (1 + rate) ** t
+        pv += cf * (1 + terminal_growth) / (rate - terminal_growth) / (1 + rate) ** years
+        return pv / shares
+
+    return {'low': run(g0 * 0.5, 0.11), 'base': run(g0, 0.10), 'high': run(min(g0 * 1.25, 0.30), 0.09),
+            'basis': basis, 'growth': g0}
+
+
+def _dcf_position_sentence(dcf, price):
+    """Zdanie do przepisania przez AI: gdzie leży kurs względem przedziału wyceny."""
+    lo, base, hi = dcf['low'], dcf['base'], dcf['high']
+    rng = f'{lo:.2f}–{hi:.2f}, wariant bazowy {base:.2f}'
+    if price < lo:
+        where = f'poniżej przedziału wyceny DCF ({rng}) — model wskazuje niedowartościowanie'
+    elif price > hi:
+        where = f'powyżej przedziału wyceny DCF ({rng}) — model wskazuje przewartościowanie'
+    else:
+        where = f'w przedziale wyceny DCF ({rng}) — model nie wskazuje wyraźnego niedo- ani przewartościowania'
+    return f'Aktualny kurs ({price:.2f}) jest {where}.'
 
 
 def _normalize_financials(result, period):
@@ -5227,6 +5263,8 @@ class Handler(SimpleHTTPRequestHandler):
                             out.setdefault('cashAndEquivalents',  last.get('cashAndEquivalents'))
                             equity = last.get('equity')
                             out.setdefault('equity', equity)
+                            if last.get('totalAssets') and last.get('totalLiabilities') is not None:
+                                out.setdefault('_liabRatio', last['totalLiabilities'] / last['totalAssets'])
                             # Book per share (use most recently resolved shares)
                             eff_shares = out.get('sharesOutstanding') or shares
                             if equity is not None and eff_shares:
@@ -5242,12 +5280,13 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 log.warning(f'[keystats/db] {symbol}: {e}')
 
-            # DCF fair value — earnings-based (net income TTM as proxy for earnings power)
-            out['dcfFairValue'] = _dcf_fair_value(
-                net_income_ttm=out.get('ttmNetIncome'),
-                growth_rate=out.get('revenueGrowthYoY'),
-                shares=out.get('sharesOutstanding'),
-            )
+            # Uproszczony DCF (FCF, 10 lat, 3 warianty) — zob. _dcf_valuation.
+            dcf = _dcf_valuation(out.get('ttmFcf'), out.get('ttmNetIncome'), out.get('revenueGrowthYoY'),
+                                 out.get('sharesOutstanding'), out.get('_liabRatio'))
+            out.pop('_liabRatio', None)
+            out['dcfFairValue'] = dcf['base'] if dcf else None
+            if dcf:
+                out.update(dcfLow=dcf['low'], dcfHigh=dcf['high'], dcfBasis=dcf['basis'], dcfGrowth=dcf['growth'])
 
             # 3. Best-effort Yahoo Finance (crumb) – analyst targets, forward PE, earnings
             try:
@@ -5362,6 +5401,8 @@ class Handler(SimpleHTTPRequestHandler):
                             m['equity']     = last.get('equity')
                             m['totalDebt']  = last.get('totalDebt')
                             m['cash']       = last.get('cashAndEquivalents')
+                            if last.get('totalAssets') and last.get('totalLiabilities') is not None:
+                                m['liabRatio'] = last['totalLiabilities'] / last['totalAssets']
                             # FCF
                             fcf_vs = []
                             for p in last4:
@@ -5457,26 +5498,22 @@ class Handler(SimpleHTTPRequestHandler):
                 lines.append(f'- Prognoza przychodów nast. rok: {_b(m["fwdRevenue"])}')
             if m.get('epsUp') is not None or m.get('epsDown') is not None:
                 lines.append(f'- Rewizje EPS 30d: ↑{m.get("epsUp") or 0} ↓{m.get("epsDown") or 0}')
-            dcf_val = _dcf_fair_value(
-                net_income_ttm=m.get('netIncome'), growth_rate=m.get('revGrowth'),
-                shares=m.get('shares'),
-            )
+            has_fin = len(lines) > 1   # kurs i porównania nie są danymi finansowymi
+            dcf = _dcf_valuation(m.get('fcf'), m.get('netIncome'), m.get('revGrowth'), m.get('shares'), m.get('liabRatio'))
             if live_price:
                 lines.append(f'- Aktualny kurs: {live_price:.2f}')
-            if dcf_val:
-                lines.append(f'- Wycena DCF (szacowana): {dcf_val:.2f}')
+            if dcf:
+                lines.append(f'- Uproszczony DCF ({"FCF" if dcf["basis"] == "fcf" else "zysk netto — instytucja finansowa"}, 10 lat): '
+                             f'pesymistycznie {dcf["low"]:.2f}, bazowo {dcf["base"]:.2f}, optymistycznie {dcf["high"]:.2f}')
                 if live_price:
-                    diff = (dcf_val / live_price - 1) * 100
-                    # Gotowe zdanie do przepisania — z etykietą POWYŻEJ/PONIŻEJ model
-                    # pisał sprzeczności („kurs wyższy od DCF, czyli 2,9% PONIŻEJ wyceny”).
-                    lines.append(f'- Porównanie (przepisz to zdanie): Wycena DCF ({dcf_val:.2f}) jest o {abs(diff):.1f}% '
-                                 f'{"wyższa" if diff >= 0 else "niższa"} niż aktualny kurs ({live_price:.2f}).')
+                    # Gotowe zdanie: przy samych liczbach model pisał sprzeczności.
+                    lines.append(f'- Porównanie (przepisz to zdanie): {_dcf_position_sentence(dcf, live_price)}')
             if m.get('targetPrice') and live_price:
                 td = (m['targetPrice'] / live_price - 1) * 100
                 lines.append(f'- Porównanie (przepisz to zdanie): Średni cel analityków ({m["targetPrice"]:.2f}) jest o {abs(td):.1f}% '
                              f'{"wyższy" if td >= 0 else "niższy"} niż aktualny kurs.')
 
-            if len(lines) == 1 and len(ctx_lines) <= 1:
+            if not has_fin and len(ctx_lines) <= 1:
                 # No stored financials or Yahoo profile — fall back to a knowledge-based
                 # brief so every portfolio company still gets an AI summary.
                 prompt = (

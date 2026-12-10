@@ -8,7 +8,7 @@ function fmt(val, decimals = 2, locale = 'pl-PL') {
   return val.toLocaleString(locale, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
-function UpsideCard({ label, value, upside, note }) {
+function UpsideCard({ label, value, upside, note, range }) {
   const { locale } = useLanguage();
   if (upside == null) return null;
   const color = upside >= 0 ? '#10b981' : '#f43f5e';
@@ -25,6 +25,7 @@ function UpsideCard({ label, value, upside, note }) {
       <div>
         <div style={{ fontSize: 11, color: 'var(--text-faint)', marginBottom: 2 }}>{label}</div>
         {note && <div style={{ fontSize: 10, color: 'var(--text-faint)' }}>{note}</div>}
+        {range && <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2 }}>{range}</div>}
       </div>
       <div style={{ textAlign: 'right' }}>
         <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)', fontFamily: 'var(--font-mono)' }}>
@@ -40,6 +41,7 @@ function UpsideCard({ label, value, upside, note }) {
 
 export default function SummaryTab({ symbol, livePrice, name }) {
   const t = useT();
+  const { locale } = useLanguage();
   const [raw, setRaw] = useState(null);
   const [summary, setSummary] = useState(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
@@ -91,7 +93,8 @@ export default function SummaryTab({ symbol, livePrice, name }) {
             label={t('ks_dcf_value')}
             value={raw?.dcfFairValue}
             upside={dcfUpside}
-            note={t('ks_dcf_note')}
+            note={t(raw?.dcfBasis === 'ni' ? 'ks_dcf_note_ni' : 'ks_dcf_note')}
+            range={raw?.dcfLow != null ? `${t('ks_dcf_range')}: ${fmt(raw.dcfLow, 2, locale)} – ${fmt(raw.dcfHigh, 2, locale)}` : null}
           />
           <UpsideCard
             label={t('ks_analyst_target')}
