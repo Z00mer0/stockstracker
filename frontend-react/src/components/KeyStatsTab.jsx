@@ -236,11 +236,11 @@ function DuPontAnalysis({ netMargin, assetTurnover, leverage, roe }) {
 }
 
 // ─── Valuation Gauge ─────────────────────────────────────────────────────────
-function ValuationGauge({ currentPrice, dcfValue, analystTarget }) {
+function ValuationGauge({ currentPrice, dcfValue, dcfLow, dcfHigh, dcfBasis, analystTarget }) {
   const t = useT();
   const { locale } = useLanguage();
   if (!currentPrice) return null;
-  const vals = [currentPrice, dcfValue, analystTarget].filter(v => v != null);
+  const vals = [currentPrice, dcfValue, dcfLow, dcfHigh, analystTarget].filter(v => v != null);
   if (vals.length < 2) return null;
 
   const minVal = Math.min(...vals) * 0.88;
@@ -253,11 +253,24 @@ function ValuationGauge({ currentPrice, dcfValue, analystTarget }) {
   const targetX = analystTarget != null ? toX(analystTarget) : null;
 
   const dcfPremium = dcfValue != null ? ((currentPrice - dcfValue) / dcfValue * 100) : null;
+  // Bliskie podpisy DCF i TP nachodziły na siebie — rozsuwamy je na boki.
+  const near = dcfX != null && targetX != null && Math.abs(dcfX - targetX) < 24;
+  const dcfShift = near ? (dcfX <= targetX ? 'translateX(-100%)' : 'translateX(0)') : 'translateX(-50%)';
+  const tpShift = near ? (dcfX <= targetX ? 'translateX(0)' : 'translateX(-100%)') : 'translateX(-50%)';
   const isUndervalued = dcfPremium != null && dcfPremium < 0;
 
   return (
     <div>
       <div style={{ position: 'relative', height: 6, borderRadius: 3, background: 'var(--panel-2)', margin: '26px 0 30px' }}>
+        {/* Przedział wyceny (wariant pesymistyczny–optymistyczny) — jedna liczba
+            sugerowała precyzję, której uproszczony DCF nie ma. */}
+        {dcfLow != null && dcfHigh != null && (
+          <div title={`DCF ${dcfLow.toFixed(2)} – ${dcfHigh.toFixed(2)}`} style={{
+            position: 'absolute', top: -3, height: 12, borderRadius: 3,
+            left: `${toX(dcfLow)}%`, width: `${toX(dcfHigh) - toX(dcfLow)}%`,
+            background: 'color-mix(in srgb, var(--up) 14%, transparent)', border: '1px dashed color-mix(in srgb, var(--up) 45%, transparent)',
+          }} />
+        )}
         {dcfX != null && (
           <div style={{
             position: 'absolute', top: 0, height: '100%',
@@ -270,7 +283,7 @@ function ValuationGauge({ currentPrice, dcfValue, analystTarget }) {
         {dcfX != null && (
           <div style={{ position: 'absolute', top: '50%', left: `${dcfX}%`, transform: 'translate(-50%, -50%)', zIndex: 3 }}>
             <div style={{ width: 0, height: 0, borderLeft: '5px solid transparent', borderRight: '5px solid transparent', borderBottom: '9px solid var(--up)' }} />
-            <div style={{ position: 'absolute', top: 14, left: '50%', transform: 'translateX(-50%)', fontSize: 9, color: 'var(--up)', whiteSpace: 'nowrap', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
+            <div style={{ position: 'absolute', top: 14, left: '50%', transform: dcfShift, fontSize: 9, color: 'var(--up)', whiteSpace: 'nowrap', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
               DCF {dcfValue.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
           </div>
@@ -284,14 +297,14 @@ function ValuationGauge({ currentPrice, dcfValue, analystTarget }) {
         {targetX != null && (
           <div style={{ position: 'absolute', top: '50%', left: `${targetX}%`, transform: 'translate(-50%, -50%)', zIndex: 3 }}>
             <div style={{ width: 2, height: 14, background: 'var(--warn)', marginLeft: -1 }} />
-            <div style={{ position: 'absolute', top: 14, left: '50%', transform: 'translateX(-50%)', fontSize: 9, color: 'var(--warn)', whiteSpace: 'nowrap', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
+            <div style={{ position: 'absolute', top: 14, left: '50%', transform: tpShift, fontSize: 9, color: 'var(--warn)', whiteSpace: 'nowrap', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
               TP {analystTarget.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
           </div>
         )}
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, marginTop: -6 }}>
-        <span style={{ color: 'var(--text-faint)' }}>{t('ks_dcf_note')}</span>
+        <span style={{ color: 'var(--text-faint)' }}>{t(dcfBasis === 'ni' ? 'ks_dcf_note_ni' : 'ks_dcf_note')}</span>
         {dcfPremium != null && (
           <span style={{ color: isUndervalued ? 'var(--up)' : 'var(--down)', fontWeight: 600 }}>
             {dcfPremium < 0
@@ -801,6 +814,9 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
           <ValuationGauge
             currentPrice={livePrice}
             dcfValue={raw?.dcfFairValue}
+            dcfLow={raw?.dcfLow}
+            dcfHigh={raw?.dcfHigh}
+            dcfBasis={raw?.dcfBasis}
             analystTarget={raw?.targetMeanPrice}
           />
           {analystUpside != null && (
@@ -813,7 +829,9 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
           {dcfUpside != null && (
             <Row
               label={t('ks_dcf_value')}
-              value={fmtL(raw.dcfFairValue, { decimals: 2 })}
+              value={raw.dcfLow != null
+                ? `${fmtL(raw.dcfFairValue, { decimals: 2 })} (${fmtL(raw.dcfLow, { decimals: 0 })}–${fmtL(raw.dcfHigh, { decimals: 0 })})`
+                : fmtL(raw.dcfFairValue, { decimals: 2 })}
               color={dcfUpside <= 0 ? 'var(--up)' : 'var(--down)'}
             />
           )}
