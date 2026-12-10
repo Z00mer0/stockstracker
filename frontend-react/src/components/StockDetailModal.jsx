@@ -564,7 +564,7 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, onClos
           )}
           {summaryMounted && (
             <div hidden={activeTab !== 'ai'}>
-              <SummaryTab symbol={item.symbol} livePrice={currentPrice} />
+              <SummaryTab symbol={item.symbol} livePrice={currentPrice} name={item.name} />
             </div>
           )}
 

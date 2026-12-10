@@ -54,6 +54,23 @@ log = logging.getLogger('myfund')
 # „myślenia” wliczają się do max_tokens, stąd reasoning_effort='low'.
 GROQ_TEXT_MODEL = 'openai/gpt-oss-120b'
 
+# Tekst od AI czytany jest głównie na telefonie: tabele, <br> i linie poziome
+# pokazywały się dosłownie albo jako nieczytelne, szerokie bloki.
+_AI_FORMAT_RULES = (
+    'FORMAT (czytane na telefonie): pod każdym nagłówkiem 2-4 krótkie punkty zaczynające się od "- ", '
+    'każdy 1-2 zdania; kluczowe liczby pogrubione (**…**). Nie używaj tabel, HTML (np. <br>), '
+    'linii poziomych ani kursywy.'
+)
+
+
+def _sec_company_title(symbol):
+    """Nazwa spółki z listy tickerów SEC (USA) albo None."""
+    if '.' in symbol or not _sec_get_cik(symbol):
+        return None
+    entry = next((v for v in (_SEC_TICKERS_CACHE['data'] or {}).values()
+                  if v.get('ticker', '').upper() == symbol.upper()), None)
+    return (entry or {}).get('title') or None
+
 # Modele Groq czytające obrazy (odczyt tabeli finansowej ze zrzutu). Llama 4 Scout
 # Groq wyłączył 17.07.2026; następcy zmieniają się często, więc lista kandydatów —
 # pierwszy działający jest zapamiętywany do restartu serwera.
@@ -5273,9 +5290,19 @@ class Handler(SimpleHTTPRequestHandler):
             symbol = qs.get('symbol', '').upper()
             if not re.fullmatch(r'[A-Z0-9.\-]{1,15}', symbol):
                 self.send_json(400, {'error': 'invalid symbol'}); return
-
-            # Check 7-day cache
+            # Nazwa i kurs z aplikacji: bez nich AI zgadywało, czym jest spółka
+            # (HOOD jako „e-commerce”), i odwracało porównanie wyceny DCF z kursem.
+            co_name = re.sub(r'[^\w .,&\'()\-]', '', qs.get('name', ''))[:120].strip()
             try:
+                live_price = float(qs.get('price', '') or 0) or None
+            except ValueError:
+                live_price = None
+            force = qs.get('force') == '1'
+
+            # Check 7-day cache (Odśwież = force)
+            try:
+                if force:
+                    raise LookupError('force')
                 with _conn() as conn, conn.cursor() as cur:
                     cur.execute(
                         "SELECT summary FROM stock_summaries WHERE symbol=%s AND created_at > NOW() - INTERVAL '7 days'",
@@ -5283,6 +5310,8 @@ class Handler(SimpleHTTPRequestHandler):
                     row = cur.fetchone()
                     if row:
                         self.send_json(200, {'summary': row[0], 'cached': True}); return
+            except LookupError:
+                pass
             except Exception as e:
                 log.warning(f'[summary/cache_read] {e}')
 
@@ -5370,8 +5399,13 @@ class Handler(SimpleHTTPRequestHandler):
                 'strong_buy': 'Silne kupno', 'buy': 'Kupno', 'hold': 'Trzymaj',
                 'underperform': 'Sprzedaj', 'sell': 'Silna sprzedaż',
             }
+            if not co_name:
+                try:
+                    co_name = _sec_company_title(symbol) or ''
+                except Exception:
+                    co_name = ''
             # Build company context block
-            ctx_lines = []
+            ctx_lines = [f'Spółka: {co_name} (ticker {symbol})'] if co_name else []
             if m.get('bizSummary'):
                 ctx_lines.append(f'Opis spółki: {m["bizSummary"][:800]}')
             if m.get('sector'):
@@ -5408,14 +5442,23 @@ class Handler(SimpleHTTPRequestHandler):
                 net_income_ttm=m.get('netIncome'), growth_rate=m.get('revGrowth'),
                 shares=m.get('shares'),
             )
+            if live_price:
+                lines.append(f'- Aktualny kurs: {live_price:.2f}')
             if dcf_val:
                 lines.append(f'- Wycena DCF (szacowana): {dcf_val:.2f}')
+                if live_price:
+                    diff = (dcf_val / live_price - 1) * 100
+                    lines.append(f'- Wycena DCF jest {abs(diff):.1f}% {"POWYŻEJ" if diff >= 0 else "PONIŻEJ"} aktualnego kursu '
+                                 f'({"potencjał wzrostu" if diff >= 0 else "kurs wyżej niż wycena"})')
+            if m.get('targetPrice') and live_price:
+                td = (m['targetPrice'] / live_price - 1) * 100
+                lines.append(f'- Cel analityków jest {abs(td):.1f}% {"powyżej" if td >= 0 else "poniżej"} kursu')
 
-            if len(lines) == 1 and not ctx_lines:
+            if len(lines) == 1 and len(ctx_lines) <= 1:
                 # No stored financials or Yahoo profile — fall back to a knowledge-based
                 # brief so every portfolio company still gets an AI summary.
                 prompt = (
-                    f'Spółka giełdowa o tickerze {symbol}.\n\n'
+                    f'Spółka giełdowa {co_name + " " if co_name else ""}o tickerze {symbol}.\n\n'
                     'Napisz po polsku zwięzłe omówienie tej spółki (4-6 zdań): czym się zajmuje, '
                     'w jakim sektorze działa, jaki ma model biznesowy i pozycję rynkową. '
                     'Korzystaj wyłącznie z ogólnej wiedzy o tej spółce i nie podawaj żadnych liczb '
@@ -5435,7 +5478,9 @@ class Handler(SimpleHTTPRequestHandler):
                     '3. Wycena vs rynek, rekomendacje analityków, główne katalizatory wzrostu lub ryzyka.\n\n'
                     'ZASADY: Używaj wyłącznie faktów z dostarczonych danych. '
                     'Całkowicie zakazane słowa: prawdopodobnie, może, być może, wydaje się, sugeruje, potencjalnie, możliwe że. '
-                    'Pisz w trybie oznajmującym. Nie używaj wypunktowań ani nagłówków.'
+                    'Porównania wyceny z kursem bierz dokładnie z danych (POWYŻEJ/PONIŻEJ) — nie licz ich sam. '
+                    'Pisz w trybie oznajmującym. Każdy akapit 2-3 zdania, oddziel akapity pustą linią. '
+                    'Kluczowe liczby pogrubiaj (**…**). Nie używaj wypunktowań, nagłówków, tabel ani HTML.'
                 )
 
             api_key = os.environ.get('GROQ_API_KEY', '').strip()
@@ -6975,13 +7020,16 @@ async function doRecover() {
                 f'Dane finansowe spółki {company_display} (dane {period}, waluta: {currency}; '
                 f'kwoty od 100 tys. podane w mln {currency}, marże i dynamiki jako ułamki):\n\n'
                 f'{json.dumps(_compact_financials(fin_data), ensure_ascii=False, separators=(",", ":"))}\n\n'
-                'Wygeneruj raport według struktury:\n\n'
+                'Wygeneruj raport (maks. ~450 słów) według struktury:\n\n'
+                '### W SKRÓCIE\n'
+                '(3 punkty: najważniejsze wnioski dla inwestora)\n'
                 '### 1. TEZA INWESTYCYJNA, FOSA I PERSPEKTYWY BRANŻY\n'
                 '(zidentyfikuj sektor/branżę, oceń perspektywy wzrostu całej branży, wskaż moat spółki na tle sektora)\n'
                 '### 2. ANALIZA PRZYCHODÓW I MARŻ\n'
                 '### 3. ZDROWIE BILANSU I ZADŁUŻENIE\n'
                 '### 4. JAKOŚĆ PRZEPŁYWÓW GOTÓWKOWYCH\n'
-                '### 5. WYCENA I CZERWONE FLAGI'
+                '### 5. WYCENA I CZERWONE FLAGI\n\n'
+                + _AI_FORMAT_RULES
             )
 
             self.send_response(200)
@@ -7106,7 +7154,8 @@ async function doRecover() {
                 '### 3. DOCHÓD PASYWNY I PODATKI\n'
                 '(dywidendy, wykorzystanie kont IKE/IKZE jeśli dotyczy)\n'
                 '### 4. CO WARTO PRZEMYŚLEĆ\n'
-                '(2-4 konkretne punkty do rozważenia)'
+                '(2-4 konkretne punkty do rozważenia)\n\n'
+                + _AI_FORMAT_RULES
             )
 
             self.send_response(200)
