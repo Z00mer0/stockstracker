@@ -19,11 +19,12 @@ c = server._compact_financials(fin)
 check(len(c['periods']) == 8, f"okresy: {len(c['periods'])}")
 check(c['periods'][0]['date'] == '2032-12-31' and c['periods'][-1]['date'] == '2039-12-31', f"kolejność: {c['periods'][0]['date']} {c['periods'][-1]['date']}")
 p = c['periods'][-1]
-check(p['revenue'] == 1234.6 and p['grossMargin'] == 0.4568 and p['eps'] == 1.2346, f'liczby: {p}')
+check(p['revenue'] == '1,23 mld' and p['grossMargin'] == '45,7%' and p['eps'] == 1.2346, f'liczby: {p}')
+check(server._compact_financials({'periods': [{'date': 'x', 'netDebt': 69_700_000_000, 'capex': -850_300_000, 'revenueGrowthYoY': -0.123}]})['periods'][0] == {'date': 'x', 'netDebt': '69,70 mld', 'capex': '-850,3 mln', 'revenueGrowthYoY': '-12,3%'}, 'jednostki')
 check('netDebt' not in p and 'notes' not in p, f'puste pola: {p}')
-check(c['sharesOutstanding'] == 913.0 and c['currency'] == 'USD', f'nagłówek: {c}')
+check(c['sharesOutstanding'] == '913,0 mln szt.' and c['currency'] == 'USD', f'nagłówek: {c}')
 full = len(json.dumps(fin)); short = len(json.dumps(c, separators=(',', ':')))
-check(short * 5 < full, f'rozmiar: {short} vs {full}')
+check(short * 4 < full, f'rozmiar: {short} vs {full}')
 check(server._compact_financials({'periods': None})['periods'] == [], 'brak okresów')
 
 if fails:

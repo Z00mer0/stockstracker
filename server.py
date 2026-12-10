@@ -167,16 +167,31 @@ def _news_apply_ai(items, parsed, per_sym=3):
 
 def _compact_financials(fin, keep=8):
     """Dane finansowe do promptu AI: ostatnie `keep` okresów, bez pustych pól,
-    kwoty od 100 tys. w milionach. Pełny JSON z SEC (dziesiątki okresów, surowe
+    kwoty z jednostką (mln/mld), marże w %. Pełny JSON z SEC (dziesiątki okresów, surowe
     liczby) przekraczał limit tokenów na minutę darmowego konta Groq — zapytanie
     było odrzucane w całości."""
-    def num(v):
+    # Jednostka przy samej liczbie („69,7 mld”, „45,7%”): przy gołych liczbach
+    # i osobnej uwadze „kwoty w mln” model mylił skalę (net debt 69 700 mln
+    # opisany jako „68 mln USD”) i brał ułamki marż za współczynniki.
+    def pl(x, d):
+        return f'{x:,.{d}f}'.replace(',', ' ').replace('.', ',')
+
+    def num(k, v):
         if isinstance(v, bool) or not isinstance(v, (int, float)):
             return v
-        return round(v / 1e6, 1) if abs(v) >= 1e5 else round(v, 4)
+        kl = k.lower()
+        if any(w in kl for w in ('margin', 'growth', 'yoy')) and abs(v) < 20:
+            return f'{pl(v * 100, 1)}%'
+        if 'shares' in kl:
+            return f'{pl(v / 1e6, 1)} mln szt.'
+        if abs(v) >= 1e9:
+            return f'{pl(v / 1e9, 2)} mld'
+        if abs(v) >= 1e5:
+            return f'{pl(v / 1e6, 1)} mln'
+        return round(v, 4)
 
     def clean(d):
-        return {k: num(v) for k, v in d.items() if v is not None and v != '' and not isinstance(v, (list, dict))}
+        return {k: num(k, v) for k, v in d.items() if v is not None and v != '' and not isinstance(v, (list, dict))}
 
     out = clean(fin)
     periods = sorted((p for p in fin.get('periods') or [] if isinstance(p, dict)), key=lambda p: str(p.get('date', '')))
@@ -5452,11 +5467,14 @@ class Handler(SimpleHTTPRequestHandler):
                 lines.append(f'- Wycena DCF (szacowana): {dcf_val:.2f}')
                 if live_price:
                     diff = (dcf_val / live_price - 1) * 100
-                    lines.append(f'- Wycena DCF jest {abs(diff):.1f}% {"POWYŻEJ" if diff >= 0 else "PONIŻEJ"} aktualnego kursu '
-                                 f'({"potencjał wzrostu" if diff >= 0 else "kurs wyżej niż wycena"})')
+                    # Gotowe zdanie do przepisania — z etykietą POWYŻEJ/PONIŻEJ model
+                    # pisał sprzeczności („kurs wyższy od DCF, czyli 2,9% PONIŻEJ wyceny”).
+                    lines.append(f'- Porównanie (przepisz to zdanie): Wycena DCF ({dcf_val:.2f}) jest o {abs(diff):.1f}% '
+                                 f'{"wyższa" if diff >= 0 else "niższa"} niż aktualny kurs ({live_price:.2f}).')
             if m.get('targetPrice') and live_price:
                 td = (m['targetPrice'] / live_price - 1) * 100
-                lines.append(f'- Cel analityków jest {abs(td):.1f}% {"powyżej" if td >= 0 else "poniżej"} kursu')
+                lines.append(f'- Porównanie (przepisz to zdanie): Średni cel analityków ({m["targetPrice"]:.2f}) jest o {abs(td):.1f}% '
+                             f'{"wyższy" if td >= 0 else "niższy"} niż aktualny kurs.')
 
             if len(lines) == 1 and len(ctx_lines) <= 1:
                 # No stored financials or Yahoo profile — fall back to a knowledge-based
@@ -5482,7 +5500,7 @@ class Handler(SimpleHTTPRequestHandler):
                     '3. Wycena vs rynek, rekomendacje analityków, główne katalizatory wzrostu lub ryzyka.\n\n'
                     'ZASADY: Używaj wyłącznie faktów z dostarczonych danych. '
                     'Całkowicie zakazane słowa: prawdopodobnie, może, być może, wydaje się, sugeruje, potencjalnie, możliwe że. '
-                    'Porównania wyceny z kursem bierz dokładnie z danych (POWYŻEJ/PONIŻEJ) — nie licz ich sam. '
+                    'Zdania oznaczone „przepisz to zdanie” przepisz dosłownie — nie licz ani nie odwracaj porównań sam. '
                     'Pisz w trybie oznajmującym. Każdy akapit 2-3 zdania, oddziel akapity pustą linią. '
                     'Kluczowe liczby pogrubiaj (**…**). Nie używaj wypunktowań, nagłówków, tabel ani HTML.'
                 )
@@ -7024,7 +7042,8 @@ async function doRecover() {
             )
             user_prompt = (
                 f'Dane finansowe spółki {company_display} (dane {period}, waluta: {currency}; '
-                f'kwoty od 100 tys. podane w mln {currency}, marże i dynamiki jako ułamki):\n\n'
+                f'kwoty z jednostką w {currency} — mln albo mld — marże i dynamiki w %; '
+                f'przepisuj liczby z jednostką dokładnie tak, jak podano):\n\n'
                 f'{json.dumps(_compact_financials(fin_data), ensure_ascii=False, separators=(",", ":"))}\n\n'
                 'Wygeneruj raport (maks. ~450 słów) według struktury:\n\n'
                 '### W SKRÓCIE\n'
