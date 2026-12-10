@@ -56,6 +56,10 @@ GROQ_TEXT_MODEL = 'openai/gpt-oss-120b'
 
 # Tekst od AI czytany jest głównie na telefonie: tabele, <br> i linie poziome
 # pokazywały się dosłownie albo jako nieczytelne, szerokie bloki.
+# Dopisywane, gdy model skończył na limicie długości (finish_reason == 'length').
+# Taka odpowiedź nie trafia do cache — inaczej przez 7 dni wracała ucięta w pół słowa.
+_AI_TRUNCATED_NOTE = '\n\n*⚠ Odpowiedź ucięta — przekroczony limit długości. Stuknij „Odśwież”.*'
+
 _AI_FORMAT_RULES = (
     'FORMAT (czytane na telefonie): pod każdym nagłówkiem 2-4 krótkie punkty zaczynające się od "- ", '
     'każdy 1-2 zdania; kluczowe liczby pogrubione (**…**). Nie używaj tabel, HTML (np. <br>), '
@@ -5492,10 +5496,12 @@ class Handler(SimpleHTTPRequestHandler):
                 client = _GroqClient(api_key=api_key)
                 resp = client.chat.completions.create(
                     model=GROQ_TEXT_MODEL, reasoning_effort='low',
-                    max_tokens=1200,
+                    max_tokens=2000,
                     messages=[{'role': 'user', 'content': prompt}],
                 )
-                text = resp.choices[0].message.content
+                text = resp.choices[0].message.content or ''
+                if resp.choices[0].finish_reason == 'length':
+                    self.send_json(200, {'summary': text + _AI_TRUNCATED_NOTE}); return
                 try:
                     with _conn() as conn, conn.cursor() as cur:
                         cur.execute("""
@@ -7049,15 +7055,22 @@ async function doRecover() {
                         {'role': 'user', 'content': user_prompt},
                     ],
                     model=GROQ_TEXT_MODEL, reasoning_effort='low',
-                    max_tokens=2000,
+                    # 2000 nie wystarczało: tokeny rozumowania gpt-oss też się
+                    # w to liczą i analiza urywała się w pół słowa.
+                    max_tokens=4000,
                     stream=True,
                 )
+                finish = None
                 for chunk in stream:
+                    finish = chunk.choices[0].finish_reason or finish
                     text = chunk.choices[0].delta.content or ''
                     if text:
                         full_text.append(text)
                         self.wfile.write(f'data: {json.dumps({"text": text})}\n\n'.encode('utf-8'))
                         self.wfile.flush()
+                if finish == 'length':
+                    self.wfile.write(f'data: {json.dumps({"text": _AI_TRUNCATED_NOTE})}\n\n'.encode('utf-8'))
+                    full_text = []
             except Exception as e:
                 from groq import RateLimitError as _RateLimitError
                 err_key = 'err_rate_limit' if isinstance(e, _RateLimitError) else 'err_groq_failed'
@@ -7175,15 +7188,20 @@ async function doRecover() {
                         {'role': 'user', 'content': user_prompt},
                     ],
                     model=GROQ_TEXT_MODEL, reasoning_effort='low',
-                    max_tokens=1500,
+                    max_tokens=3000,
                     stream=True,
                 )
+                finish = None
                 for chunk in stream:
+                    finish = chunk.choices[0].finish_reason or finish
                     text = chunk.choices[0].delta.content or ''
                     if text:
                         full_text.append(text)
                         self.wfile.write(f'data: {json.dumps({"text": text})}\n\n'.encode('utf-8'))
                         self.wfile.flush()
+                if finish == 'length':
+                    self.wfile.write(f'data: {json.dumps({"text": _AI_TRUNCATED_NOTE})}\n\n'.encode('utf-8'))
+                    full_text = []
             except Exception as e:
                 from groq import RateLimitError as _RateLimitError
                 err_key = 'err_rate_limit' if isinstance(e, _RateLimitError) else 'err_groq_failed'
