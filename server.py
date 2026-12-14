@@ -1839,6 +1839,7 @@ if DATABASE_URL:
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS gpw_summary BOOLEAN DEFAULT FALSE")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS weekly_summary BOOLEAN DEFAULT FALSE")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS monthly_report BOOLEAN DEFAULT FALSE")
+            cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS analyst_alerts BOOLEAN DEFAULT FALSE")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS market_gpw BOOLEAN DEFAULT FALSE")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS market_us BOOLEAN DEFAULT FALSE")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS earnings_reminder BOOLEAN DEFAULT FALSE")
@@ -3963,6 +3964,104 @@ def _report_periods(month_end):
     return out
 
 
+# ── Zmiany rekomendacji analityków ───────────────────────────────────────────
+# Pojedyncze decyzje (firma, ocena przed → po) z Yahoo (upgradeDowngradeHistory);
+# gdy Yahoo nie odpowiada — zmiana miesięcznego konsensusu z Finnhuba (darmowe
+# /stock/recommendation; pojedyncze decyzje i ceny docelowe są tam płatne).
+_ANALYST_CACHE = _BoundedCache(512)      # symbol → (data, {'events': [...]} | {'change': (...)} | None)
+_CONSENSUS_PL = ['Silne sprzedaj', 'Sprzedaj', 'Trzymaj', 'Kupuj', 'Silne kupuj']
+_CONSENSUS_EN = ['Strong sell', 'Sell', 'Hold', 'Buy', 'Strong buy']
+
+
+def _analyst_events_from_yahoo(res, since_ts):
+    """Podniesienia i obniżenia ocen od since_ts (bez podtrzymań i nowych pokryć)."""
+    out = []
+    for h in ((res or {}).get('upgradeDowngradeHistory') or {}).get('history') or []:
+        ts = h.get('epochGradeDate')
+        ts = ts.get('raw') if isinstance(ts, dict) else ts
+        action = str(h.get('action') or '').lower()
+        if not isinstance(ts, (int, float)) or ts < since_ts or action not in ('up', 'down'):
+            continue
+        out.append({'ts': int(ts), 'firm': str(h.get('firm') or '')[:60], 'action': action,
+                    'from': str(h.get('fromGrade') or '')[:40], 'to': str(h.get('toGrade') or '')[:40]})
+    return sorted(out, key=lambda e: -e['ts'])
+
+
+def _consensus_bucket(row):
+    """Średnia ocena 1-5 z liczby rekomendacji → indeks w _CONSENSUS_* albo None."""
+    w = [('strongSell', 1), ('sell', 2), ('hold', 3), ('buy', 4), ('strongBuy', 5)]
+    n = sum(int(row.get(k) or 0) for k, _ in w)
+    if n < 3:
+        return None
+    score = sum(int(row.get(k) or 0) * v for k, v in w) / n
+    return min(4, max(0, int(round(score)) - 1))
+
+
+def _consensus_change(trend):
+    """(okres, poprzedni indeks, nowy indeks) gdy konsensus zmienił kategorię
+    między dwoma ostatnimi miesiącami (Finnhub: najnowszy pierwszy)."""
+    rows = sorted([r for r in trend or [] if isinstance(r, dict) and r.get('period')],
+                  key=lambda r: r['period'], reverse=True)
+    if len(rows) < 2:
+        return None
+    new, old = _consensus_bucket(rows[0]), _consensus_bucket(rows[1])
+    if new is None or old is None or new == old:
+        return None
+    return rows[0]['period'], old, new
+
+
+def _analyst_push_text(symbol, events=None, change=None, lang='pl'):
+    """(tytuł, treść) powiadomienia albo None."""
+    en = lang == 'en'
+    if events:
+        ups = sum(e['action'] == 'up' for e in events)
+        downs = len(events) - ups
+        arrow = '⬆️' if ups and not downs else '⬇️' if downs and not ups else '↕️'
+        title = f"{arrow} {symbol}: " + (('upgrade' if ups and not downs else 'downgrade' if downs and not ups else 'rating changes') if en
+                                         else ('podniesiona ocena' if ups and not downs else 'obniżona ocena' if downs and not ups else 'zmiany ocen'))
+        lines = []
+        for e in events[:3]:
+            verb = ('upgrades' if e['action'] == 'up' else 'downgrades') if en else ('podnosi' if e['action'] == 'up' else 'obniża')
+            grades = f"{e['from']} → {e['to']}" if e['from'] and e['to'] else (e['to'] or '')
+            lines.append(f"{e['firm']} {verb}: {grades}".strip())
+        if len(events) > 3:
+            lines.append(f"+{len(events) - 3} " + ('more' if en else 'więcej'))
+        return title, '\n'.join(lines)
+    if change:
+        _, old, new = change
+        names = _CONSENSUS_EN if en else _CONSENSUS_PL
+        arrow = '⬆️' if new > old else '⬇️'
+        title = f"{arrow} {symbol}: " + ('analyst consensus' if en else 'konsensus analityków')
+        return title, f"{names[old]} → {names[new]}"
+    return None
+
+
+def _analyst_signal(symbol, today):
+    """Zmiany ocen spółki z ostatnich 3 dni (cache na dzień, wspólny dla użytkowników)."""
+    hit = _ANALYST_CACHE.get(symbol)
+    if hit and hit[0] == today:
+        return hit[1]
+    sig = None
+    try:
+        res = _yf_quotesummary(symbol, 'upgradeDowngradeHistory')
+        ev = _analyst_events_from_yahoo(res, time.time() - 3 * 86400)
+        sig = {'events': ev} if ev else None
+    except Exception as e:
+        log.warning(f'[analyst/yahoo] {symbol}: {type(e).__name__}')
+        token = os.environ.get('FINNHUB_TOKEN', '')
+        if token and '.' not in symbol and _fh_reserve(1):
+            try:
+                url = f'https://finnhub.io/api/v1/stock/recommendation?symbol={urllib.parse.quote(symbol)}&token={token}'
+                with urllib.request.urlopen(urllib.request.Request(url, headers={'Accept': 'application/json'}), timeout=8) as r:
+                    ch = _consensus_change(json.loads(r.read()))
+                sig = {'change': ch} if ch else None
+            except Exception as e2:
+                log.warning(f'[analyst/finnhub] {symbol}: {type(e2).__name__}')
+                return None                 # bez cache — następne sprawdzenie spróbuje znowu
+    _ANALYST_CACHE[symbol] = (today, sig)
+    return sig
+
+
 def _monthly_report_text(summary, month_start, dividends, lang, kind='month'):
     """Tytuł i treść pusha z raportem za miesiąc, kwartał (month_start = pierwszy
     dzień kwartału) albo rok. dividends: netto w zł."""
@@ -4418,6 +4517,37 @@ def _run_push_checks():
         except Exception as e:
             log.warning(f'[push] market summary {username}: {e}')
 
+        # ── 1g. Zmiany rekomendacji analityków (opt-in): raz dziennie po 15:00 ─
+        try:
+            now_w = datetime.datetime.now(_WARSAW)
+            if 15 <= now_w.hour < 23:
+                with _conn() as c, c.cursor() as cur:
+                    cur.execute("SELECT analyst_alerts, notification_language FROM portfolio_alerts WHERE username=%s", (username,))
+                    arow = cur.fetchone()
+                if arow and arow[0] and not _already_sent(username, f'analyst-day:{now_w.date()}'):
+                    with _conn() as c, c.cursor() as cur:
+                        cur.execute("""SELECT DISTINCT h.symbol FROM portfolio_holdings h
+                                       JOIN portfolio_list p ON p.id = h.portfolio_id
+                                       WHERE p.user_id=%s AND h.qty > 0""", (username,))
+                        held = sorted({r[0] for r in cur.fetchall() if r[0]})[:40]
+                    for sym in held:
+                        sig = _analyst_signal(sym, now_w.date())
+                        if not sig:
+                            continue
+                        if sig.get('events'):
+                            key = f"analyst:{sym}:{sig['events'][0]['ts']}"
+                        else:
+                            key = f"analyst-c:{sym}:{sig['change'][0]}"
+                        if _already_sent(username, key):
+                            continue
+                        msg = _analyst_push_text(sym, sig.get('events'), sig.get('change'), arow[1] or 'pl')
+                        if msg and _send_push(username, msg[0], msg[1], '/portfolio'):
+                            _mark_sent(username, key)
+                            stats['analyst'] = stats.get('analyst', 0) + 1
+                    _mark_sent(username, f'analyst-day:{now_w.date()}')
+        except Exception as e:
+            log.warning(f'[push] analyst {username}: {e}')
+
         # ── 2 + 3. Sekcje dzienne ────────────────────────────────────────
         daily_key = f'daily:{today.isoformat()}'
         try:
@@ -4809,20 +4939,20 @@ class Handler(SimpleHTTPRequestHandler):
             if not DATABASE_URL:
                 # Tryb plikowy (lokalny dev/demo): brak tabeli portfolio_alerts — zwróć domyślne
                 self.send_json(200, {'enabled': False, 'thresholdPct': 10, 'usSummary': False, 'gpwSummary': False, 'weeklySummary': False,
-                                     'marketGpw': False, 'marketUs': False, 'earnings': False, 'concentrationPct': None, 'monthlyReport': False}); return
+                                     'marketGpw': False, 'marketUs': False, 'earnings': False, 'concentrationPct': None, 'monthlyReport': False, 'analystAlerts': False}); return
             with _conn() as c, c.cursor() as cur:
                 cur.execute("""SELECT enabled, threshold_pct, us_summary, gpw_summary, weekly_summary, market_gpw, market_us,
-                                      earnings_reminder, concentration_pct, monthly_report FROM portfolio_alerts WHERE username=%s""", (username,))
+                                      earnings_reminder, concentration_pct, monthly_report, analyst_alerts FROM portfolio_alerts WHERE username=%s""", (username,))
                 row = cur.fetchone()
             if row:
                 self.send_json(200, {'enabled': bool(row[0]), 'thresholdPct': float(row[1]),
                                      'usSummary': bool(row[2]), 'gpwSummary': bool(row[3]), 'weeklySummary': bool(row[4]),
                                      'marketGpw': bool(row[5]), 'marketUs': bool(row[6]), 'earnings': bool(row[7]),
                                      'concentrationPct': float(row[8]) if row[8] is not None else None,
-                                     'monthlyReport': bool(row[9])})
+                                     'monthlyReport': bool(row[9]), 'analystAlerts': bool(row[10])})
             else:
                 self.send_json(200, {'enabled': False, 'thresholdPct': 10, 'usSummary': False, 'gpwSummary': False, 'weeklySummary': False,
-                                     'marketGpw': False, 'marketUs': False, 'earnings': False, 'concentrationPct': None, 'monthlyReport': False})
+                                     'marketGpw': False, 'marketUs': False, 'earnings': False, 'concentrationPct': None, 'monthlyReport': False, 'analystAlerts': False})
             return
 
         elif path == '/api/market-summary':
@@ -7623,6 +7753,7 @@ async function doRecover() {
                 market_us = bool(body['marketUs']) if 'marketUs' in body else None
                 earnings = bool(body['earnings']) if 'earnings' in body else None
                 monthly = bool(body['monthlyReport']) if 'monthlyReport' in body else None
+                analyst = bool(body['analystAlerts']) if 'analystAlerts' in body else None
                 # concentrationPct: liczba = włączone z tym progiem, null = wyłączone, brak klucza = bez zmian.
                 conc_given = 'concentrationPct' in body
                 conc = body.get('concentrationPct')
@@ -7656,6 +7787,8 @@ async function doRecover() {
                         cur.execute("UPDATE portfolio_alerts SET earnings_reminder=%s WHERE username=%s", (earnings, username))
                     if monthly is not None:
                         cur.execute("UPDATE portfolio_alerts SET monthly_report=%s WHERE username=%s", (monthly, username))
+                    if analyst is not None:
+                        cur.execute("UPDATE portfolio_alerts SET analyst_alerts=%s WHERE username=%s", (analyst, username))
                     if conc_given:
                         cur.execute("UPDATE portfolio_alerts SET concentration_pct=%s WHERE username=%s", (conc, username))
                 self.send_json(200, {'ok': True})
