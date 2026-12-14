@@ -19,7 +19,7 @@ function totp(secret, offset = 0) {
 async function loginForm(page, username, password) {
   await page.getByPlaceholder(/nazwa|użytkownik|username/i).first().fill(username);
   await page.locator('input[type=password]').first().fill(password);
-  await page.getByRole('button', { name: 'Zaloguj', exact: false }).filter({ hasText: /^Zaloguj/i }).first().click();
+  await page.getByRole('button', { name: /^Zaloguj(?! przez)/ }).click();
 }
 
 async function logout(page) {
@@ -104,11 +104,11 @@ test('logowanie dwuetapowe: włączenie, logowanie z kodem, wyłączenie', async
   await loginForm(page, user.username, user.password);
   await expect(page.getByText('Hasło poprawne. Wpisz kod z aplikacji uwierzytelniającej.')).toBeVisible();
   await page.getByPlaceholder('123 456').fill('111111');
-  await page.getByRole('button', { name: /^Zaloguj/ }).click();
+  await page.getByRole('button', { name: /^Zaloguj(?! przez)/ }).click();
   await expect(page.getByText('Nieprawidłowy kod')).toBeVisible();
   const loginStep = Math.floor(Date.now() / 30000) + 1;
   await page.getByPlaceholder('123 456').fill(totp(secret, 1));
-  await page.getByRole('button', { name: /^Zaloguj/ }).click();
+  await page.getByRole('button', { name: /^Zaloguj(?! przez)/ }).click();
   await expect(page.getByRole('link', { name: 'Dashboard', exact: true }).first()).toBeVisible();
 
   // Wyłączenie: hasło + kod (ten z logowania nie zadziała drugi raz — następny)
@@ -130,4 +130,30 @@ test('wersja demo startuje z przykładowym portfelem', async ({ page }) => {
   await page.goto('/portfolio');
   await closeOverlays(page);
   await expect(page.locator('table tbody tr').first()).toBeVisible();
+});
+
+test('Face ID (passkey): dodanie w Ustawieniach i logowanie bez hasła', async ({ page, context, user }) => {
+  // Wirtualny czytnik biometryczny Chromium — udaje Face ID z kluczem na urządzeniu.
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('WebAuthn.enable');
+  await cdp.send('WebAuthn.addVirtualAuthenticator', { options: {
+    protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true,
+  } });
+  await seedPortfolio(context.request, {});
+  await openApp(page, user, { path: '/settings' });
+  await page.getByRole('button', { name: 'Dodaj na tym urządzeniu' }).click();
+  await expect(page.getByText(/Gotowe — przy następnym logowaniu/)).toBeVisible();
+  const keys = await (await context.request.get('/api/passkeys')).json();
+  expect(keys).toHaveLength(1);
+
+  await logout(page);
+  await page.getByRole('button', { name: 'Zaloguj przez Face ID' }).click();
+  await expect(page.getByRole('link', { name: 'Dashboard', exact: true }).first()).toBeVisible();
+  const after = await (await page.request.get('/api/passkeys')).json();
+  expect(after[0].lastUsed).toBeTruthy();
+
+  // Usunięcie klucza z listy
+  await page.goto('/settings'); await closeOverlays(page);
+  await page.getByRole('button', { name: /Usuń klucz/ }).click();
+  await expect.poll(async () => (await (await page.request.get('/api/passkeys')).json()).length).toBe(0);
 });

@@ -10,6 +10,7 @@ import { Row, Note, download } from './common.jsx';
 import ConfirmModal from '../../components/ConfirmModal';
 import { buildBackup, parseBackup } from '../../utils/backup.js';
 import { localDate } from '../../utils/localDate.js';
+import { passkeySupported, registerPasskey, isCancel } from '../../services/passkey.js';
 
 function AccountCard() {
   const t = useT();
@@ -80,6 +81,62 @@ function ChangePasswordCard() {
 // Logowanie dwuetapowe (TOTP). Włączanie: serwer daje sekret, użytkownik
 // dodaje go w aplikacji (kod QR albo link na telefonie) i potwierdza pierwszym
 // kodem. Wyłączanie wymaga hasła i kodu (albo kodu odzyskiwania).
+// Klucze dostępu: logowanie Face ID / Touch ID bez hasła (WebAuthn).
+function PasskeyCard() {
+  const t = useT();
+  const { locale } = useLanguage();
+  const [keys, setKeys] = useState(null);
+  const [error, setError] = useState(null);
+  const [done, setDone] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const supported = passkeySupported();
+  const load = () => api.get('/api/passkeys').then(r => setKeys(r.data)).catch(() => setKeys([]));
+  useEffect(() => { load(); }, []);
+
+  async function add() {
+    setError(null); setDone(null); setLoading(true);
+    try {
+      await registerPasskey();
+      setDone(t('pk_added'));
+      load();
+    } catch (err) {
+      if (!isCancel(err)) setError(err.response?.data?.error ?? t('pk_add_err'));
+    } finally { setLoading(false); }
+  }
+  async function remove(id) {
+    setError(null); setDone(null);
+    try { await api.post('/api/passkey/delete', { id }); load(); } catch (err) { setError(err.response?.data?.error ?? t('pk_add_err')); }
+  }
+  const fmtDate = iso => (iso ? new Date(iso).toLocaleDateString(locale) : '—');
+
+  return (
+    <Card title={t('pk_title')}>
+      <div className="grid gap-3 p-4">
+        <p className="text-small text-dim">{t('pk_sub')}</p>
+        {keys?.length > 0 && (
+          <ul className="divide-y divide-line rounded-card-sm border border-line">
+            {keys.map(k => (
+              <li key={k.id} className="flex items-center gap-3 px-3 py-2">
+                <Smartphone size={16} aria-hidden className="shrink-0 text-faint" />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-small font-semibold text-fg">{k.name}</div>
+                  <div className="text-[11px] text-faint">{t('pk_added_on').replace('{date}', fmtDate(k.createdAt))}{k.lastUsed ? ` · ${t('pk_last_used').replace('{date}', fmtDate(k.lastUsed))}` : ''}</div>
+                </div>
+                <Button size="sm" variant="ghost" icon={Trash2} aria-label={t('pk_remove').replace('{name}', k.name)} onClick={() => remove(k.id)} />
+              </li>
+            ))}
+          </ul>
+        )}
+        {supported
+          ? <div><Button variant="primary" icon={Plus} loading={loading} onClick={add}>{t('pk_add')}</Button></div>
+          : <p className="text-small text-faint">{t('pk_unsupported')}</p>}
+        <Note tone="err">{error}</Note>
+        <Note tone="ok">{done}</Note>
+      </div>
+    </Card>
+  );
+}
+
 function TwoFactorCard() {
   const t = useT();
   const [enabled, setEnabled] = useState(null);      // null = ładowanie
@@ -450,6 +507,7 @@ export default function AccountSection() {
     <div className="space-y-4">
       <AccountCard />
       <ChangePasswordCard />
+      <PasskeyCard />
       <TwoFactorCard />
       <RecoveryCodesCard />
       <ExportDataCard />

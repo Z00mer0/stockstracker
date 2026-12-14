@@ -226,6 +226,42 @@ def _client_ip(handler) -> str:
     idx = len(chain) - _TRUSTED_PROXIES
     return chain[idx] if idx >= 0 else chain[0]
 
+# ── PASSKEY (WebAuthn, Face ID / Touch ID / klucz sprzętowy) ─────────────────
+# Origin strony musi się zgadzać z domeną, dla której utworzono klucz (rp_id).
+# Front stoi na Vercelu, a /api jest przepisywane do Rendera — Origin to adres
+# aplikacji. Localhost dla testów i pracy lokalnej: klucz utworzony na
+# produkcji i tak nie podpisze nic dla innej domeny.
+_PASSKEY_EXTRA_ORIGINS = {
+    'https://myfund-app.vercel.app', 'https://stockstracker-ai.vercel.app', 'https://stockstracker-mu.vercel.app',
+    'http://localhost:5173', 'http://127.0.0.1:5173',
+} | {o.strip() for o in os.environ.get('PASSKEY_ORIGINS', '').split(',') if o.strip()}
+_PASSKEY_CHALLENGES = {}                 # klucz → (challenge, czas, username|None, origin)
+_PASSKEY_LOCK = __import__('threading').Lock()
+_PASSKEY_TTL = 300
+
+
+def _passkey_origin(handler):
+    origin = handler.headers.get('Origin', '').strip()
+    return origin if origin in (_ALLOWED_ORIGINS | _PASSKEY_EXTRA_ORIGINS) else None
+
+
+def _passkey_challenge_put(key, challenge, username, origin):
+    now = time.time()
+    with _PASSKEY_LOCK:
+        for k in [k for k, v in _PASSKEY_CHALLENGES.items() if now - v[1] > _PASSKEY_TTL]:
+            _PASSKEY_CHALLENGES.pop(k, None)
+        if len(_PASSKEY_CHALLENGES) > 5000:          # zalew zapytań o opcje
+            _PASSKEY_CHALLENGES.clear()
+        _PASSKEY_CHALLENGES[key] = (challenge, now, username, origin)
+
+
+def _passkey_challenge_take(key):
+    """Jednorazowe: wyzwanie znika po pierwszym użyciu (powtórka podpisu nic nie da)."""
+    with _PASSKEY_LOCK:
+        v = _PASSKEY_CHALLENGES.pop(key, None)
+    return v if v and time.time() - v[1] <= _PASSKEY_TTL else None
+
+
 _CLIENT_ERR_SEEN = {}                    # ip → [czasy zgłoszeń]
 _CLIENT_ERR_LOCK = __import__('threading').Lock()
 
@@ -1733,6 +1769,18 @@ if DATABASE_URL:
                     rate     NUMERIC NOT NULL,
                     PRIMARY KEY (currency, date)
                 )""")
+            # Klucze dostępu (passkey / Face ID). Serwer zna tylko klucz publiczny;
+            # prywatny nie opuszcza urządzenia.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS passkeys (
+                    credential_id TEXT PRIMARY KEY,
+                    username      TEXT NOT NULL,
+                    public_key    TEXT NOT NULL,
+                    sign_count    BIGINT NOT NULL DEFAULT 0,
+                    name          TEXT,
+                    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    last_used     TIMESTAMPTZ
+                )""")
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS sessions (
                     token      TEXT PRIMARY KEY,
@@ -2694,6 +2742,7 @@ def _purge_old_demo_users():
                 for table in ('portfolio_alerts', 'portfolio_reviews', 'push_subscriptions', 'push_sent'):
                     cur.execute(f"DELETE FROM {table} WHERE username=%s", (uname,))
                 cur.execute("DELETE FROM sessions WHERE username=%s", (uname,))
+                cur.execute("DELETE FROM passkeys WHERE username=%s", (uname,))
                 cur.execute("DELETE FROM users WHERE username=%s", (uname,))
         stale_set = set(stale)
         for tok, (u, _) in list(SESSIONS.items()):
@@ -4540,6 +4589,122 @@ class Handler(SimpleHTTPRequestHandler):
             return
         self._serve_static(REACT_DIST / 'index.html')
 
+    def _handle_passkey(self, path):
+        """Rejestracja i logowanie kluczem dostępu (WebAuthn) — zob. _PASSKEY_*."""
+        if not DATABASE_URL:
+            self.send_json(503, {'ok': False, 'error': 'Klucze dostępu wymagają bazy danych'}); return
+        try:
+            from webauthn import (generate_registration_options, verify_registration_response,
+                                  generate_authentication_options, verify_authentication_response, options_to_json)
+            from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
+            from webauthn.helpers.structs import (AuthenticatorSelectionCriteria, PublicKeyCredentialDescriptor,
+                                                  ResidentKeyRequirement, UserVerificationRequirement)
+        except ImportError:
+            self.send_json(503, {'ok': False, 'error': 'Klucze dostępu niedostępne na serwerze'}); return
+        origin = _passkey_origin(self)
+        if not origin:
+            self.send_json(400, {'ok': False, 'error': 'Nieznany adres aplikacji'}); return
+        rp_id = urllib.parse.urlparse(origin).hostname
+        try:
+            body = self.read_json(16 * 1024) or {}
+        except ValueError:
+            self.send_json(400, {'ok': False, 'error': 'Nieprawidłowe dane'}); return
+
+        if path in ('/api/passkey/register/options', '/api/passkey/register/verify', '/api/passkey/delete'):
+            username = get_username(self)
+            if not username:
+                self.send_json(401, {'ok': False, 'error': 'unauthorized'}); return
+            try:
+                if path == '/api/passkey/register/options':
+                    with _conn() as c, c.cursor() as cur:
+                        cur.execute("SELECT credential_id FROM passkeys WHERE username=%s", (username,))
+                        existing = [r[0] for r in cur.fetchall()]
+                    entry = load_users().get(username) or {}
+                    opts = generate_registration_options(
+                        rp_id=rp_id, rp_name='myfund',
+                        user_id=username.encode(), user_name=username,
+                        user_display_name=entry.get('display_name') or username,
+                        exclude_credentials=[PublicKeyCredentialDescriptor(id=base64url_to_bytes(x)) for x in existing],
+                        # Klucz „wykrywalny”: logowanie bez wpisywania nazwy użytkownika.
+                        authenticator_selection=AuthenticatorSelectionCriteria(
+                            resident_key=ResidentKeyRequirement.REQUIRED,
+                            user_verification=UserVerificationRequirement.REQUIRED),
+                    )
+                    _passkey_challenge_put(f'reg:{username}', opts.challenge, username, origin)
+                    self.send_json(200, {'ok': True, 'options': json.loads(options_to_json(opts))})
+                elif path == '/api/passkey/register/verify':
+                    ch = _passkey_challenge_take(f'reg:{username}')
+                    if not ch or ch[3] != origin:
+                        self.send_json(400, {'ok': False, 'error': 'Zacznij dodawanie od nowa'}); return
+                    try:
+                        v = verify_registration_response(credential=body.get('credential'), expected_challenge=ch[0],
+                                                         expected_origin=origin, expected_rp_id=rp_id,
+                                                         require_user_verification=True)
+                    except Exception as e:
+                        log.warning(f'[passkey/register] {username}: {type(e).__name__}: {e}')
+                        self.send_json(400, {'ok': False, 'error': 'Nie udało się zweryfikować klucza'}); return
+                    name = _str(body.get('name', ''), 60, 'name').strip() or 'Klucz dostępu'
+                    with _conn() as c, c.cursor() as cur:
+                        cur.execute("""INSERT INTO passkeys (credential_id, username, public_key, sign_count, name)
+                                       VALUES (%s, %s, %s, %s, %s) ON CONFLICT (credential_id) DO NOTHING""",
+                                    (bytes_to_base64url(v.credential_id), username,
+                                     bytes_to_base64url(v.credential_public_key), v.sign_count, name))
+                    self.send_json(200, {'ok': True})
+                else:
+                    cid = _str(body.get('id', ''), 512, 'id')
+                    with _conn() as c, c.cursor() as cur:
+                        cur.execute("DELETE FROM passkeys WHERE credential_id=%s AND username=%s", (cid, username))
+                    self.send_json(200, {'ok': True})
+            except ValueError as e:
+                self.send_json(400, {'ok': False, 'error': str(e)})
+            except Exception as e:
+                self.send_server_error(e)
+            return
+
+        if path == '/api/passkey/login/options':
+            opts = generate_authentication_options(rp_id=rp_id, user_verification=UserVerificationRequirement.REQUIRED)
+            key = secrets.token_urlsafe(18)
+            _passkey_challenge_put(f'auth:{key}', opts.challenge, None, origin)
+            self.send_json(200, {'ok': True, 'challengeId': key, 'options': json.loads(options_to_json(opts))}); return
+
+        if path == '/api/passkey/login/verify':
+            fail = lambda: self.send_json(401, {'ok': False, 'error': 'Logowanie kluczem nie powiodło się'})
+            ch = _passkey_challenge_take(f'auth:{_str(body.get("challengeId", ""), 64, "challengeId")}')
+            cred = body.get('credential') if isinstance(body.get('credential'), dict) else None
+            if not ch or ch[3] != origin or not cred:
+                fail(); return
+            try:
+                with _conn() as c, c.cursor() as cur:
+                    cur.execute("SELECT username, public_key, sign_count FROM passkeys WHERE credential_id=%s",
+                                (str(cred.get('id', ''))[:512],))
+                    row = cur.fetchone()
+                if not row:
+                    fail(); return
+                username, pub, count = row
+                try:
+                    v = verify_authentication_response(credential=cred, expected_challenge=ch[0], expected_rp_id=rp_id,
+                                                       expected_origin=origin, credential_public_key=base64url_to_bytes(pub),
+                                                       credential_current_sign_count=count, require_user_verification=True)
+                except Exception as e:
+                    log.warning(f'[passkey/login] {username}: {type(e).__name__}: {e}')
+                    fail(); return
+                users = load_users()
+                if username not in users:
+                    fail(); return
+                with _conn() as c, c.cursor() as cur:
+                    cur.execute("UPDATE passkeys SET sign_count=%s, last_used=NOW() WHERE credential_id=%s",
+                                (v.new_sign_count, cred.get('id')))
+                # Klucz to już dwa składniki (urządzenie + Face ID) — bez kodu 2FA.
+                token = secrets.token_hex(24)
+                _session_put(token, username)
+                self.send_json(200, {'ok': True, 'username': username, 'display_name': users[username]['display_name']},
+                               cookies=[self.session_cookie(token)])
+            except Exception as e:
+                self.send_server_error(e)
+            return
+
+        self.send_response(404); self.end_headers()
+
     def send_server_error(self, e):
         """500 bez treści wyjątku — str(e) zdradzał szczegóły bazy (SQL, nazwy
         tabel i kolumn) każdemu, kto wywołał błąd. Pełny błąd trafia do logu."""
@@ -4710,6 +4875,22 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(401, {'error': 'unauthorized'}); return
             try:
                 self.send_json(200, load_watchlist(username))
+            except Exception as e:
+                self.send_server_error(e)
+
+        elif path == '/api/passkeys':
+            username = get_username(self)
+            if not username:
+                self.send_json(401, {'error': 'unauthorized'}); return
+            if not DATABASE_URL:
+                self.send_json(200, []); return
+            try:
+                with _conn() as c, c.cursor() as cur:
+                    cur.execute("""SELECT credential_id, name, created_at, last_used FROM passkeys
+                                   WHERE username=%s ORDER BY created_at""", (username,))
+                    rows = cur.fetchall()
+                self.send_json(200, [{'id': r[0], 'name': r[1], 'createdAt': r[2].isoformat() if r[2] else None,
+                                      'lastUsed': r[3].isoformat() if r[3] else None} for r in rows])
             except Exception as e:
                 self.send_server_error(e)
 
@@ -6356,7 +6537,7 @@ async function doRecover() {
         path = self.path.split('?')[0]
 
         if path in ('/api/login', '/api/register', '/api/reset-password', '/api/demo',
-                    '/api/2fa/enable', '/api/2fa/disable'):
+                    '/api/2fa/enable', '/api/2fa/disable', '/api/passkey/login/verify'):
             if _rate_limited(_client_ip(self)):
                 self.send_json(429, {'ok': False, 'error': 'Za dużo prób. Spróbuj ponownie za 15 minut.'}); return
 
@@ -6374,6 +6555,10 @@ async function doRecover() {
             log.warning(f'[client-error] user={user} url={_f("url", 120)} where={_f("where", 80)} '
                         f'msg={_f("message", 300)} ua={_f("ua", 120)} stack={_f("stack", 800)}')
             self.send_response(204); self.end_headers()
+            return
+
+        if path.startswith('/api/passkey/'):
+            self._handle_passkey(path)
             return
 
         if path == '/api/login':
