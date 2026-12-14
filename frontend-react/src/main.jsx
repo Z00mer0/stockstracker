@@ -9,8 +9,10 @@ import { LanguageProvider } from './context/LanguageContext';
 import { ToastProvider, useToast } from './context/ToastContext';
 import { installFetchRetry, warmupBackend } from './services/apiClient';
 import { inject } from '@vercel/analytics';
+import { installErrorReporting } from './services/errorReport.js';
 
 inject();
+installErrorReporting();
 warmupBackend();
 
 function FetchRetryInstaller() {

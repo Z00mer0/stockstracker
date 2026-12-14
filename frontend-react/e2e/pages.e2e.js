@@ -102,6 +102,14 @@ test.describe('telefon', () => {
   });
 });
 
+test('zgłoszenia błędów z aplikacji: przyjmowane, z limitem', async ({ request }) => {
+  const r = await request.post('/api/client-error', { data: { message: 'test e2e', where: 'e2e', url: '/' } });
+  expect(r.status()).toBe(204);
+  let last = 204;
+  for (let i = 0; i < 25 && last === 204; i++) last = (await request.post('/api/client-error', { data: { message: `x${i}` } })).status();
+  expect(last).toBe(429);
+});
+
 test('kreator powitalny nowego konta da się pominąć i nie wraca', async ({ page, context, user }) => {
   await seedPortfolio(context.request, {});   // pusty portfel — wtedy kreator się pokazuje
   await page.removeLocatorHandler(wizardHandler.get(page));
