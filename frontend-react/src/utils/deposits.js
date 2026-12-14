@@ -1,3 +1,4 @@
+import { localDate } from './localDate.js';
 // Lokaty i konta oszczędnościowe: wartość liczona z oprocentowania zamiast
 // wpisywana ręcznie.
 //   term    — lokata terminowa: odsetki proste, wypłacane na koniec okresu;
@@ -19,7 +20,7 @@ function fullMonthsBetween(start, end) {
 }
 
 /** @returns {{value:number, interest:number, matured:boolean}} */
-export function depositValue(principal, deposit, today = new Date().toISOString().slice(0, 10)) {
+export function depositValue(principal, deposit, today = localDate()) {
   const p = Number(principal) || 0;
   const rate = (Number(deposit?.rate) || 0) / 100;
   const start = parse(deposit?.startDate);

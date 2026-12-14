@@ -39,6 +39,7 @@ import {
 } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
 import { isAggregateView } from '../utils/portfolioView.js';
+import { localDate } from '../utils/localDate.js';
 
 function xirr(cashflows) {
   if (cashflows.length < 2) return null;
@@ -143,7 +144,7 @@ export default function Dashboard() {
 
   const symbols = useMemo(() => [...new Set(portfolio.map(p => p.symbol))], [portfolio]);
   const { allCalendarEvents } = useDividendEvents(symbols);
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = localDate();
   const nextDividend = allCalendarEvents.find(e => e.date >= todayStr);
 
   // ── Live positions (market prices + enrichment) ──────────────────────────
@@ -272,7 +273,7 @@ export default function Dashboard() {
       .reduce((s, p) => s + (p.valuePLN ?? 0), 0);
     if (terminalValue <= 0) return { portfolioIrr: null, irrMissingSymbols: missingSymbols, irrDaySpan: daySpan }; // prices not loaded yet
 
-    cashflows.push({ amount: terminalValue, date: new Date().toISOString().slice(0, 10) });
+    cashflows.push({ amount: terminalValue, date: localDate() });
     return { portfolioIrr: xirr(cashflows), irrMissingSymbols: missingSymbols, irrDaySpan: daySpan };
   }, [transactions, fxRates, allPositions, histFx]);
 
@@ -295,7 +296,7 @@ export default function Dashboard() {
     if (!(totalValue > 0 && investedValue > 0)) return;
     // Kapitał własny (wpłaty − wypłaty) — Historia odejmuje go od wartości,
     // żeby wpłaty i zakupy nie liczyły się jako zysk. Patrz utils/capital.js.
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDate();
     const { capital, native } = todayCapital({ snapshots, holdings: portfolio, cash, transactions, fxRates, today });
     // Grupa portfeli: wartości zapisują się per portfel w jego widoku i nocą.
     if (isAggregateView(activePortfolioId) && activePortfolioId !== 'all') return;
@@ -325,7 +326,7 @@ export default function Dashboard() {
   }, [allPositions, kpi.totalValue]);
 
   const snapshotsFiltered = useMemo(() => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDate();
     let sorted = [...snapshots].sort((a, b) => a.date.localeCompare(b.date));
     // Always inject today's live value so current period has an endpoint
     if (kpi.totalValue > 0 && (sorted.length === 0 || sorted[sorted.length - 1].date !== today)) {

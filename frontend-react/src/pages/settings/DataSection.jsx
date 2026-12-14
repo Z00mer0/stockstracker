@@ -7,6 +7,7 @@ import { Badge, Button, Callout, Card, Field, IconButton, Input, Select, Table }
 import { Note } from './common.jsx';
 import { applyBrokerQuantities } from '../../utils/brokerReconcile.js';
 import useShareLink from '../../hooks/useShareLink';
+import { localDate } from '../../utils/localDate.js';
 
 // Oba okna ciągną ciężkie parsery (xlsx, pdfjs, tesseract) — ładowane dopiero po otwarciu.
 const BrokerImportModal = lazy(() => import('../../components/BrokerImportModal'));
@@ -116,7 +117,7 @@ function SnapshotManagerCard() {
   const { locale } = useLanguage();
   const { snapshots, setSnapshot, deleteSnapshot, displayCurrency, fxRates, canWrite } = useApp();
   const currSymbol = { PLN: 'zł', USD: '$', EUR: '€', GBP: '£' }[displayCurrency] || displayCurrency;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDate();
   const empty = { date: today, total: '', invested: '' };
   const [form, setForm] = useState(empty);
   const [editing, setEditing] = useState(null);   // snapshot w edycji

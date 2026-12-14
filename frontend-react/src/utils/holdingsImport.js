@@ -2,6 +2,7 @@
 // Wydzielone z CsvImportModal, żeby dało się je przetestować.
 import { readSheets, excelSerialToISO } from './spreadsheet.js';
 import { brokerCurrency, normalizeSymbol } from './brokerImport.js';
+import { localDate } from './localDate.js';
 
 // „1 234,50" → 1234.5. Wcześniej spacja tysięcy ucinała liczbę do 1.
 function num(str) {
@@ -27,7 +28,7 @@ export function parseCsv(text) {
       symbol: symbol.toUpperCase().trim(), qty, avgPrice,
       currency: (currency || 'USD').toUpperCase().trim(),
       // Data w ISO także z „15.01.2024" — wcześniej zapisywana dosłownie.
-      date: parseDate(date?.trim()) || new Date().toISOString().slice(0, 10),
+      date: parseDate(date?.trim()) || localDate(),
       name: '',
     });
   }
@@ -97,7 +98,7 @@ export async function parseXtbExcel(file) {
         qty: volume,
         avgPrice: openPrice,
         currency,
-        date: openTime || new Date().toISOString().slice(0, 10),
+        date: openTime || localDate(),
         name: '',
       });
     }

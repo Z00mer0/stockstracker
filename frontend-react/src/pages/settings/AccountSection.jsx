@@ -9,6 +9,7 @@ import { Button, Card, Field, Input, Modal, SegmentedControl } from '../../compo
 import { Row, Note, download } from './common.jsx';
 import ConfirmModal from '../../components/ConfirmModal';
 import { buildBackup, parseBackup } from '../../utils/backup.js';
+import { localDate } from '../../utils/localDate.js';
 
 function AccountCard() {
   const t = useT();
@@ -263,7 +264,7 @@ function ExportDataCard() {
       const list = (await api.get('/api/portfolios')).data;
       const datas = await Promise.all(list.map(p => api.get(`/api/portfolios/${p.id}/data`).then(r => r.data)));
       const payload = buildBackup(list, Object.fromEntries(list.map((p, i) => [p.id, datas[i]])));
-      download(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), `myfund-export-${new Date().toISOString().slice(0, 10)}.json`);
+      download(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), `myfund-export-${localDate()}.json`);
     } catch {
       setError(t('export_error'));
     } finally { setLoading(false); }

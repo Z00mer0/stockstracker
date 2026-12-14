@@ -1,8 +1,9 @@
+import { localDate } from './localDate.js';
 // Eksport pozycji, transakcji i historii wartości do CSV / Excel — wspólny
 // dla Portfela i Transakcji. Wcześniej prawie identyczne bloki pobierania
 // CSV siedziały osobno w obu stronach; tu jest jeden.
 
-const stamp = () => new Date().toISOString().slice(0, 10);
+const stamp = () => localDate();
 
 // Tekst CSV: każda komórka w cudzysłowie, cudzysłowy w treści podwojone.
 export function toCsv(headers, rows) {

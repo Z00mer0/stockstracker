@@ -4,6 +4,7 @@
 // ostrzeżenia.
 import { normalizeType } from './transactions.js';
 import { splitAdjusted } from './splits.js';
+import { localDate } from './localDate.js';
 
 // Zapis dywidendy liczy się do odcięcia, jeśli ma datę od tygodnia przed nim
 // do 90 dni po nim: ręczne wpisy mają datę odcięcia, import brokera — wypłaty.
@@ -35,7 +36,7 @@ export function sharesHeldBefore(transactions, symbol, date) {
 // history: { symbol: [{ date: ex-date, amount: na akcję }] }
 // dismissed: Set kluczy `${symbol}|${exDate}`, które użytkownik odrzucił.
 // Zwraca [{ symbol, exDate, perShare, qty, gross }] od najnowszych.
-export function findMissingDividends(transactions = [], history = {}, { dismissed = new Set(), today = new Date().toISOString().slice(0, 10) } = {}) {
+export function findMissingDividends(transactions = [], history = {}, { dismissed = new Set(), today = localDate() } = {}) {
   // W widoku „Wszystkie" każdy portfel osobno — każdy ma własny zapis dywidendy.
   const byPortfolio = new Map();
   for (const t of transactions) {

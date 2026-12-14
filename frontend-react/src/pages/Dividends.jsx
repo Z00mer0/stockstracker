@@ -33,6 +33,7 @@ import {
   US_TAX_KEY,
   DIV_MODE_KEY,
 } from '../services/dividendService';
+import { localDate } from '../utils/localDate.js';
 
 // Strona dywidend. Układ: przełącznik brutto/netto i „Dodaj" na górze (dotyczą
 // całej strony), jeden rząd kafelków, cel dochodu, kula śnieżna (DRIP),
@@ -149,7 +150,7 @@ export default function Dividends() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbols.join(',')]);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDate();
   // Wzrost dywidendy i lata wypłat z rzędu — z 10 lat historii spółki.
   const trackMap = useMemo(
     () => Object.fromEntries(Object.entries(divHistory).map(([s, h]) => [s, dividendTrack(h)])),

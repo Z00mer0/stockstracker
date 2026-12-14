@@ -5,6 +5,7 @@ import { useLanguage, useT } from '../context/LanguageContext';
 import { getThesis } from '../services/journalService';
 import { Button, Field, Input, Modal, SegmentedControl } from './ui';
 import { cx } from './ui/cx.js';
+import { localDate } from '../utils/localDate.js';
 
 export default function SellStockModal({ holding, onSave, onClose }) {
   const t = useT();
@@ -14,7 +15,7 @@ export default function SellStockModal({ holding, onSave, onClose }) {
   const currency = holding?.currency ?? 'PLN';
   const [qty, setQty]           = useState('');
   const [price, setPrice]       = useState(holding?.price ?? holding?.avgPrice ?? '');
-  const [date, setDate]         = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate]         = useState(localDate());
   const [note, setNote]         = useState('');
   const [saving, setSaving]     = useState(false);
   const [error, setError]       = useState('');

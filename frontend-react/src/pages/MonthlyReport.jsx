@@ -13,11 +13,12 @@ import { normalizeType } from '../utils/transactions.js';
 import TickerLogo from '../components/shared/TickerLogo';
 import { Button, Card, EmptyState, IconButton, PageHeader, Stat } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
+import { localDate, localMonth } from '../utils/localDate.js';
 
 // Raport za miesiąc, kwartał albo rok: wynik bez wpłat, aktywność, najlepsze
 // i najsłabsze spółki okresu i portfel na tle WIG20 i S&P 500. Otwierany też
 // z pusha wysyłanego po zakończeniu okresu (?m=RRRR-MM, RRRR-Qn albo RRRR).
-const thisMonth = () => new Date().toISOString().slice(0, 7);
+const thisMonth = () => localMonth();
 
 async function wig20On(date) {
   try {
@@ -48,7 +49,7 @@ export default function MonthlyReport() {
 
   // Spółki miesiąca: posiadane dziś i sprzedane w tym miesiącu.
   const { prevEnd, start, end } = periodBounds(month);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDate();
   const until = end < today ? end : today;
   const symbols = useMemo(() => {
     const sold = transactions.filter(x => normalizeType(x.type) === 'SELL' && x.date >= start && x.date <= end).map(x => x.symbol);

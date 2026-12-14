@@ -6,6 +6,7 @@ import useShareLink from '../hooks/useShareLink';
 import { drawShareImage } from '../utils/shareImage.js';
 import { Button, Field, Input, Modal, Select } from './ui';
 import { isAggregateView } from '../utils/portfolioView.js';
+import { localDate } from '../utils/localDate.js';
 
 // „Pokaż znajomym”: publiczny link (same procenty) i obrazek z wynikami
 // do wysłania — rysowany z tych samych danych co publiczny widok.
@@ -46,7 +47,7 @@ export default function ShareModal({ onClose }) {
   async function download() {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(await blob());
-    a.download = `myfund-${new Date().toISOString().slice(0, 10)}.png`;
+    a.download = `myfund-${localDate()}.png`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }

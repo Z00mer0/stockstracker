@@ -2,6 +2,7 @@ import { formatDate } from '../../utils/format.js';
 import { useState } from 'react';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { Button, Field, Input, Modal, Select } from '../../components/ui';
+import { localDate } from '../../utils/localDate.js';
 
 // Fundusz inwestycyjny (TFI): kod ze stooq (np. 1048.N), wycena jednostki
 // pobierana codziennie przez /api/quotes.
@@ -15,7 +16,7 @@ export default function AddFundModal({ onSave, onClose }) {
   const [qty, setQty] = useState('');
   const [price, setPrice] = useState('');
   const [currency, setCurrency] = useState('PLN');
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(localDate());
   const [check, setCheck] = useState(null);   // { price, date } | 'missing' | 'loading'
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');

@@ -7,6 +7,7 @@ import { usePrivacy } from '../../context/PrivacyContext';
 import ConfirmModal from '../../components/ConfirmModal';
 import { Button, Card, Field, IconButton, Input, Modal, Select, Table } from '../../components/ui';
 import { defaultMultiplier, futureValue } from '../../utils/futures.js';
+import { localDate } from '../../utils/localDate.js';
 
 // Nieruchomości, lokaty, złoto, pojazdy — wyceniane ręcznie.
 
@@ -38,7 +39,7 @@ function OtherAssetModal({ initial, onSave, onClose }) {
   const dep = initial?.deposit;
   const [mode, setMode] = useState(dep?.kind ?? 'manual');
   const [rate, setRate] = useState(dep?.rate ?? '');
-  const [startDate, setStartDate] = useState(dep?.startDate ?? new Date().toISOString().slice(0, 10));
+  const [startDate, setStartDate] = useState(dep?.startDate ?? localDate());
   const [endDate, setEndDate] = useState(dep?.endDate ?? '');
   const [belka, setBelka] = useState(dep?.belka !== false);
   const isDeposit = category === 'savings' && mode !== 'manual';
@@ -171,7 +172,7 @@ function CloseFutureModal({ asset, onSave, onClose }) {
   const t = useT();
   const { locale } = useLanguage();
   const [price, setPrice] = useState(asset.futurePrice ?? '');
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(localDate());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const p = parseFloat(price);
