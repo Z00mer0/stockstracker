@@ -79,6 +79,9 @@ export default function PortfolioOverview({
   const { locale } = useLanguage();
   const year = new Date().getFullYear();
   const unrealized = positionsValuePLN > 0 ? positionsValuePLN - totalCostPLN : null;
+  // Część niezrealizowanego wyniku z samej zmiany kursów walut (pozycje zagraniczne).
+  const fxParts = positions.filter(p => p.fxEffectPLN != null);
+  const fxEffect = fxParts.length ? fxParts.reduce((s, p) => s + p.fxEffectPLN, 0) : null;
   const largest = positionsValuePLN > 0
     ? positions.reduce((best, p) => ((p.valuePLN ?? 0) > (best?.valuePLN ?? 0) ? p : best), null)
     : null;
@@ -227,6 +230,14 @@ export default function PortfolioOverview({
                             {totalCostPLN > 0 && <span className="font-normal opacity-80"> ({unrealized >= 0 ? '+' : ''}{fmt(unrealized / totalCostPLN * 100, 1, locale)}%)</span>}
                           </span>}
                     </div>
+                    {fxEffect != null && (
+                      <div className="rail-stat" title={t('stats_fx_effect_hint')}>
+                        <span className="rs-lbl">{t('stats_fx_effect')}</span>
+                        <span className={cx('rs-val', fxEffect >= 0 ? 'text-up' : 'text-down')}>
+                          {fxEffect >= 0 ? '+' : ''}{fmt(portToDisp(fxEffect), 2, locale)} {portCurrLabel}
+                        </span>
+                      </div>
+                    )}
                     <div className="rail-stat">
                       <span className="rs-lbl">{t('stats_largest')}</span>
                       {largest

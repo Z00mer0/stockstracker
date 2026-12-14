@@ -180,3 +180,29 @@ test('Dashboard: kafelki spółek z logo, kropka zmiany dnia, otwarcie okna spó
   await tile.click();
   await expect(page.getByRole('dialog').getByRole('heading', { name: /PKO/ })).toBeVisible();
 });
+
+test('wpływ kursu walut: zysk rozbity na spółkę i walutę (okno spółki, portfel)', async ({ page, context, user }) => {
+  // Kurs USD z dnia zakupu 4,00 zł; dziś w atrapach 3,60 zł → waluta na minusie.
+  await context.route(/\/api\/fx-rate\?/, route => {
+    const dates = decodeURIComponent(new URL(route.request().url()).searchParams.get('dates') || '').split(',');
+    return route.fulfill({ json: { rates: Object.fromEntries(dates.map(d => [d, 4.0])) } });
+  });
+  const p = await seedPortfolio(context.request, {
+    holdings: [{ symbol: 'AAPL', qty: 10, avgPrice: 150, currency: 'USD' }],
+    transactions: [{ id: 'f1', type: 'BUY', symbol: 'AAPL', qty: 10, price: 150, currency: 'USD', date: day(-100) }],
+  });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const stat = page.locator('.rail-stat').filter({ hasText: 'w tym kursy walut' });
+  await expect(stat).toBeVisible();
+  // 10 × cena dziś × (3,60 − 4,00) < 0
+  await expect(stat.locator('.rs-val')).toHaveClass(/text-down/);
+  await (await rowMenu(page, 'AAPL')).getByRole('menuitem', { name: 'Fundamenty' }).click();
+  const dlg = page.getByRole('dialog');
+  const line = dlg.getByText(/w tym spółka:/);
+  await expect(line).toBeVisible();
+  await expect(line).toContainText(/kurs USD:\s*-/);
+  // spółka + waluta = zysk w nagłówku okna
+  const nums = (await line.innerText()).match(/[-+][\d\s ]+,\d{2}/g).map(s => parseFloat(s.replace(/[\s ]/g, '').replace(',', '.')));
+  const pl = parseFloat((await dlg.locator('span.ml-auto').first().innerText()).match(/[-+][\d\s ]+,\d{2}/)[0].replace(/[\s ]/g, '').replace(',', '.'));
+  expect(Math.abs(nums[0] + nums[1] - pl)).toBeLessThan(0.02);
+});

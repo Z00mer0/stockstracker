@@ -159,7 +159,9 @@ export async function rowMenu(page, symbol) {
   return page.getByRole('menu');
 }
 
-export const day = (offset = 0) => new Date(Date.now() + offset * 864e5).toISOString().slice(0, 10);
+// Data w strefie przeglądarki testów (Europe/Warsaw, playwright.config) — jak w aplikacji
+// (utils/localDate). Z datą UTC test lokaty padał między północą a 1:00 czasu polskiego.
+export const day = (offset = 0) => new Date(Date.now() + offset * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' });
 
 // Potwierdzenie w oknie „Na pewno?” (ConfirmModal, role=alertdialog).
 export async function confirm(page, name = /^(Usuń|Potwierdź|Tak|Delete|Confirm)$/) {

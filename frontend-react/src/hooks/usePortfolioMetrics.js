@@ -11,6 +11,7 @@ import { normalizeType } from '../utils/transactions.js';
 import { CRYPTO_SYMBOLS } from '../utils/crypto.js';
 import { comparePrice } from '../utils/priceCheck.js';
 import { localDate } from '../utils/localDate.js';
+import { fxDecompose } from './useFxBreakdown.js';
 
 const CACHE_KEY = 'portfolio_metrics_cache';
 const CACHE_TTL = 5 * 60 * 1000; // 5 min
@@ -419,6 +420,11 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
     const valuePLN = currentPrice != null ? pos.qty * currentPrice * fx : null;
     const plPLN    = valuePLN != null ? valuePLN - costPLN : null;
     const moic     = currentPrice != null && pos.avgPrice > 0 ? currentPrice / pos.avgPrice : null;
+    // Ile wyniku dała spółka, a ile zmiana kursu waluty — ten sam rozkład co
+    // fxDecompose (sumuje się do plPLN); tylko pozycje w walucie obcej z historią zakupów.
+    const fxSplit  = pfx != null && currentPrice != null && pos.qty > 0 && pos.avgPrice != null
+      ? fxDecompose({ qty: pos.qty, price: currentPrice, avgPrice: pos.avgPrice, purchaseFx: pfx, currentFx: fx })
+      : null;
 
     // Period: days since earliest BUY transaction (or holding date as fallback)
     const txs = transactions.filter(
@@ -484,6 +490,8 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
       costPLNNow,
       valuePLN,
       plPLN,
+      fxEffectPLN:    fxSplit?.fxPLN ?? null,
+      stockEffectPLN: fxSplit?.stockPLN ?? null,
       moic,
       periodDays,
       irr,
