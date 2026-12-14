@@ -10,6 +10,7 @@ import { splitAdjusted } from '../utils/splits.js';
 import { normalizeType } from '../utils/transactions.js';
 import { CRYPTO_SYMBOLS } from '../utils/crypto.js';
 import { comparePrice } from '../utils/priceCheck.js';
+import { localDate } from '../utils/localDate.js';
 
 const CACHE_KEY = 'portfolio_metrics_cache';
 const CACHE_TTL = 5 * 60 * 1000; // 5 min
@@ -443,7 +444,7 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
         .filter(f => f.amount);
       if (flows.length > 0) {
         flows.push({
-          date:   new Date().toISOString().slice(0, 10),
+          date:   localDate(),
           amount: +(pos.qty * currentPrice * fx),
         });
         const raw = calcXIRR(flows);

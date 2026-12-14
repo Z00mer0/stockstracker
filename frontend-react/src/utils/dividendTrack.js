@@ -1,7 +1,8 @@
+import { localDate } from './localDate.js';
 // Historia dywidend spółki z 10 lat: suma na akcję w każdym pełnym roku,
 // ile lat z rzędu płaci i jak szybko dywidenda rosła (średniorocznie, do 5 lat).
 // history: [{ date: 'YYYY-MM-DD', amount }] — z fetchDividendHistory.
-export function dividendTrack(history = [], today = new Date().toISOString().slice(0, 10)) {
+export function dividendTrack(history = [], today = localDate()) {
   const thisYear = Number(today.slice(0, 4));
   // Zakres 10 lat liczony od dziś: rok sprzed 10 lat i bieżący są niepełne.
   const firstFull = thisYear - 9, lastFull = thisYear - 1;

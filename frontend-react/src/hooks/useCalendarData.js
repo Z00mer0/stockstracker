@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { authHeader } from '../utils/auth.js';
 import { lsSet } from '../utils/safeStorage.js';
+import { localDate } from '../utils/localDate.js';
 
 const CACHE_TTL_MS  = 6 * 60 * 60 * 1000;  // 6h dla makro
 
@@ -66,7 +67,7 @@ async function fetchMacroEvents() {
   const cached = fromCache(cacheKey, CACHE_TTL_MS);
   if (cached) return cached;
 
-  const from = new Date().toISOString().slice(0, 10);
+  const from = localDate();
   const to   = new Date(Date.now() + 180 * 86400000).toISOString().slice(0, 10);
 
   try {
@@ -111,7 +112,7 @@ async function fetchEarningsEvents(symbols) {
   const cached = fromCache(cacheKey, CACHE_TTL_MS);
   if (cached) return cached;
 
-  const from = new Date().toISOString().slice(0, 10);
+  const from = localDate();
   const to   = new Date(Date.now() + 180 * 86400000).toISOString().slice(0, 10);
   // Finnhub używa tickerów bez .WA itp. — strip giełdy
   const bareToFull = new Map(symbols.map(s => [s.split('.')[0].toUpperCase(), s]));

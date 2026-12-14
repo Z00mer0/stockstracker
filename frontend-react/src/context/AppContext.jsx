@@ -11,6 +11,7 @@ import { withDepositValue } from '../utils/deposits.js';
 import { withFutureValue, futureQuoteSymbol, futureValue } from '../utils/futures.js';
 import { labelView, parseLabels } from '../utils/labels.js';
 import { tStatic } from '../utils/i18n.js';
+import { localDate } from '../utils/localDate.js';
 
 export const AppContext = createContext(null);
 
@@ -925,7 +926,7 @@ export function AppProvider({ children }) {
     if (!canWrite) return; // "all" view cannot save directly — use saveBatchSnapshots instead
     assertLoaded();
     const rd = rawDataRef.current;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDate();
     // Zamrażamy kursy dnia razem ze snapshotem — inaczej historyczne
     // wartości pływałyby z aktualnym kursem NBP (widoczna wartość invested
     // zmieniałaby się mimo braku transakcji, patrz PR #15).
@@ -960,7 +961,7 @@ export function AppProvider({ children }) {
       note: note || '',
       ...(deposit ? { deposit } : {}),
       ...(future ? { future } : {}),
-      updatedAt: new Date().toISOString().slice(0, 10),
+      updatedAt: localDate(),
     };
     const updated = { ...rd, otherAssets: [...assets, newAsset] };
     await postUpdate(updated);
@@ -973,7 +974,7 @@ export function AppProvider({ children }) {
     const assets = rd?.otherAssets ?? [];
     const updated = {
       ...rd,
-      otherAssets: assets.map(a => a.id === id ? { ...a, ...changes, updatedAt: new Date().toISOString().slice(0, 10) } : a),
+      otherAssets: assets.map(a => a.id === id ? { ...a, ...changes, updatedAt: localDate() } : a),
     };
     await postUpdate(updated);
   }

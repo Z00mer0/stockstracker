@@ -5,6 +5,7 @@ import { usePrivacy } from '../../context/PrivacyContext';
 import { brokerCheck, brokerCheckIssues } from '../../utils/brokerCheck.js';
 import { lsSet } from '../../utils/safeStorage.js';
 import { Button, Callout, Card, Field, Input } from '../../components/ui';
+import { localDate } from '../../utils/localDate.js';
 
 // Zgodność z biurem: wartość rachunku z biura (akcje + gotówka) obok wyceny
 // z aplikacji. Ostatnio wpisana kwota zostaje w przeglądarce, osobno dla portfela.
@@ -25,7 +26,7 @@ export default function BrokerCheckCard({ portfolioId, positions, positionsValue
   function check() {
     const value = parseFloat(String(input).replace(/\s/g, '').replace(',', '.'));
     if (!(value > 0)) return;
-    const next = { value, date: new Date().toISOString().slice(0, 10) };
+    const next = { value, date: localDate() };
     setSaved(next);
     lsSet(KEY(portfolioId), JSON.stringify(next));
   }

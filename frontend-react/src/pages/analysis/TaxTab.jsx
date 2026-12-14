@@ -9,6 +9,7 @@ import { usePit38, loadPit38Basis } from '../../hooks/usePit38.js';
 import { useApp } from '../../context/AppContext';
 import { harvestPlan, lastSellDate } from '../../utils/taxHarvest.js';
 import { isCryptoSymbol } from '../../utils/crypto.js';
+import { localDate } from '../../utils/localDate.js';
 
 // Optymalizator podatku Belki (tax-loss harvesting): straty z otwartych
 // pozycji, od największej, przeciw zyskowi zrealizowanemu w roku — razem ze
@@ -43,7 +44,7 @@ export default function TaxTab({ enriched, realizedYtdPLN: avgCostYtd, accountTy
     () => (exact ? Object.fromEntries([...years, year].map(y => [y, forYear(y).totals.income])) : { [year]: realizedYtdPLN }),
     [exact, years, year, forYear, realizedYtdPLN],
   );
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDate();
 
   if (accountType === 'IKE' || accountType === 'IKZE') {
     return <EmptyState icon={PartyPopper} title={t('tax_opt_title')} description={t('tax_opt_ike_note').replace('{type}', accountType)} />;

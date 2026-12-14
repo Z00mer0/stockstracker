@@ -18,6 +18,7 @@ import { fxForSnapshot } from '../utils/investedAtDate.js';
 import { snapshotRows } from '../utils/capital.js';
 import { historyStats } from '../utils/historyStats.js';
 import { formatPercent } from '../utils/format.js';
+import { localDate } from '../utils/localDate.js';
 
 function fmt(n, decimals = 0, locale = 'pl-PL') {
   if (n == null || isNaN(n)) return '—';
@@ -233,7 +234,7 @@ export default function History() {
     let cancelled = false;
     setBenchLoading(true);
     const startDate = sorted.length ? sorted[0].date : new Date(Date.now() - 5 * 365 * 86400000).toISOString().slice(0, 10);
-    const endDate   = new Date().toISOString().slice(0, 10);
+    const endDate   = localDate();
 
     // Notowania jednego benchmarku: [{ date, price }] (pusto przy błędzie).
     function loadBench(key) {
@@ -300,7 +301,7 @@ export default function History() {
     const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = url; a.download = `historia_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+    a.href = url; a.download = `historia_${localDate()}.csv`; a.click();
     URL.revokeObjectURL(url);
   }
 

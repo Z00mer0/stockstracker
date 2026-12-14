@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { lsSet } from '../utils/safeStorage.js';
+import { localDate } from '../utils/localDate.js';
 
 const STORAGE_KEY = 'myfund_manual_dividends';
 
@@ -86,7 +87,7 @@ export default function useDividendEvents(portfolioSymbols = []) {
 
   // Dodaj nową dywidendę ręczną
   const addDividend = useCallback((div) => {
-    const entry = { ...div, id: Date.now().toString(), addedAt: new Date().toISOString().slice(0, 10), isManual: true };
+    const entry = { ...div, id: Date.now().toString(), addedAt: localDate(), isManual: true };
     setManualDividends(prev => {
       const updated = [...prev, entry];
       saveManual(updated);

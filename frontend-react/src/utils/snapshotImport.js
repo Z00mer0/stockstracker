@@ -2,6 +2,7 @@
 // z wolumenem i wartością rynkową na dzień zestawienia. Wydzielone
 // z SnapshotImportModal, żeby dało się je przetestować.
 import { normalizeSymbol } from './brokerImport.js';
+import { localDate } from './localDate.js';
 
 // ── Shared row-grouping helper ────────────────────────────────────────────────
 
@@ -51,7 +52,7 @@ export function parseRowsToResult(allRows) {
     const periodMatch = fullText.match(/do\s+(\d{2})\.(\d{2})\.(\d{4})/i);
     if (periodMatch) statementDate = `${periodMatch[3]}-${periodMatch[2]}-${periodMatch[1]}`;
   }
-  if (!statementDate) statementDate = new Date().toISOString().slice(0, 10);
+  if (!statementDate) statementDate = localDate();
 
   // Cyfry w tickerze też bywają (VOW3.DE) — wcześniej takie pozycje
   // znikały z importu po cichu.

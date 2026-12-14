@@ -13,6 +13,7 @@ import { Badge, Button, Card, Field, Input, Select, Stat, Table } from '../compo
 import { cx } from '../components/ui/cx.js';
 import { axisProps, gridProps, legendProps, tooltipProps } from '../components/charts/theme.js';
 import { formatNumber } from '../utils/format.js';
+import { localDate } from '../utils/localDate.js';
 
 function dteToDateStr(days) {
   const d = new Date();
@@ -411,7 +412,7 @@ export default function ScenarioLab() {
               <Input
                 type="date"
                 value={expiryDate}
-                min={new Date().toISOString().slice(0, 10)}
+                min={localDate()}
                 onChange={e => { setExpiryDate(e.target.value); setDte(dateStrToDte(e.target.value)); }}
               />
             </Field>

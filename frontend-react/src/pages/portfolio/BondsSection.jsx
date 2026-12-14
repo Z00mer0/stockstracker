@@ -7,6 +7,7 @@ import { usePrivacy } from '../../context/PrivacyContext';
 import { fetchCpiSeries, valueBond, defaultEarlyFee, BOND_TYPES } from '../../services/bondService';
 import ConfirmModal from '../../components/ConfirmModal';
 import { Badge, Button, Card, Field, IconButton, Input, Modal, Select, Table } from '../../components/ui';
+import { localDate } from '../../utils/localDate.js';
 
 // Obligacje skarbowe EDO/COI — wycena indeksowana inflacją (CPI).
 
@@ -15,7 +16,7 @@ function BondModal({ initial, onSave, onClose }) {
   const eg = v => t('pf_eg').replace('{v}', v);
   const [type, setType] = useState(initial?.type ?? 'EDO');
   const [name, setName] = useState(initial?.name ?? '');
-  const [date, setDate] = useState(initial?.purchaseDate ?? new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(initial?.purchaseDate ?? localDate());
   const [count, setCount] = useState(initial?.count ?? '');
   const [rate1, setRate1] = useState(initial?.firstYearRate ?? '');
   const [margin, setMargin] = useState(initial?.margin ?? '');

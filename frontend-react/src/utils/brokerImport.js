@@ -7,6 +7,7 @@
 // złotówkowym zakup akcji z USA zdejmuje złotówki, dywidenda z USA wpływa
 // w złotówkach, a podatek u źródła to osobny wiersz „Withholding tax".
 import { readSheets, excelSerialToISO } from './spreadsheet.js';
+import { localDate } from './localDate.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -192,7 +193,7 @@ export function parseBrokerRows(rows, accountCurrency) {
       const currency = brokerCurrency(ticker);
 
       const normalizedTicker = normalizeSymbol(ticker.toUpperCase());
-      transactions.push({ id: genId(), type: type === 'SELL' ? 'SELL' : 'BUY', symbol: normalizedTicker, qty, price: openPrice, currency, date: openDate || closeDate || new Date().toISOString().slice(0, 10), note: 'Import brokera', brokerPositionId: positionId || undefined, fromClosedPosition: true });
+      transactions.push({ id: genId(), type: type === 'SELL' ? 'SELL' : 'BUY', symbol: normalizedTicker, qty, price: openPrice, currency, date: openDate || closeDate || localDate(), note: 'Import brokera', brokerPositionId: positionId || undefined, fromClosedPosition: true });
 
       if (!isNaN(closePrice) && closeDate) {
         transactions.push({ id: genId(), type: type === 'SELL' ? 'BUY' : 'SELL', symbol: normalizedTicker, qty, price: closePrice, currency, date: closeDate, note: `Import brokera | P&L: ${pl >= 0 ? '+' : ''}${pl.toFixed(2)} ${currency}`, // Eksport XTB z xStation nie ma kolumny z numerem pozycji — wtedy bez
@@ -221,7 +222,7 @@ export function parseBrokerRows(rows, accountCurrency) {
 
       const kind = cashKind(opType, amount);
       if (!kind) { skipped.set(opType, (skipped.get(opType) ?? 0) + 1); continue; }
-      const date = parseDate(timeStr) || new Date().toISOString().slice(0, 10);
+      const date = parseDate(timeStr) || localDate();
       const at = `${date} ${timeOf(timeStr)}`;
 
       // Podatek u źródła — dopinany do swojej dywidendy po pętli.

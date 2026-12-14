@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useT } from '../../context/LanguageContext';
 import { Button, Field, Input, Modal, Select } from '../../components/ui';
+import { localDate } from '../../utils/localDate.js';
 
 const CRYPTO_OPTIONS = [
   'BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'ADA', 'DOGE', 'MATIC', 'DOT', 'AVAX',
@@ -14,7 +15,7 @@ export default function AddCryptoModal({ onSave, onClose }) {
   const [qty, setQty] = useState('');
   const [price, setPrice] = useState('');
   const [currency, setCurrency] = useState('USD');
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(localDate());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 

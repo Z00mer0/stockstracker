@@ -8,6 +8,7 @@ import { usePriceOnDate } from '../../hooks/usePriceOnDate.js';
 import { currencyForSymbol } from '../../utils/priceOnDate.js';
 import { parseLabels } from '../../utils/labels.js';
 import { formatNumber } from '../../utils/format.js';
+import { localDate } from '../../utils/localDate.js';
 
 const TYPES = ['BUY', 'SELL', 'DIV', 'CASH'];
 const TYPE_LABEL = { BUY: 'type_buy', SELL: 'type_sell', DIV: 'type_div', CASH: 'type_cash' };
@@ -24,7 +25,7 @@ export default function AddTransactionModal({ onSave, onClose, initial = null })
     qty: '',
     price: '',
     currency: 'PLN',
-    date: new Date().toISOString().slice(0, 10),
+    date: localDate(),
     note: '',
     labels: '',
     fee: '',
