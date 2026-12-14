@@ -474,6 +474,19 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, onClos
                 {plPct != null && <span className="font-normal opacity-80"> ({plPct >= 0 ? '+' : ''}{formatNumber(plPct, 1, locale)}%)</span>}
               </span>
             )}
+            {/* Ile z wyniku to spółka, a ile kurs waluty (fxDecompose). */}
+            {item.fxEffectPLN != null && item.stockEffectPLN != null && (
+              <span className="basis-full text-right text-[11px]">
+                {t('fx_split_stock')}{' '}
+                <span className={cx('font-semibold tabular-nums', item.stockEffectPLN >= 0 ? 'text-up' : 'text-down')}>
+                  {item.stockEffectPLN >= 0 ? '+' : ''}{fmt2(item.stockEffectPLN / dispFx)} {dispCurrLabel}
+                </span>
+                {' · '}{t('fx_split_fx').replace('{ccy}', currency)}{' '}
+                <span className={cx('font-semibold tabular-nums', item.fxEffectPLN >= 0 ? 'text-up' : 'text-down')}>
+                  {item.fxEffectPLN >= 0 ? '+' : ''}{fmt2(item.fxEffectPLN / dispFx)} {dispCurrLabel}
+                </span>
+              </span>
+            )}
             {/* Wynik z dywidendami — sam kurs nie mówi, ile pozycja zarobiła. */}
             {item.plPLN != null && stats.dividendsPLN > 0 && (() => {
               const total = item.plPLN + stats.dividendsPLN;

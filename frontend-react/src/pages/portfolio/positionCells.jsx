@@ -51,6 +51,12 @@ export function renderCell(key, pos, fxRates, divBySymbol, locale, displayCurren
       if (v == null) return <Dash />;
       return <span className={v >= 0 ? 'font-semibold text-up' : 'font-semibold text-down'}>{v >= 0 ? '+' : ''}{fmt(v, 2, locale)} {currLabel}</span>;
     }
+    case 'fxEffect': {
+      // Część wyniku z samej zmiany kursu waluty (fxDecompose); PLN-owe pozycje — kreska.
+      const v = toDisp(pos.fxEffectPLN);
+      if (v == null) return <Dash />;
+      return <span className={v >= 0 ? 'text-up' : 'text-down'}>{v >= 0 ? '+' : ''}{fmt(v, 2, locale)} {currLabel}</span>;
+    }
     case 'period':
       return <span className="text-dim">{fmtPeriod(pos.periodDays)}</span>;
     case 'moic':
