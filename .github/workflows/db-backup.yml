@@ -1,0 +1,50 @@
+name: db-backup
+
+# Nocna kopia bazy (Neon). Dotąd nie było żadnej — utrata bazy oznaczała
+# utratę historii wszystkich portfeli.
+#
+# Repo jest publiczne, a artefakty Actions może pobrać każdy zalogowany na
+# GitHubie — dlatego zrzut jest szyfrowany (gpg, AES-256) hasłem z sekretu
+# BACKUP_PASSPHRASE, a niezaszyfrowany plik nie opuszcza maszyny.
+# Bez sekretów workflow kończy się ostrzeżeniem, nie błędem.
+# Odtworzenie: docs/BACKUP.md.
+
+on:
+  schedule:
+    - cron: '17 2 * * *'   # 3:17 zimą / 4:17 latem w Polsce — poza snapshotem 22:00 i pushami
+  workflow_dispatch: {}     # ręczna kopia (np. przed migracją)
+
+permissions: {}
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Zrzut bazy (zaszyfrowany)
+        env:
+          DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$DATABASE_URL" ] || [ -z "$PASSPHRASE" ]; then
+            echo "::warning::Brak sekretów BACKUP_DATABASE_URL / BACKUP_PASSPHRASE — kopia pominięta (docs/BACKUP.md)"
+            exit 0
+          fi
+          f="myfund-$(date -u +%Y-%m-%d).dump"
+          # pg_dump z obrazu postgres:18 — nowszy pg_dump czyta starsze serwery.
+          docker run --rm -e DATABASE_URL postgres:18 sh -c 'pg_dump "$DATABASE_URL" -Fc --no-owner --no-privileges' > "$f"
+          test -s "$f"
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$PASSPHRASE" \
+              --symmetric --cipher-algo AES256 -o "$f.gpg" "$f"
+          rm -f "$f"
+          ls -lh "$f.gpg"
+          echo "BACKUP_FILE=$f.gpg" >> "$GITHUB_ENV"
+
+      - name: Zapis kopii (30 dni)
+        if: env.BACKUP_FILE != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: db-backup-${{ github.run_id }}
+          path: ${{ env.BACKUP_FILE }}
+          retention-days: 30
+          if-no-files-found: error

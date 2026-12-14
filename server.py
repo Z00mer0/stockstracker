@@ -226,6 +226,26 @@ def _client_ip(handler) -> str:
     idx = len(chain) - _TRUSTED_PROXIES
     return chain[idx] if idx >= 0 else chain[0]
 
+_CLIENT_ERR_SEEN = {}                    # ip → [czasy zgłoszeń]
+_CLIENT_ERR_LOCK = __import__('threading').Lock()
+
+
+def _client_error_allowed(ip, limit=20, window=600):
+    """Osobny limit dla /api/client-error — zgłoszenia błędów nie mogą zużywać
+    limitu prób logowania ani zalać logu."""
+    now = time.time()
+    with _CLIENT_ERR_LOCK:
+        if len(_CLIENT_ERR_SEEN) > 5000:
+            _CLIENT_ERR_SEEN.clear()
+        hits = [t for t in _CLIENT_ERR_SEEN.get(ip, []) if now - t < window]
+        if len(hits) >= limit:
+            _CLIENT_ERR_SEEN[ip] = hits
+            return False
+        hits.append(now)
+        _CLIENT_ERR_SEEN[ip] = hits
+        return True
+
+
 def _rate_limited(ip: str) -> bool:
     """Return True if ip has exceeded the limit; prune old timestamps as a side-effect."""
     now = time.time()
@@ -6339,6 +6359,22 @@ async function doRecover() {
                     '/api/2fa/enable', '/api/2fa/disable'):
             if _rate_limited(_client_ip(self)):
                 self.send_json(429, {'ok': False, 'error': 'Za dużo prób. Spróbuj ponownie za 15 minut.'}); return
+
+        # Błędy z aplikacji na urządzeniach (services/errorReport.js) → log serwera.
+        if path == '/api/client-error':
+            if not _client_error_allowed(_client_ip(self)):
+                self.send_json(429, {'ok': False}); return
+            try:
+                body = self.read_json(4096) or {}
+            except ValueError:
+                self.send_json(400, {'ok': False}); return
+            def _f(k, n):
+                return re.sub(r'[\r\n\t]+', ' ', str(body.get(k, '')))[:n]
+            user = get_username(self) or '-'
+            log.warning(f'[client-error] user={user} url={_f("url", 120)} where={_f("where", 80)} '
+                        f'msg={_f("message", 300)} ua={_f("ua", 120)} stack={_f("stack", 800)}')
+            self.send_response(204); self.end_headers()
+            return
 
         if path == '/api/login':
             try:

@@ -1,5 +1,6 @@
 import React from 'react';
 import { tStatic } from '../utils/i18n.js';
+import { reportError } from '../services/errorReport.js';
 
 // Jedyny sposób na złapanie wyjątku z renderowania w Reakcie — hooki tego nie
 // potrafią, musi być klasa.
@@ -30,6 +31,7 @@ export default class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, info) {
     console.error('[ErrorBoundary]', this.props.name ?? 'root', error, info?.componentStack);
+    reportError(error, { where: `boundary:${this.props.name ?? 'root'}` });
   }
 
   render() {
