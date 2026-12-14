@@ -3,6 +3,7 @@ import { api } from '../../hooks/useApi';
 import AuthScreen from './AuthScreen';
 import RecoveryCodes from './RecoveryCodes';
 import { useT } from '../../context/LanguageContext';
+import { loginWithPasskey, passkeySupported, isCancel } from '../../services/passkey.js';
 
 /**
  * Bridges AuthScreen (pure UI) with the myfund REST API.
@@ -61,6 +62,16 @@ export default function AuthGate({ onLogin }) {
     }
   }
 
+  async function handlePasskey() {
+    try {
+      const data = await loginWithPasskey();
+      onLogin(data.display_name);
+    } catch (err) {
+      if (isCancel(err)) return;
+      throw new Error(err.response?.data?.error ?? t('pk_login_err'), { cause: err });
+    }
+  }
+
   async function handleResetPassword({ username, code, newPassword }) {
     try {
       await api.post('/api/reset-password', {
@@ -89,6 +100,7 @@ export default function AuthGate({ onLogin }) {
       onRegister={handleRegister}
       onResetPassword={handleResetPassword}
       onDemo={handleDemo}
+      onPasskey={passkeySupported() ? handlePasskey : undefined}
     />
   );
 }

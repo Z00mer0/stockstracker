@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@kurkle/color": "^0.4.0",
+    "@simplewebauthn/browser": "13.3.0",
     "@vercel/analytics": "^2.0.1",
     "axios": "^1.21.1",
     "fflate": "^0.8.3",

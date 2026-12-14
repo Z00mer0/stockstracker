@@ -48,6 +48,7 @@ export default function AuthScreen({
   onRegister,
   onResetPassword,
   onDemo,
+  onPasskey,
 }) {
   const t = useT();
   const PW_META = [
@@ -315,6 +316,17 @@ export default function AuthScreen({
               : (isReg ? t('auth_create_account') : isReset ? t('auth_reset_btn') : t('auth_login_btn'))}
             {!loading && <ArrowRightIcon />}
           </button>
+
+          {/* Klucz dostępu: Face ID / Touch ID zamiast hasła (dodaje się go w Ustawieniach). */}
+          {!isReg && !isReset && !need2fa && onPasskey && (
+            <button type="button" className="auth-btn demo" disabled={loading || demoLoading}
+              onClick={async () => {
+                setServerError(null); setInfo(null); setLoading(true);
+                try { await onPasskey(); } catch (err) { setServerError(err.message); } finally { setLoading(false); }
+              }}>
+              {t('pk_login_btn')}
+            </button>
+          )}
 
           {!isReset && onDemo && (
             <button type="button" className="auth-btn demo" disabled={loading || demoLoading}
