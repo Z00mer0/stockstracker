@@ -56,6 +56,10 @@ test('logowanie: złe hasło, poprawne hasło, wylogowanie', async ({ page, cont
   await page.goto('/');
   await loginForm(page, user.username, 'zle-haslo-123');
   await expect(page.getByText('Błędny login lub hasło')).toBeVisible();
+  // Lista kont nie jest publiczna (audyt 12.2026: /api/users zwracało loginy bez logowania).
+  const users = await page.request.get('/api/users');
+  expect(users.status()).not.toBe(200);
+  expect(await users.text()).not.toContain(user.username);
   await loginForm(page, user.username, user.password);
   await expect(page.getByRole('link', { name: 'Dashboard', exact: true }).first()).toBeVisible();
   await logout(page);

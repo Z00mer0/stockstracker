@@ -4520,6 +4520,12 @@ class Handler(SimpleHTTPRequestHandler):
             return
         self._serve_static(REACT_DIST / 'index.html')
 
+    def send_server_error(self, e):
+        """500 bez treści wyjątku — str(e) zdradzał szczegóły bazy (SQL, nazwy
+        tabel i kolumn) każdemu, kto wywołał błąd. Pełny błąd trafia do logu."""
+        log.warning(f'[500] {self.path.split("?")[0]}: {type(e).__name__}: {e}')
+        self.send_json(500, {'error': 'Błąd serwera — spróbuj ponownie za chwilę'})
+
     def send_json(self, status, data, cookies=()):
         body = json.dumps(data, ensure_ascii=False).encode('utf-8')
         self.send_response(status)
@@ -4609,7 +4615,7 @@ class Handler(SimpleHTTPRequestHandler):
                     'lastRunAt': runs[0]['ranAt'] if runs else None,
                 }); return
             except Exception as e:
-                self.send_json(500, {'error': str(e)}); return
+                self.send_server_error(e); return
 
         elif path == '/api/portfolio-alert':
             username = get_username(self)
@@ -4678,13 +4684,6 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(400, {'error': 'invalid week'}); return
             self.send_json(200, _fetch_calendar(week))
 
-        elif path == '/api/users':
-            users = load_users()
-            self.send_json(200, [
-                {'username': u, 'display_name': v['display_name']}
-                for u, v in users.items()
-            ])
-
         elif path == '/api/watchlist':
             username = get_username(self)
             if not username:
@@ -4692,7 +4691,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 self.send_json(200, load_watchlist(username))
             except Exception as e:
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path == '/api/2fa':
             username = get_username(self)
@@ -4708,7 +4707,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 self.send_json(200, load_groups(username))
             except Exception as e:
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path == '/api/goals':
             username = get_username(self)
@@ -4717,7 +4716,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 self.send_json(200, load_goals(username))
             except Exception as e:
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path == '/api/insights':
             username = get_username(self)
@@ -4726,7 +4725,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 self.send_json(200, load_insights(username))
             except Exception as e:
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path == '/api/journal':
             username = get_username(self)
@@ -4735,7 +4734,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 self.send_json(200, load_journal(username))
             except Exception as e:
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path == '/api/share':
             username = get_username(self)
@@ -4748,7 +4747,7 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_json(404, {'error': 'portfolio not found'}); return
                 self.send_json(200, {'token': get_share_token(username, pid), **get_share_listing(username, pid)})
             except Exception as e:
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path == '/api/public-portfolios':
             username = get_username(self)
@@ -4765,7 +4764,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(200, out)
             except Exception as e:
                 log.exception('[public-dir]')
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path == '/api/shared':
             # publiczny — bez auth; nieudane próby zużywają limit anty-enumeracyjny
@@ -4787,7 +4786,7 @@ class Handler(SimpleHTTPRequestHandler):
                     payload = {**payload, 'name': listing['publicName']}
                 self.send_json(200, payload)
             except Exception as e:
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path == '/api/search':
             qs = dict(urllib.parse.parse_qsl(self.path.split('?', 1)[1] if '?' in self.path else ''))
@@ -4897,7 +4896,7 @@ class Handler(SimpleHTTPRequestHandler):
                 portfolios = migrate_user_to_portfolios(username)
                 self.send_json(200, portfolios)
             except Exception as e:
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path.startswith('/api/portfolios/') and path.endswith('/data'):
             username = get_username(self)
@@ -4923,7 +4922,7 @@ class Handler(SimpleHTTPRequestHandler):
                     data['_version'] = version
                 self.send_json(200, data)
             except Exception as e:
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path.startswith('/api/portfolios/') and path.endswith('/layout'):
             username = get_username(self)
@@ -4938,7 +4937,7 @@ class Handler(SimpleHTTPRequestHandler):
                 layout = load_layout(pid) if DATABASE_URL else None
                 self.send_json(200, {'layout': layout})
             except Exception as e:
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path == '/api/data':
             username = get_username(self)
@@ -5913,7 +5912,7 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as _top_e:
                 import traceback
                 log.warning(f'[espi/top] {_top_e}\n{traceback.format_exc()}')
-                self.send_json(500, {'error': str(_top_e)})
+                self.send_server_error(_top_e)
 
         elif path == '/api/etf-holdings':
             # Skład ETF-ów w portfelu (look-through): największe składniki z Yahoo.
@@ -6006,7 +6005,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(200, {'currency': currency, 'rates': {d: rates.get(d) for d in dates}})
             except Exception as e:
                 log.warning(f'[fx-rate] {e}')
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path == '/api/newsfeed':
             username = get_username(self)
@@ -6171,7 +6170,7 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as _top_e:
                 import traceback
                 log.warning(f'[newsfeed/top] {_top_e}\n{traceback.format_exc()}')
-                self.send_json(500, {'error': str(_top_e)})
+                self.send_server_error(_top_e)
 
         elif path in ('/', '/index.html', '/myfund.html'):
             content = (BASE / 'myfund.html').read_bytes()
@@ -6559,7 +6558,7 @@ async function doRecover() {
                 save_watchlist(username, items)
                 self.send_json(200, {'ok': True})
             except Exception as e:
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path == '/api/portfolio-groups':
             username = get_username(self)
@@ -6579,7 +6578,7 @@ async function doRecover() {
                 save_groups(username, groups)
                 self.send_json(200, {'ok': True})
             except Exception as e:
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path == '/api/goals':
             username = get_username(self)
@@ -6596,7 +6595,7 @@ async function doRecover() {
                 save_goals(username, goals)
                 self.send_json(200, {'ok': True})
             except Exception as e:
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path == '/api/insights':
             username = get_username(self)
@@ -6612,7 +6611,7 @@ async function doRecover() {
                 save_insights(username, body)
                 self.send_json(200, {'ok': True})
             except Exception as e:
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path == '/api/journal':
             username = get_username(self)
@@ -6628,7 +6627,7 @@ async function doRecover() {
                 save_journal(username, body)
                 self.send_json(200, {'ok': True})
             except Exception as e:
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path == '/api/share/list':
             username = get_username(self)
@@ -6652,7 +6651,7 @@ async function doRecover() {
                 _public_dir_cache['at'] = 0
                 self.send_json(200, {'ok': True, 'listed': listed, 'publicName': name})
             except Exception as e:
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path in ('/api/share', '/api/share/revoke'):
             username = get_username(self)
@@ -6676,7 +6675,7 @@ async function doRecover() {
                     create_share_token(username, pid, token)
                 self.send_json(200, {'ok': True, 'token': token})
             except Exception as e:
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path == '/api/portfolios':
             # POST /api/portfolios — create new portfolio
@@ -6701,7 +6700,7 @@ async function doRecover() {
                 create_portfolio(username, pid, name, currency, account_type)
                 self.send_json(201, {'id': pid, 'name': name, 'currency': currency, 'accountType': account_type})
             except Exception as e:
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path.startswith('/api/portfolios/') and path.endswith('/data'):
             # POST /api/portfolios/:id/data — save portfolio data
@@ -6759,7 +6758,7 @@ async function doRecover() {
                 # Pełny ślad w logach Rendera — sam komunikat w odpowiedzi nie
                 # mówi, który wiersz portfela baza odrzuciła.
                 log.exception(f'[save] portfolio {pid}')
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path.startswith('/api/portfolios/') and path.endswith('/layout'):
             username = get_username(self)
@@ -6777,7 +6776,7 @@ async function doRecover() {
                     save_layout(pid, layout)
                 self.send_json(200, {'ok': True})
             except Exception as e:
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path == '/api/portfolios/save-snapshots':
             # POST {pid: {total, invested, fx?, capital?, capitalNative?}} — batch-save today's snapshot for multiple portfolios
@@ -6826,7 +6825,7 @@ async function doRecover() {
                     save_portfolio_data(pid, pdata)
                 self.send_json(200, {'ok': True})
             except Exception as e:
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path.startswith('/api/portfolios/') and not path.endswith('/data'):
             # PUT/DELETE /api/portfolios/:id — update or delete a portfolio
@@ -6864,7 +6863,7 @@ async function doRecover() {
                     update_portfolio(pid, username, name, currency, account_type)
                     self.send_json(200, {'id': pid, 'name': name, 'currency': currency, 'accountType': account_type})
             except Exception as e:
-                self.send_json(500, {'error': str(e)})
+                self.send_server_error(e)
 
         elif path == '/api/data':
             username = get_username(self)
