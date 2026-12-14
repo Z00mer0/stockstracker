@@ -1083,6 +1083,7 @@ export default {
   show_all:             'Pokaż wszystko ×',
   events_label:         'Zdarzenia',
   no_events:            'Brak zdarzeń w tym okresie',
+  cal_earnings_unavailable: 'Daty wyników spółek chwilowo niedostępne — źródło danych nie odpowiada. Spróbuj później.',
   earn_legend:          'Wyniki spółek',
   div_macro_legend:     'Dywidenda / Makro średni',
   macro_high_legend:    'Makro wysoki',

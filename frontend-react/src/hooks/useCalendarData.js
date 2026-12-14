@@ -141,7 +141,7 @@ async function fetchEarningsEvents(symbols) {
     return events;
   } catch (err) {
     console.warn('[cal] Finnhub earnings:', err.message);
-    return [];
+    return null;   // awaria — kalendarz pokaże komunikat zamiast cichej pustki
   }
 }
 
@@ -149,6 +149,7 @@ async function fetchEarningsEvents(symbols) {
 export default function useCalendarData(symbols) {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [earningsFailed, setEarningsFailed] = useState(false);
 
   const symbolKey = symbols.join(',');
 
@@ -165,7 +166,8 @@ export default function useCalendarData(symbols) {
       ]);
 
       if (!cancelled) {
-        setEvents([...macroEvents, ...earnEvents].sort((a, b) => a.date.localeCompare(b.date)));
+        setEvents([...macroEvents, ...(earnEvents ?? [])].sort((a, b) => a.date.localeCompare(b.date)));
+        setEarningsFailed(earnEvents === null);
         setLoading(false);
       }
     }
@@ -175,5 +177,5 @@ export default function useCalendarData(symbols) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbolKey]);
 
-  return { events, loading };
+  return { events, loading, earningsFailed };
 }

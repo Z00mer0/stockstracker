@@ -1083,6 +1083,7 @@ export default {
   show_all:             'Show all ×',
   events_label:         'Events',
   no_events:            'No events in this period',
+  cal_earnings_unavailable: 'Company earnings dates are temporarily unavailable — the data source is not responding. Try again later.',
   earn_legend:          'Earnings',
   div_macro_legend:     'Dividend / Macro medium',
   macro_high_legend:    'Macro high',

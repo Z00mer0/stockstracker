@@ -1,6 +1,5 @@
-import { createContext, useContext, useState } from 'react';
-import pl from '../translations/pl';
-import en from '../translations/en';
+import { createContext, useContext, useEffect, useState } from 'react';
+import { dictFor, loadEnglish, pl } from '../utils/i18n.js';
 import { lsSet } from '../utils/safeStorage.js';
 
 const LANG_KEY = 'myfund_language';
@@ -12,6 +11,11 @@ export function LanguageProvider({ children }) {
   );
 
   const locale = language === 'en' ? 'en-US' : 'pl-PL';
+  // Po doładowaniu angielskiego — nowy render (wartość kontekstu się zmienia).
+  const [, setLoaded] = useState(0);
+  useEffect(() => {
+    if (language === 'en') loadEnglish().then(() => setLoaded(n => n + 1)).catch(() => {});
+  }, [language]);
 
   function changeLanguage(lang) {
     lsSet(LANG_KEY, lang);
@@ -35,6 +39,6 @@ export function useT() {
   const ctx = useLanguage();
   if (!ctx) throw new Error('useT must be used inside LanguageProvider');
   const { language } = ctx;
-  const dict = language === 'en' ? en : pl;
+  const dict = dictFor(language);
   return (key) => dict[key] ?? pl[key] ?? key;
 }

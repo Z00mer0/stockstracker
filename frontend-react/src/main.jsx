@@ -10,6 +10,7 @@ import { ToastProvider, useToast } from './context/ToastContext';
 import { installFetchRetry, warmupBackend } from './services/apiClient';
 import { inject } from '@vercel/analytics';
 import { installErrorReporting } from './services/errorReport.js';
+import { loadEnglish } from './utils/i18n.js';
 
 inject();
 installErrorReporting();
@@ -23,7 +24,10 @@ function FetchRetryInstaller() {
   return null;
 }
 
-ReactDOM.createRoot(document.getElementById('root')).render(
+// Zapisany angielski: doładuj przed pierwszym renderem, żeby nie mignął polski.
+let savedLang = 'pl';
+try { savedLang = localStorage.getItem('myfund_language') || 'pl'; } catch { /* brak dostępu */ }
+(savedLang === 'en' ? loadEnglish().catch(() => {}) : Promise.resolve()).then(() => ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <LanguageProvider>
       <PrivacyProvider>
@@ -34,4 +38,4 @@ ReactDOM.createRoot(document.getElementById('root')).render(
       </PrivacyProvider>
     </LanguageProvider>
   </React.StrictMode>
-);
+));
