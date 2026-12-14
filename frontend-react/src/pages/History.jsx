@@ -212,6 +212,7 @@ export default function History() {
   );
   // Ostatni dzień okresu z kapitałem szacowanym (sprzed jego zapisywania).
   const estimatedUntil = [...filtered].reverse().find(r => r.capitalEstimated)?.date ?? null;
+  const gainApprox = Boolean(filtered[0]?.capitalEstimated || filteredLast?.capitalEstimated);
 
   const cagrUnlockStr = cagr == null && sorted.length > 0 ? (() => {
     const unlock = new Date(sorted[0].date);
@@ -399,7 +400,8 @@ export default function History() {
           icon={gainDisp >= 0 ? TrendingUp : TrendingDown}
           label={t('gain_loss_short')}
           tone={gainDisp == null ? undefined : gainDisp >= 0 ? 'up' : 'down'}
-          value={gainDisp > 0 ? `+${fmtMoney(gainDisp, currLabel, locale)}` : fmtMoney(gainDisp, currLabel, locale)}
+          // „≈”: początek lub koniec okresu ma kapitał szacowany (sprzed zapisywania wpłat).
+          value={`${gainApprox && gainDisp != null ? '≈ ' : ''}${gainDisp > 0 ? `+${fmtMoney(gainDisp, currLabel, locale)}` : fmtMoney(gainDisp, currLabel, locale)}`}
           delta={twrPct != null ? formatPercent(twrPct, { locale, decimals: 2 }) : null}
           deltaTone={twrPct >= 0 ? 'up' : 'down'}
           hint={t('history_net_of_deposits')}

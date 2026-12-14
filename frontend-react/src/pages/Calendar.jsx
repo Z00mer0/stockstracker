@@ -49,7 +49,7 @@ export default function Calendar() {
   const MONTH_NAMES = t('months');
   const { portfolio, loading: appLoading } = useApp();
   const symbols = useMemo(() => [...new Set(portfolio.map(p => p.symbol))], [portfolio]);
-  const { events: calEvents, loading: calLoading } = useCalendarData(symbols);
+  const { events: calEvents, loading: calLoading, earningsFailed } = useCalendarData(symbols);
   const { allCalendarEvents: divEvents, manualDividends, loading: divLoading, deleteDividend, addDividend } = useDividendEvents(symbols);
 
   // Połącz makro+earnings z dywidendami, posortuj po dacie
@@ -228,7 +228,11 @@ export default function Calendar() {
               </div>
             ))}
           </div>
-        ) : groupedList.length === 0 ? (
+        ) : null}
+        {!calLoading && earningsFailed && (
+          <p role="status" className="border-b border-line bg-warn-soft px-4 py-2 text-small text-warn">{t('cal_earnings_unavailable')}</p>
+        )}
+        {loading && listEvents.length === 0 ? null : groupedList.length === 0 ? (
           <EmptyState icon={CalendarDays} title={t('no_events')} description={!symbols.length ? t('add_to_portfolio_hint') : undefined} />
         ) : (
           groupedList.map(({ date, items }) => (
