@@ -6,6 +6,9 @@ import { usePrivacy } from '../context/PrivacyContext';
 import { usePit38, loadPit38Basis, PIT38_BASIS_KEY } from '../hooks/usePit38.js';
 import { lsSet } from '../utils/safeStorage.js';
 import { pit38CSV, lossCarryForward } from '../utils/pit38.js';
+import { lossesFromHistory, taxFor } from '../utils/taxOptimizer.js';
+import { usePriorLosses } from '../hooks/usePriorLosses.js';
+import YearEndBanner from './YearEndBanner.jsx';
 import { Button, Callout, Card, EmptyState, Select, Stat, Table } from './ui';
 import { cx } from './ui/cx.js';
 
@@ -29,11 +32,18 @@ export default function Pit38Card() {
   const { rows, totals, crypto, dividends } = pit;
   const hasCrypto = crypto.sales > 0 || crypto.cost > 0 || crypto.carriedIn > 0;
   const hasDivs = dividends.count > 0;
-  // Straty z poprzednich lat widoczne w aplikacji — odliczenie w wybranym roku.
-  const carry = useMemo(
-    () => lossCarryForward(Object.fromEntries(saleYears.map(y => [y, forYear(y).totals.income])), year),
-    [forYear, saleYears, year],
-  );
+  // Straty z poprzednich lat — odliczenie w wybranym roku. Bieżący rok tak
+  // jak w optymalizatorze podatku: straty wpisane przez użytkownika albo
+  // z historii aplikacji, z jednorazowym odliczeniem (utils/taxOptimizer.js).
+  // Lata miniona — z historii aplikacji, po 50% rocznie.
+  const { stored } = usePriorLosses();
+  const currentYear = new Date().getFullYear();
+  const carry = useMemo(() => {
+    const incomes = Object.fromEntries(saleYears.map(y => [y, forYear(y).totals.income]));
+    if (year !== currentYear) return lossCarryForward(incomes, year);
+    const r = taxFor(incomes[year] ?? 0, stored ?? lossesFromHistory(incomes, year), year);
+    return { ...r, losses: r.items.map(i => ({ year: i.year, remaining: i.remaining - i.take })).filter(l => l.remaining > 0.005) };
+  }, [forYear, saleYears, year, currentYear, stored]);
   const taxAfter = carry.deduction > 0 ? carry.tax : totals.tax;
   const taxAll = taxAfter + crypto.tax + dividends.due;
 
@@ -66,6 +76,7 @@ export default function Pit38Card() {
       )}
     >
       <div className="grid gap-3 px-4 pb-4 pt-3">
+        {year === currentYear && <YearEndBanner link />}
         {(hasCrypto || hasDivs) && <h4 className="text-[13px] font-semibold text-fg">{t('pit38_shares')}</h4>}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat blur={isPrivate} label={t('pit38_revenue')} value={`${fmt(totals.revenue)} zł`} />
@@ -86,7 +97,7 @@ export default function Pit38Card() {
             {carry.losses.length > 0 && (
               <p>{t('pit38_loss_left')} {carry.losses.map(l => `${l.year}: ${fmt(l.remaining)} zł`).join(', ')}.</p>
             )}
-            <p className="mt-1 text-[11px] text-faint">{t('pit38_loss_note')}</p>
+            <p className="mt-1 text-[11px] text-faint">{t(year === currentYear ? 'pit38_loss_note_current' : 'pit38_loss_note')}</p>
           </Callout>
         )}
         {!loading && totals.missingRates > 0 && (

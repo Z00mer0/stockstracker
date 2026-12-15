@@ -88,6 +88,7 @@ jobs:
       - run: python test_api_hardening.py
       # Zmiany rekomendacji analityków: Yahoo, konsensus Finnhub, tekst pusha.
       - run: python test_analyst.py
+      - run: python test_tax_optimizer.py
       # W weekend notowanie niesie zmianę z piątku — push „dziś” nie może jej wysłać.
       - run: python test_big_move_stale.py
       # Warunki alertów — także nowy „od ceny zakupu” (zysk/strata od średniej).

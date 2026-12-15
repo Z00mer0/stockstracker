@@ -1727,6 +1727,11 @@ if DATABASE_URL:
                     insights_json TEXT NOT NULL DEFAULT '{}'
                 )""")
             cur.execute("""
+                CREATE TABLE IF NOT EXISTS user_tax_losses (
+                    username    TEXT PRIMARY KEY,
+                    losses_json TEXT NOT NULL DEFAULT '[]'
+                )""")
+            cur.execute("""
                 CREATE TABLE IF NOT EXISTS user_journal (
                     username     TEXT PRIMARY KEY,
                     journal_json TEXT NOT NULL DEFAULT '{}'
@@ -1840,6 +1845,8 @@ if DATABASE_URL:
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS weekly_summary BOOLEAN DEFAULT FALSE")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS monthly_report BOOLEAN DEFAULT FALSE")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS analyst_alerts BOOLEAN DEFAULT FALSE")
+            # Przypomnienie o optymalizacji podatku w grudniu — domyślnie włączone.
+            cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS tax_reminder BOOLEAN DEFAULT TRUE")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS market_gpw BOOLEAN DEFAULT FALSE")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS market_us BOOLEAN DEFAULT FALSE")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS earnings_reminder BOOLEAN DEFAULT FALSE")
@@ -2246,6 +2253,22 @@ if DATABASE_URL:
                 ON CONFLICT (username) DO UPDATE SET insights_json = EXCLUDED.insights_json
             """, (username, json.dumps(data, ensure_ascii=False)))
 
+    def load_tax_losses(username):
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("SELECT losses_json FROM user_tax_losses WHERE username=%s", (username,))
+            row = cur.fetchone()
+        return json.loads(row[0]) if row else None
+
+    def save_tax_losses(username, losses):
+        with _conn() as c, c.cursor() as cur:
+            if losses is None:
+                cur.execute("DELETE FROM user_tax_losses WHERE username=%s", (username,))
+                return
+            cur.execute("""
+                INSERT INTO user_tax_losses (username, losses_json) VALUES (%s, %s)
+                ON CONFLICT (username) DO UPDATE SET losses_json = EXCLUDED.losses_json
+            """, (username, json.dumps(losses)))
+
     def load_journal(username):
         with _conn() as c, c.cursor() as cur:
             cur.execute("SELECT journal_json FROM user_journal WHERE username=%s", (username,))
@@ -2440,6 +2463,20 @@ else:
     def save_insights(username, data):
         f = BASE / f'insights_{username}.json'
         f.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
+
+    def load_tax_losses(username):
+        f = BASE / f'taxlosses_{username}.json'
+        try:
+            return json.loads(f.read_text(encoding='utf-8')) if f.exists() else None
+        except Exception:
+            return None
+
+    def save_tax_losses(username, losses):
+        f = BASE / f'taxlosses_{username}.json'
+        if losses is None:
+            f.unlink(missing_ok=True)
+            return
+        f.write_text(json.dumps(losses), encoding='utf-8')
 
     def load_journal(username):
         f = BASE / f'journal_{username}.json'
@@ -2737,6 +2774,7 @@ def _purge_old_demo_users():
                 cur.execute("DELETE FROM user_portfolio_groups WHERE username=%s", (uname,))
                 cur.execute("DELETE FROM user_insights WHERE username=%s", (uname,))
                 cur.execute("DELETE FROM user_journal WHERE username=%s", (uname,))
+                cur.execute("DELETE FROM user_tax_losses WHERE username=%s", (uname,))
                 cur.execute("DELETE FROM share_links WHERE username=%s", (uname,))
                 # Bez tych czterech po każdym koncie demo zostawały w bazie
                 # jego alerty, przeglądy i wpisy powiadomień.
@@ -3964,6 +4002,51 @@ def _report_periods(month_end):
     return out
 
 
+# ── Optymalizator podatku ────────────────────────────────────────────────────
+def _clean_tax_losses(raw):
+    """Straty z lat ubiegłych od klienta → lista do zapisu albo None (= z historii
+    aplikacji). ValueError przy złych danych."""
+    if raw is None:
+        return None
+    if not isinstance(raw, list) or len(raw) > 20:
+        raise ValueError('expected losses list (max 20)')
+    out, seen = [], set()
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ValueError('loss must be an object')
+        year = item.get('year')
+        if not isinstance(year, int) or isinstance(year, bool) or not 2000 <= year <= 2100 or year in seen:
+            raise ValueError('bad year')
+        seen.add(year)
+        try:
+            amount = round(float(item.get('amount') or 0), 2)
+            deducted = round(float(item.get('deducted') or 0), 2)
+        except (TypeError, ValueError):
+            raise ValueError('bad amount')
+        if not (0 <= amount <= 1e10 and 0 <= deducted <= amount):
+            raise ValueError('bad amount')
+        out.append({'year': year, 'amount': amount, 'deducted': deducted, 'oneTimeUsed': bool(item.get('oneTimeUsed'))})
+    return sorted(out, key=lambda l: l['year'])
+
+
+def _tax_reminder_days(now_w):
+    """Dni do końca roku, gdy pora na grudniowe przypomnienie (1–28 grudnia,
+    10:00–21:59 w Warszawie; potem sprzedaż na GPW nie rozliczy się w tym roku),
+    inaczej None."""
+    if now_w.month != 12 or now_w.day > 28 or not 10 <= now_w.hour < 22:
+        return None
+    return 31 - now_w.day
+
+
+def _tax_reminder_text(days, lang='pl'):
+    if lang == 'en':
+        return (f'🧾 Tax year ends in {days} days',
+                'You sold shares this year and hold positions at a loss — check the tax optimizer before year end.')
+    word = 'dzień' if days == 1 else 'dni'
+    return (f'🧾 Do końca roku podatkowego: {days} {word}',
+            'Masz w tym roku sprzedaże akcji i pozycje na minusie — sprawdź w optymalizatorze, ile podatku możesz zaoszczędzić.')
+
+
 # ── Zmiany rekomendacji analityków ───────────────────────────────────────────
 # Pojedyncze decyzje (firma, ocena przed → po) z Yahoo (upgradeDowngradeHistory);
 # gdy Yahoo nie odpowiada — zmiana miesięcznego konsensusu z Finnhuba (darmowe
@@ -4586,6 +4669,50 @@ def _run_push_checks():
         except Exception as e:
             log.warning(f'[push] analyst {username}: {e}')
 
+        # ── 1h. Grudzień: przypomnienie o optymalizacji podatku (raz w roku) ─
+        # Tylko gdy w tym roku była sprzedaż akcji na koncie opodatkowanym i jest
+        # pozycja poniżej ceny zakupu — wtedy jest co optymalizować.
+        try:
+            now_w = datetime.datetime.now(_WARSAW)
+            days_left = _tax_reminder_days(now_w)
+            if (days_left is not None and not _already_sent(username, f'tax-ye:{now_w.year}')
+                    and not _already_sent(username, f'tax-ye-check:{now_w.date()}')):
+                with _conn() as c, c.cursor() as cur:
+                    cur.execute("SELECT tax_reminder, notification_language FROM portfolio_alerts WHERE username=%s", (username,))
+                    trow = cur.fetchone()
+                    on = trow is None or trow[0] is not False
+                    sold = losing = False
+                    if on:
+                        cur.execute("""SELECT 1 FROM portfolio_transactions t JOIN portfolio_list p ON p.id = t.portfolio_id
+                                       WHERE p.user_id=%s AND COALESCE(p.account_type, '') NOT IN ('IKE', 'IKZE')
+                                         AND UPPER(t.type)='SELL' AND EXTRACT(YEAR FROM t.date)=%s LIMIT 1""",
+                                    (username, now_w.year))
+                        sold = cur.fetchone() is not None
+                    if sold:
+                        cur.execute("""SELECT h.symbol, h.avg_price FROM portfolio_holdings h JOIN portfolio_list p ON p.id = h.portfolio_id
+                                       WHERE p.user_id=%s AND h.qty > 0 AND COALESCE(p.account_type, '') NOT IN ('IKE', 'IKZE')""",
+                                    (username,))
+                        held = cur.fetchall()
+                if sold:
+                    for sym, avg in held[:60]:
+                        if not sym or not avg:
+                            continue
+                        if sym not in price_cache:
+                            price_cache[sym] = _fetch_quote(sym)
+                        q = price_cache[sym]
+                        if q and q.get('price') and float(q['price']) < float(avg):
+                            losing = True
+                            break
+                if on and sold and losing:
+                    title, body = _tax_reminder_text(days_left, (trow[1] if trow else None) or 'pl')
+                    if _send_push(username, title, body, '/analysis?tab=tax'):
+                        _mark_sent(username, f'tax-ye:{now_w.year}')
+                        stats['taxReminder'] = stats.get('taxReminder', 0) + 1
+                else:
+                    _mark_sent(username, f'tax-ye-check:{now_w.date()}')   # warunki sprawdzone — do jutra
+        except Exception as e:
+            log.warning(f'[push] tax reminder {username}: {e}')
+
         # ── 2 + 3. Sekcje dzienne ────────────────────────────────────────
         daily_key = f'daily:{today.isoformat()}'
         try:
@@ -4977,20 +5104,20 @@ class Handler(SimpleHTTPRequestHandler):
             if not DATABASE_URL:
                 # Tryb plikowy (lokalny dev/demo): brak tabeli portfolio_alerts — zwróć domyślne
                 self.send_json(200, {'enabled': False, 'thresholdPct': 10, 'usSummary': False, 'gpwSummary': False, 'weeklySummary': False,
-                                     'marketGpw': False, 'marketUs': False, 'earnings': False, 'concentrationPct': None, 'monthlyReport': False, 'analystAlerts': False}); return
+                                     'marketGpw': False, 'marketUs': False, 'earnings': False, 'concentrationPct': None, 'monthlyReport': False, 'analystAlerts': False, 'taxReminder': True}); return
             with _conn() as c, c.cursor() as cur:
                 cur.execute("""SELECT enabled, threshold_pct, us_summary, gpw_summary, weekly_summary, market_gpw, market_us,
-                                      earnings_reminder, concentration_pct, monthly_report, analyst_alerts FROM portfolio_alerts WHERE username=%s""", (username,))
+                                      earnings_reminder, concentration_pct, monthly_report, analyst_alerts, tax_reminder FROM portfolio_alerts WHERE username=%s""", (username,))
                 row = cur.fetchone()
             if row:
                 self.send_json(200, {'enabled': bool(row[0]), 'thresholdPct': float(row[1]),
                                      'usSummary': bool(row[2]), 'gpwSummary': bool(row[3]), 'weeklySummary': bool(row[4]),
                                      'marketGpw': bool(row[5]), 'marketUs': bool(row[6]), 'earnings': bool(row[7]),
                                      'concentrationPct': float(row[8]) if row[8] is not None else None,
-                                     'monthlyReport': bool(row[9]), 'analystAlerts': bool(row[10])})
+                                     'monthlyReport': bool(row[9]), 'analystAlerts': bool(row[10]), 'taxReminder': row[11] is not False})
             else:
                 self.send_json(200, {'enabled': False, 'thresholdPct': 10, 'usSummary': False, 'gpwSummary': False, 'weeklySummary': False,
-                                     'marketGpw': False, 'marketUs': False, 'earnings': False, 'concentrationPct': None, 'monthlyReport': False, 'analystAlerts': False})
+                                     'marketGpw': False, 'marketUs': False, 'earnings': False, 'concentrationPct': None, 'monthlyReport': False, 'analystAlerts': False, 'taxReminder': True})
             return
 
         elif path == '/api/market-summary':
@@ -5075,6 +5202,15 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(401, {'error': 'unauthorized'}); return
             try:
                 self.send_json(200, load_groups(username))
+            except Exception as e:
+                self.send_server_error(e)
+
+        elif path == '/api/tax-losses':
+            username = get_username(self)
+            if not username:
+                self.send_json(401, {'error': 'unauthorized'}); return
+            try:
+                self.send_json(200, {'losses': load_tax_losses(username)})
             except Exception as e:
                 self.send_server_error(e)
 
@@ -6359,7 +6495,10 @@ class Handler(SimpleHTTPRequestHandler):
                     import concurrent.futures as _cf
                     with _cf.ThreadPoolExecutor(max_workers=4) as ex:
                         results = list(ex.map(_fetch_nbp, missing))
-                    to_insert = [(currency, d, r) for d, r in results if r is not None]
+                    # Od dziś wzwyż tabela NBP może jeszcze nie istnieć (kurs z dnia
+                    # wcześniej) — bez zapisu, inaczej zostałby na stałe zły kurs.
+                    today_w = datetime.datetime.now(_WARSAW).date().isoformat()
+                    to_insert = [(currency, d, r) for d, r in results if r is not None and d < today_w]
                     for d, r in results:
                         if r is not None:
                             rates[d] = r
@@ -6986,6 +7125,21 @@ async function doRecover() {
             try:
                 save_groups(username, groups)
                 self.send_json(200, {'ok': True})
+            except Exception as e:
+                self.send_server_error(e)
+
+        elif path == '/api/tax-losses':
+            username = get_username(self)
+            if not username:
+                self.send_json(401, {'error': 'unauthorized'}); return
+            try:
+                body = self.read_json(max_size=8 * 1024)
+                losses = _clean_tax_losses(body.get('losses'))
+            except ValueError as e:
+                self.send_json(400, {'error': str(e)}); return
+            try:
+                save_tax_losses(username, losses)
+                self.send_json(200, {'ok': True, 'losses': losses})
             except Exception as e:
                 self.send_server_error(e)
 
@@ -7812,6 +7966,7 @@ async function doRecover() {
                 earnings = bool(body['earnings']) if 'earnings' in body else None
                 monthly = bool(body['monthlyReport']) if 'monthlyReport' in body else None
                 analyst = bool(body['analystAlerts']) if 'analystAlerts' in body else None
+                tax_rem = bool(body['taxReminder']) if 'taxReminder' in body else None
                 # concentrationPct: liczba = włączone z tym progiem, null = wyłączone, brak klucza = bez zmian.
                 conc_given = 'concentrationPct' in body
                 conc = body.get('concentrationPct')
@@ -7847,6 +8002,8 @@ async function doRecover() {
                         cur.execute("UPDATE portfolio_alerts SET monthly_report=%s WHERE username=%s", (monthly, username))
                     if analyst is not None:
                         cur.execute("UPDATE portfolio_alerts SET analyst_alerts=%s WHERE username=%s", (analyst, username))
+                    if tax_rem is not None:
+                        cur.execute("UPDATE portfolio_alerts SET tax_reminder=%s WHERE username=%s", (tax_rem, username))
                     if conc_given:
                         cur.execute("UPDATE portfolio_alerts SET concentration_pct=%s WHERE username=%s", (conc, username))
                 self.send_json(200, {'ok': True})

@@ -206,3 +206,66 @@ test('wpływ kursu walut: zysk rozbity na spółkę i walutę (okno spółki, po
   const pl = parseFloat((await dlg.locator('span.ml-auto').first().innerText()).match(/[-+][\d\s ]+,\d{2}/)[0].replace(/[\s ]/g, '').replace(',', '.'));
   expect(Math.abs(nums[0] + nums[1] - pl)).toBeLessThan(0.02);
 });
+
+test('optymalizator podatku: zaznaczenie, wybór zakupów, straty z lat ubiegłych', async ({ page, context, user }) => {
+  const today = day();
+  const [y, m, d] = today.split('-').map(Number);
+  // Sprzedaż sprzed 7 dni musi rozliczyć się w tym roku.
+  test.skip((m === 1 && d <= 10) || (m === 12 && d >= 29), 'przełom roku');
+  await context.route(/\/api\/fx-rate\?/, route => {
+    const dates = decodeURIComponent(new URL(route.request().url()).searchParams.get('dates') || '').split(',');
+    return route.fulfill({ json: { rates: Object.fromEntries(dates.map(x => [x, 4.0])) } });
+  });
+  const p = await seedPortfolio(context.request, {
+    holdings: [
+      { symbol: 'CDR.WA', qty: 65, avgPrice: 286.15, currency: 'PLN' },
+      { symbol: 'AAPL', qty: 10, avgPrice: 250, currency: 'USD' },
+    ],
+    transactions: [
+      // zysk zrealizowany w tym roku: 200 × (55 − 30) = 5000 zł
+      { id: 'z1', type: 'BUY', symbol: 'PZU.WA', qty: 200, price: 30, currency: 'PLN', date: day(-500) },
+      { id: 'z2', type: 'SELL', symbol: 'PZU.WA', qty: 200, price: 55, currency: 'PLN', date: day(-7) },
+      // CDR po 250 zł: zakup 1 → −2400 zł, zakup 2 → +50 zł
+      { id: 'c1', type: 'BUY', symbol: 'CDR.WA', qty: 40, price: 310, currency: 'PLN', date: day(-600) },
+      { id: 'c2', type: 'BUY', symbol: 'CDR.WA', qty: 25, price: 248, currency: 'PLN', date: day(-300) },
+      // AAPL po 200 USD, kurs NBP 4,00: 10 × (200 − 250) × 4 = −2000 zł
+      { id: 'a1', type: 'BUY', symbol: 'AAPL', qty: 10, price: 250, currency: 'USD', date: day(-200) },
+    ],
+  });
+  await openApp(page, user, { portfolioId: p.id, path: '/analysis?tab=tax' });
+  const tax = page.getByTestId('txo-tax');
+  await expect(tax).toHaveText('950 zł');                       // 5000 × 19%
+  await expect(page.getByRole('button', { name: 'Straty (2)' })).toBeVisible();
+  await expect(page.locator('li').filter({ hasText: 'AAPL' }).first()).toContainText(/−2\s?000,00 zł/);
+
+  // Cała pozycja CDR (FIFO): 5000 − 2350 = 2650 → 504 zł, czyli −446 zł
+  await page.getByRole('checkbox', { name: 'Sprzedaż CDR.WA w symulacji' }).check();
+  await expect(tax).toHaveText('504 zł');
+  await expect(page.getByTestId('txo-delta')).toHaveText('−446 zł');
+
+  // Tylko starszy zakup: 5000 − 2400 = 2600 → 494 zł
+  await page.getByRole('button', { name: 'Zakupy i ilość — CDR.WA' }).click();
+  await page.getByRole('button', { name: 'Wskaż zakupy' }).click();
+  await page.getByRole('checkbox', { name: /^Sprzedaj zakup z/ }).nth(1).uncheck();
+  await expect(tax).toHaveText('494 zł');
+
+  // FIFO 40 szt. — to samo co starszy zakup
+  await page.getByRole('button', { name: 'Wróć do FIFO' }).click();
+  await page.getByRole('spinbutton', { name: 'Ilość do sprzedaży — CDR.WA' }).fill('40');
+  await expect(tax).toHaveText('494 zł');
+
+  // Strata sprzed 5 lat: ostatni rok odliczenia, jednorazowo w całości
+  await page.getByRole('button', { name: 'Edytuj' }).click();
+  await page.getByRole('button', { name: 'Dodaj stratę' }).click();
+  await page.getByLabel('Rok').selectOption(String(y - 5));
+  await page.getByLabel('Strata', { exact: true }).fill('1000');
+  await page.getByRole('button', { name: 'Zapisz' }).click();
+  await expect(page.getByText(new RegExp(`1\\s?000 zł straty z ${y - 5} możesz odliczyć już tylko w ${y} roku`))).toBeVisible();
+  await expect(tax).toHaveText('304 zł');                       // (2600 − 1000) × 19%
+
+  // Straty zapisane na serwerze — po odświeżeniu bez wyboru: (5000 − 1000) × 19%
+  await page.reload();
+  await expect(tax).toHaveText('760 zł');
+  expect((await (await context.request.get('/api/tax-losses')).json()).losses)
+    .toEqual([{ year: y - 5, amount: 1000, deducted: 0, oneTimeUsed: false }]);
+});

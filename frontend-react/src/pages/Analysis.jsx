@@ -20,6 +20,9 @@ const TAB_KEY = 'myfund_analysis_tab';
 const TABS = ['overview', 'allocation', 'risk', 'tax', 'fire'];
 
 function loadTab() {
+  // Link z powiadomienia / banera: /analysis?tab=tax
+  const fromUrl = new URLSearchParams(window.location.search).get('tab');
+  if (TABS.includes(fromUrl)) return fromUrl;
   try {
     const v = localStorage.getItem(TAB_KEY);
     return TABS.includes(v) ? v : 'overview';
@@ -69,7 +72,7 @@ export default function Analysis() {
         {tab === 'overview' && <OverviewTab enriched={enriched} positionsCount={portfolio.length} realizedYtdPLN={realizedYtdPLN} taxable={taxable} />}
         {tab === 'allocation' && <AllocationTab enriched={enriched} totalValue={totalValue} />}
         {tab === 'risk' && <RiskTab enriched={enriched} />}
-        {tab === 'tax' && <TaxTab enriched={enriched} realizedYtdPLN={realizedYtdPLN} accountType={accountType} />}
+        {tab === 'tax' && <TaxTab enriched={enriched} accountType={accountType} />}
         {tab === 'fire' && <FireTab totalValue={totalValue} />}
       </TabPanel>
     </div>

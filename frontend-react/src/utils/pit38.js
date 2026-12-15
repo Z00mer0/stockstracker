@@ -115,13 +115,15 @@ export function computePit38(transactions = [], { year, rates = {}, excluded = n
 
   const rows = [];
   const years = new Set();
+  // Zakupy, które zostały po wszystkich sprzedażach (FIFO) — dla optymalizatora.
+  const openLots = [];
   for (const txs of groups.values()) {
     // Zakupy z tego samego dnia przed sprzedażą (jak w realizedPL.js).
     txs.sort((a, b) => a.date.localeCompare(b.date) || (a.type === 'BUY' ? 0 : 1) - (b.type === 'BUY' ? 0 : 1));
     const lots = [];
     for (const t of txs) {
       if (t.type === 'BUY') {
-        lots.push({ date: t.date, taxDate: taxDate(t, basis), qty: t.qty, price: t.price ?? 0, feePerShare: txFee(t) / t.qty, currency: t.currency || 'PLN' });
+        lots.push({ id: t.id ?? `${t.date}#${lots.length}`, date: t.date, taxDate: taxDate(t, basis), qty: t.qty, price: t.price ?? 0, feePerShare: txFee(t) / t.qty, currency: t.currency || 'PLN' });
         continue;
       }
       let left = t.qty;
@@ -167,6 +169,14 @@ export function computePit38(transactions = [], { year, rates = {}, excluded = n
         gainPLN: revenuePLN != null && costPLN != null ? revenuePLN - costPLN : null,
       });
     }
+    if (lots.length) {
+      const t0 = txs[0];
+      openLots.push({
+        portfolioId: t0._portfolioId ?? '',
+        symbol: t0.symbol,
+        lots: lots.map(l => ({ ...l, rate: rateAt(l.currency, l.taxDate) })),
+      });
+    }
   }
   rows.sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol));
 
@@ -182,6 +192,7 @@ export function computePit38(transactions = [], { year, rates = {}, excluded = n
     year,
     years: [...years].sort((a, b) => b - a),
     rows,
+    openLots,
     crypto: cryptoPart.totals,
     dividends: dividends.totals,
     totals: {
