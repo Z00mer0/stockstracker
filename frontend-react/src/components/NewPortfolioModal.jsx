@@ -5,7 +5,7 @@ import { Button, Field, Input, Modal, SegmentedControl } from './ui';
 import { BASE_CURRENCY_KEY } from './SetupWizard.jsx';
 
 const CURRENCIES = ['PLN', 'USD', 'EUR', 'GBP'];
-const ACCOUNT_TYPES = ['', 'IKE', 'IKZE'];
+export const ACCOUNT_TYPES = ['', 'IKE', 'IKZE'];
 
 export default function NewPortfolioModal({ onClose }) {
   const { createPortfolio } = useApp();
