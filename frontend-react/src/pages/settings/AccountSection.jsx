@@ -5,7 +5,8 @@ import { RefreshCw, LogOut, KeyRound, Download, Upload, Copy, Check, ShieldCheck
 import { useApp } from '../../context/AppContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { api } from '../../hooks/useApi';
-import { Button, Card, Field, Input, Modal, SegmentedControl } from '../../components/ui';
+import { Button, Card, Field, Input, Modal, SegmentedControl, Select, useToast } from '../../components/ui';
+import { ACCOUNT_TYPES } from '../../components/NewPortfolioModal.jsx';
 import { Row, Note, download } from './common.jsx';
 import ConfirmModal from '../../components/ConfirmModal';
 import { buildBackup, parseBackup } from '../../utils/backup.js';
@@ -378,7 +379,8 @@ function ExportDataCard() {
 // Ostatniego portfela usunąć się nie da (serwer też tego pilnuje).
 function PortfoliosCard() {
   const t = useT();
-  const { portfolios, deletePortfolio, refresh } = useApp();
+  const { portfolios, deletePortfolio, updatePortfolio, refresh } = useApp();
+  const { showToast } = useToast();
   const [target, setTarget] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
@@ -395,14 +397,36 @@ function PortfoliosCard() {
     } finally { setBusy(null); }
   }
 
+  // Typ konta decyduje o podatku (PIT-38, optymalizator, dywidendy) —
+  // poprawka, gdy portfel założono z niewłaściwym typem.
+  async function changeType(p, accountType) {
+    setError(null); setBusy(p.id);
+    try {
+      await updatePortfolio(p.id, p.name, p.currency, accountType);
+      refresh();
+      showToast(t('pfl_type_saved').replace('{name}', p.name).replace('{type}', accountType || t('account_type_standard')), { type: 'success' });
+    } catch (e) {
+      setError(e.response?.data?.error ?? e.message);
+    } finally { setBusy(null); }
+  }
+
   return (
     <Card title={t('pfl_manage_title')}>
       <div className="grid gap-2 p-4">
         <Note tone="err">{error}</Note>
         {portfolios.map(p => (
-          <div key={p.id} className="flex items-center gap-3 rounded-card-sm border border-line px-3 py-2">
-            <span className="min-w-0 flex-1 truncate text-fg">{p.name}</span>
-            <span className="shrink-0 text-small text-faint">{[p.currency, p.accountType || p.account_type].filter(Boolean).join(' · ')}</span>
+          <div key={p.id} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-card-sm border border-line px-3 py-2">
+            <span className="min-w-0 flex-1 basis-full truncate text-fg sm:basis-0">{p.name}</span>
+            <span className="shrink-0 text-small text-faint max-sm:flex-1">{p.currency}</span>
+            <Select
+              aria-label={t('pfl_type_for').replace('{name}', p.name)}
+              className="w-28 shrink-0"
+              value={p.accountType || p.account_type || ''}
+              disabled={busy === p.id}
+              onChange={e => changeType(p, e.target.value)}
+            >
+              {ACCOUNT_TYPES.map(at => <option key={at} value={at}>{at || t('account_type_standard')}</option>)}
+            </Select>
             <Button
               size="sm" variant="danger" icon={Trash2}
               loading={busy === p.id}
@@ -415,6 +439,7 @@ function PortfoliosCard() {
           </div>
         ))}
         {last && <p className="text-small text-faint">{t('pfl_delete_last')}</p>}
+        <p className="text-small text-faint">{t('pfl_type_hint')}</p>
       </div>
       {target && (
         <ConfirmModal

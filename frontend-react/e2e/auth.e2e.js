@@ -63,8 +63,9 @@ test('logowanie: złe hasło, poprawne hasło, wylogowanie', async ({ page, cont
   await loginForm(page, user.username, user.password);
   await expect(page.getByRole('link', { name: 'Dashboard', exact: true }).first()).toBeVisible();
   await logout(page);
-  // Po wylogowaniu sesja nie działa
-  expect((await page.request.get('/api/portfolios')).status()).toBe(401);
+  // Po wylogowaniu sesja nie działa. Aplikacja wysyła /api/logout w tle
+  // i od razu pokazuje logowanie — czekamy, aż serwer unieważni sesję.
+  await expect.poll(async () => (await page.request.get('/api/portfolios')).status(), { timeout: 10_000 }).toBe(401);
 });
 
 test('reset hasła kodem odzyskiwania; kod działa tylko raz', async ({ page, context, user }) => {

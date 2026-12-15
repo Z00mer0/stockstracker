@@ -360,3 +360,35 @@ test('optymalizator podatku po angielsku, link z karty PIT-38 i przełącznik pr
   expect(r.ok()).toBeTruthy();
   expect((await (await context.request.get('/api/portfolio-alert')).json()).taxReminder).toBe(false);
 });
+
+test('zmiana typu konta w Ustawieniach: zwykłe → IKE → zwykłe', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {
+    name: 'Mój rachunek',
+    holdings: [{ symbol: 'CDR.WA', qty: 20, avgPrice: 300, currency: 'PLN' }],
+    transactions: [{ id: 't1', type: 'BUY', symbol: 'CDR.WA', qty: 20, price: 300, currency: 'PLN', date: day(-300) }],
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page, user, { portfolioId: p.id, path: '/settings' });
+  const type = page.getByRole('combobox', { name: 'Typ konta — Mój rachunek' });
+  await expect(type).toHaveValue('');
+  // wiersz mieści się na telefonie — nic nie wystaje poza kartę
+  const card = page.locator('.card', { has: page.locator('.card-title', { hasText: /^Portfele$/ }) });
+  expect(await card.evaluate(el => [...el.querySelectorAll('*')].some(c => c.getBoundingClientRect().right > el.getBoundingClientRect().right + 1))).toBe(false);
+
+  await type.selectOption('IKE');
+  await expect(page.getByText('Typ konta „Mój rachunek”: IKE')).toBeVisible();
+  const list = await (await context.request.get('/api/portfolios')).json();
+  expect(list.find(x => x.id === p.id).accountType).toBe('IKE');
+  // nazwa i waluta bez zmian, dane portfela nietknięte
+  expect(list.find(x => x.id === p.id)).toMatchObject({ name: 'Mój rachunek', currency: 'PLN' });
+  expect((await (await context.request.get(`/api/portfolios/${p.id}/data`)).json()).transactions).toHaveLength(1);
+
+  await page.goto('/analysis?tab=tax');
+  await expect(page.getByText(/To konto IKE — zyski są zwolnione z podatku Belki/)).toBeVisible();
+
+  await page.goto('/settings');
+  await page.getByRole('combobox', { name: 'Typ konta — Mój rachunek' }).selectOption('');
+  await expect(page.getByText('Typ konta „Mój rachunek”: Zwykły')).toBeVisible();
+  await page.goto('/analysis?tab=tax');
+  await expect(page.getByTestId('txo-tax')).toBeVisible();
+});
