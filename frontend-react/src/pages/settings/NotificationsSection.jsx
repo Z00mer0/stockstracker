@@ -21,6 +21,7 @@ function PortfolioAlertCard() {
   const [weeklySummary, setWeeklySummary] = useState(false);
   const [monthlyReport, setMonthlyReport] = useState(false);
   const [analystAlerts, setAnalystAlerts] = useState(false);
+  const [taxReminder, setTaxReminder] = useState(true);
   const [marketGpw, setMarketGpw] = useState(false);
   const [marketUs, setMarketUs] = useState(false);
   const [earnings, setEarnings] = useState(false);
@@ -33,7 +34,7 @@ function PortfolioAlertCard() {
   useEffect(() => {
     fetch('/api/portfolio-alert', { headers: authHeader() })
       .then(r => (r.ok ? r.json() : null))
-      .then(d => { if (d) { setEnabled(d.enabled); setThreshold(d.thresholdPct); setUsSummary(!!d.usSummary); setGpwSummary(!!d.gpwSummary); setWeeklySummary(!!d.weeklySummary); setMonthlyReport(!!d.monthlyReport); setAnalystAlerts(!!d.analystAlerts); setMarketGpw(!!d.marketGpw); setMarketUs(!!d.marketUs); setEarnings(!!d.earnings); setConcPct(d.concentrationPct ?? null); if (d.concentrationPct) setConcDraft(d.concentrationPct); } })
+      .then(d => { if (d) { setEnabled(d.enabled); setThreshold(d.thresholdPct); setUsSummary(!!d.usSummary); setGpwSummary(!!d.gpwSummary); setWeeklySummary(!!d.weeklySummary); setMonthlyReport(!!d.monthlyReport); setAnalystAlerts(!!d.analystAlerts); setTaxReminder(d.taxReminder !== false); setMarketGpw(!!d.marketGpw); setMarketUs(!!d.marketUs); setEarnings(!!d.earnings); setConcPct(d.concentrationPct ?? null); if (d.concentrationPct) setConcDraft(d.concentrationPct); } })
       .catch(() => {});
     getPushSubscription().then(sub => setHasSub(!!sub));
   }, []);
@@ -44,6 +45,7 @@ function PortfolioAlertCard() {
     || (next.weeklySummary === true && !weeklySummary)
     || (next.monthlyReport === true && !monthlyReport)
     || (next.analystAlerts === true && !analystAlerts)
+    || (next.taxReminder === true && !taxReminder)
     || (next.marketGpw === true && !marketGpw)
     || (next.marketUs === true && !marketUs)
     || (next.earnings === true && !earnings)
@@ -59,7 +61,7 @@ function PortfolioAlertCard() {
       setHasSub(true); setMsg('');
     }
     setBusy(true); setMsg('');
-    const cfg = { enabled, thresholdPct: threshold, usSummary, gpwSummary, weeklySummary, monthlyReport, analystAlerts, marketGpw, marketUs, earnings, concentrationPct: concPct, ...next };
+    const cfg = { enabled, thresholdPct: threshold, usSummary, gpwSummary, weeklySummary, monthlyReport, analystAlerts, taxReminder, marketGpw, marketUs, earnings, concentrationPct: concPct, ...next };
     try {
       const r = await fetch('/api/portfolio-alert', {
         method: 'POST',
@@ -67,7 +69,7 @@ function PortfolioAlertCard() {
         body: JSON.stringify(cfg),
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      setEnabled(cfg.enabled); setThreshold(cfg.thresholdPct); setUsSummary(cfg.usSummary); setGpwSummary(cfg.gpwSummary); setWeeklySummary(cfg.weeklySummary); setMonthlyReport(cfg.monthlyReport); setAnalystAlerts(cfg.analystAlerts);
+      setEnabled(cfg.enabled); setThreshold(cfg.thresholdPct); setUsSummary(cfg.usSummary); setGpwSummary(cfg.gpwSummary); setWeeklySummary(cfg.weeklySummary); setMonthlyReport(cfg.monthlyReport); setAnalystAlerts(cfg.analystAlerts); setTaxReminder(cfg.taxReminder);
       setMarketGpw(cfg.marketGpw); setMarketUs(cfg.marketUs); setEarnings(cfg.earnings); setConcPct(cfg.concentrationPct);
       setMsg(t('pa_saved'));
     } catch {
@@ -138,6 +140,11 @@ function PortfolioAlertCard() {
         <Row label={t('pa_analyst_desc')}>
           <Button size="sm" variant={analystAlerts ? 'secondary' : 'primary'} disabled={busy} onClick={() => save({ analystAlerts: !analystAlerts })}>
             {analystAlerts ? t('pa_summary_off') : t('pa_summary_on')}
+          </Button>
+        </Row>
+        <Row label={t('pa_tax_reminder_desc')}>
+          <Button size="sm" variant={taxReminder ? 'secondary' : 'primary'} disabled={busy} onClick={() => save({ taxReminder: !taxReminder })}>
+            {taxReminder ? t('pa_summary_off') : t('pa_summary_on')}
           </Button>
         </Row>
         <Row label={t('pa_earnings_desc')}>
