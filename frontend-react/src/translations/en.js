@@ -1867,7 +1867,7 @@ export default {
   report_to_history: 'Full history →',
   report_open: 'Periodic reports',
   pa_monthly_desc: 'Periodic reports — on the 1st for the month, plus after each quarter and year: result, deposits, dividends and a link to the full report',
-  pa_analyst_desc: 'Analyst rating changes — upgrades and downgrades of your stocks (e.g. “Morgan Stanley upgrades: Equal-Weight → Overweight”)',
+  pa_analyst_desc: 'Analyst rating changes — upgrades, downgrades and price target changes for your stocks (e.g. “Morgan Stanley upgrades: Equal-Weight → Overweight, target 210 → 240”)',
   goals_title: 'Goals',
   goals_empty: 'Set a goal — e.g. 1 million by 2035 or 2000 in monthly dividends — and the app will show your progress and how much to save.',
   goal_add: 'Add goal',

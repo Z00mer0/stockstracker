@@ -1867,7 +1867,7 @@ export default {
   report_to_history: 'Pełna historia →',
   report_open: 'Raporty okresowe',
   pa_monthly_desc: 'Raporty okresowe — 1. dnia miesiąca za miesiąc, po kwartale i po roku: wynik, wpłaty, dywidendy i link do pełnego raportu',
-  pa_analyst_desc: 'Zmiany rekomendacji analityków — podniesienie lub obniżenie oceny Twoich spółek (np. „Morgan Stanley podnosi: Equal-Weight → Overweight”)',
+  pa_analyst_desc: 'Zmiany rekomendacji analityków — podniesienie lub obniżenie oceny i ceny docelowej Twoich spółek (np. „Morgan Stanley podnosi: Equal-Weight → Overweight, cena docelowa 210 → 240”)',
   goals_title: 'Cele',
   goals_empty: 'Ustaw cel — np. 1 mln zł do 2035 albo 2000 zł dywidend miesięcznie — a aplikacja pokaże postęp i ile odkładać.',
   goal_add: 'Dodaj cel',

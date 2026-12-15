@@ -3968,22 +3968,37 @@ def _report_periods(month_end):
 # Pojedyncze decyzje (firma, ocena przed → po) z Yahoo (upgradeDowngradeHistory);
 # gdy Yahoo nie odpowiada — zmiana miesięcznego konsensusu z Finnhuba (darmowe
 # /stock/recommendation; pojedyncze decyzje i ceny docelowe są tam płatne).
+# Ceny docelowe (poprzednia → nowa) z tych samych wpisów Yahoo, gdy je podaje.
 _ANALYST_CACHE = _BoundedCache(512)      # symbol → (data, {'events': [...]} | {'change': (...)} | None)
 _CONSENSUS_PL = ['Silne sprzedaj', 'Sprzedaj', 'Trzymaj', 'Kupuj', 'Silne kupuj']
 _CONSENSUS_EN = ['Strong sell', 'Sell', 'Hold', 'Buy', 'Strong buy']
 
 
+def _yf_num(v):
+    v = v.get('raw') if isinstance(v, dict) else v
+    return float(v) if isinstance(v, (int, float)) and v > 0 else None
+
+
 def _analyst_events_from_yahoo(res, since_ts):
-    """Podniesienia i obniżenia ocen od since_ts (bez podtrzymań i nowych pokryć)."""
+    """Podniesienia i obniżenia ocen oraz zmiany ceny docelowej od since_ts
+    (bez samych podtrzymań i nowych pokryć). Zmiana samej ceny docelowej ma
+    action 'pt'; 'pt' = (poprzednia, nowa), gdy Yahoo ją podaje."""
     out = []
     for h in ((res or {}).get('upgradeDowngradeHistory') or {}).get('history') or []:
         ts = h.get('epochGradeDate')
         ts = ts.get('raw') if isinstance(ts, dict) else ts
-        action = str(h.get('action') or '').lower()
-        if not isinstance(ts, (int, float)) or ts < since_ts or action not in ('up', 'down'):
+        if not isinstance(ts, (int, float)) or ts < since_ts:
             continue
+        action = str(h.get('action') or '').lower()
+        prior, cur = _yf_num(h.get('priorPriceTarget')), _yf_num(h.get('currentPriceTarget'))
+        pt = (prior, cur) if prior and cur and abs(cur - prior) >= 0.005 else None
+        if action not in ('up', 'down'):
+            if not pt or action == 'init':
+                continue
+            action = 'pt'
         out.append({'ts': int(ts), 'firm': str(h.get('firm') or '')[:60], 'action': action,
-                    'from': str(h.get('fromGrade') or '')[:40], 'to': str(h.get('toGrade') or '')[:40]})
+                    'from': str(h.get('fromGrade') or '')[:40], 'to': str(h.get('toGrade') or '')[:40],
+                    'pt': pt})
     return sorted(out, key=lambda e: -e['ts'])
 
 
@@ -4014,15 +4029,38 @@ def _analyst_push_text(symbol, events=None, change=None, lang='pl'):
     """(tytuł, treść) powiadomienia albo None."""
     en = lang == 'en'
     if events:
-        ups = sum(e['action'] == 'up' for e in events)
+        def up(e):
+            return e['action'] == 'up' or (e['action'] == 'pt' and e['pt'][1] > e['pt'][0])
+        ups = sum(up(e) for e in events)
         downs = len(events) - ups
-        arrow = '⬆️' if ups and not downs else '⬇️' if downs and not ups else '↕️'
-        title = f"{arrow} {symbol}: " + (('upgrade' if ups and not downs else 'downgrade' if downs and not ups else 'rating changes') if en
-                                         else ('podniesiona ocena' if ups and not downs else 'obniżona ocena' if downs and not ups else 'zmiany ocen'))
+        d = 0 if ups and not downs else 1 if downs and not ups else 2
+        arrow = ('⬆️', '⬇️', '↕️')[d]
+        pt_only = all(e['action'] == 'pt' for e in events)
+        rating_only = not any(e['action'] == 'pt' for e in events)
+        if en:
+            label = (('upgrade', 'downgrade', 'rating changes') if rating_only
+                     else ('price target raised', 'price target cut', 'price target changes') if pt_only
+                     else ('analysts more bullish', 'analysts more bearish', 'analyst changes'))[d]
+        else:
+            label = (('podniesiona ocena', 'obniżona ocena', 'zmiany ocen') if rating_only
+                     else ('podniesiona cena docelowa', 'obniżona cena docelowa', 'zmiany cen docelowych') if pt_only
+                     else ('analitycy optymistyczniej', 'analitycy ostrożniej', 'zmiany rekomendacji'))[d]
+        title = f"{arrow} {symbol}: {label}"
+
+        def num(v):
+            t = f"{v:,.2f}".removesuffix('.00')
+            return t if en else t.replace(',', ' ').replace('.', ',')
         lines = []
         for e in events[:3]:
+            pt = f"{num(e['pt'][0])} → {num(e['pt'][1])}" if e.get('pt') else ''
+            if e['action'] == 'pt':
+                verb = ('raises target' if up(e) else 'cuts target') if en else ('podnosi cenę docelową' if up(e) else 'obniża cenę docelową')
+                lines.append(f"{e['firm']} {verb}: {pt}")
+                continue
             verb = ('upgrades' if e['action'] == 'up' else 'downgrades') if en else ('podnosi' if e['action'] == 'up' else 'obniża')
             grades = f"{e['from']} → {e['to']}" if e['from'] and e['to'] else (e['to'] or '')
+            if pt:
+                grades += (', target ' if en else ', cena docelowa ') + pt
             lines.append(f"{e['firm']} {verb}: {grades}".strip())
         if len(events) > 3:
             lines.append(f"+{len(events) - 3} " + ('more' if en else 'więcej'))
