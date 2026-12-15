@@ -6725,6 +6725,26 @@ async function doRecover() {
             self.send_response(204); self.end_headers()
             return
 
+        # Naruszenia Content-Security-Policy (vercel.json, report-uri) → log serwera.
+        # Osobny kubełek limitu, żeby nie zabierały miejsca zgłoszeniom błędów.
+        if path == '/api/csp-report':
+            if not _client_error_allowed('csp:' + _client_ip(self)):
+                self.send_json(429, {'ok': False}); return
+            try:
+                rep = (self.read_json(8192) or {}).get('csp-report')
+            except ValueError:
+                rep = None
+            if not isinstance(rep, dict):
+                self.send_json(400, {'ok': False}); return
+            def _u(k, n):
+                v = str(rep.get(k, '')).split('?')[0].split('#')[0]   # bez parametrów (mogą zawierać tokeny)
+                return re.sub(r'[\r\n\t]+', ' ', v)[:n]
+            log.warning(f'[csp] directive={_u("effective-directive", 40) or _u("violated-directive", 60)} '
+                        f'blocked={_u("blocked-uri", 160)} page={_u("document-uri", 120)} '
+                        f'src={_u("source-file", 160)}:{_u("line-number", 8)}')
+            self.send_response(204); self.end_headers()
+            return
+
         if path.startswith('/api/passkey/'):
             self._handle_passkey(path)
             return
