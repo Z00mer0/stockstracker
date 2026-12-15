@@ -110,6 +110,20 @@ test('zgłoszenia błędów z aplikacji: przyjmowane, z limitem', async ({ reque
   expect(last).toBe(429);
 });
 
+test('zgłoszenia naruszeń CSP: przyjmowane, z osobnym limitem', async ({ request }) => {
+  // własny adres — limit liczony per IP, a fixture `request` nie ma adresu z kontekstu
+  const ip = `10.77.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
+  const post = (url, data, extra = {}) => request.post(url, { data, headers: { 'X-Forwarded-For': ip, ...extra } });
+  const report = { 'csp-report': { 'document-uri': 'http://x/', 'effective-directive': 'connect-src', 'blocked-uri': 'https://evil.example/?token=1' } };
+  expect((await post('/api/csp-report', report, { 'Content-Type': 'application/csp-report' })).status()).toBe(204);
+  expect((await post('/api/csp-report', { foo: 1 })).status()).toBe(400);
+  let last = 204;
+  for (let i = 0; i < 25 && last !== 429; i++) last = (await post('/api/csp-report', report)).status();
+  expect(last).toBe(429);
+  // limit CSP nie blokuje zgłoszeń błędów aplikacji
+  expect((await post('/api/client-error', { message: 'po csp' })).status()).toBe(204);
+});
+
 test('kreator powitalny nowego konta da się pominąć i nie wraca', async ({ page, context, user }) => {
   await seedPortfolio(context.request, {});   // pusty portfel — wtedy kreator się pokazuje
   await page.removeLocatorHandler(wizardHandler.get(page));
