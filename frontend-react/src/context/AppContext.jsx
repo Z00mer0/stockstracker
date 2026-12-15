@@ -1052,6 +1052,8 @@ export function AppProvider({ children }) {
     login,
     logout,
     portfolio:    rawData?.portfolio?.holdings ?? [],
+    // Widok zbiorczy: pozycje każdego portfela osobno (bez łączenia spółek).
+    holdingsByPortfolio: rawData?.holdingsByPortfolio ?? null,
     transactions: rawData?.transactions ?? [],
     snapshots,
     cash:         rawData?.cash ?? {},
