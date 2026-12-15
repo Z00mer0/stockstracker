@@ -2607,11 +2607,15 @@ def load_aggregate_data(username, only_ids=None):
     merged_bonds = []
     merged_other = []
     symbol_set = {}
+    # Pozycje każdego portfela osobno — podatek (FIFO, IKE/IKZE) liczy się per
+    # rachunek, a merged_holdings łączy tę samą spółkę ze wszystkich portfeli.
+    holdings_by_portfolio = []
 
     for p in portfolios:
         pid = p['id']
         data = load_portfolio_data(pid)
         for h in data.get('portfolio', {}).get('holdings', []):
+            holdings_by_portfolio.append({**h, '_portfolioId': p['id'], '_portfolioName': p['name']})
             key = h['symbol']
             if key in symbol_set:
                 idx = symbol_set[key]
@@ -2654,6 +2658,7 @@ def load_aggregate_data(username, only_ids=None):
     merged_txs.sort(key=lambda t: t.get('date', ''))
     return {
         'portfolio': {'holdings': merged_holdings},
+        'holdingsByPortfolio': holdings_by_portfolio,
         'transactions': merged_txs,
         'snapshots': merged_snaps,
         'snapshotsInvested': merged_snaps_inv,

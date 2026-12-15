@@ -269,3 +269,94 @@ test('optymalizator podatku: zaznaczenie, wybór zakupów, straty z lat ubiegły
   expect((await (await context.request.get('/api/tax-losses')).json()).losses)
     .toEqual([{ year: y - 5, amount: 1000, deducted: 0, oneTimeUsed: false }]);
 });
+
+test('optymalizator podatku: konta IKE pominięte, FIFO osobno dla każdego portfela', async ({ page, context, user }) => {
+  const [, m, d] = day().split('-').map(Number);
+  test.skip((m === 1 && d <= 10) || (m === 12 && d >= 29), 'przełom roku');
+  await context.route(/\/api\/fx-rate\?/, route => {
+    const dates = decodeURIComponent(new URL(route.request().url()).searchParams.get('dates') || '').split(',');
+    return route.fulfill({ json: { rates: Object.fromEntries(dates.map(x => [x, 4.0])) } });
+  });
+  // Zwykłe konto A: zysk 5000 zł w tym roku, CDR kupiony po 300 (−50 × 20 = −1000 zł)
+  await seedPortfolio(context.request, {
+    name: 'Konto A',
+    holdings: [{ symbol: 'CDR.WA', qty: 20, avgPrice: 300, currency: 'PLN' }],
+    transactions: [
+      { id: 'a1', type: 'BUY', symbol: 'PZU.WA', qty: 200, price: 30, currency: 'PLN', date: day(-500) },
+      { id: 'a2', type: 'SELL', symbol: 'PZU.WA', qty: 200, price: 55, currency: 'PLN', date: day(-7) },
+      { id: 'a3', type: 'BUY', symbol: 'CDR.WA', qty: 20, price: 300, currency: 'PLN', date: day(-300) },
+    ],
+  });
+  // Zwykłe konto B: ten sam CDR, inna cena zakupu (−10 × 10 = −100 zł)
+  await seedPortfolio(context.request, {
+    name: 'Konto B',
+    holdings: [{ symbol: 'CDR.WA', qty: 10, avgPrice: 260, currency: 'PLN' }],
+    transactions: [{ id: 'b1', type: 'BUY', symbol: 'CDR.WA', qty: 10, price: 260, currency: 'PLN', date: day(-100) }],
+  });
+  // IKE: zysk ze sprzedaży i pozycja na minusie — nic z tego nie wchodzi do PIT-38
+  const ike = await seedPortfolio(context.request, {
+    name: 'Moje IKE', accountType: 'IKE',
+    holdings: [{ symbol: 'AAPL', qty: 10, avgPrice: 300, currency: 'USD' }],
+    transactions: [
+      { id: 'i1', type: 'BUY', symbol: 'PKO.WA', qty: 100, price: 20, currency: 'PLN', date: day(-400) },
+      { id: 'i2', type: 'SELL', symbol: 'PKO.WA', qty: 100, price: 60, currency: 'PLN', date: day(-8) },
+      { id: 'i3', type: 'BUY', symbol: 'AAPL', qty: 10, price: 300, currency: 'USD', date: day(-200) },
+    ],
+  });
+
+  await openApp(page, user, { portfolioId: 'all', path: '/analysis?tab=tax' });
+  const tax = page.getByTestId('txo-tax');
+  await expect(tax).toHaveText('950 zł');                       // tylko zysk z konta A
+  await expect(page.getByRole('button', { name: 'Straty (2)' })).toBeVisible();
+  const rows = page.locator('li').filter({ has: page.getByRole('checkbox', { name: 'Sprzedaż CDR.WA w symulacji' }) });
+  await expect(rows).toHaveCount(2);
+  await expect(page.getByRole('checkbox', { name: 'Sprzedaż AAPL w symulacji' })).toHaveCount(0);
+  const rowA = rows.filter({ hasText: 'Konto A' });
+  await expect(rowA).toContainText(/−1\s?000,00 zł/);
+  await expect(rows.filter({ hasText: 'Konto B' })).toContainText('−100,00 zł');
+  // Sprzedaż CDR tylko z konta A: (5000 − 1000) × 19% = 760 zł
+  await rowA.getByRole('checkbox').check();
+  await expect(tax).toHaveText('760 zł');
+
+  // Sam portfel IKE — bez podatku do optymalizacji
+  const page2 = await context.newPage();
+  await openApp(page2, user, { portfolioId: ike.id, path: '/analysis?tab=tax' });
+  await expect(page2.getByText(/To konto IKE — zyski są zwolnione z podatku Belki/)).toBeVisible();
+  await expect(page2.getByTestId('txo-tax')).toHaveCount(0);
+  await page2.close();
+});
+
+test('optymalizator podatku po angielsku, link z karty PIT-38 i przełącznik przypomnienia', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {
+    holdings: [{ symbol: 'CDR.WA', qty: 20, avgPrice: 300, currency: 'PLN' }],
+    transactions: [
+      { id: 'e1', type: 'BUY', symbol: 'CDR.WA', qty: 20, price: 300, currency: 'PLN', date: day(-300) },
+      { id: 'e2', type: 'BUY', symbol: 'PZU.WA', qty: 10, price: 30, currency: 'PLN', date: day(-300) },
+      { id: 'e3', type: 'SELL', symbol: 'PZU.WA', qty: 10, price: 55, currency: 'PLN', date: day(-30) },
+    ],
+  });
+  await openApp(page, user, { portfolioId: p.id, path: '/analysis?tab=tax', lang: 'en' });
+  await expect(page.getByText('Tax optimizer', { exact: true })).toBeVisible();
+  await expect(page.locator('.card-title', { hasText: 'Prior-year losses' })).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(/txo_|pa_tax_/);
+
+  // Karta PIT-38: w listopadzie i grudniu baner z linkiem do optymalizatora
+  const [, m] = day().split('-').map(Number);
+  await page.goto('/closed');
+  await expect(page.locator('.card-title', { hasText: 'PIT-38' })).toBeVisible();
+  if (m >= 11) {
+    await expect(page.getByText(/Tax year \d{4} ends in \d+ days?/)).toBeVisible();
+    await page.getByRole('link', { name: /Open optimizer/ }).click();
+    await expect(page).toHaveURL(/\/analysis\?tab=tax/);
+    await expect(page.getByText('Tax optimizer', { exact: true })).toBeVisible();
+  } else {
+    await expect(page.getByRole('link', { name: /Open optimizer/ })).toHaveCount(0);
+  }
+
+  // Przypomnienie w Ustawieniach → Powiadomienia: domyślnie włączone, wyłączenie zapisuje się
+  const before = await (await context.request.get('/api/portfolio-alert')).json();
+  expect(before.taxReminder).toBe(true);
+  const r = await context.request.post('/api/portfolio-alert', { data: { ...before, taxReminder: false } });
+  expect(r.ok()).toBeTruthy();
+  expect((await (await context.request.get('/api/portfolio-alert')).json()).taxReminder).toBe(false);
+});

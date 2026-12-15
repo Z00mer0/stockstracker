@@ -29,7 +29,7 @@ export default function TaxTab({ enriched, accountType }) {
   const t = useT();
   const { locale } = useLanguage();
   const { isPrivate } = usePrivacy();
-  const { portfolios } = useApp();
+  const { portfolios, holdingsByPortfolio } = useApp();
   const today = localDate();
   const year = Number(today.slice(0, 4));
   const basis = loadPit38Basis();
@@ -40,8 +40,17 @@ export default function TaxTab({ enriched, accountType }) {
   // Pozycje opodatkowane w PIT-38: bez IKE/IKZE, kryptowalut (osobna część)
   // i funduszy TFI (podatek pobiera fundusz).
   const taxFreeIds = useMemo(() => new Set(portfolios.filter(p => TAX_FREE.has(p.accountType)).map(p => p.id)), [portfolios]);
-  const taxable = useMemo(() => enriched.filter(p => p.qty > 0 && p.assetType !== 'crypto' && !isCryptoSymbol(p.symbol)
-    && !isFund(p.symbol) && !taxFreeIds.has(p._portfolioId)), [enriched, taxFreeIds]);
+  // W widoku zbiorczym `enriched` łączy tę samą spółkę z kilku portfeli —
+  // podatek liczymy osobno dla każdego rachunku (pozycje z holdingsByPortfolio,
+  // cena z połączonej pozycji).
+  const taxable = useMemo(() => {
+    const bySymbol = new Map(enriched.map(p => [p.symbol, p]));
+    const list = holdingsByPortfolio
+      ? holdingsByPortfolio.map(h => ({ ...h, price: bySymbol.get(h.symbol)?.price ?? null, ccyMismatch: bySymbol.get(h.symbol)?.ccyMismatch }))
+      : enriched;
+    return list.filter(p => p.qty > 0 && p.assetType !== 'crypto' && !isCryptoSymbol(p.symbol)
+      && !isFund(p.symbol) && !taxFreeIds.has(p._portfolioId));
+  }, [enriched, holdingsByPortfolio, taxFreeIds]);
 
   // Kurs NBP do sprzedaży dziś: ostatnia opublikowana tabela.
   const ccys = [...new Set(taxable.map(p => p.currency || 'PLN').filter(c => c !== 'PLN'))].sort().join(',');
