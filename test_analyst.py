@@ -26,6 +26,29 @@ check(t == '⬆️ HOOD: podniesiona ocena' and b == 'Morgan Stanley podnosi: Eq
 t, b = server._analyst_push_text('HOOD', events=ev, lang='en')
 check(t == '↕️ HOOD: rating changes' and 'Goldman Sachs downgrades: Buy → Neutral' in b, f'en: {t!r} {b!r}')
 
+# Ceny docelowe: zmiana przy podtrzymanej ocenie → zdarzenie 'pt'; bez zmiany → pominięte
+res_pt = {'upgradeDowngradeHistory': {'history': [
+    {'epochGradeDate': 3000, 'firm': 'JPMorgan', 'action': 'main', 'fromGrade': 'Overweight', 'toGrade': 'Overweight',
+     'priorPriceTarget': 210, 'currentPriceTarget': 240},
+    {'epochGradeDate': 2900, 'firm': 'Citi', 'action': 'reit', 'priorPriceTarget': 300, 'currentPriceTarget': 300},
+    {'epochGradeDate': 2800, 'firm': 'UBS', 'action': 'init', 'priorPriceTarget': 0, 'currentPriceTarget': 250},
+    {'epochGradeDate': 2700, 'firm': 'Barclays', 'action': 'down', 'fromGrade': 'Overweight', 'toGrade': 'Equal-Weight',
+     'priorPriceTarget': {'raw': 1250.5}, 'currentPriceTarget': {'raw': 1100}},
+    {'epochGradeDate': 2600, 'firm': 'Bernstein', 'action': 'main', 'priorPriceTarget': 0, 'currentPriceTarget': 0},
+]}}
+ev_pt = server._analyst_events_from_yahoo(res_pt, 1000)
+check([(e['firm'], e['action']) for e in ev_pt] == [('JPMorgan', 'pt'), ('Barclays', 'down')], f'pt zdarzenia: {ev_pt}')
+check(ev_pt[1]['pt'] == (1250.5, 1100.0), f'pt z raw: {ev_pt[1]}')
+check(ev[0]['pt'] is None, 'bez ceny docelowej pt=None')
+t, b = server._analyst_push_text('NVDA', events=ev_pt[:1])
+check(t == '⬆️ NVDA: podniesiona cena docelowa' and b == 'JPMorgan podnosi cenę docelową: 210 → 240', f'pt pl: {t!r} {b!r}')
+t, b = server._analyst_push_text('NVDA', events=ev_pt[1:], lang='en')
+check(t == '⬇️ NVDA: downgrade' and b == 'Barclays downgrades: Overweight → Equal-Weight, target 1,250.50 → 1,100', f'pt en: {t!r} {b!r}')
+t, b = server._analyst_push_text('NVDA', events=ev_pt)
+check(t == '↕️ NVDA: zmiany rekomendacji' and 'Barclays obniża: Overweight → Equal-Weight, cena docelowa 1 250,50 → 1 100' in b, f'mix pl: {t!r} {b!r}')
+cut = [{'ts': 1, 'firm': 'Citi', 'action': 'pt', 'from': '', 'to': '', 'pt': (300.0, 280.0)}]
+check(server._analyst_push_text('NVDA', events=cut, lang='en') == ('⬇️ NVDA: price target cut', 'Citi cuts target: 300 → 280'), 'pt cut en')
+
 trend = [
     {'period': '2026-11-01', 'strongBuy': 10, 'buy': 20, 'hold': 5, 'sell': 0, 'strongSell': 0},
     {'period': '2026-12-01', 'strongBuy': 2, 'buy': 8, 'hold': 20, 'sell': 3, 'strongSell': 0},
