@@ -4034,21 +4034,63 @@ def _clean_tax_losses(raw):
     return sorted(out, key=lambda l: l['year'])
 
 
+def _last_sell_date(year, calendar, t_plus):
+    """Ostatnia sesja roku, w której sprzedaż rozliczy się jeszcze w tym roku
+    (rozliczenie T+n dni sesyjnych najpóźniej 31 grudnia)."""
+    end = datetime.date(year, 12, 31)
+    d = end
+    while d.month == 12:
+        if _ms.is_trading_day(d, calendar):
+            s, left = d, t_plus
+            while left:
+                s += datetime.timedelta(days=1)
+                if _ms.is_trading_day(s, calendar):
+                    left -= 1
+            if s <= end:
+                return d
+        d -= datetime.timedelta(days=1)
+    return None
+
+
+def _tax_sell_deadlines(today):
+    """{'gpw': (data, dni), 'us': (data, dni)} — dni z dzisiejszym włącznie,
+    0 = po terminie. GPW T+2, USA T+1."""
+    out = {}
+    for key, cal, t in (('gpw', 'GPW', 2), ('us', 'NYSE', 1)):
+        last = _last_sell_date(today.year, cal, t)
+        out[key] = (last, max(0, (last - today).days + 1) if last else 0)
+    return out
+
+
 def _tax_reminder_days(now_w):
-    """Dni do końca roku, gdy pora na grudniowe przypomnienie (1–28 grudnia,
-    10:00–21:59 w Warszawie; potem sprzedaż na GPW nie rozliczy się w tym roku),
-    inaczej None."""
-    if now_w.month != 12 or now_w.day > 28 or not 10 <= now_w.hour < 22:
+    """Terminy sprzedaży, gdy pora na grudniowe przypomnienie (od 1 grudnia do
+    ostatniego dnia sprzedaży w USA, 10:00–21:59 w Warszawie), inaczej None."""
+    if now_w.month != 12 or not 10 <= now_w.hour < 22:
         return None
-    return 31 - now_w.day
+    dl = _tax_sell_deadlines(now_w.date())
+    return dl if dl['us'][1] > 0 else None
 
 
-def _tax_reminder_text(days, lang='pl'):
-    if lang == 'en':
-        return (f'🧾 Tax year ends in {days} days',
-                'You sold shares this year and hold positions at a loss — check the tax optimizer before year end.')
-    word = 'dzień' if days == 1 else 'dni'
-    return (f'🧾 Do końca roku podatkowego: {days} {word}',
+def _tax_reminder_text(deadlines, lang='pl'):
+    en = lang == 'en'
+
+    def left(n):
+        if n <= 0:
+            return 'closed' if en else 'po terminie'
+        if n == 1:
+            return 'today is the last day' if en else 'dziś ostatni dzień'
+        return f'{n} days' if en else f'{n} dni'
+
+    (g_date, g), (u_date, u) = deadlines['gpw'], deadlines['us']
+    year = (u_date or g_date).year
+    if en:
+        fmt = lambda d: d.strftime('%b %-d') if d else '—'
+        return (f'🧾 Selling in {year}: WSE — {left(g)}, US — {left(u)}',
+                f'Last session settling this year: WSE {fmt(g_date)}, US {fmt(u_date)}. '
+                'You sold shares this year and hold positions at a loss — check the tax optimizer.')
+    fmt = lambda d: d.strftime('%d.%m') if d else '—'
+    return (f'🧾 Sprzedaż w {year}: GPW — {left(g)}, USA — {left(u)}',
+            f'Ostatnia sesja z rozliczeniem w tym roku: GPW {fmt(g_date)}, USA {fmt(u_date)}. '
             'Masz w tym roku sprzedaże akcji i pozycje na minusie — sprawdź w optymalizatorze, ile podatku możesz zaoszczędzić.')
 
 
