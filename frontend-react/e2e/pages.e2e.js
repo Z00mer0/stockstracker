@@ -87,6 +87,43 @@ test.describe('telefon', () => {
     await check();
   });
 
+  test.describe('iPhone (PWA): okno zgłoszone niższe niż ekran', () => {
+    // Błąd iOS: po powrocie z tła innerHeight bywa mniejsze o pasek stanu
+    // (tu 62 pt), choć aplikacja zajmuje cały ekran 440 × 956.
+    test.use({ viewport: { width: 440, height: 894 } });
+    // Chromium z isMobile zgłasza ekran równy oknu — wymiary iPhone'a podstawione.
+    const iphoneScreen = () => {
+      Object.defineProperty(screen, 'width', { get: () => 440 });
+      Object.defineProperty(screen, 'height', { get: () => 956 });
+    };
+
+    test('dolny pasek sięga prawdziwego dołu ekranu', async ({ page, context, user }) => {
+      await page.addInitScript(iphoneScreen);
+      await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+      const p = await seedFull(context.request);
+      await openApp(page, user, { portfolioId: p.id });
+      const nav = page.locator('nav.fixed');
+      const bottom = async () => { const b = await nav.boundingBox(); return Math.round(b.y + b.height); };
+      await expect.poll(bottom).toBe(956);
+      expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--vp-gap').trim())).toBe('62px');
+      // Treść kończy się nad paskiem, a nie pod nim
+      const main = await page.locator('main').evaluate(m => m.getBoundingClientRect().bottom);
+      expect(Math.round(main)).toBe(956);
+      // iOS wraca do pełnej wysokości → bez poprawki
+      await page.setViewportSize({ width: 440, height: 956 });
+      await expect.poll(bottom).toBe(956);
+      expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--vp-gap').trim())).toBe('');
+    });
+
+    test('w zwykłej przeglądarce (nie PWA) bez zmian', async ({ page, context, user }) => {
+      await page.addInitScript(iphoneScreen);
+      const p = await seedFull(context.request);
+      await openApp(page, user, { portfolioId: p.id });
+      const b = await page.locator('nav.fixed').boundingBox();
+      expect(Math.round(b.y + b.height)).toBe(894);
+    });
+  });
+
   test('bez internetu: komunikat pod nagłówkiem, nie pod paskiem statusu', async ({ page, context, user }) => {
     const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }] });
     await openApp(page, user, { portfolioId: p.id });
