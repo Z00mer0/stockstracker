@@ -1786,6 +1786,15 @@ if DATABASE_URL:
                     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                     last_used     TIMESTAMPTZ
                 )""")
+            # Klucz widgetu na iPhone'a (Scriptable): tylko odczyt podsumowania
+            # portfela; w bazie skrót SHA-256, sam klucz widzi użytkownik raz.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS widget_tokens (
+                    username   TEXT PRIMARY KEY,
+                    token_hash TEXT NOT NULL UNIQUE,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    last_used  TIMESTAMPTZ
+                )""")
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS sessions (
                     token      TEXT PRIMARY KEY,
@@ -2787,6 +2796,7 @@ def _purge_old_demo_users():
                     cur.execute(f"DELETE FROM {table} WHERE username=%s", (uname,))
                 cur.execute("DELETE FROM sessions WHERE username=%s", (uname,))
                 cur.execute("DELETE FROM passkeys WHERE username=%s", (uname,))
+                cur.execute("DELETE FROM widget_tokens WHERE username=%s", (uname,))
                 cur.execute("DELETE FROM users WHERE username=%s", (uname,))
         stale_set = set(stale)
         for tok, (u, _) in list(SESSIONS.items()):
@@ -3372,6 +3382,101 @@ def _portfolio_market_value(username, price_cache, rates):
             return None
         total += float(amount or 0) * fx
     return total
+
+
+# ── Widget na iPhone'a (Scriptable) ──────────────────────────────────────────
+_WIDGET_CACHE = _BoundedCache(512)      # username → (ts, podsumowanie)
+_WIDGET_TTL = 300
+
+
+def _widget_token_hash(token):
+    return hashlib.sha256(str(token).encode()).hexdigest()
+
+
+def _widget_user(auth_header):
+    """Użytkownik z nagłówka „Authorization: Bearer mfw_…” albo None."""
+    m = re.match(r'^Bearer\s+(mfw_[A-Za-z0-9_-]{20,80})$', str(auth_header or '').strip())
+    if not m or not DATABASE_URL:
+        return None
+    h = _widget_token_hash(m.group(1))
+    with _conn() as c, c.cursor() as cur:
+        cur.execute("UPDATE widget_tokens SET last_used=NOW() WHERE token_hash=%s RETURNING username", (h,))
+        row = cur.fetchone()
+    return row[0] if row else None
+
+
+def _widget_summary_from(holdings, cash, quotes, rates):
+    """Wartość portfela w PLN, zmiana dnia i największe ruchy.
+    holdings: [(symbol, qty, waluta, średnia cena)], cash: [(waluta, kwota)],
+    quotes: {symbol: {'price', 'changePct'} | None}, rates: {waluta: kurs PLN}.
+    Brak notowania → wycena po średniej cenie zakupu (partial)."""
+    pos = {}
+    for sym, qty, ccy, avg in holdings:
+        qty = float(qty or 0)
+        if qty <= 0 or not sym:
+            continue
+        p = pos.setdefault(sym, {'qty': 0.0, 'ccy': ccy or 'PLN', 'cost': 0.0})
+        p['qty'] += qty
+        p['cost'] += qty * float(avg or 0)
+    value = day = 0.0
+    missing = 0
+    movers = []
+    for sym, p in pos.items():
+        fx = rates.get(p['ccy'])
+        q = quotes.get(sym)
+        if fx is None:
+            missing += 1
+            continue
+        if not q or not q.get('price'):
+            missing += 1
+            value += p['cost'] * fx
+            continue
+        v = p['qty'] * q['price'] * fx
+        value += v
+        chg = q.get('changePct')
+        if chg is not None and chg > -100:
+            d = v - v / (1 + chg / 100)
+            day += d
+            movers.append({'symbol': sym, 'changePct': round(chg, 2), 'change': round(d, 2)})
+    for ccy, amount in cash:
+        fx = rates.get(ccy or 'PLN')
+        if fx is not None:
+            value += float(amount or 0) * fx
+    prev = value - day
+    movers.sort(key=lambda m: -abs(m['changePct']))
+    return {
+        'currency': 'PLN',
+        'value': round(value, 2),
+        'dayChange': round(day, 2),
+        'dayChangePct': round(day / prev * 100, 2) if prev > 0 else None,
+        'movers': movers[:5],
+        'positions': len(pos),
+        'partial': missing > 0,
+    }
+
+
+def _widget_summary(username):
+    hit = _WIDGET_CACHE.get(username)
+    if hit and time.time() - hit[0] < _WIDGET_TTL:
+        return hit[1]
+    with _conn() as c, c.cursor() as cur:
+        cur.execute("""SELECT h.symbol, h.qty, h.currency, h.avg_price FROM portfolio_holdings h
+                       JOIN portfolio_list p ON p.id = h.portfolio_id WHERE p.user_id = %s""", (username,))
+        holdings = cur.fetchall()
+        cur.execute("""SELECT pc.currency, SUM(pc.amount) FROM portfolio_cash pc
+                       JOIN portfolio_list p ON p.id = pc.portfolio_id
+                       WHERE p.user_id = %s GROUP BY pc.currency""", (username,))
+        cash = cur.fetchall()
+    quotes = {}
+    syms = sorted({h[0] for h in holdings if h[0] and float(h[1] or 0) > 0})
+    _prefill_quotes(syms, quotes)
+    for sym in syms:
+        if sym not in quotes:
+            quotes[sym] = _fetch_quote(sym)
+    out = _widget_summary_from(holdings, cash, quotes, _nbp_rates())
+    out['updatedAt'] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')
+    _WIDGET_CACHE[username] = (time.time(), out)
+    return out
 
 
 # ── Publiczny link do portfela (tylko %) ─────────────────────────────────────
@@ -5220,6 +5325,34 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 self.send_server_error(e)
 
+        elif path == '/api/widget':
+            # Widget Scriptable: klucz w nagłówku, bez sesji. Limit na klucz.
+            auth = self.headers.get('Authorization', '')
+            if not _client_error_allowed('widget:' + _widget_token_hash(auth)[:16], limit=30, window=600):
+                self.send_json(429, {'error': 'too many requests'}); return
+            try:
+                username = _widget_user(auth)
+                if not username:
+                    self.send_json(401, {'error': 'invalid widget key'}); return
+                self.send_json(200, _widget_summary(username))
+            except Exception as e:
+                self.send_server_error(e)
+
+        elif path == '/api/widget-token':
+            username = get_username(self)
+            if not username:
+                self.send_json(401, {'error': 'unauthorized'}); return
+            if not DATABASE_URL:
+                self.send_json(200, {'enabled': False}); return
+            try:
+                with _conn() as c, c.cursor() as cur:
+                    cur.execute("SELECT created_at, last_used FROM widget_tokens WHERE username=%s", (username,))
+                    row = cur.fetchone()
+                self.send_json(200, {'enabled': bool(row), 'createdAt': row[0].isoformat() if row else None,
+                                     'lastUsed': row[1].isoformat() if row and row[1] else None})
+            except Exception as e:
+                self.send_server_error(e)
+
         elif path == '/api/passkeys':
             username = get_username(self)
             if not username:
@@ -6896,6 +7029,33 @@ async function doRecover() {
                 self.send_json(429, {'ok': False, 'error': 'Za dużo prób. Spróbuj ponownie za 15 minut.'}); return
 
         # Błędy z aplikacji na urządzeniach (services/errorReport.js) → log serwera.
+        if path == '/api/widget-token':
+            username = get_username(self)
+            if not username:
+                self.send_json(401, {'error': 'unauthorized'}); return
+            if not DATABASE_URL:
+                self.send_json(503, {'error': 'widget wymaga bazy danych'}); return
+            try:
+                action = (self.read_json(512) or {}).get('action')
+            except ValueError:
+                self.send_json(400, {'error': 'bad request'}); return
+            try:
+                with _conn() as c, c.cursor() as cur:
+                    if action == 'delete':
+                        cur.execute("DELETE FROM widget_tokens WHERE username=%s", (username,))
+                        self.send_json(200, {'ok': True}); return
+                    if action != 'create':
+                        self.send_json(400, {'error': 'action must be create or delete'}); return
+                    token = 'mfw_' + secrets.token_urlsafe(24)
+                    cur.execute("""INSERT INTO widget_tokens (username, token_hash) VALUES (%s, %s)
+                                   ON CONFLICT (username) DO UPDATE SET token_hash=EXCLUDED.token_hash,
+                                   created_at=NOW(), last_used=NULL""", (username, _widget_token_hash(token)))
+                _WIDGET_CACHE.pop(username, None)
+                self.send_json(200, {'ok': True, 'token': token})
+            except Exception as e:
+                self.send_server_error(e)
+            return
+
         if path == '/api/client-error':
             if not _client_error_allowed(_client_ip(self)):
                 self.send_json(429, {'ok': False}); return

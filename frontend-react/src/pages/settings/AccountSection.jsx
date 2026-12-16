@@ -529,6 +529,82 @@ function GroupsCard() {
 
 const ViewportDiag = lazy(() => import('../../components/ViewportDiag.jsx'));
 
+// Widget na iPhone'a przez Scriptable: klucz tylko do odczytu (/api/widget-token)
+// i gotowy skrypt z nim (utils/widgetScript.js). Klucz widać tylko raz.
+function WidgetCard() {
+  const t = useT();
+  const { locale } = useLanguage();
+  const [state, setState] = useState(null);      // { enabled, createdAt, lastUsed }
+  const [script, setScript] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [confirmOff, setConfirmOff] = useState(false);
+  const [error, setError] = useState(null);
+  const load = () => api.get('/api/widget-token').then(r => setState(r.data)).catch(() => setState({ enabled: false }));
+  useEffect(() => { load(); }, []);
+  const fmt = iso => (iso ? new Date(iso).toLocaleString(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
+
+  async function create() {
+    setBusy(true); setError(null); setCopied(false);
+    try {
+      const r = await api.post('/api/widget-token', { action: 'create' });
+      const { widgetScript } = await import('../../utils/widgetScript.js');
+      const origin = window.location.origin;
+      setScript(widgetScript({ apiBase: import.meta.env.VITE_API_URL || origin, token: r.data.token, appUrl: `${origin}/` }));
+      await load();
+    } catch (e) {
+      setError(e.response?.data?.error ?? e.message);
+    } finally { setBusy(false); }
+  }
+  async function disable() {
+    setConfirmOff(false); setBusy(true); setError(null);
+    try {
+      await api.post('/api/widget-token', { action: 'delete' });
+      setScript('');
+      await load();
+    } catch (e) {
+      setError(e.response?.data?.error ?? e.message);
+    } finally { setBusy(false); }
+  }
+  async function copy() {
+    try { await navigator.clipboard.writeText(script); setCopied(true); } catch { setError(t('wdg_copy_failed')); }
+  }
+
+  return (
+    <Card title={t('wdg_title')}>
+      <div className="grid gap-3 p-4">
+        <p className="text-small text-dim">{t('wdg_desc')}</p>
+        <Note tone="err">{error}</Note>
+        {state?.enabled && !script && (
+          <p className="text-small text-fg">{t('wdg_enabled').replace('{created}', fmt(state.createdAt)).replace('{used}', fmt(state.lastUsed))}</p>
+        )}
+        {script && (
+          <div className="grid gap-2">
+            <p className="text-small font-semibold text-warn">{t('wdg_once')}</p>
+            <textarea readOnly value={script} aria-label={t('wdg_script')} rows={6}
+              className="w-full rounded-card-sm border border-line bg-panel-2 p-2 font-mono text-[11px] text-fg"
+              onFocus={e => e.target.select()} />
+            <div><Button size="sm" variant="primary" icon={copied ? Check : Copy} onClick={copy}>{copied ? t('wdg_copied') : t('wdg_copy')}</Button></div>
+            <ol className="list-decimal space-y-1 pl-5 text-small text-dim">
+              {['wdg_step1', 'wdg_step2', 'wdg_step3', 'wdg_step4'].map(k => <li key={k}>{t(k)}</li>)}
+            </ol>
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant={state?.enabled ? 'secondary' : 'primary'} loading={busy} disabled={!state} onClick={create}>
+            {state?.enabled ? t('wdg_new_key') : t('wdg_create')}
+          </Button>
+          {state?.enabled && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmOff(true)}>{t('wdg_disable')}</Button>}
+        </div>
+        {state?.enabled && <p className="text-[12px] text-faint">{t('wdg_new_key_hint')}</p>}
+      </div>
+      {confirmOff && (
+        <ConfirmModal message={t('wdg_disable_confirm')} confirmLabel={t('wdg_disable')} onConfirm={disable} onCancel={() => setConfirmOff(false)} />
+      )}
+    </Card>
+  );
+}
+
 // Diagnostyka ekranu — do zgłaszania problemów z układem na iPhonie (PWA).
 function ViewportDiagCard() {
   const t = useT();
@@ -555,6 +631,7 @@ export default function AccountSection() {
       <ExportDataCard />
       <PortfoliosCard />
       <GroupsCard />
+      <WidgetCard />
       <ViewportDiagCard />
     </div>
   );

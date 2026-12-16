@@ -406,3 +406,52 @@ test('koniec roku: osobne terminy GPW i USA, dni z dzisiejszym włącznie', asyn
   await at('2026-12-29', { title: 'Sprzedaż z rozliczeniem w 2026: GPW — po terminie, USA — 2 dni' });
   await at('2026-12-31', { title: 'Sprzedaż z rozliczeniem w 2026: GPW — po terminie, USA — po terminie', body: /rozliczy się już w przyszłym roku/ });
 });
+
+test('widget na iPhone\'a: klucz w Ustawieniach, skrypt, dane, nowy klucz i wyłączenie', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {
+    holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }],
+    cash: { PLN: 1000 },
+  });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openApp(page, user, { portfolioId: p.id, path: '/settings' });
+  await page.getByRole('button', { name: 'Utwórz klucz i skrypt' }).click();
+  const script = page.getByRole('textbox', { name: 'Skrypt widgetu' });
+  await expect(script).toBeVisible();
+  const code = await script.inputValue();
+  const token = code.match(/const TOKEN = "(mfw_[A-Za-z0-9_-]+)"/)[1];
+  expect(code).toContain('/api/widget"');
+  await page.getByRole('button', { name: 'Kopiuj skrypt' }).click();
+  await expect(page.getByRole('button', { name: 'Skopiowano' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code);
+
+  // Dane widgetu: bez sesji, tylko z kluczem
+  const anon = await (await import('@playwright/test')).request.newContext({ baseURL: page.url().replace(/\/settings.*/, '') });
+  const get = auth => anon.get('/api/widget', { headers: { ...(auth ? { Authorization: auth } : {}), 'X-Forwarded-For': `10.88.${Math.floor(Math.random() * 250)}.1` } });
+  const r = await get(`Bearer ${token}`);
+  expect(r.status()).toBe(200);
+  const d = await r.json();
+  // PKO 10 szt. (cena z atrap niedostępna dla serwera → po średniej 50) + 1000 zł gotówki
+  expect(d.value).toBeGreaterThan(1000);
+  expect(d).toMatchObject({ currency: 'PLN', positions: 1 });
+  expect((await get('Bearer mfw_zly_klucz_1234567890abcdef')).status()).toBe(401);
+  expect((await get('')).status()).toBe(401);
+
+  // Po ponownym wejściu: klucz włączony, skryptu już nie widać
+  await page.reload();
+  await expect(page.getByText(/Widget włączony od/)).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Skrypt widgetu' })).toHaveCount(0);
+
+  // Nowy klucz unieważnia stary
+  await page.getByRole('button', { name: 'Nowy klucz i skrypt' }).click();
+  const token2 = (await page.getByRole('textbox', { name: 'Skrypt widgetu' }).inputValue()).match(/const TOKEN = "(mfw_[A-Za-z0-9_-]+)"/)[1];
+  expect(token2).not.toBe(token);
+  expect((await get(`Bearer ${token}`)).status()).toBe(401);
+  expect((await get(`Bearer ${token2}`)).status()).toBe(200);
+
+  // Wyłączenie
+  await page.getByRole('button', { name: 'Wyłącz widget' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Wyłącz widget' }).click();
+  await expect(page.getByRole('button', { name: 'Utwórz klucz i skrypt' })).toBeVisible();
+  expect((await get(`Bearer ${token2}`)).status()).toBe(401);
+  await anon.dispose();
+});
