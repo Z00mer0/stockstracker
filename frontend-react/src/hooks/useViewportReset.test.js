@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { resetViewport } from './useViewportReset.js';
+import { resetViewport, viewportGap } from './useViewportReset.js';
 
 // Testy bez DOM (środowisko node) — atrapy window/document.
 describe('resetViewport', () => {
@@ -30,5 +30,41 @@ describe('resetViewport', () => {
   it('bez przesunięcia nic nie robi', () => {
     resetViewport();
     expect(scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+describe('viewportGap', () => {
+  // iPhone 17 Pro Max: ekran 440 × 956 pt
+  const setup = ({ standalone = true, w = 440, h = 956, typing = false } = {}) => {
+    globalThis.window = { innerWidth: w, innerHeight: h, screen: { width: 440, height: 956 }, navigator: { standalone }, matchMedia: () => ({ matches: false }) };
+    globalThis.document = { activeElement: { matches: () => typing } };
+  };
+  afterEach(() => { delete globalThis.window; delete globalThis.document; });
+
+  it('okno niższe o pasek stanu → brakująca wysokość', () => {
+    setup({ h: 956 - 62 });
+    expect(viewportGap()).toBe(62);
+  });
+  it('okno na cały ekran → 0', () => {
+    setup();
+    expect(viewportGap()).toBe(0);
+  });
+  it('w przeglądarce (nie PWA) nic nie poprawia — pasek Safari to nie błąd', () => {
+    setup({ standalone: false, h: 800 });
+    expect(viewportGap()).toBe(0);
+  });
+  it('poziomo: porównuje z szerokością ekranu jako wysokością', () => {
+    setup({ w: 956, h: 440 - 20 });
+    expect(viewportGap()).toBe(20);
+  });
+  it('duża różnica albo inna szerokość (iPad w podzielonym widoku) → 0', () => {
+    setup({ h: 600 });
+    expect(viewportGap()).toBe(0);
+    setup({ w: 320, h: 900 });
+    expect(viewportGap()).toBe(0);
+  });
+  it('podczas pisania bez zmian (null)', () => {
+    setup({ h: 900, typing: true });
+    expect(viewportGap()).toBeNull();
   });
 });
