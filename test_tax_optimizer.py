@@ -27,17 +27,29 @@ for bad in ([{'year': '2024', 'amount': 1}], [{'year': 2024, 'amount': -1}], [{'
         pass
 
 W = server._WARSAW
+D = datetime.date
 days = server._tax_reminder_days
-check(days(datetime.datetime(2026, 12, 1, 10, 0, tzinfo=W)) == 30, '1 grudnia 10:00')
-check(days(datetime.datetime(2026, 12, 15, 16, 0, tzinfo=W)) == 16, '15 grudnia')
+dl = server._tax_sell_deadlines(D(2026, 12, 16))
+check(dl == {'gpw': (D(2026, 12, 28), 13), 'us': (D(2026, 12, 30), 15)}, f'16.12.2026: {dl}')
+check(server._tax_sell_deadlines(D(2026, 12, 28))['gpw'][1] == 1, 'GPW: 28.12 to ostatni dzień')
+check(server._tax_sell_deadlines(D(2026, 12, 29))['gpw'][1] == 0, 'GPW po terminie 29.12')
+check(server._last_sell_date(2024, 'GPW', 2) == D(2024, 12, 23), 'GPW 2024 (24–26 i 31 zamknięte)')
+check(server._last_sell_date(2027, 'NYSE', 1) == D(2027, 12, 30), 'NYSE 2027')
+check(days(datetime.datetime(2026, 12, 1, 10, 0, tzinfo=W)) is not None, '1 grudnia 10:00')
 check(days(datetime.datetime(2026, 12, 15, 9, 59, tzinfo=W)) is None, 'przed 10:00')
-check(days(datetime.datetime(2026, 12, 29, 12, 0, tzinfo=W)) is None, 'po 28 grudnia')
+check(days(datetime.datetime(2026, 12, 30, 12, 0, tzinfo=W)) is not None, '30.12 — USA jeszcze można')
+check(days(datetime.datetime(2026, 12, 31, 12, 0, tzinfo=W)) is None, '31.12 — po terminie w USA')
 check(days(datetime.datetime(2026, 11, 30, 12, 0, tzinfo=W)) is None, 'listopad')
 
-t, b = server._tax_reminder_text(16)
-check(t == '🧾 Do końca roku podatkowego: 16 dni' and 'optymalizatorze' in b, f'pl: {t!r}')
-check(server._tax_reminder_text(1)[0].endswith('1 dzień'), 'pl 1 dzień')
-check(server._tax_reminder_text(3, 'en')[0] == '🧾 Tax year ends in 3 days', 'en')
+t, b = server._tax_reminder_text(dl)
+check(t == '🧾 Sprzedaż w 2026: GPW — 13 dni, USA — 15 dni', f'pl: {t!r}')
+check('GPW 28.12, USA 30.12' in b and 'optymalizatorze' in b, f'pl body: {b!r}')
+t, _ = server._tax_reminder_text(server._tax_sell_deadlines(D(2026, 12, 29)))
+check(t == '🧾 Sprzedaż w 2026: GPW — po terminie, USA — 2 dni', f'pl po terminie: {t!r}')
+t, _ = server._tax_reminder_text(server._tax_sell_deadlines(D(2026, 12, 28)))
+check(t == '🧾 Sprzedaż w 2026: GPW — dziś ostatni dzień, USA — 3 dni', f'pl ostatni dzień: {t!r}')
+t, b = server._tax_reminder_text(dl, 'en')
+check(t == '🧾 Selling in 2026: WSE — 13 days, US — 15 days' and 'WSE Dec 28, US Dec 30' in b, f'en: {t!r} {b!r}')
 
 if fails:
     print('FAIL:'); [print(' -', f) for f in fails]; sys.exit(1)

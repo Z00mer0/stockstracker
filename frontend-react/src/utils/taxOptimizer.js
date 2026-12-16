@@ -149,6 +149,12 @@ export function optimizerPlan({ realized, year, losses, positions, selection = {
   };
 }
 
+// Ile dni zostało na sprzedaż do dnia `last` włącznie (dziś = 1); 0 — po terminie.
+export function daysLeft(today, last) {
+  if (!last) return 0;
+  return Math.max(0, Math.round((Date.parse(`${last}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 864e5) + 1);
+}
+
 // Odliczanie do końca roku podatkowego (od listopada).
 export function yearEnd(today) {
   const [y, m] = today.split('-').map(Number);

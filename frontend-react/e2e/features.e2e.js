@@ -345,7 +345,7 @@ test('optymalizator podatku po angielsku, link z karty PIT-38 i przełącznik pr
   await page.goto('/closed');
   await expect(page.locator('.card-title', { hasText: 'PIT-38' })).toBeVisible();
   if (m >= 11) {
-    await expect(page.getByText(/Tax year \d{4} ends in \d+ days?/)).toBeVisible();
+    await expect(page.getByText(/Sales settling in \d{4}: WSE — .+, US — .+/)).toBeVisible();
     await page.getByRole('link', { name: /Open optimizer/ }).click();
     await expect(page).toHaveURL(/\/analysis\?tab=tax/);
     await expect(page.getByText('Tax optimizer', { exact: true })).toBeVisible();
@@ -391,4 +391,18 @@ test('zmiana typu konta w Ustawieniach: zwykłe → IKE → zwykłe', async ({ p
   await expect(page.getByText('Typ konta „Mój rachunek”: Zwykły')).toBeVisible();
   await page.goto('/analysis?tab=tax');
   await expect(page.getByTestId('txo-tax')).toBeVisible();
+});
+
+test('koniec roku: osobne terminy GPW i USA, dni z dzisiejszym włącznie', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }] });
+  const at = async (iso, expected) => {
+    await page.clock.setFixedTime(new Date(`${iso}T10:00:00+01:00`));
+    await openApp(page, user, { portfolioId: p.id, path: '/analysis?tab=tax' });
+    await expect(page.getByText(expected.title, { exact: true })).toBeVisible();
+    if (expected.body) await expect(page.getByText(expected.body)).toBeVisible();
+  };
+  await at('2026-12-16', { title: 'Sprzedaż z rozliczeniem w 2026: GPW — 13 dni, USA — 15 dni', body: /Ostatnia sesja: GPW 28 gru, USA 30 gru/ });
+  await at('2026-12-28', { title: 'Sprzedaż z rozliczeniem w 2026: GPW — dziś ostatni dzień, USA — 3 dni' });
+  await at('2026-12-29', { title: 'Sprzedaż z rozliczeniem w 2026: GPW — po terminie, USA — 2 dni' });
+  await at('2026-12-31', { title: 'Sprzedaż z rozliczeniem w 2026: GPW — po terminie, USA — po terminie', body: /rozliczy się już w przyszłym roku/ });
 });

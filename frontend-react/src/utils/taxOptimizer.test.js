@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { priorLossDeduction, taxFor, lossesFromHistory, withLots, saleResult, optimizerPlan, yearEnd } from './taxOptimizer.js';
+import { priorLossDeduction, taxFor, lossesFromHistory, withLots, saleResult, optimizerPlan, yearEnd, daysLeft } from './taxOptimizer.js';
 
 describe('priorLossDeduction', () => {
   it('strata od 2019: jednorazowo cała (do 5 mln), najpierw najstarsza', () => {
@@ -110,5 +110,15 @@ describe('yearEnd', () => {
     expect(yearEnd('2026-10-31')).toBeNull();
     expect(yearEnd('2026-11-18')).toEqual({ year: 2026, days: 43 });
     expect(yearEnd('2026-12-31')).toEqual({ year: 2026, days: 0 });
+  });
+});
+
+describe('daysLeft', () => {
+  it('z dzisiejszym dniem włącznie: 16.12 → GPW 28.12 = 13, USA 30.12 = 15', () => {
+    expect(daysLeft('2026-12-16', '2026-12-28')).toBe(13);
+    expect(daysLeft('2026-12-16', '2026-12-30')).toBe(15);
+    expect(daysLeft('2026-12-28', '2026-12-28')).toBe(1);
+    expect(daysLeft('2026-12-29', '2026-12-28')).toBe(0);
+    expect(daysLeft('2026-12-29', null)).toBe(0);
   });
 });
