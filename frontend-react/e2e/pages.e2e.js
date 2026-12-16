@@ -88,39 +88,44 @@ test.describe('telefon', () => {
   });
 
   test.describe('iPhone (PWA): okno zgłoszone niższe niż ekran', () => {
-    // Błąd iOS: po powrocie z tła innerHeight bywa mniejsze o pasek stanu
-    // (tu 62 pt), choć aplikacja zajmuje cały ekran 440 × 956.
+    // Błąd iOS: innerHeight mniejsze o pasek stanu (tu 62 pt) niż ekran 440 × 956.
+    // iOS nie rysuje elementów position: fixed poniżej innerHeight — pasek
+    // musi zostać w całości w oknie (przesunięcie niżej ucinało podpisy).
     test.use({ viewport: { width: 440, height: 894 } });
-    // Chromium z isMobile zgłasza ekran równy oknu — wymiary iPhone'a podstawione.
-    const iphoneScreen = () => {
+    const iphone = () => {
       Object.defineProperty(screen, 'width', { get: () => 440 });
       Object.defineProperty(screen, 'height', { get: () => 956 });
+      Object.defineProperty(navigator, 'standalone', { value: true });
     };
 
-    test('dolny pasek sięga prawdziwego dołu ekranu', async ({ page, context, user }) => {
-      await page.addInitScript(iphoneScreen);
-      await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+    test('dolny pasek w całości w oknie; diagnostyka ekranu pokazuje wymiary', async ({ page, context, user }) => {
+      await page.addInitScript(iphone);
       const p = await seedFull(context.request);
-      await openApp(page, user, { portfolioId: p.id });
+      await openApp(page, user, { portfolioId: p.id, path: '/settings' });
       const nav = page.locator('nav.fixed');
-      const bottom = async () => { const b = await nav.boundingBox(); return Math.round(b.y + b.height); };
-      await expect.poll(bottom).toBe(956);
-      expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--vp-gap').trim())).toBe('62px');
-      // Treść kończy się nad paskiem, a nie pod nim
-      const main = await page.locator('main').evaluate(m => m.getBoundingClientRect().bottom);
-      expect(Math.round(main)).toBe(956);
-      // iOS wraca do pełnej wysokości → bez poprawki
-      await page.setViewportSize({ width: 440, height: 956 });
-      await expect.poll(bottom).toBe(956);
-      expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--vp-gap').trim())).toBe('');
-    });
-
-    test('w zwykłej przeglądarce (nie PWA) bez zmian', async ({ page, context, user }) => {
-      await page.addInitScript(iphoneScreen);
-      const p = await seedFull(context.request);
-      await openApp(page, user, { portfolioId: p.id });
-      const b = await page.locator('nav.fixed').boundingBox();
+      const b = await nav.boundingBox();
       expect(Math.round(b.y + b.height)).toBe(894);
+      await expect(nav.getByText('Portfel')).toBeVisible();
+      // Wskaźnik Home jest już poniżej okna — bez zapasu pod podpisami;
+      // tło dokumentu (widoczne pod oknem) w kolorze paska.
+      expect(await nav.evaluate(el => getComputedStyle(el).paddingBottom)).toBe('0px');
+      expect(await page.evaluate(() => [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.querySelector('nav.fixed')).backgroundColor]))
+        .toEqual(await page.evaluate(() => { const c = getComputedStyle(document.querySelector('nav.fixed')).backgroundColor; return [c, c]; }));
+
+      await page.getByRole('button', { name: 'Otwórz', exact: true }).last().click();
+      const diag = page.getByRole('dialog', { name: 'Diagnostyka ekranu' });
+      await expect(diag).toContainText('inner: 440×894');
+      await expect(diag).toContainText('screen: 440×956');
+      await expect(diag).toContainText('gap: 62');
+      await expect(diag).toContainText('standalone: true');
+      for (const id of ['A', 'B', 'C', 'D', 'E', 'F']) await expect(diag.locator(`[data-marker="${id}"]`)).toBeVisible();
+      // A — przypięty do dołu okna, B — do wysokości ekranu (poniżej okna)
+      const a = await diag.locator('[data-marker="A"]').boundingBox();
+      expect(Math.round(a.y + a.height)).toBe(894);
+      const bb = await diag.locator('[data-marker="B"]').boundingBox();
+      expect(Math.round(bb.y + bb.height)).toBe(956);
+      await diag.getByRole('button', { name: 'Zamknij' }).click();
+      await expect(diag).toHaveCount(0);
     });
   });
 

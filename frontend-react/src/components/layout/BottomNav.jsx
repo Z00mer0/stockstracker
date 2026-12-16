@@ -39,9 +39,7 @@ export default function BottomNav({ onMore, moreOpen }) {
   return (
     <nav
       aria-label={t('nav_section_main')}
-      // bottom: zob. --vp-gap w hooks/useViewportReset.js
-      style={{ bottom: 'calc(-1 * var(--vp-gap, 0px))' }}
-      className="fixed inset-x-0 bottom-0 z-[150] border-t border-line bg-bg-2 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_rgba(0,0,0,0.12)]"
+      className="fixed inset-x-0 bottom-0 z-[150] border-t border-line bg-bg-2 pb-[var(--tabbar-pad)] shadow-[0_-8px_24px_rgba(0,0,0,0.12)]"
     >
       <div className="grid h-[58px] grid-cols-5">
         {items.map(item => (

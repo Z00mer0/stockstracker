@@ -426,7 +426,14 @@ body.privacy-mode .lg-pct {
    Elementy przyklejone do dołu ekranu (toasty, komunikat o aktualizacji,
    margines treści) dodają tę wysokość, żeby nie chować się pod paskiem. */
 :root { --tabbar-h: 0px; }
-html.has-tabbar { --tabbar-h: calc(58px + env(safe-area-inset-bottom)); }
+/* --tabbar-pad: zapas na wskaźnik Home; gdy iOS zgłasza okno niższe o --vp-gap
+   (hooks/useViewportReset.js), wskaźnik jest już poniżej okna. */
+html.has-tabbar { --tabbar-pad: max(0px, calc(env(safe-area-inset-bottom) - var(--vp-gap, 0px))); --tabbar-h: calc(58px + var(--tabbar-pad)); }
+/* iPhone (PWA): iOS bywa, że nie rysuje elementów position: fixed poniżej
+   zgłaszanej wysokości okna — pod dolnym paskiem prześwituje wtedy tło
+   dokumentu. W kolorze paska ten pas zlewa się z nim; gdzie błędu nie ma,
+   tło dokumentu i tak jest w całości zasłonięte przez aplikację. */
+html.has-tabbar, html.has-tabbar body { background: var(--bg-2); }
 
 /* ── Modal (components/ui/Modal.jsx) ── */
 @media (prefers-reduced-motion: no-preference) {

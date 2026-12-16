@@ -14,12 +14,11 @@ export function resetViewport() {
   if (window.scrollY !== 0 || window.scrollX !== 0 || (vv && Math.round(vv.offsetTop) !== 0)) window.scrollTo(0, 0);
 }
 
-// iPhone (PWA, pasek stanu „black-translucent”): po powrocie z tła iOS potrafi
-// zgłosić okno niższe o wysokość paska stanu (innerHeight < wysokość ekranu),
-// choć aplikacja dalej zajmuje cały ekran. Wszystko przypięte do dołu
-// (bottom: 0) staje wtedy za wysoko — dolny pasek wisiał nad pustym pasem.
-// Brakującą wysokość zapisujemy w --vp-gap; powłoka i dolny pasek sięgają
-// o tyle niżej, do prawdziwej krawędzi ekranu.
+// Ile wysokości ekranu brakuje oknu (iPhone, PWA): innerHeight bywa mniejsze
+// od ekranu o pasek stanu. Poniżej okna iOS nie rysuje elementów position:
+// fixed (przesunięcie paska tam ucinało podpisy), ale wskaźnik Home wypada
+// wtedy właśnie w tym pasie — dolny pasek nie potrzebuje już na niego zapasu
+// (--vp-gap zmniejsza padding w index.css). null podczas pisania.
 export function viewportGap() {
   const w = window;
   const standalone = w.navigator?.standalone === true || w.matchMedia?.('(display-mode: standalone)').matches;
@@ -56,7 +55,6 @@ export default function useViewportReset() {
     window.addEventListener('pageshow', later);
     window.addEventListener('orientationchange', later);
     window.addEventListener('resize', later);
-    window.addEventListener('focusin', later);
     window.addEventListener('scroll', resetViewport, { passive: true });
     document.addEventListener('visibilitychange', onVisible);
     vv?.addEventListener('resize', later);
@@ -67,7 +65,6 @@ export default function useViewportReset() {
       window.removeEventListener('pageshow', later);
       window.removeEventListener('orientationchange', later);
       window.removeEventListener('resize', later);
-      window.removeEventListener('focusin', later);
       root.style.removeProperty('--vp-gap');
       window.removeEventListener('scroll', resetViewport);
       document.removeEventListener('visibilitychange', onVisible);
