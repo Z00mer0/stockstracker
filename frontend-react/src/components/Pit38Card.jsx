@@ -36,7 +36,7 @@ export default function Pit38Card() {
   // jak w optymalizatorze podatku: straty wpisane przez użytkownika albo
   // z historii aplikacji, z jednorazowym odliczeniem (utils/taxOptimizer.js).
   // Lata miniona — z historii aplikacji, po 50% rocznie.
-  const { stored } = usePriorLosses();
+  const { stored, loading: lossesLoading } = usePriorLosses();
   const currentYear = new Date().getFullYear();
   const carry = useMemo(() => {
     const incomes = Object.fromEntries(saleYears.map(y => [y, forYear(y).totals.income]));
@@ -46,6 +46,9 @@ export default function Pit38Card() {
   }, [forYear, saleYears, year, currentYear, stored]);
   const taxAfter = carry.deduction > 0 ? carry.tax : totals.tax;
   const taxAll = taxAfter + crypto.tax + dividends.due;
+  // Bieżący rok: do wczytania strat z lat ubiegłych (/api/tax-losses) bez kwoty —
+  // inaczej na chwilę mignąłby podatek bez nich.
+  const pending = lossesLoading && year === currentYear;
 
   const fmt = (v, d = 2) => (v == null ? '—' : v.toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d }));
   const years = useMemo(() => [...new Set([year, ...saleYears])].sort((a, b) => b - a), [year, saleYears]);
@@ -85,7 +88,7 @@ export default function Pit38Card() {
           <Stat
             blur={isPrivate}
             label={t('pit38_tax')}
-            value={`${fmt(taxAfter, 0)} zł`}
+            value={pending ? '…' : `${fmt(taxAfter, 0)} zł`}
             tone={taxAfter > 0 ? 'warn' : undefined}
             hint={carry.deduction > 0 ? t('pit38_tax_before_loss').replace('{v}', fmt(totals.tax, 0)) : undefined}
           />
@@ -148,7 +151,7 @@ export default function Pit38Card() {
         {(hasCrypto || hasDivs) && (
           <p className="flex flex-wrap items-baseline justify-between gap-2 border-t border-line pt-3 text-[13px]">
             <span className="text-dim">{t('pit38_total_due')}</span>
-            <span className={cx('text-base font-bold', taxAll > 0 ? 'text-warn' : 'text-fg', blur)}>{fmt(taxAll, 0)} zł</span>
+            <span className={cx('text-base font-bold', taxAll > 0 ? 'text-warn' : 'text-fg', blur)}>{pending ? '…' : `${fmt(taxAll, 0)} zł`}</span>
           </p>
         )}
       </div>

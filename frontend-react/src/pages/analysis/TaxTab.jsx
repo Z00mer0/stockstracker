@@ -145,7 +145,7 @@ export default function TaxTab({ enriched, accountType }) {
             <p className="text-small text-dim">{t('txo_tax_year').replace('{year}', year)}</p>
             <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <span className={cx('text-[28px] font-bold leading-tight text-fg', blur)} data-testid="txo-tax">
-                {exact ? '' : '≈ '}{fmt(plan.after.tax, 0)} zł
+                {lossesLoading ? '…' : `${exact ? '' : '≈ '}${fmt(plan.after.tax, 0)} zł`}
               </span>
               {plan.count > 0 && plan.taxDelta !== 0 && (
                 <Badge tone={plan.taxDelta < 0 ? 'up' : 'down'} className={blur}>

@@ -1,5 +1,5 @@
 import { parseLabels } from '../../utils/labels.js';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { RefreshCw, LogOut, KeyRound, Download, Upload, Copy, Check, ShieldCheck, ShieldOff, Smartphone, Trash2, Plus } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -527,6 +527,23 @@ function GroupsCard() {
   );
 }
 
+const ViewportDiag = lazy(() => import('../../components/ViewportDiag.jsx'));
+
+// Diagnostyka ekranu — do zgłaszania problemów z układem na iPhonie (PWA).
+function ViewportDiagCard() {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <Card title={t('diag_title')}>
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+        <p className="min-w-0 flex-1 text-small text-dim">{t('diag_desc')}</p>
+        <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>{t('diag_open')}</Button>
+      </div>
+      {open && <Suspense fallback={null}><ViewportDiag onClose={() => setOpen(false)} /></Suspense>}
+    </Card>
+  );
+}
+
 export default function AccountSection() {
   return (
     <div className="space-y-4">
@@ -538,6 +555,7 @@ export default function AccountSection() {
       <ExportDataCard />
       <PortfoliosCard />
       <GroupsCard />
+      <ViewportDiagCard />
     </div>
   );
 }

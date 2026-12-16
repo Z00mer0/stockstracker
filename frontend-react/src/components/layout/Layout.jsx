@@ -162,9 +162,6 @@ export default function Layout() {
       // nad pustym pasem i nie dało się go opuścić.
       position: 'fixed',
       inset: 0,
-      // iPhone: okno zgłoszone niższe niż ekran — sięgnij do prawdziwego dołu
-      // (hooks/useViewportReset.js, --vp-gap).
-      bottom: 'calc(-1 * var(--vp-gap, 0px))',
       // Telefon w poziomie: treść nie wchodzi pod wycięcie aparatu.
       paddingLeft: 'env(safe-area-inset-left)',
       paddingRight: 'env(safe-area-inset-right)',
