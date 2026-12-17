@@ -3443,6 +3443,8 @@ def _widget_summary_from(holdings, cash, quotes, rates):
         if fx is not None:
             value += float(amount or 0) * fx
     prev = value - day
+    gainers = sorted((m for m in movers if m['change'] > 0), key=lambda m: -m['change'])[:3]
+    losers = sorted((m for m in movers if m['change'] < 0), key=lambda m: m['change'])[:3]
     movers.sort(key=lambda m: -abs(m['changePct']))
     return {
         'currency': 'PLN',
@@ -3450,23 +3452,129 @@ def _widget_summary_from(holdings, cash, quotes, rates):
         'dayChange': round(day, 2),
         'dayChangePct': round(day / prev * 100, 2) if prev > 0 else None,
         'movers': movers[:5],
+        # dziś w zł: najwięcej dały / zabrały (waga pozycji, nie same %)
+        'gainers': gainers,
+        'losers': losers,
         'positions': len(pos),
         'partial': missing > 0,
     }
 
 
-def _widget_summary(username):
-    hit = _WIDGET_CACHE.get(username)
+def _widget_history(snapshots, today, value_now):
+    """Wykres 30 dni i zyski z dziennych zapisów wartości portfeli.
+    snapshots: [(portfolio_id, data, wartość PLN, kapitał PLN | None)].
+    Kilka portfeli: wartości sumowane dzień po dniu, brakujący dzień portfela —
+    jego ostatnia znana wartość. Kapitał (wpłaty − wypłaty) odejmowany, żeby
+    wpłaty nie liczyły się jako zysk; bez kapitału — brak zysków."""
+    by_pid = {}
+    for pid, d, total, cap in snapshots:
+        if total is None or d is None:
+            continue
+        by_pid.setdefault(pid, {})[d] = (float(total), None if cap is None else float(cap))
+    if not by_pid:
+        return {'chart': [], 'change30': None, 'totalGain': None, 'ytd': None}
+    dates = sorted({d for m in by_pid.values() for d in m if d < today})
+    last = {pid: None for pid in by_pid}
+    daily = {}                                   # data → (wartość, kapitał | None)
+    for d in dates:
+        for pid, m in by_pid.items():
+            if d in m:
+                last[pid] = m[d]
+        known = [v for v in last.values() if v is not None]
+        if len(known) < len(by_pid):
+            continue                             # któryś portfel jeszcze bez zapisu
+        caps = [c for _, c in known]
+        daily[d] = (sum(v for v, _ in known), None if any(c is None for c in caps) else sum(caps))
+    cap_now = daily[max(daily)][1] if daily else None
+
+    def gain_since(start):
+        """Zysk od dnia `start` (ostatni zapis nie później) bez wpłat; % metodą Dietza."""
+        past = [d for d in daily if d <= start]
+        if not past:
+            return None
+        v0, c0 = daily[max(past)]
+        if c0 is None or cap_now is None:
+            return None
+        gain = (value_now - cap_now) - (v0 - c0)
+        base = v0 + (cap_now - c0) / 2
+        return {'gain': round(gain, 2), 'pct': round(gain / base * 100, 2) if base > 0 else None}
+
+    start30 = today - datetime.timedelta(days=30)
+    chart = [round(daily[d][0], 2) for d in sorted(daily) if d >= start30] + [round(value_now, 2)]
+    total = None
+    if cap_now is not None and cap_now > 0:
+        total = {'gain': round(value_now - cap_now, 2), 'pct': round((value_now - cap_now) / cap_now * 100, 2)}
+    ch30 = gain_since(start30)
+    if ch30 is None and len(chart) > 1 and chart[0] > 0:
+        ch30 = {'gain': round(chart[-1] - chart[0], 2), 'pct': round((chart[-1] / chart[0] - 1) * 100, 2), 'raw': True}
+    return {
+        'chart': chart if len(chart) > 1 else [],
+        'change30': ch30,
+        'totalGain': total,
+        'ytd': gain_since(datetime.date(today.year - 1, 12, 31)),
+    }
+
+
+_WIDGET_MARKET = {'ts': 0, 'data': []}
+
+
+def _widget_market():
+    """WIG20, S&P 500 (kontrakt) i USD/PLN z /api/market (Vercel, cache 5 min)."""
+    if time.time() - _WIDGET_MARKET['ts'] < _WIDGET_TTL:
+        return _WIDGET_MARKET['data']
+    out = []
+    try:
+        req = urllib.request.Request(f'{QUOTES_BASE}/api/market', headers={'User-Agent': _YF_UA, 'Accept': 'application/json'})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            tickers = json.loads(r.read()).get('tickers') or []
+        by = {t.get('key'): t for t in tickers if isinstance(t, dict)}
+        for key, label in (('WIG20', 'WIG20'), ('S&P500', 'S&P 500'), ('USD/PLN', 'USD/PLN')):
+            t = by.get(key)
+            if t and t.get('price') is not None:
+                out.append({'key': label, 'price': round(float(t['price']), 4),
+                            'delta': None if t.get('delta') is None else round(float(t['delta']), 2)})
+    except Exception as e:
+        log.warning(f'[widget] market: {type(e).__name__}')
+    _WIDGET_MARKET.update(ts=time.time(), data=out)
+    return out
+
+
+def _widget_pick_portfolio(portfolios, wanted):
+    """Portfel po id albo nazwie (bez wielkości liter i spacji na brzegach).
+    wanted pusty → None (wszystkie). Nie znaleziono → KeyError."""
+    w = str(wanted or '').strip()
+    if not w:
+        return None
+    for pid, name in portfolios:
+        if pid == w:
+            return (pid, name)
+    for pid, name in portfolios:
+        if (name or '').strip().casefold() == w.casefold():
+            return (pid, name)
+    raise KeyError(w)
+
+
+def _widget_summary(username, wanted=''):
+    with _conn() as c, c.cursor() as cur:
+        cur.execute("SELECT id, name FROM portfolio_list WHERE user_id=%s ORDER BY created_at", (username,))
+        portfolios = cur.fetchall()
+    picked = _widget_pick_portfolio(portfolios, wanted)          # KeyError → 404
+    key = (username, picked[0] if picked else '')
+    hit = _WIDGET_CACHE.get(key)
     if hit and time.time() - hit[0] < _WIDGET_TTL:
         return hit[1]
+    pids = [picked[0]] if picked else [p[0] for p in portfolios]
     with _conn() as c, c.cursor() as cur:
-        cur.execute("""SELECT h.symbol, h.qty, h.currency, h.avg_price FROM portfolio_holdings h
-                       JOIN portfolio_list p ON p.id = h.portfolio_id WHERE p.user_id = %s""", (username,))
+        cur.execute("""SELECT symbol, qty, currency, avg_price FROM portfolio_holdings
+                       WHERE portfolio_id = ANY(%s)""", (pids,))
         holdings = cur.fetchall()
-        cur.execute("""SELECT pc.currency, SUM(pc.amount) FROM portfolio_cash pc
-                       JOIN portfolio_list p ON p.id = pc.portfolio_id
-                       WHERE p.user_id = %s GROUP BY pc.currency""", (username,))
+        cur.execute("""SELECT currency, SUM(amount) FROM portfolio_cash
+                       WHERE portfolio_id = ANY(%s) GROUP BY currency""", (pids,))
         cash = cur.fetchall()
+        cur.execute("""SELECT portfolio_id, date, total, capital FROM portfolio_snapshots
+                       WHERE portfolio_id = ANY(%s) AND date >= %s""",
+                    (pids, datetime.date(datetime.date.today().year - 1, 12, 1)))
+        snaps = cur.fetchall()
     quotes = {}
     syms = sorted({h[0] for h in holdings if h[0] and float(h[1] or 0) > 0})
     _prefill_quotes(syms, quotes)
@@ -3474,8 +3582,12 @@ def _widget_summary(username):
         if sym not in quotes:
             quotes[sym] = _fetch_quote(sym)
     out = _widget_summary_from(holdings, cash, quotes, _nbp_rates())
+    out.update(_widget_history(snaps, datetime.datetime.now(_WARSAW).date(), out['value']))
+    out['market'] = _widget_market()
+    out['portfolio'] = {'id': picked[0], 'name': picked[1]} if picked else None
+    out['portfolios'] = [{'id': pid, 'name': name} for pid, name in portfolios]
     out['updatedAt'] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')
-    _WIDGET_CACHE[username] = (time.time(), out)
+    _WIDGET_CACHE[key] = (time.time(), out)
     return out
 
 
@@ -5334,7 +5446,12 @@ class Handler(SimpleHTTPRequestHandler):
                 username = _widget_user(auth)
                 if not username:
                     self.send_json(401, {'error': 'invalid widget key'}); return
-                self.send_json(200, _widget_summary(username))
+                qs = dict(urllib.parse.parse_qsl(self.path.split('?', 1)[1] if '?' in self.path else ''))
+                try:
+                    data = _widget_summary(username, qs.get('portfolio', '')[:100])
+                except KeyError:
+                    self.send_json(404, {'error': f"Nie ma portfela „{qs.get('portfolio', '')[:60]}”"}); return
+                self.send_json(200, data)
             except Exception as e:
                 self.send_server_error(e)
 
@@ -7050,7 +7167,8 @@ async function doRecover() {
                     cur.execute("""INSERT INTO widget_tokens (username, token_hash) VALUES (%s, %s)
                                    ON CONFLICT (username) DO UPDATE SET token_hash=EXCLUDED.token_hash,
                                    created_at=NOW(), last_used=NULL""", (username, _widget_token_hash(token)))
-                _WIDGET_CACHE.pop(username, None)
+                for k in [k for k in list(_WIDGET_CACHE) if k[0] == username]:
+                    _WIDGET_CACHE.pop(k, None)
                 self.send_json(200, {'ok': True, 'token': token})
             except Exception as e:
                 self.send_server_error(e)
