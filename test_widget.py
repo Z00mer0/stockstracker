@@ -35,6 +35,43 @@ check(server._widget_user('Bearer mfw_abc') is None, 'za krótki klucz')
 check(server._widget_user('Token mfw_' + 'a' * 30) is None, 'zły schemat')
 check(server._widget_token_hash('x') == server._widget_token_hash('x') != server._widget_token_hash('y'), 'skrót')
 
+# Zysk dnia w zł: osobno najlepsze i najgorsze
+check([m['symbol'] for m in s['gainers']] == ['CDR.WA'] and [m['symbol'] for m in s['losers']] == ['AAPL'], f"zarobiło/straciło: {s['gainers']} {s['losers']}")
+
+# Historia: dwa portfele, dzień bez zapisu jednego z nich (ostatnia wartość), kapitał
+import datetime as dt
+D = dt.date
+today = D(2026, 12, 17)
+snaps = [
+    ('A', D(2025, 12, 31), 10000, 9000), ('B', D(2025, 12, 31), 5000, 5000),
+    ('A', D(2026, 11, 17), 11000, 9500), ('B', D(2026, 11, 17), 5200, 5000),
+    ('A', D(2026, 12, 10), 11500, 9500),                                   # B bez zapisu → 5200
+    ('A', D(2026, 12, 16), 12000, 10500), ('B', D(2026, 12, 16), 5300, 5000),
+    ('A', D(2026, 12, 17), 99999, 99999),                                  # dzisiejszy zapis pomijany
+]
+h = server._widget_history(snaps, today, value_now=17600)
+check(h['chart'] == [16200.0, 16700.0, 17300.0, 17600.0], f"wykres: {h['chart']}")
+# kapitał teraz 15500: zysk całkowity 2100, % od kapitału
+check(h['totalGain'] == {'gain': 2100.0, 'pct': round(2100 / 15500 * 100, 2)}, f"zysk całkowity: {h['totalGain']}")
+# 30 dni (od 17.11): (17600−15500) − (16200−14500) = 400; baza 16200 + 1000/2
+check(h['change30'] == {'gain': 400.0, 'pct': round(400 / 16700 * 100, 2)}, f"30 dni: {h['change30']}")
+# od początku roku (31.12.2025): (2100) − (15000−14000) = 1100; baza 15000 + 1500/2
+check(h['ytd'] == {'gain': 1100.0, 'pct': round(1100 / 15750 * 100, 2)}, f"ytd: {h['ytd']}")
+# bez kapitału: wykres i zmiana wartości (oznaczona raw), bez zysków
+h2 = server._widget_history([('A', D(2026, 11, 20), 1000, None), ('A', D(2026, 12, 16), 1100, None)], today, 1210)
+check(h2['totalGain'] is None and h2['ytd'] is None and h2['change30'] == {'gain': 210.0, 'pct': 21.0, 'raw': True}, f"bez kapitału: {h2}")
+check(server._widget_history([], today, 100) == {'chart': [], 'change30': None, 'totalGain': None, 'ytd': None}, 'bez historii')
+
+# Wybór portfela: id, nazwa bez wielkości liter, pusty = wszystkie, brak = KeyError
+pf = [('p1', 'XTB'), ('p2', 'IKE mBank')]
+check(server._widget_pick_portfolio(pf, '') is None, 'wszystkie')
+check(server._widget_pick_portfolio(pf, 'p2') == ('p2', 'IKE mBank'), 'po id')
+check(server._widget_pick_portfolio(pf, '  ike MBANK ') == ('p2', 'IKE mBank'), 'po nazwie')
+try:
+    server._widget_pick_portfolio(pf, 'Revolut'); fails.append('brak portfela')
+except KeyError:
+    pass
+
 if fails:
     print('FAIL:'); [print(' -', f) for f in fails]; sys.exit(1)
 print('OK test_widget')

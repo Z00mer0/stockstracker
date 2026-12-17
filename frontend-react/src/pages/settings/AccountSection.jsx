@@ -534,7 +534,10 @@ const ViewportDiag = lazy(() => import('../../components/ViewportDiag.jsx'));
 function WidgetCard() {
   const t = useT();
   const { locale } = useLanguage();
+  const { portfolios } = useApp();
   const [state, setState] = useState(null);      // { enabled, createdAt, lastUsed }
+  const [token, setToken] = useState('');        // tylko zaraz po utworzeniu
+  const [pf, setPf] = useState('');              // domyślny portfel widgetu ('' — wszystkie)
   const [script, setScript] = useState('');
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -548,9 +551,7 @@ function WidgetCard() {
     setBusy(true); setError(null); setCopied(false);
     try {
       const r = await api.post('/api/widget-token', { action: 'create' });
-      const { widgetScript } = await import('../../utils/widgetScript.js');
-      const origin = window.location.origin;
-      setScript(widgetScript({ apiBase: import.meta.env.VITE_API_URL || origin, token: r.data.token, appUrl: `${origin}/` }));
+      setToken(r.data.token);
       await load();
     } catch (e) {
       setError(e.response?.data?.error ?? e.message);
@@ -560,12 +561,25 @@ function WidgetCard() {
     setConfirmOff(false); setBusy(true); setError(null);
     try {
       await api.post('/api/widget-token', { action: 'delete' });
-      setScript('');
+      setToken('');
       await load();
     } catch (e) {
       setError(e.response?.data?.error ?? e.message);
     } finally { setBusy(false); }
   }
+  // Skrypt z kluczem i wybranym portfelem — zmiana portfela go przelicza.
+  useEffect(() => {
+    if (!token) { setScript(''); return; }
+    let cancelled = false;
+    import('../../utils/widgetScript.js').then(({ widgetScript }) => {
+      if (cancelled) return;
+      const origin = window.location.origin;
+      setScript(widgetScript({ apiBase: import.meta.env.VITE_API_URL || origin, token, appUrl: `${origin}/`, portfolio: pf }));
+      setCopied(false);
+    });
+    return () => { cancelled = true; };
+  }, [token, pf]);
+
   async function copy() {
     try { await navigator.clipboard.writeText(script); setCopied(true); } catch { setError(t('wdg_copy_failed')); }
   }
@@ -575,6 +589,14 @@ function WidgetCard() {
       <div className="grid gap-3 p-4">
         <p className="text-small text-dim">{t('wdg_desc')}</p>
         <Note tone="err">{error}</Note>
+        {portfolios.length > 1 && (
+          <Field label={t('wdg_portfolio')} hint={t('wdg_portfolio_hint').replace('{names}', portfolios.map(p => `„${p.name}”`).join(', '))}>
+            <Select value={pf} onChange={e => setPf(e.target.value)} aria-label={t('wdg_portfolio')}>
+              <option value="">{t('wdg_portfolio_all')}</option>
+              {portfolios.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </Select>
+          </Field>
+        )}
         {state?.enabled && !script && (
           <p className="text-small text-fg">{t('wdg_enabled').replace('{created}', fmt(state.createdAt)).replace('{used}', fmt(state.lastUsed))}</p>
         )}

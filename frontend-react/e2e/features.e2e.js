@@ -455,3 +455,46 @@ test('widget na iPhone\'a: klucz w Ustawieniach, skrypt, dane, nowy klucz i wył
   expect((await get(`Bearer ${token2}`)).status()).toBe(401);
   await anon.dispose();
 });
+
+test('widget: wybór portfela, wykres 30 dni i zyski z historii', async ({ page, context, user }) => {
+  const xtb = await seedPortfolio(context.request, {
+    name: 'XTB',
+    holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }],
+    cash: { PLN: 500 },
+    snapshots: { [day(-40)]: 900, [day(-20)]: 950, [day(-1)]: 1000 },
+    extra: {
+      snapshotsCapital: { [day(-40)]: 800, [day(-20)]: 800, [day(-1)]: 800 },
+      snapshotsCapitalNative: { [day(-40)]: { PLN: 800 }, [day(-20)]: { PLN: 800 }, [day(-1)]: { PLN: 800 } },
+    },
+  });
+  await seedPortfolio(context.request, { name: 'IKE mBank', accountType: 'IKE', cash: { PLN: 7000 } });
+  await openApp(page, user, { portfolioId: xtb.id, path: '/settings' });
+  await page.getByRole('button', { name: 'Utwórz klucz i skrypt' }).click();
+  const script = page.getByRole('textbox', { name: 'Skrypt widgetu' });
+  await expect(script).toHaveValue(/const DEFAULT_PORTFOLIO = "";/);
+  await page.getByRole('combobox', { name: 'Portfel w widgecie' }).selectOption({ label: 'XTB' });
+  await expect(script).toHaveValue(new RegExp(`const DEFAULT_PORTFOLIO = "${xtb.id}";`));
+  await expect(page.getByText(/w polu Parameter wpisz nazwę portfela \(„XTB”, „IKE mBank”\)/)).toBeVisible();
+  const token = (await script.inputValue()).match(/const TOKEN = "(mfw_[A-Za-z0-9_-]+)"/)[1];
+
+  const anon = await (await import('@playwright/test')).request.newContext({ baseURL: page.url().replace(/\/settings.*/, '') });
+  const get = q => anon.get(`/api/widget${q}`, { headers: { Authorization: `Bearer ${token}`, 'X-Forwarded-For': `10.89.${Math.floor(Math.random() * 250)}.2` } });
+  const all = await (await get('')).json();
+  const one = await (await get('?portfolio=xtb')).json();             // nazwa bez wielkości liter
+  const byId = await (await get(`?portfolio=${xtb.id}`)).json();
+  expect(all.portfolio).toBeNull();
+  expect(one.portfolio).toEqual({ id: xtb.id, name: 'XTB' });
+  expect(byId.value).toBe(one.value);
+  expect(all.value - one.value).toBeCloseTo(7000, 0);                  // IKE: 7000 zł gotówki
+  expect(all.portfolios.map(p => p.name)).toEqual(['XTB', 'IKE mBank']);
+  // Historia XTB: wykres z 30 dni (zapis sprzed 20 dni, wczoraj) + dziś; zysk = wartość − kapitał 800
+  expect(one.chart.slice(0, 2)).toEqual([950, 1000]);
+  expect(one.chart).toHaveLength(3);
+  expect(one.totalGain.gain).toBeCloseTo(one.value - 800, 1);
+  expect(one.change30.gain).toBeCloseTo(one.value - 800 - 100, 1);    // od 40 dni temu: 900 − 800
+  expect(Array.isArray(one.gainers) && Array.isArray(one.losers) && Array.isArray(one.market)).toBe(true);
+  const missing = await get('?portfolio=Revolut');
+  expect(missing.status()).toBe(404);
+  expect((await missing.json()).error).toContain('Revolut');
+  await anon.dispose();
+});
