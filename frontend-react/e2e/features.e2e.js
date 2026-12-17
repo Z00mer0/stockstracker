@@ -498,3 +498,30 @@ test('widget: wybór portfela, wykres 30 dni i zyski z historii', async ({ page,
   expect((await missing.json()).error).toContain('Revolut');
   await anon.dispose();
 });
+
+test('Alokacja: przełącznik Sektor / Branża zmienia grupowanie (profile spółek z serwera)', async ({ page, context, user }) => {
+  await context.route(/\/api\/profiles\?/, route => route.fulfill({ json: {
+    NVDA: { sector: 'Technology', industry: 'Semiconductors' },
+    MRVL: { sector: 'Technology', industry: 'Semiconductors' },
+    MSFT: { sector: 'Technology', industry: 'Software - Infrastructure' },
+    'CDR.WA': { sector: 'Communication Services', industry: 'Electronic Gaming & Multimedia' },
+  } }));
+  const p = await seedPortfolio(context.request, {
+    holdings: [
+      { symbol: 'NVDA', qty: 10, avgPrice: 100, currency: 'USD' },
+      { symbol: 'MRVL', qty: 10, avgPrice: 80, currency: 'USD' },
+      { symbol: 'MSFT', qty: 2, avgPrice: 400, currency: 'USD' },
+      { symbol: 'CDR.WA', qty: 10, avgPrice: 200, currency: 'PLN' },
+    ],
+  });
+  await openApp(page, user, { portfolioId: p.id, path: '/analysis' });
+  await page.getByRole('tab', { name: 'Alokacja' }).click();
+  const card = page.locator('.card').filter({ has: page.locator('.card-title', { hasText: 'Analiza sektorowa i branżowa' }) });
+  const bars = card.locator('.grid > div .text-dim');
+  await expect(bars).toHaveText(['Technologia', 'Komunikacja']);
+  await card.getByRole('button', { name: 'Branża' }).click();
+  // NVDA 1800 + MRVL 900 USD > MSFT 1000 USD > CDR 2500 zł
+  await expect(bars).toHaveText(['Półprzewodniki', 'Oprogramowanie — infrastruktura', 'Gry i multimedia']);
+  await card.getByRole('button', { name: 'Sektor' }).click();
+  await expect(bars).toHaveText(['Technologia', 'Komunikacja']);
+});

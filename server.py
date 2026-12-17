@@ -1691,6 +1691,15 @@ if DATABASE_URL:
                     domain     TEXT,
                     checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 )""")
+            # Sektor i branża spółki (Yahoo assetProfile / Finnhub) — do analizy
+            # alokacji. NULL = sprawdzone bez wyniku (ponowna próba po 7 dniach).
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS symbol_profiles (
+                    symbol     TEXT PRIMARY KEY,
+                    sector     TEXT,
+                    industry   TEXT,
+                    checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )""")
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS financials (
                     symbol     TEXT NOT NULL,
@@ -3382,6 +3391,78 @@ def _portfolio_market_value(username, price_cache, rates):
             return None
         total += float(amount or 0) * fx
     return total
+
+
+# ── Sektor i branża spółek (analiza alokacji) ────────────────────────────────
+_PROFILE_MEM = _BoundedCache(2048)     # tryb bez bazy: symbol → (ts, sektor, branża)
+_PROFILE_FETCH_MAX = 12                # nowych spółek na jedno zapytanie (czas odpowiedzi)
+
+
+def _fetch_symbol_profile(symbol):
+    """(sektor, branża) z Yahoo assetProfile; dla USA bez wyniku — branża
+    z Finnhub profile2. (None, None), gdy nic nie wiadomo."""
+    sector = industry = None
+    try:
+        ap = (_yf_quotesummary(symbol, 'assetProfile') or {}).get('assetProfile') or {}
+        sector = (ap.get('sector') or '').strip() or None
+        industry = (ap.get('industry') or '').strip() or None
+    except Exception as e:
+        log.info(f'[profile/yahoo] {symbol}: {type(e).__name__}')
+    token = os.environ.get('FINNHUB_TOKEN', '')
+    if not industry and token and '.' not in symbol and '-' not in symbol and _fh_reserve(1):
+        try:
+            url = f'https://finnhub.io/api/v1/stock/profile2?symbol={urllib.parse.quote(symbol)}&token={token}'
+            with urllib.request.urlopen(urllib.request.Request(url, headers={'Accept': 'application/json'}), timeout=8) as r:
+                industry = (json.loads(r.read()).get('finnhubIndustry') or '').strip() or None
+        except Exception as e:
+            log.info(f'[profile/finnhub] {symbol}: {type(e).__name__}')
+    return sector, industry
+
+
+def _symbol_profiles(symbols):
+    """{symbol: {'sector', 'industry'}} — z bazy; brakujące i nieaktualne
+    (90 dni, bez wyniku — 7 dni) pobierane, najwyżej _PROFILE_FETCH_MAX naraz."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    known, stale = {}, []
+    if DATABASE_URL:
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("SELECT symbol, sector, industry, checked_at FROM symbol_profiles WHERE symbol = ANY(%s)", (symbols,))
+            rows = {r[0]: r[1:] for r in cur.fetchall()}
+    else:
+        rows = {k: (v[1], v[2], datetime.datetime.fromtimestamp(v[0], datetime.timezone.utc))
+                for k, v in ((s, _PROFILE_MEM.get(s)) for s in symbols) if v}
+    for sym in symbols:
+        r = rows.get(sym)
+        if r:
+            sector, industry, checked = r
+            if sector or industry:
+                known[sym] = {'sector': sector, 'industry': industry}
+            age = (now - checked).days
+            if age >= 90 or (not (sector or industry) and age >= 7):
+                stale.append(sym)
+        else:
+            stale.append(sym)
+    todo = stale[:_PROFILE_FETCH_MAX]
+    if todo:
+        import concurrent.futures as _cf
+        with _cf.ThreadPoolExecutor(max_workers=4) as ex:
+            fetched = dict(zip(todo, ex.map(_fetch_symbol_profile, todo)))
+        for sym, (sector, industry) in fetched.items():
+            if sector or industry:
+                known[sym] = {'sector': sector, 'industry': industry}
+        if DATABASE_URL:
+            with _conn() as c, c.cursor() as cur:
+                for sym, (sector, industry) in fetched.items():
+                    cur.execute("""INSERT INTO symbol_profiles (symbol, sector, industry, checked_at)
+                                   VALUES (%s, %s, %s, NOW())
+                                   ON CONFLICT (symbol) DO UPDATE SET
+                                     sector = COALESCE(EXCLUDED.sector, symbol_profiles.sector),
+                                     industry = COALESCE(EXCLUDED.industry, symbol_profiles.industry),
+                                     checked_at = NOW()""", (sym, sector, industry))
+        else:
+            for sym, (sector, industry) in fetched.items():
+                _PROFILE_MEM[sym] = (time.time(), sector, industry)
+    return known
 
 
 # ── Widget na iPhone'a (Scriptable) ──────────────────────────────────────────
@@ -6715,6 +6796,18 @@ class Handler(SimpleHTTPRequestHandler):
                 import traceback
                 log.warning(f'[espi/top] {_top_e}\n{traceback.format_exc()}')
                 self.send_server_error(_top_e)
+
+        elif path == '/api/profiles':
+            # Sektor i branża spółek (Analiza → Alokacja).
+            if not get_username(self):
+                self.send_json(401, {'error': 'unauthorized'}); return
+            qs = dict(urllib.parse.parse_qsl(self.path.split('?', 1)[1] if '?' in self.path else ''))
+            symbols = [s for s in dict.fromkeys(x.strip().upper() for x in qs.get('symbols', '').split(','))
+                       if re.match(r'^[A-Z0-9.\-^=]{1,20}$', s)][:100]
+            try:
+                self.send_json(200, _symbol_profiles(symbols) if symbols else {})
+            except Exception as e:
+                self.send_server_error(e)
 
         elif path == '/api/etf-holdings':
             # Skład ETF-ów w portfelu (look-through): największe składniki z Yahoo.

@@ -90,6 +90,7 @@ jobs:
       - run: python test_analyst.py
       - run: python test_tax_optimizer.py
       - run: python test_widget.py
+      - run: python test_profiles.py
       # W weekend notowanie niesie zmianę z piątku — push „dziś” nie może jej wysłać.
       - run: python test_big_move_stale.py
       # Warunki alertów — także nowy „od ceny zakupu” (zysk/strata od średniej).
