@@ -3,6 +3,7 @@
 // użytkownika: całe konto (wszystkie portfele) albo jeden portfel.
 // Liczby: utils/yearWrapped.js. Karta do udostępnienia rysowana na canvasie.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Eye, EyeOff, Share2, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -323,7 +324,9 @@ function Story({ slides, onClose, t }) {
 
   const slide = slides[Math.min(idx, slides.length - 1)];
   const [c1, c2] = THEMES[idx % THEMES.length];
-  return (
+  // Portal do <body>: <main> ma container-type (zawiera układ), więc
+  // position: fixed liczyłoby się od niego — pod nagłówkiem i nad dolnym paskiem.
+  return createPortal(
     <div className="wrp" role="dialog" aria-label={t('wrp_title')} style={{ '--wrp-c1': c1, '--wrp-c2': c2 }}
       onPointerDown={e => { down.current = Date.now(); setPaused(true); e.currentTarget.dataset.x = e.clientX; }}
       onPointerUp={e => {
@@ -357,7 +360,8 @@ function Story({ slides, onClose, t }) {
           <button type="button" aria-label={t('wrp_next')} disabled={last} onClick={() => go(1)}><ChevronRight size={20} /></button>
         </div>
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }
 

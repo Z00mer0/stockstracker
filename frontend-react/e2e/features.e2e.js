@@ -554,6 +554,11 @@ test('podsumowanie roku: slajdy, przełączenie na jeden portfel, udostępnianie
   await openApp(page, user, { portfolioId: xtb.id, path: `/wrapped?y=${y}` });
   const story = page.getByRole('dialog', { name: 'Podsumowanie roku' });
   await expect(story.getByText(`Twój rok ${y} w myfund`)).toBeVisible();
+  // Cały ekran: na wierzchu nagłówka i nawigacji (wcześniej był zamknięty w <main>)
+  const box = await story.boundingBox();
+  const vp = page.viewportSize();
+  expect([box.x, box.y, box.width, box.height]).toEqual([0, 0, vp.width, vp.height]);
+  expect(await page.evaluate(() => document.elementFromPoint(5, 5)?.closest('.wrp') != null)).toBe(true);
   const next = () => story.getByRole('button', { name: 'Następny slajd' }).click();
   // Cały portfel: 4 transakcje w XTB + 1 w IKE
   await next();

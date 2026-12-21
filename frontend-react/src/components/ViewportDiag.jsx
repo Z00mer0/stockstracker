@@ -14,6 +14,13 @@ const MARKERS = [
   { id: 'E', color: '#a855f7', label: '100dvh', style: { position: 'fixed', top: 'calc(100dvh - 22px)' } },
   { id: 'F', color: '#06b6d4', label: '100vh', style: { position: 'fixed', top: 'calc(100vh - 22px)' } },
 ];
+// Bez position: fixed — w samym dokumencie (<html>) i w <body>. Tak chcemy
+// przypiąć dolny pasek, jeśli iOS rysuje zwykłą treść poniżej zgłoszonego okna.
+const DOC_MARKERS = [
+  { id: 'G', color: '#f97316', label: 'absolute w <html>', parent: () => document.documentElement },
+  { id: 'H', color: '#84cc16', label: 'absolute w <body>', parent: () => document.body },
+];
+const ALL = MARKERS.length + DOC_MARKERS.length;
 
 function measure() {
   const probe = css => {
@@ -68,21 +75,29 @@ export default function ViewportDiag({ onClose }) {
           <button type="button" onClick={onClose} style={{ padding: '8px 14px', borderRadius: 8, background: '#374151', color: '#fff' }}>Zamknij</button>
         </div>
         <p style={{ marginTop: 10, fontFamily: 'Inter, sans-serif', color: '#cbd5e1' }}>
-          Zrób zrzut ekranu z tym widokiem. Kolorowe paski na dole: każdy przypięty inną metodą — liczy się, które dotykają samego dołu ekranu.
+          Zrób zrzut ekranu z tym widokiem. Kolorowe paski na dole: każdy przypięty inną metodą — liczy się, które dotykają samego dołu ekranu (G i H najważniejsze).
         </p>
       </div>
       {MARKERS.map((mk, i) => {
         const st = typeof mk.style === 'function' ? mk.style(screenH) : mk.style;
         return (
           <div key={mk.id} data-marker={mk.id} style={{
-            ...st, left: `${(i * 100) / MARKERS.length}%`, width: `${100 / MARKERS.length}%`, height: 22,
+            ...st, left: `${(i * 100) / ALL}%`, width: `${100 / ALL}%`, height: 22,
             background: mk.color, color: '#000', fontWeight: 700, fontSize: 11, textAlign: 'center', lineHeight: '22px', zIndex: 10000,
           }}>{mk.id}</div>
         );
       })}
       <div style={{ position: 'fixed', left: 0, right: 0, bottom: 120, textAlign: 'center', fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 11, color: '#cbd5e1' }}>
-        {MARKERS.map(mk => `${mk.id}: ${mk.label}`).join('  ·  ')}
+        {[...MARKERS, ...DOC_MARKERS].map(mk => `${mk.id}: ${mk.label}`).join('  ·  ')}
       </div>
+      {DOC_MARKERS.map((mk, j) => createPortal(
+        <div key={mk.id} data-marker={mk.id} style={{
+          position: 'absolute', top: screenH - 22, left: `${((MARKERS.length + j) * 100) / ALL}%`, width: `${100 / ALL}%`, height: 22,
+          background: mk.color, color: '#000', fontWeight: 700, fontSize: 11, textAlign: 'center', lineHeight: '22px', zIndex: 10001,
+        }}>{mk.id}</div>,
+        mk.parent(),
+        mk.id,
+      ))}
     </div>,
     document.body,
   );
