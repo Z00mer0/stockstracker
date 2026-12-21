@@ -23,6 +23,7 @@ import StackedAllocation from '../components/shared/StackedAllocation';
 import WinnersLosers from '../components/shared/WinnersLosers';
 import PortfolioHeatmap from '../components/shared/PortfolioHeatmap';
 import LogoGrid from '../components/shared/LogoGrid';
+import WrappedBanner from '../components/WrappedBanner';
 import HistoryChart from '../components/HistoryChart';
 import UnrealizedPnlBar from '../components/shared/UnrealizedPnlBar';
 import { computePortfolioValue, dailyChangePLN } from '../utils/portfolioValue.js';
@@ -440,6 +441,8 @@ export default function Dashboard() {
           </>
         )}
       />
+
+      <WrappedBanner />
 
       {/* Bledne tickery — pokazujemy wprost. Bez tego jeden zly ticker
           (jak SMSN zamiast SMSN.IL) siedzial w portfelu 20 dni bez sygnalu:
