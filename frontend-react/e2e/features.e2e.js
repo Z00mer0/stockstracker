@@ -525,3 +525,90 @@ test('Alokacja: przełącznik Sektor / Branża zmienia grupowanie (profile spó�
   await card.getByRole('button', { name: 'Sektor' }).click();
   await expect(bars).toHaveText(['Technologia', 'Komunikacja']);
 });
+
+test('podsumowanie roku: slajdy, przełączenie na jeden portfel, udostępnianie', async ({ page, context, user }) => {
+  const y = Number(day().slice(0, 4)) - 1;              // pełny, miniony rok
+  const d = md => `${y}-${md}`;
+  const xtb = await seedPortfolio(context.request, {
+    name: 'XTB',
+    holdings: [{ symbol: 'CDR.WA', qty: 10, avgPrice: 250, currency: 'PLN' }, { symbol: 'PKO.WA', qty: 50, avgPrice: 40, currency: 'PLN' }],
+    transactions: [
+      { id: 'w0', type: 'BUY', symbol: 'PKO.WA', qty: 100, price: 40, currency: 'PLN', date: `${y - 1}-06-01` },
+      { id: 'w1', type: 'BUY', symbol: 'CDR.WA', qty: 10, price: 300, currency: 'PLN', date: d('02-10') },
+      { id: 'w2', type: 'BUY', symbol: 'CDR.WA', qty: 10, price: 200, currency: 'PLN', date: d('03-10') },
+      { id: 'w3', type: 'SELL', symbol: 'CDR.WA', qty: 10, price: 260, currency: 'PLN', date: d('05-05') },
+      { id: 'w4', type: 'SELL', symbol: 'PKO.WA', qty: 50, price: 30, currency: 'PLN', date: d('03-20') },
+      { id: 'w5', type: 'DIV', symbol: 'PKO.WA', qty: 50, price: 2, currency: 'PLN', date: d('07-01') },
+    ],
+    snapshots: { [`${y - 1}-12-31`]: 4000, [d('03-01')]: 9800, [d('03-02')]: 10300, [d('12-30')]: 10500 },
+    extra: {
+      snapshotsCapital: { [`${y - 1}-12-31`]: 4000, [d('03-01')]: 10000, [d('03-02')]: 10000, [d('12-30')]: 10000 },
+      snapshotsCapitalNative: { [`${y - 1}-12-31`]: { PLN: 4000 }, [d('03-01')]: { PLN: 10000 }, [d('03-02')]: { PLN: 10000 }, [d('12-30')]: { PLN: 10000 } },
+    },
+  });
+  await seedPortfolio(context.request, {
+    name: 'IKE',
+    holdings: [{ symbol: 'PZU.WA', qty: 5, avgPrice: 50, currency: 'PLN' }],
+    transactions: [{ id: 'i1', type: 'BUY', symbol: 'PZU.WA', qty: 5, price: 50, currency: 'PLN', date: d('04-04') }],
+  });
+  await openApp(page, user, { portfolioId: xtb.id, path: `/wrapped?y=${y}` });
+  const story = page.getByRole('dialog', { name: 'Podsumowanie roku' });
+  await expect(story.getByText(`Twój rok ${y} w myfund`)).toBeVisible();
+  const next = () => story.getByRole('button', { name: 'Następny slajd' }).click();
+  // Cały portfel: 4 transakcje w XTB + 1 w IKE
+  await next();
+  await expect(story.locator('.wrp-huge')).toHaveText('5');
+  await expect(story.getByText('transakcji')).toBeVisible();
+  await expect(story.getByText('Najczęściej: CDR — 3×')).toBeVisible();
+  await next();
+  await expect(story.getByText('Sprzedaże zamknięte na plusie')).toBeVisible();
+  await expect(story.locator('.wrp-huge')).toContainText('1');
+  await next();
+  await expect(story.getByText('Najlepsza sprzedaż roku')).toBeVisible();
+  // do końca: status i karta podsumowania
+  for (let i = 0; i < 10 && !(await story.getByRole('button', { name: 'Udostępnij' }).isVisible()); i++) await next();
+  await expect(story.getByText('Wynik roku')).toBeVisible();
+  await expect(story.getByRole('button', { name: 'Ukryj kwoty' })).toBeVisible();
+  await story.getByRole('button', { name: 'Ukryj kwoty' }).click();
+  await expect(story.getByRole('button', { name: 'Pokaż kwoty' })).toBeVisible();
+  const dl = page.waitForEvent('download');
+  await story.getByRole('button', { name: 'Udostępnij' }).click();
+  expect((await dl).suggestedFilename()).toBe(`myfund-${y}.png`);
+
+  // Jeden portfel: IKE — 1 transakcja
+  await story.getByRole('button', { name: 'Poprzedni slajd' }).click();
+  for (let i = 0; i < 12; i++) {
+    const prev = story.getByRole('button', { name: 'Poprzedni slajd' });
+    if (await prev.isDisabled()) break;
+    await prev.click();
+  }
+  await story.getByRole('button', { name: 'IKE', exact: true }).click();
+  await next();
+  await expect(story.locator('.wrp-huge')).toHaveText('1');
+  await expect(story.getByText('transakcję')).toBeVisible();
+
+  await story.getByRole('button', { name: 'Zamknij podsumowanie' }).click();
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test('podsumowanie roku: zero zyskownych sprzedaży — „Dawca płynności”', async ({ page, context, user }) => {
+  const y = Number(day().slice(0, 4)) - 1;
+  const p = await seedPortfolio(context.request, {
+    holdings: [{ symbol: 'NVDA', qty: 1, avgPrice: 100, currency: 'USD' }],
+    transactions: [
+      { id: 'l1', type: 'BUY', symbol: 'CDR.WA', qty: 30, price: 300, currency: 'PLN', date: `${y}-01-10` },
+      { id: 'l2', type: 'SELL', symbol: 'CDR.WA', qty: 10, price: 250, currency: 'PLN', date: `${y}-02-10` },
+      { id: 'l3', type: 'SELL', symbol: 'CDR.WA', qty: 10, price: 240, currency: 'PLN', date: `${y}-03-10` },
+      { id: 'l4', type: 'SELL', symbol: 'CDR.WA', qty: 10, price: 200, currency: 'PLN', date: `${y}-04-10` },
+      { id: 'l5', type: 'BUY', symbol: 'NVDA', qty: 1, price: 100, currency: 'USD', date: `${y}-05-10` },
+    ],
+  });
+  await openApp(page, user, { portfolioId: p.id, path: `/wrapped?y=${y}` });
+  const story = page.getByRole('dialog', { name: 'Podsumowanie roku' });
+  const next = () => story.getByRole('button', { name: 'Następny slajd' }).click();
+  await next(); await next();
+  await expect(story.getByText('ZERO')).toBeVisible();
+  await expect(story.getByText('Mówiąc o porażkach…')).toBeVisible();
+  for (let i = 0; i < 10 && !(await story.getByText('Twój status inwestorski:').isVisible()); i++) await next();
+  await expect(story.getByText('Dawca płynności')).toBeVisible();
+});

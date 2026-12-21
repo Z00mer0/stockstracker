@@ -18,6 +18,7 @@ const Portfolio       = React.lazy(() => import('./pages/Portfolio'));
 const BigMoves        = React.lazy(() => import('./pages/BigMoves'));
 const PublicPortfolios = React.lazy(() => import('./pages/PublicPortfolios'));
 const MonthlyReport   = React.lazy(() => import('./pages/MonthlyReport'));
+const YearWrapped     = React.lazy(() => import('./pages/YearWrapped'));
 const History         = React.lazy(() => import('./pages/History'));
 const Transactions    = React.lazy(() => import('./pages/Transactions'));
 const Dividends       = React.lazy(() => import('./pages/Dividends'));
@@ -83,6 +84,7 @@ function AppRoutes() {
           <Route path="moves"       element={<BigMoves />} />
           <Route path="public"      element={<PublicPortfolios />} />
           <Route path="report"      element={<MonthlyReport />} />
+          <Route path="wrapped"     element={<YearWrapped />} />
           <Route path="alerts"      element={<Alerts />} />
           <Route path="scenario"    element={<ScenarioLab />} />
           <Route path="oki"         element={<OkiCalculator />} />

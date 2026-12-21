@@ -1,5 +1,5 @@
 // src/components/layout/navItems.jsx
-import { Activity, ArrowLeftRight, BarChart3, Bell, Briefcase, Calculator, CalendarDays, ChartPie, Coins, Eye, FlaskConical, LayoutGrid, Newspaper, Settings, Sparkles, SquareCheckBig, Users } from 'lucide-react';
+import { Activity, ArrowLeftRight, BarChart3, Bell, Briefcase, Calculator, CalendarDays, ChartPie, Coins, Eye, FlaskConical, Gift, LayoutGrid, Newspaper, Settings, Sparkles, SquareCheckBig, Users } from 'lucide-react';
 
 // Jeden rozmiar i grubość dla całej nawigacji (docs/REDESIGN-PLAN.md).
 const ICON = { size: 18, strokeWidth: 2, 'aria-hidden': true };
@@ -22,6 +22,7 @@ export function getNavItems(t) {
     { to: '/oki',          icon: <Calculator {...ICON} />, group: 'tools', label: t('nav_oki') },
     { to: '/analysis',     icon: <ChartPie {...ICON} />, group: 'tools', label: t('nav_analysis') },
     { to: '/ai',           icon: <Sparkles {...ICON} />, group: 'tools', label: t('nav_ai') },
+    { to: '/wrapped',      icon: <Gift {...ICON} />, group: 'tools', label: t('nav_wrapped') },
   ];
 }
 

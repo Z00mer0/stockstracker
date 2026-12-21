@@ -9,6 +9,7 @@ import {
   monthlyReport, periodBounds, periodKind, periodMonths, periodOf, isPeriod, shiftPeriod, shiftMonth, changePct,
 } from '../utils/monthlyReport.js';
 import { fetchPriceOnDate } from '../utils/priceOnDate.js';
+import { wig20On } from '../utils/wig20.js';
 import { normalizeType } from '../utils/transactions.js';
 import TickerLogo from '../components/shared/TickerLogo';
 import { Button, Card, EmptyState, IconButton, PageHeader, Stat } from '../components/ui';
@@ -19,15 +20,6 @@ import { localDate, localMonth } from '../utils/localDate.js';
 // i najsłabsze spółki okresu i portfel na tle WIG20 i S&P 500. Otwierany też
 // z pusha wysyłanego po zakończeniu okresu (?m=RRRR-MM, RRRR-Qn albo RRRR).
 const thisMonth = () => localMonth();
-
-async function wig20On(date) {
-  try {
-    const r = await fetch('/api/bench-pl?s=WIG20', { signal: AbortSignal.timeout(15000) });
-    const pts = await r.json();
-    const hit = Array.isArray(pts) ? [...pts].reverse().find(p => p.date <= date) : null;
-    return hit?.price ?? null;
-  } catch { return null; }
-}
 
 export default function MonthlyReport() {
   const t = useT();
