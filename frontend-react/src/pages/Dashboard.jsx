@@ -117,7 +117,7 @@ function MoverGroup({ tone, label, items, ...rowProps }) {
 }
 
 export default function Dashboard() {
-  const { portfolio, transactions, snapshots, loading, error, fxRates, fxStale, cash, otherAssets, bonds, saveCash, invested, saveSnapshot, saveBatchSnapshots, activePortfolioId, portfolios, displayName, displayCurrency, refresh, applySplit } = useApp();
+  const { portfolio, transactions, snapshots, loading, stale, error, fxRates, fxStale, cash, otherAssets, bonds, saveCash, invested, saveSnapshot, saveBatchSnapshots, activePortfolioId, portfolios, displayName, displayCurrency, refresh, applySplit } = useApp();
   const currLabel = displayCurrency === 'PLN' ? 'zł' : displayCurrency;
   const { isPrivate } = usePrivacy();
   const { locale } = useLanguage();
@@ -286,7 +286,7 @@ export default function Dashboard() {
   // (weekend/rate-limit YF) — 2026-07-19/20 zapisały ~25% prawdziwej wartości.
   const positionsValueKey = allPositions.reduce((s, p) => s + (p.valuePLN ?? 0), 0).toFixed(0);
   useEffect(() => {
-    if (loading) return;
+    if (loading || stale) return;
     if (allPositions.length === 0) return;
     const allPriced = allPositions.every(p => p.valuePLN != null);
     if (!allPriced) return;

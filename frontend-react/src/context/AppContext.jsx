@@ -5,6 +5,7 @@ import { migratePortfolioAlertsOnce } from '../services/watchlistService';
 import { weightedAvg } from '../utils/weightedAvg.js';
 import { applyTransaction, revertTransaction, baseSymbol } from '../utils/ledger.js';
 import { normalizeSymbol, QTY_EPS } from '../utils/brokerImport.js';
+import { getWithRetry, readLastKnown } from '../utils/lastKnown.js';
 import { isAggregateView, groupIdOf, dataUrlFor } from '../utils/portfolioView.js';
 import { lsSet } from '../utils/safeStorage.js';
 import { withDepositValue } from '../utils/deposits.js';
@@ -96,6 +97,11 @@ export function AppProvider({ children }) {
   // rawData has since updated) can never spread an outdated snapshot into a write.
   const rawDataRef                  = useRef(null);
   rawDataRef.current = rawData;
+  // Na ekranie są dane z ostatniej wizyty, a serwer jeszcze nie odpowiedział.
+  // Tylko do oglądania: zapis zbudowany na nich nadpisałby nowsze (assertLoaded).
+  const [stale, setStale]           = useState(false);
+  const staleRef                    = useRef(false);
+  const markStale = v => { staleRef.current = v; setStale(v); };
 
   const ACTIVE_PORTFOLIO_KEY = 'myfund_active_portfolio';
 
@@ -166,6 +172,7 @@ export function AppProvider({ children }) {
     if (typeof caches !== 'undefined') caches.delete('api-last-known').catch(() => {});
     setAuthed(false);
     setRawData(null);
+    markStale(false);
     setDisplayName('');
   }
 
@@ -223,11 +230,22 @@ export function AppProvider({ children }) {
     const myFetchId = ++fetchIdRef.current;
     setLoading(true);
     setError(null);
+    const isCurrent = () => myFetchId === fetchIdRef.current;
+    let settled = false;
+    if (!rawDataRef.current || staleRef.current) {
+      readLastKnown(['/api/portfolios', fetchUrl]).then(last => {
+        if (!last || settled || !isCurrent()) return;
+        markStale(true);
+        setPortfolios(last[0]);
+        setRawData(labelView(last[1], labelsKey));
+      });
+    }
     try {
       const [portfoliosRes, dataRes] = await Promise.all([
-        api.get('/api/portfolios'),
-        api.get(fetchUrl),
+        getWithRetry(api.get, '/api/portfolios', { isCurrent }),
+        getWithRetry(api.get, fetchUrl, { isCurrent }),
       ]);
+      settled = true;
       if (myFetchId !== fetchIdRef.current) return; // stale response, ignore
       if (writeGenRef.current !== writeGen) {
         // W trakcie odczytu ruszył zapis — odczyt jest starszy niż ekran.
@@ -237,6 +255,7 @@ export function AppProvider({ children }) {
       }
       setPortfolios(portfoliosRes.data);
       versionRef.current = isAggregateView(activePortfolioId) ? null : (dataRes.data?._version ?? null);
+      markStale(false);
       setRawData(labelView(dataRes.data, labelsKey));
     } catch (err) {
       if (myFetchId !== fetchIdRef.current) return; // stale error, ignore
@@ -357,7 +376,7 @@ export function AppProvider({ children }) {
   // wiping the portfolio record instead of throwing. Every write function must call
   // this before touching rawData.
   function assertLoaded() {
-    if (!rawDataRef.current) throw new Error(tStatic('err_data_loading'));
+    if (!rawDataRef.current || staleRef.current) throw new Error(tStatic('err_data_loading'));
   }
 
   // Single choke point for all writes: blocks fetchData() from running (and clobbering
@@ -1060,6 +1079,7 @@ export function AppProvider({ children }) {
     otherAssets,
     bonds:        rawData?.bonds ?? [],
     loading,
+    stale,
     error,
     refresh: fetchData,
     fxRates,
