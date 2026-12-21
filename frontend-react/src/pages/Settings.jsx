@@ -59,7 +59,6 @@ export default function Settings() {
       </nav>
       <div className="min-w-0 max-w-3xl">
         <Current />
-        <p className="mt-6 text-[11px] text-faint">{t('settings_footer')}</p>
       </div>
     </div>
   );

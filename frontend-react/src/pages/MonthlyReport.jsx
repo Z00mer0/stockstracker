@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, CalendarRange, TrendingUp, TrendingDown, Wal
 import { useApp } from '../context/AppContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useLanguage, useT } from '../context/LanguageContext';
+import { PageSkeleton } from '../components/RouteFallback';
 import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
 import {
   monthlyReport, periodBounds, periodKind, periodMonths, periodOf, isPeriod, shiftPeriod, shiftMonth, changePct,
@@ -27,7 +28,7 @@ export default function MonthlyReport() {
   const { isPrivate } = usePrivacy();
   const navigate = useNavigate();
   const { search } = useLocation();
-  const { snapshots, transactions, fxRates, portfolio, displayCurrency } = useApp();
+  const { snapshots, transactions, fxRates, portfolio, displayCurrency, loading } = useApp();
   const { histFx } = usePortfolioMetrics(portfolio, transactions, fxRates);
   const param = new URLSearchParams(search).get('m');
   const month = isPeriod(param) ? param : shiftMonth(thisMonth(), -1);
@@ -93,6 +94,8 @@ export default function MonthlyReport() {
       <IconButton icon={ChevronRight} label={t('report_next')} disabled={month >= periodOf(thisMonth(), kind)} onClick={() => go(shiftPeriod(month, 1))} />
     </div>
   );
+
+  if (loading && !report) return <PageSkeleton />;
 
   return (
     <div className="space-y-4">

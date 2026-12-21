@@ -114,7 +114,7 @@ function RiskCard() {
       <Stat
         icon={TrendingDown} label={t('max_drawdown_label')} hint={t('max_drawdown_sub')}
         value={mdd ? formatPercent(-mdd.pct, { locale, decimals: 1, showSign: false }) : '—'}
-        tone={!mdd ? undefined : mdd.pct < 10 ? 'up' : mdd.pct > 25 ? 'down' : 'warn'}
+        tone={!mdd ? undefined : mdd.pct < 10 ? undefined : mdd.pct > 25 ? 'down' : 'warn'}
       />
       <Stat icon={Gauge} label={t('sharpe_label')} hint={t('sharpe_sub')} value={sh != null ? formatNumber(sh, 2, locale) : '—'} tone={ratioTone(sh)} />
       <Stat icon={ShieldCheck} label={t('sortino_label')} hint={t('sortino_sub')} value={so != null ? formatNumber(so, 2, locale) : '—'} tone={ratioTone(so)} />
@@ -269,10 +269,10 @@ function FxBreakdownCard({ enriched }) {
     <Card title={t('fx_decomp')}>
       <p className="px-4 pt-3 text-small text-faint">{t('fx_description')}</p>
       {done.length > 0 && (
-        <div className="grid grid-cols-3 gap-3 px-4 pt-3">
+        <div className="grid grid-cols-2 gap-3 px-4 pt-3 sm:grid-cols-3">
           <Stat blur={isPrivate} label={t('fx_sum_stock')} value={zl(sum('stockPLN'))} tone={sum('stockPLN') >= 0 ? 'up' : 'down'} />
           <Stat blur={isPrivate} label={t('fx_sum_fx')} value={zl(sum('fxPLN'))} tone={sum('fxPLN') >= 0 ? 'up' : 'down'} />
-          <Stat blur={isPrivate} label={t('fx_sum_total')} value={zl(sum('totalPLN'))} tone={sum('totalPLN') >= 0 ? 'up' : 'down'} />
+          <Stat className="col-span-2 sm:col-span-1" blur={isPrivate} label={t('fx_sum_total')} value={zl(sum('totalPLN'))} tone={sum('totalPLN') >= 0 ? 'up' : 'down'} />
         </div>
       )}
       <Table

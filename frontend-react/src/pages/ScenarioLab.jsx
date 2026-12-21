@@ -76,7 +76,7 @@ const PREMIUM_LABELS = {
 function fmtDollar(n) {
   if (isNaN(n)) return '—';
   if (!isFinite(n)) return n > 0 ? '∞' : '-∞';
-  const abs = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const abs = formatNumber(Math.abs(n), 2);
   return (n < 0 ? '-$' : '$') + abs;
 }
 
@@ -332,7 +332,7 @@ export default function ScenarioLab() {
             <div className="flex flex-wrap items-center gap-2 text-small">
               {fetchingPrice && <span className="animate-pulse text-dim">{t('scenario_fetching_price')}</span>}
               {livePrice != null && !fetchingPrice && (
-                <Badge tone="info">{selectedSymbol} {livePrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Badge>
+                <Badge tone="info">{selectedSymbol} {formatNumber(livePrice, 2)}</Badge>
               )}
               {chain && !chainLoading && (
                 <Badge tone="up">{chain.contracts.length} {t('scenario_contracts_count')} ({chain.expirations.length} {t('scenario_dates_count')})</Badge>

@@ -126,9 +126,9 @@ export default function TaxTab({ enriched, accountType }) {
   const bars = [
     { label: t('txo_bar_realized'), value: pit.totals.income, tone: 'bg-dim', strong: true },
     { label: t('txo_bar_selected'), value: plan.selected, tone: plan.selected < 0 ? 'bg-up' : 'bg-down' },
-    { label: t('txo_bar_losses'), value: -plan.after.deduction, tone: 'bg-up' },
-    { label: t('txo_bar_base'), value: plan.after.base, tone: 'bg-fg', strong: true, whole: true },
-    { label: t('txo_bar_tax'), value: plan.after.tax, tone: 'bg-warn', strong: true, whole: true },
+    { label: t('txo_bar_losses'), value: -plan.after.deduction, tone: 'bg-up', pending: lossesLoading },
+    { label: t('txo_bar_base'), value: plan.after.base, tone: 'bg-fg', strong: true, whole: true, pending: lossesLoading },
+    { label: t('txo_bar_tax'), value: plan.after.tax, tone: 'bg-warn', strong: true, whole: true, pending: lossesLoading },
   ];
   const expiring = plan.after.items.filter(i => i.lastYear);
   const oneTime = plan.after.items.filter(i => i.usesOneTime);
@@ -161,7 +161,7 @@ export default function TaxTab({ enriched, accountType }) {
                     <div className={cx('h-2 rounded-full', b.tone)} style={{ width: `${Math.min(100, (Math.abs(b.value) / maxBar) * 100)}%` }} />
                   </div>
                   <dd className={cx('text-right text-small tabular-nums', b.strong ? 'font-semibold text-fg' : 'text-dim', blur)}>
-                    {b.whole ? `${fmt(b.value, 0)} zł` : signed(b.value)}
+                    {b.pending ? '…' : b.whole ? `${fmt(b.value, 0)} zł` : signed(b.value)}
                   </dd>
                 </div>
               ))}

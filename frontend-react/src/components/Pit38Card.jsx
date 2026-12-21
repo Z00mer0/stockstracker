@@ -66,8 +66,8 @@ export default function Pit38Card() {
     <Card
       title={t('pit38_title')}
       actions={(
-        <div className="flex items-center gap-2">
-          <Select aria-label={t('pit38_basis')} value={basis} onChange={e => { setBasis(e.target.value); lsSet(PIT38_BASIS_KEY, e.target.value); }} className="w-40">
+        <div className="flex flex-wrap items-center gap-2">
+          <Select aria-label={t('pit38_basis')} value={basis} onChange={e => { setBasis(e.target.value); lsSet(PIT38_BASIS_KEY, e.target.value); }} className="w-full sm:w-40">
             <option value="settlement">{t('pit38_basis_settlement')}</option>
             <option value="trade">{t('pit38_basis_trade')}</option>
           </Select>

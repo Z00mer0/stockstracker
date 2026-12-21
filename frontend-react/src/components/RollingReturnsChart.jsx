@@ -1,3 +1,4 @@
+import { dateAxisLabels } from '../utils/axisLabels.js';
 import { formatDate, formatNumber } from '../utils/format.js';
 import { useRef, useState, useEffect, useMemo } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
@@ -113,10 +114,7 @@ export default function RollingReturnsChart({ data }) {
   const tickStep  = (maxVal - minVal) / (tickCount - 1);
   const yTicks    = Array.from({ length: tickCount }, (_, i) => minVal + i * tickStep);
 
-  const labelStep  = Math.max(1, Math.floor(n / 7));
-  const dateLabels = dispData
-    .map((d, i) => ({ i, date: d.date }))
-    .filter((_, i) => i % labelStep === 0 || i === n - 1);
+  const dateLabels = dateAxisLabels(dispData, chartW);
 
   function handleMouseMove(e) {
     if (!svgRef.current || n < 2) return;
@@ -212,9 +210,9 @@ export default function RollingReturnsChart({ data }) {
           <line x1={M.left} x2={svgWidth - M.right} y1={M.top + H} y2={M.top + H}
             stroke="var(--border)" strokeWidth={0.5} />
 
-          {dateLabels.map(({ i, date }) => (
+          {dateLabels.map(({ i, date, anchor }) => (
             <text key={i} x={xScale(i)} y={M.top + H + 17}
-              fill="var(--text-faint)" fontSize={9} textAnchor="middle">
+              fill="var(--text-faint)" fontSize={9} textAnchor={anchor}>
               {fmtXDate(date)}
             </text>
           ))}

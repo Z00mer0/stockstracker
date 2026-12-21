@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { Bot, ChevronDown, ClipboardList, Compass, Languages, Pencil, Plus, RefreshCw, Trash2, TriangleAlert } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useLanguage, useT } from '../context/LanguageContext';
+import { PageSkeleton } from '../components/RouteFallback';
 import PortfolioReview from '../components/PortfolioReview';
 import ConfirmModal from '../components/ConfirmModal';
 import TickerLogo from '../components/shared/TickerLogo';
@@ -95,7 +96,7 @@ function wordCount(text) {
 }
 
 export default function AiInsights() {
-  const { portfolio, activePortfolio } = useApp();
+  const { portfolio, activePortfolio, loading: appLoading } = useApp();
   const t = useT();
   const { locale } = useLanguage();
   const [data, setData]           = useState(null);
@@ -184,6 +185,7 @@ export default function AiInsights() {
 
   const title = activePortfolio ? `${t('ai_title_prefix')} ${activePortfolio.name}` : t('ai_title_all');
 
+  if (appLoading && !allSymbols.length) return <PageSkeleton />;
   if (!allSymbols.length) {
     return (
       <>
