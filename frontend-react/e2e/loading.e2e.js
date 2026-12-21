@@ -36,3 +36,40 @@ test('sektory: Dashboard i Analiza biorą te same dane (profil spółki i skład
   await expect(row).toContainText('53,7%');
   await expect(page.locator('tr', { hasText: 'Energia' }).first()).toContainText('23,1%');
 });
+
+test('serwer się budzi: od razu dane z ostatniej wizyty, potem świeże', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 100, avgPrice: 50, currency: 'PLN' }], cash: { PLN: 1000 } });
+  await openApp(page, user, { portfolioId: p.id });
+  const main = page.locator('main');
+  await expect(main).toContainText(/7\s200\szł/);            // 100 × 62 + 1000
+  // to, co w wydaniu zapisuje service worker (na serwerze testowym go nie ma)
+  await page.evaluate(async id => {
+    const c = await caches.open('api-last-known');
+    for (const u of ['/api/portfolios', `/api/portfolios/${id}/data`]) await c.put(u, await fetch(u));
+  }, p.id);
+  // w międzyczasie na innym urządzeniu przybyło gotówki
+  const data = await (await context.request.get(`/api/portfolios/${p.id}/data`)).json();
+  expect((await context.request.post(`/api/portfolios/${p.id}/data`, { data: { ...data, _baseVersion: data._version, cash: { PLN: 3000 } } })).ok()).toBeTruthy();
+
+  let release, posts = 0;
+  const gate = new Promise(r => { release = r; });
+  await context.route(new RegExp(`/api/(portfolios|portfolios/${p.id}/data)$`), async r => {
+    if (r.request().method() === 'POST') { posts++; await r.continue(); return; }
+    await gate; await r.continue().catch(() => {});
+  });
+  await page.reload();
+  await expect(main).toContainText(/7\s200\szł/);
+  await expect(page.getByRole('status').filter({ hasText: 'dane z ostatniej wizyty' })).toBeVisible();
+  expect(posts, 'zapis zbudowany na starych danych').toBe(0);
+  release();
+  await expect(main).toContainText(/9\s200\szł/);
+  await expect(page.getByRole('status').filter({ hasText: 'dane z ostatniej wizyty' })).toHaveCount(0);
+});
+
+test('chwilowe 503 przy pierwszym wczytaniu: samoczynne ponowienie', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 100, avgPrice: 50, currency: 'PLN' }] });
+  let n = 0;
+  await context.route(new RegExp(`/api/portfolios/${p.id}/data$`), r => (r.request().method() === 'GET' && n++ < 2 ? r.fulfill({ status: 503, body: '' }) : r.continue()));
+  await openApp(page, user, { portfolioId: p.id });
+  await expect(page.locator('main')).toContainText(/6\s200\szł/, { timeout: 15_000 });
+});

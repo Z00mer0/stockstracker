@@ -9015,26 +9015,24 @@ def _snapshot_scheduler():
 if __name__ == '__main__':
     if DATABASE_URL:
         import threading as _threading
-        # Jednorazowa naprawa uszkodzonych snapshotów lipca 2026 (19/20/29)
-        _threading.Thread(
-            target=_repair_partial_snapshots_2026,
-            daemon=True, name='repair-snapshots-2026-07'
-        ).start()
         _snap_thread = _threading.Thread(
             target=_snapshot_scheduler, daemon=True, name='snapshot-scheduler'
         )
         _snap_thread.start()
-        # On startup: proactively refresh financial data for all portfolio stocks
-        _threading.Thread(
-            target=_refresh_financials_background,
-            daemon=True, name='financials-startup'
-        ).start()
-        # Uzupełnienie kursów historycznych dla snapshotów bez fx_json — w tle,
-        # żeby zapytania do NBP nie obciążały odczytu danych portfela.
-        _threading.Thread(
-            target=_backfill_all_snapshot_fx,
-            daemon=True, name='fx-backfill-startup'
-        ).start()
+
+        # Prace porządkowe dopiero po minucie: serwer najczęściej wstaje, bo ktoś
+        # właśnie otworzył aplikację, a dziesiątki zapytań do bazy na raz
+        # opóźniały mu pierwsze wczytanie portfela.
+        def _startup_jobs():
+            time.sleep(60)
+            # Jednorazowa naprawa uszkodzonych snapshotów lipca 2026 (19/20/29)
+            _repair_partial_snapshots_2026()
+            # Uzupełnienie kursów historycznych dla snapshotów bez fx_json — w tle,
+            # żeby zapytania do NBP nie obciążały odczytu danych portfela.
+            _backfill_all_snapshot_fx()
+            # Odświeżenie danych finansowych spółek z portfeli (starsze niż 14 dni)
+            _refresh_financials_background()
+        _threading.Thread(target=_startup_jobs, daemon=True, name='startup-jobs').start()
 
     # ThreadingHTTPServer, nie HTTPServer: ten drugi obsługuje żądania szeregowo,
     # więc jedno wolne zapytanie do Yahoo/Finnhub (timeouty do 20 s) blokowało
