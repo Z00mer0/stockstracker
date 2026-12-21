@@ -57,7 +57,7 @@ test.describe('telefon', () => {
     test.setTimeout(180_000);
     const p = await seedFull(context.request);
     await openApp(page, user, { portfolioId: p.id });
-    for (const [label, path] of [['Portfel', '/portfolio'], ['Transakcje', '/transactions'], ['Dywidendy', '/dividends'], ['Dashboard', '/']]) {
+    for (const [label, path] of [['Portfel', '/portfolio'], ['Transakcje', '/transactions'], ['Dywidendy', '/dividends'], ['Start', '/']]) {
       await page.locator('nav.fixed').getByRole('link', { name: label }).click();
       await expect(page).toHaveURL(new RegExp(`${path === '/' ? '/$' : path}`));
       await closeOverlays(page);
@@ -66,6 +66,35 @@ test.describe('telefon', () => {
     await page.locator('nav.fixed').getByRole('button', { name: 'Więcej' }).click();
     await page.getByRole('link', { name: 'Kalendarz', exact: true }).click();
     await expect(page).toHaveURL(/\/calendar/);
+  });
+
+  test('Start: majątek na górze, jedna lista spółek, skróty i wybór portfela w nagłówku', async ({ page, context, user }) => {
+    const p = await seedPortfolio(context.request, {
+      name: 'Główny', cash: { PLN: 1000 },
+      holdings: [{ symbol: 'PKO.WA', qty: 100, avgPrice: 50, currency: 'PLN' }, { symbol: 'CDR.WA', qty: 10, avgPrice: 400, currency: 'PLN' }],
+    });
+    await seedPortfolio(context.request, { name: 'Drugi', holdings: [{ symbol: 'PZU.WA', qty: 10, avgPrice: 50, currency: 'PLN' }] });
+    await openApp(page, user, { portfolioId: p.id });
+    const main = page.locator('main');
+    // 100 × 62 + 10 × 250 + 1000 = 9700 zł
+    await expect(main.getByRole('button', { name: /Majątek łącznie/ })).toContainText(/9\s700\szł/);
+    const list = main.locator('.card', { hasText: 'Twoje spółki' });
+    await list.getByRole('button', { name: 'Zysk' }).click();
+    // największy wynik pierwszy, także strata: CDR −1500 zł przed PKO +1200 zł
+    await expect(list.locator('li').first()).toContainText(/CDR.*-1\s500\szł/);
+    await list.getByRole('button', { name: 'Mapa' }).click();
+    await expect(list.getByRole('listitem').first()).toBeVisible();
+    // całość w dwóch ekranach
+    expect(await main.evaluate(m => m.scrollHeight)).toBeLessThan(844 * 2);
+    // skrót „Dodaj” otwiera okno dodawania
+    await main.getByRole('button', { name: 'Dodaj', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    // zmiana portfela w nagłówku
+    await page.locator('header').getByRole('button', { name: /Portfele: Główny/ }).click();
+    await page.getByRole('menuitemcheckbox', { name: /Drugi/ }).click();
+    await expect(main.getByRole('button', { name: /Majątek łącznie/ })).toContainText(/550\szł/);
   });
 
   test('dolny pasek przylega do dołu ekranu, dokument się nie przewija', async ({ page, context, user }) => {
@@ -82,8 +111,9 @@ test.describe('telefon', () => {
     await page.locator('main').evaluate(m => m.scrollTo(0, 2000));
     await page.evaluate(() => window.scrollTo(0, 400));
     await check();
-    await page.getByPlaceholder(/Szukaj spółki/).first().focus();
-    await page.getByPlaceholder(/Szukaj spółki/).first().blur();
+    await page.locator('header').getByRole('button', { name: 'Szukaj' }).click();
+    await page.getByRole('combobox', { name: 'Szukaj i działaj' }).fill('PKO');
+    await page.keyboard.press('Escape');
     await check();
   });
 

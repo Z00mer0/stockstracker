@@ -8,8 +8,6 @@ import { useT } from '../context/LanguageContext';
 import { useApp } from '../context/AppContext';
 import { Bell } from 'lucide-react';
 
-const BellIcon = () => <Bell size={16} aria-hidden />;
-
 export default function NotificationBell({ buttonStyle }) {
   const t = useT();
   const [tone] = useNotificationTone();
@@ -60,12 +58,12 @@ export default function NotificationBell({ buttonStyle }) {
         aria-label={t('notif_bell_label')}
         aria-expanded={open}
       >
-        <BellIcon />
+        <Bell size={buttonStyle?.width > 40 ? 19 : 16} aria-hidden />
         {count > 0 && (
           <span
             aria-hidden="true"
             style={{
-              position: 'absolute', top: 2, right: 2,
+              position: 'absolute', top: buttonStyle?.width > 40 ? 6 : 2, right: buttonStyle?.width > 40 ? 4 : 2,
               minWidth: 15, height: 15, padding: '0 4px',
               borderRadius: 999, background: 'var(--accent)', color: '#04150c',
               fontSize: 9, fontWeight: 700, lineHeight: '15px', textAlign: 'center',

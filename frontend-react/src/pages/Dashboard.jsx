@@ -41,6 +41,8 @@ import {
 import { cx } from '../components/ui/cx.js';
 import { isAggregateView } from '../utils/portfolioView.js';
 import { localDate } from '../utils/localDate.js';
+import { useIsMobile } from '../hooks/useIsMobile.js';
+import MobileDashboard from './dashboard/MobileDashboard.jsx';
 
 function xirr(cashflows) {
   if (cashflows.length < 2) return null;
@@ -122,6 +124,7 @@ export default function Dashboard() {
   const t = useT();
   const navigate = useNavigate();
   const fmtN = (n, decimals = 2) => fmt(n, decimals, locale);
+  const isMobile = useIsMobile();
   const [tf, setTf] = useState('MAX');
   const [selectedStock, setSelectedStock] = useState(null);
   const [showCashModal, setShowCashModal] = useState(false);
@@ -428,22 +431,8 @@ export default function Dashboard() {
     : [];
   const TF_OPTIONS = ['1T', '1M', '3M', '6M', '1R', 'MAX'];
 
-  return (
-    <div>
-      <PageHeader
-        title={`${t('greeting')}, ${displayName ?? t('investor_fallback')}`}
-        subtitle={new Date().toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })}
-        actions={(
-          <>
-            <Button size="sm" icon={BarChart3} onClick={() => navigate('/market/gpw')}>{t('dash_session_gpw')}</Button>
-            <Button size="sm" icon={BarChart3} onClick={() => navigate('/market/us')}>{t('dash_session_us')}</Button>
-            <Button size="sm" icon={Share2} onClick={() => setShowShare(true)}>{t('share_show_friends')}</Button>
-          </>
-        )}
-      />
-
-      <WrappedBanner />
-
+  const alerts = (
+    <>
       {/* Bledne tickery — pokazujemy wprost. Bez tego jeden zly ticker
           (jak SMSN zamiast SMSN.IL) siedzial w portfelu 20 dni bez sygnalu:
           scheduler po cichu pomijal snapshoty calego portfela. */}
@@ -504,6 +493,39 @@ export default function Dashboard() {
           {drift.map(d => `${d.symbol} ${d.dev > 0 ? '+' : '−'}${formatNumber(Math.abs(d.dev), 1)} ${t('pp_short')}`).join(' · ')} — {t('drift_hint')}
         </Callout>
       )}
+    </>
+  );
+  const goals = <GoalsCard value={kpi.totalValue} monthlyDividends={kpi.annualDivPLN / 12} dispFx={dispFx} currLabel={currLabel} />;
+  const editCash = () => { setCashEdit({ ...cash }); setShowCashModal(true); };
+
+  return (
+    <div>
+      {isMobile ? (
+        <MobileDashboard
+          kpi={kpi} dailyChange={dailyChange} valueHint={valueHint} valueHintWarn={valueHintWarn}
+          gainPLN={currentGainPLN} gainPct={currentGainPct} irrLabel={irrChipVal} nextDividend={nextDividend}
+          positions={allPositions} history={snapshotsFiltered} tf={tf} setTf={setTf} tfOptions={TF_OPTIONS}
+          blur={blur} dispFx={dispFx} currLabel={currLabel} displayCurrency={displayCurrency}
+          onOpenStock={setSelectedStock} onEditCash={editCash} onShare={() => setShowShare(true)}
+          alerts={alerts} goals={goals}
+        />
+      ) : (
+      <>
+      <PageHeader
+        title={`${t('greeting')}, ${displayName ?? t('investor_fallback')}`}
+        subtitle={new Date().toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })}
+        actions={(
+          <>
+            <Button size="sm" icon={BarChart3} onClick={() => navigate('/market/gpw')}>{t('dash_session_gpw')}</Button>
+            <Button size="sm" icon={BarChart3} onClick={() => navigate('/market/us')}>{t('dash_session_us')}</Button>
+            <Button size="sm" icon={Share2} onClick={() => setShowShare(true)}>{t('share_show_friends')}</Button>
+          </>
+        )}
+      />
+
+      <WrappedBanner />
+
+      {alerts}
 
       {/* KPI */}
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -553,7 +575,7 @@ export default function Dashboard() {
           label={t('free_cash')}
           value={`${fmtDisp(kpi.cashValue)} ${currLabel}`}
           hint={`${t('account_label')} · ${displayCurrency}`}
-          onClick={() => { setCashEdit({ ...cash }); setShowCashModal(true); }}
+          onClick={editCash}
         />
       </div>
 
@@ -609,8 +631,7 @@ export default function Dashboard() {
         </Card>
       </div>
 
-      {showShare && <ShareModal onClose={() => setShowShare(false)} />}
-      <GoalsCard value={kpi.totalValue} monthlyDividends={kpi.annualDivPLN / 12} dispFx={dispFx} currLabel={currLabel} />
+      {goals}
 
       {/* Spółki jako kafelki z logo; kropka = kierunek zmiany dnia */}
       {allPositions.some(p => p.qty > 0) && (
@@ -688,6 +709,11 @@ export default function Dashboard() {
           </Card>
         </div>
       )}
+
+      </>
+      )}
+
+      {showShare && <ShareModal onClose={() => setShowShare(false)} />}
 
       {!portfolio.length && !loading && (
         <EmptyState

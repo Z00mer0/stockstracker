@@ -46,7 +46,7 @@ test('rejestracja w formularzu pokazuje kody odzyskiwania i wpuszcza do aplikacj
   await expect(page.getByRole('button', { name: /Zapisałem kody/ })).toBeVisible();
   expect((await page.locator('body').innerText()).match(/\b[A-Z0-9]{4}-[A-Z0-9]{4}\b/g)?.length).toBeGreaterThanOrEqual(8);
   await page.getByRole('button', { name: /Zapisałem kody/ }).click();
-  await expect(page.getByRole('link', { name: 'Dashboard', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Start', exact: true }).first()).toBeVisible();
 });
 
 test('logowanie: złe hasło, poprawne hasło, wylogowanie', async ({ page, context, user }) => {
@@ -61,7 +61,7 @@ test('logowanie: złe hasło, poprawne hasło, wylogowanie', async ({ page, cont
   expect(users.status()).not.toBe(200);
   expect(await users.text()).not.toContain(user.username);
   await loginForm(page, user.username, user.password);
-  await expect(page.getByRole('link', { name: 'Dashboard', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Start', exact: true }).first()).toBeVisible();
   await logout(page);
   // Po wylogowaniu sesja nie działa. Aplikacja wysyła /api/logout w tle
   // i od razu pokazuje logowanie — czekamy, aż serwer unieważni sesję.
@@ -82,7 +82,7 @@ test('reset hasła kodem odzyskiwania; kod działa tylko raz', async ({ page, co
   await page.getByRole('button', { name: /Ustaw nowe hasło/ }).click();
   await expect(page.getByText('Hasło zmienione. Zaloguj się nowym hasłem.')).toBeVisible();
   await loginForm(page, user.username, 'Nowe-haslo-po-resecie');
-  await expect(page.getByRole('link', { name: 'Dashboard', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Start', exact: true }).first()).toBeVisible();
   // ten sam kod drugi raz
   const again = await context.request.post('/api/reset-password', { data: { username: user.username, recovery_code: codes[0], new_password: 'Jeszcze-inne-haslo' } });
   expect(again.status()).toBe(401);
@@ -110,7 +110,7 @@ test('logowanie dwuetapowe: włączenie, logowanie z kodem, wyłączenie', async
   const loginStep = Math.floor(Date.now() / 30000) + 1;
   await page.getByPlaceholder('123 456').fill(totp(secret, 1));
   await page.getByRole('button', { name: /^Zaloguj(?! przez)/ }).click();
-  await expect(page.getByRole('link', { name: 'Dashboard', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Start', exact: true }).first()).toBeVisible();
 
   // Wyłączenie: hasło + kod (ten z logowania nie zadziała drugi raz — następny)
   await page.goto('/settings'); await closeOverlays(page);
@@ -127,7 +127,7 @@ test('logowanie dwuetapowe: włączenie, logowanie z kodem, wyłączenie', async
 test('wersja demo startuje z przykładowym portfelem', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /Wypróbuj wersję demo/ }).click();
-  await expect(page.getByRole('link', { name: 'Dashboard', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Start', exact: true }).first()).toBeVisible();
   await page.goto('/portfolio');
   await closeOverlays(page);
   await expect(page.locator('table tbody tr').first()).toBeVisible();
@@ -149,7 +149,7 @@ test('Face ID (passkey): dodanie w Ustawieniach i logowanie bez hasła', async (
 
   await logout(page);
   await page.getByRole('button', { name: 'Zaloguj przez Face ID' }).click();
-  await expect(page.getByRole('link', { name: 'Dashboard', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Start', exact: true }).first()).toBeVisible();
   const after = await (await page.request.get('/api/passkeys')).json();
   expect(after[0].lastUsed).toBeTruthy();
 

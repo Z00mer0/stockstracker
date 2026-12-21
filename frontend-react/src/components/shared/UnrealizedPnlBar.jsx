@@ -11,7 +11,8 @@ export default function UnrealizedPnlBar({ rows, locale, onSymbolClick }) {
   return (
     <ResponsiveContainer width="100%" height="100%">
       <BarChart data={rows} layout="vertical" margin={{ top: 4, right: 52, bottom: 4, left: 8 }}>
-        <XAxis type="number" {...axisProps}
+        {/* Miejsce na kwotę przy najdłuższej stracie — nachodziła na symbol. */}
+        <XAxis type="number" {...axisProps} padding={{ left: rows.some(r => r.pl < 0) ? 48 : 0 }}
           tickFormatter={v => Number(v).toLocaleString(locale, { maximumFractionDigits: 0 })} />
         <YAxis
           type="category"
