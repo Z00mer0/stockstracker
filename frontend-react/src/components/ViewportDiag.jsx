@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { viewportGap } from '../hooks/useViewportReset.js';
+import { fixedBottom, viewportGap } from '../hooks/useViewportReset.js';
 
 // Diagnostyka ekranu (iPhone, PWA): wymiary okna i sześć znaczników przypiętych
 // do dołu różnymi metodami. Ze zrzutu ekranu widać, która metoda sięga
@@ -28,9 +28,9 @@ function measure() {
     el.style.cssText = `position:fixed;left:0;top:0;width:1px;visibility:hidden;${css}`;
     document.body.appendChild(el);
     const r = el.getBoundingClientRect();
-    const cs = getComputedStyle(el);
+    const { paddingTop: pt, paddingBottom: pb } = getComputedStyle(el);
     el.remove();
-    return { h: Math.round(r.height), pt: cs.paddingTop, pb: cs.paddingBottom };
+    return { h: Math.round(r.height), pt, pb };
   };
   const safe = probe('height:0;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)');
   const vv = window.visualViewport;
@@ -44,7 +44,9 @@ function measure() {
     vh: probe('height:100vh').h, dvh: probe('height:100dvh').h, lvh: probe('height:100lvh').h, svh: probe('height:100svh').h,
     safeTop: safe.pt, safeBottom: safe.pb,
     standalone: `${navigator.standalone === true} / ${window.matchMedia('(display-mode: standalone)').matches}`,
-    gap: viewportGap(),
+    fixedBottom: fixedBottom(),
+    docH: document.documentElement.scrollHeight,
+    gap: viewportGap(fixedBottom()),
     dpr: window.devicePixelRatio,
     ios: ua,
     scrollY: window.scrollY,

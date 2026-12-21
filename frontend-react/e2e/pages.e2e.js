@@ -159,6 +159,20 @@ test.describe('telefon', () => {
     });
   });
 
+  test('aplikacja z ekranu głównego: dokument na całą wysokość ekranu, bez przewijania', async ({ page, context, user }) => {
+    // Bez tego iOS 26 podaje okno niższe o pasek stanu i dolny pasek wisi wyżej.
+    const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }] });
+    await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+    await openApp(page, user, { portfolioId: p.id });
+    const info = await page.evaluate(() => {
+      window.scrollTo(0, 300);
+      return { min: ['documentElement', 'body'].map(k => getComputedStyle(document[k]).minHeight), scroll: window.scrollY, over: document.documentElement.scrollHeight - innerHeight };
+    });
+    expect(info).toEqual({ min: ['844px', '844px'], scroll: 0, over: 0 });
+    const box = await page.locator('nav.fixed').boundingBox();
+    expect(Math.round(box.y + box.height)).toBe(844);
+  });
+
   test('bez internetu: komunikat pod nagłówkiem, nie pod paskiem statusu', async ({ page, context, user }) => {
     const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }] });
     await openApp(page, user, { portfolioId: p.id });

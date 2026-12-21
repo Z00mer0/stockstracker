@@ -110,6 +110,13 @@ html, body { overscroll-behavior: none; }
 /* W aplikacji (po zalogowaniu) dokument w ogóle się nie przewija — zob.
    hooks/useViewportReset. Ekran logowania przewija się normalnie. */
 html.app-shell, html.app-shell body { height: 100%; overflow: hidden; }
+/* iPhone, aplikacja z ekranu głównego (iOS 26): dopóki strona jest niższa niż
+   ekran, iOS podaje okno niższe o pasek stanu (894 zamiast 956) i nie rysuje
+   nic przypiętego poniżej — dolny pasek wisiał 62 pt nad krawędzią. Strona o
+   wysokości całego ekranu (100lvh) dostaje pełne okno: w diagnostyce na
+   telefonie, gdzie znaczniki sięgały dołu, innerHeight był 956.
+   Klasę .pwa ustawia main.jsx. */
+html.pwa, html.pwa body { min-height: 100lvh; }
 
 body {
   background: var(--bg);
@@ -430,9 +437,10 @@ body.privacy-mode .lg-pct {
    Elementy przyklejone do dołu ekranu (toasty, komunikat o aktualizacji,
    margines treści) dodają tę wysokość, żeby nie chować się pod paskiem. */
 :root { --tabbar-h: 0px; }
-/* --tabbar-pad: zapas na wskaźnik Home; gdy iOS zgłasza okno niższe o --vp-gap
+/* --tabbar-pad: zapas na wskaźnik Home (bez 8 px, które i tak są pod
+   podpisami — wysokość jak w natywnych aplikacjach); gdy iOS zgłasza okno niższe o --vp-gap
    (hooks/useViewportReset.js), wskaźnik jest już poniżej okna. */
-html.has-tabbar { --tabbar-pad: max(0px, calc(env(safe-area-inset-bottom) - var(--vp-gap, 0px))); --tabbar-h: calc(58px + var(--tabbar-pad)); }
+html.has-tabbar { --tabbar-pad: max(0px, calc(env(safe-area-inset-bottom) - 8px - var(--vp-gap, 0px))); --tabbar-h: calc(58px + var(--tabbar-pad)); }
 /* iPhone (PWA): iOS bywa, że nie rysuje elementów position: fixed poniżej
    zgłaszanej wysokości okna — pod dolnym paskiem prześwituje wtedy tło
    dokumentu. W kolorze paska ten pas zlewa się z nim; gdzie błędu nie ma,
