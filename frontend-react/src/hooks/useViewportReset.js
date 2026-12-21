@@ -14,28 +14,41 @@ export function resetViewport() {
   if (window.scrollY !== 0 || window.scrollX !== 0 || (vv && Math.round(vv.offsetTop) !== 0)) window.scrollTo(0, 0);
 }
 
+// Otwarte z ikony na ekranie głównym, a nie w przeglądarce.
+export const isStandalone = () => window.navigator?.standalone === true || Boolean(window.matchMedia?.('(display-mode: standalone)').matches);
+
 // Ile wysokości ekranu brakuje oknu (iPhone, PWA): innerHeight bywa mniejsze
 // od ekranu o pasek stanu. Poniżej okna iOS nie rysuje elementów position:
 // fixed (przesunięcie paska tam ucinało podpisy), ale wskaźnik Home wypada
 // wtedy właśnie w tym pasie — dolny pasek nie potrzebuje już na niego zapasu
 // (--vp-gap zmniejsza padding w index.css). null podczas pisania.
-export function viewportGap() {
+// Dół elementu przypiętego do okna — innerHeight potrafi już być pełne, a
+// position: fixed dalej kończyć się wyżej (na iPhonie: 956 i 894).
+export function fixedBottom() {
+  const el = document.createElement('div');
+  el.style.cssText = 'position:fixed;bottom:0;left:0;width:1px;height:1px;visibility:hidden;pointer-events:none';
+  document.body.appendChild(el);
+  const bottom = Math.round(el.getBoundingClientRect().bottom);
+  el.remove();
+  return bottom;
+}
+
+export function viewportGap(bottom = window.innerHeight) {
   const w = window;
-  const standalone = w.navigator?.standalone === true || w.matchMedia?.('(display-mode: standalone)').matches;
   if (isTyping()) return null;                 // klawiatura — bez zmian
-  if (!standalone || !w.screen) return 0;
+  if (!isStandalone() || !w.screen) return 0;
   const landscape = w.innerWidth > w.innerHeight;
   const sw = landscape ? Math.max(w.screen.width, w.screen.height) : Math.min(w.screen.width, w.screen.height);
   const sh = landscape ? Math.min(w.screen.width, w.screen.height) : Math.max(w.screen.width, w.screen.height);
   // Tylko aplikacja na cały ekran (nie iPad w podzielonym widoku) i tylko
   // brak rzędu paska stanu — większa różnica to nie ten błąd.
   if (Math.abs(w.innerWidth - sw) > 2) return 0;
-  const gap = Math.round(sh - w.innerHeight);
+  const gap = Math.round(sh - Math.min(w.innerHeight, bottom));
   return gap > 2 && gap <= 80 ? gap : 0;
 }
 
 export function syncViewportGap() {
-  const gap = viewportGap();
+  const gap = viewportGap(fixedBottom());
   if (gap == null) return;
   const root = document.documentElement;
   if (gap) root.style.setProperty('--vp-gap', `${gap}px`);
@@ -49,6 +62,8 @@ export default function useViewportReset() {
     const fix = () => { resetViewport(); syncViewportGap(); };
     const later = () => setTimeout(fix, 60);
     syncViewportGap();
+    // iOS powiększa okno chwilę po starcie, nie zawsze ze zdarzeniem resize.
+    const settle = setTimeout(fix, 600);
     const onVisible = () => { if (document.visibilityState === 'visible') later(); };
     const vv = window.visualViewport;
     window.addEventListener('focusout', later);
@@ -60,6 +75,7 @@ export default function useViewportReset() {
     vv?.addEventListener('resize', later);
     vv?.addEventListener('scroll', later);
     return () => {
+      clearTimeout(settle);
       root.classList.remove('app-shell');
       window.removeEventListener('focusout', later);
       window.removeEventListener('pageshow', later);

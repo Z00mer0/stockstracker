@@ -45,6 +45,10 @@ describe('viewportGap', () => {
     setup({ h: 956 - 62 });
     expect(viewportGap()).toBe(62);
   });
+  it('innerHeight pełne, ale przypięte elementy kończą się wyżej → też brak', () => {
+    setup();
+    expect(viewportGap(894)).toBe(62);
+  });
   it('okno na cały ekran → 0', () => {
     setup();
     expect(viewportGap()).toBe(0);
