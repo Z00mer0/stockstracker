@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Download, Pencil, Save, Scale, CheckCircle2, PiggyBank } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { usePrivacy } from '../../context/PrivacyContext';
@@ -9,23 +9,9 @@ import { cx } from '../../components/ui/cx.js';
 import { lsSet } from '../../utils/safeStorage.js';
 import { rebalanceOrders, allocateNewMoney, REBAL_KEY, DRIFT_KEY, loadTargets, loadDriftThreshold } from '../../utils/rebalance.js';
 import { lookThrough, sectorLookThrough } from '../../utils/lookThrough.js';
-import { authHeader } from '../../utils/auth.js';
+import { sectorLabel } from '../../utils/sectors.js';
+import { useEtfHoldings } from '../../hooks/useSymbolProfiles.js';
 import { industryLabel } from '../../utils/industries.js';
-
-const SECTOR_KEY_MAP = {
-  'Technology': 'sector_Technology',
-  'Financial Services': 'sector_FinancialServices',
-  'Healthcare': 'sector_Healthcare',
-  'Consumer Cyclical': 'sector_ConsumerCyclical',
-  'Consumer Defensive': 'sector_ConsumerDefensive',
-  'Industrials': 'sector_Industrials',
-  'Basic Materials': 'sector_BasicMaterials',
-  'Energy': 'sector_Energy',
-  'Utilities': 'sector_Utilities',
-  'Real Estate': 'sector_RealEstate',
-  'Communication Services': 'sector_CommunicationServices',
-  'Inne': 'sector_Other',
-};
 
 const SECTOR_COLORS = [
   '#6366f1', '#22c55e', '#f59e0b', '#3b82f6', '#ec4899',
@@ -42,57 +28,9 @@ function useDisplay() {
   return { fmt, money: (pln, d = 0) => `${fmt(pln == null ? null : pln / dispFx, d)} ${currLabel}` };
 }
 
-// Skład ETF-ów z serwera (Yahoo): największe składniki i rozkład sektorowy.
-// Wspólny dla kart sektorów i „Co naprawdę masz".
-function useEtfHoldings(positions) {
-  const [etfs, setEtfs] = useState(null);
-  const symbols = positions.map(p => p.symbol).sort().join(',');
-  useEffect(() => {
-    if (!symbols) return;
-    let cancelled = false;
-    fetch(`/api/etf-holdings?symbols=${encodeURIComponent(symbols)}`, { headers: authHeader(), signal: AbortSignal.timeout(30000) })
-      .then(r => (r.ok ? r.json() : {}))
-      .then(d => { if (!cancelled) setEtfs(d || {}); })
-      .catch(() => { if (!cancelled) setEtfs({}); });
-    return () => { cancelled = true; };
-  }, [symbols]);
-  return etfs;
-}
-
-// Sektor i branża spółek z serwera (profil Yahoo / Finnhub, zapamiętany w bazie).
-// Bez tego sektor był tylko z wpisanej na stałe listy, a branży nie było
-// wcale — widok „Branża” pokazywał to samo co „Sektor”.
-function useSymbolProfiles(positions) {
-  const [profiles, setProfiles] = useState({});
-  const symbols = [...new Set(positions.map(p => p.symbol))].sort().join(',');
-  useEffect(() => {
-    if (!symbols) return;
-    let cancelled = false;
-    let round = 0;
-    const load = () => fetch(`/api/profiles?symbols=${encodeURIComponent(symbols)}`, { headers: authHeader(), signal: AbortSignal.timeout(30000) })
-      .then(r => (r.ok ? r.json() : {}))
-      .then(d => {
-        if (cancelled || !d) return;
-        setProfiles(prev => ({ ...prev, ...d }));
-        // Serwer pobiera najwyżej kilkanaście nowych spółek naraz — dociągnij resztę.
-        // (spółki bez profilu w ogóle — najwyżej 3 dodatkowe zapytania)
-        if (symbols.split(',').some(s => !d[s]) && ++round < 4) setTimeout(load, 500);
-      })
-      .catch(() => {});
-    load();
-    return () => { cancelled = true; };
-  }, [symbols]);
-  return profiles;
-}
-
-function SectorCard({ positions: rawPositions, total, etfs }) {
+function SectorCard({ positions: raw, total, etfs }) {
   const t = useT();
   const { language } = useLanguage();
-  const profiles = useSymbolProfiles(rawPositions);
-  const raw = useMemo(() => rawPositions.map(p => {
-    const pr = profiles[p.symbol];
-    return pr ? { ...p, sector: pr.sector || p.sector, industry: pr.industry || p.industry } : p;
-  }), [rawPositions, profiles]);
   const { isPrivate } = usePrivacy();
   const { fmt, money } = useDisplay();
   const [view, setView] = useState('sector');
@@ -117,7 +55,7 @@ function SectorCard({ positions: rawPositions, total, etfs }) {
   }, [positions, view, total]);
 
   if (!positions.some(p => p.sector)) return null;
-  const label = g => (SECTOR_KEY_MAP[g.name] ? t(SECTOR_KEY_MAP[g.name]) : industryLabel(g.name, language));
+  const label = g => { const s = sectorLabel(g.name, t); return s !== g.name ? s : industryLabel(g.name, language); };
   const blur = isPrivate ? 'privacy-blur' : undefined;
 
   const columns = [

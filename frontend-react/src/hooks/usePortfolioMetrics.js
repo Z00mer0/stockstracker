@@ -1,4 +1,5 @@
 // frontend-react/src/hooks/usePortfolioMetrics.js
+import { useSymbolProfiles } from './useSymbolProfiles.js';
 import { useState, useEffect, useMemo } from 'react';
 import { authHeader } from '../utils/auth.js';
 import { lsSet } from '../utils/safeStorage.js';
@@ -344,6 +345,8 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
   const [marketData, setMarketData] = useState({});
   const [metricsLoading, setMetricsLoading] = useState(false);
 
+  const profiles = useSymbolProfiles(portfolio);
+
   const symbolsKey = portfolio.map(p => p.symbol).sort().join(',');
   // Kursy z dni transakcji: koszt pozycji w PLN po kursie zakupu, nie dzisiejszym.
   const histFx = useHistoricalFx(transactions);
@@ -475,7 +478,9 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
       pe:          m.pe          ?? null,
       peFwd:       m.peFwd       ?? null,
       pb:          m.pb          ?? null,
-      sector:      m.sector      ?? null,
+      // Profil spółki z serwera; wpisana na stałe lista tylko, gdy go nie ma.
+      sector:      isCrypto ? m.sector : (profiles[pos.symbol]?.sector || m.sector || null),
+      industry:    profiles[pos.symbol]?.industry || null,
       earningsTs:  m.earningsTs  ?? null,
       notFound,
       // Ostatnie notowanie sprzed ponad 10 dni (zawieszenie, wycofanie, zmiana tickera).

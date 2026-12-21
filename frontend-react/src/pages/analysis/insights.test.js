@@ -8,13 +8,13 @@ const pos = (symbol, valuePLN, costPLN, extra = {}) => ({
 });
 // Strata papierowa 3000 zł na XYZ, zysk papierowy na ABC.
 const book = [pos('ABC', 12000, 10000), pos('DEF', 9000, 9000), pos('GHI', 9000, 9000), pos('XYZ', 7000, 10000)];
-const tlh = list => list.find(i => i.title.startsWith('Tax Loss Harvesting'));
+const tlh = list => list.find(i => i.title.startsWith('Realizacja strat'));
 
 describe('buildInsights — tax loss harvesting', () => {
   it('oszczędność ograniczona do zrealizowanego zysku w roku', () => {
     // Zysk zrealizowany 1000 zł → strata obniży podatek tylko o 19% × 1000.
-    expect(tlh(buildInsights(book, { t, locale: 'pl-PL', realizedYtdPLN: 1000 })).title).toContain('~190 PLN');
-    expect(tlh(buildInsights(book, { t, locale: 'pl-PL', realizedYtdPLN: 50000 })).title).toContain('~570 PLN');
+    expect(tlh(buildInsights(book, { t, locale: 'pl-PL', realizedYtdPLN: 1000 })).title).toContain('~190 zł');
+    expect(tlh(buildInsights(book, { t, locale: 'pl-PL', realizedYtdPLN: 50000 })).title).toContain('~570 zł');
   });
 
   it('bez zrealizowanego zysku — brak obietnicy oszczędności (wcześniej 19% całej straty)', () => {

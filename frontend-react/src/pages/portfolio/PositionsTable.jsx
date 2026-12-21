@@ -1,4 +1,5 @@
 import { Fragment, useMemo, useState } from 'react';
+import { sectorLabel } from '../../utils/sectors.js';
 import {
   ListFilter, Download, Upload, Plus, ChevronDown, Ellipsis, ArrowUp, ArrowDown, ArrowUpDown,
   ArrowDownRight, Pencil, Coins, Eye, EyeOff, ChartColumn, Bell, StickyNote, Trash2,
@@ -157,7 +158,7 @@ export default function PositionsTable({
     cost: a.cost + (p.costPLN ?? 0),
   }), { value: 0, pl: 0, cost: 0 });
   const totRetPct = tot.cost > 0 ? (tot.pl / tot.cost) * 100 : null;
-  const sectorLabel = sec => (sec === SECTOR_OTHER ? t('pf_sector_other') : sec);
+  const sectorName = sec => (sec === SECTOR_OTHER ? t('pf_sector_other') : sectorLabel(sec, t));
 
   // ── Menu ⋯ przy pozycji ──
   const rowMenuItems = pos => {
@@ -380,7 +381,7 @@ export default function PositionsTable({
     return (
       <div className="sg-inner">
         <span className="inline-block h-[9px] w-[9px] rounded-sm" style={{ background: SECTOR_COLORS[sec] || SECTOR_COLORS[SECTOR_OTHER] }} />
-        {sectorLabel(sec)}
+        {sectorName(sec)}
         <span className="sg-count">· {list.length}</span>
         <span className="sg-val">
           {formatNumber(sv / 1000, 1)}k · {formatNumber(positionsValuePLN > 0 ? (sv / positionsValuePLN) * 100 : 0, 1)}%

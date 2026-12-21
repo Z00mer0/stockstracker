@@ -17,7 +17,6 @@ function AccountCard() {
   const t = useT();
   const { displayName, logout, refresh } = useApp();
   const { language, setLanguage } = useLanguage();
-  const apiUrl = import.meta.env.VITE_API_URL ?? t('api_url_local');
   return (
     <Card title={t('account')}>
       <div className="px-4 pb-4">
@@ -29,7 +28,6 @@ function AccountCard() {
             onChange={setLanguage}
           />
         </Row>
-        <Row label="API URL"><span className="max-w-[300px] truncate font-mono text-[11px] text-faint">{apiUrl}</span></Row>
         <div className="flex flex-wrap gap-2 pt-4">
           <Button variant="primary" size="sm" icon={RefreshCw} onClick={refresh}>{t('refresh_data')}</Button>
           <Button size="sm" icon={LogOut} onClick={logout}>{t('logout').replace(/\s*→$/, '')}</Button>

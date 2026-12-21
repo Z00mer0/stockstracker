@@ -11,7 +11,7 @@ import Chip from '../components/shared/Chip';
 import TickerLogo from '../components/shared/TickerLogo';
 import PushToggle from '../components/PushToggle';
 import AlertModal from '../components/AlertModal';
-import { Button, Card, EmptyState, IconButton, Input, Spinner, Table } from '../components/ui';
+import { Button, Card, EmptyState, IconButton, Input, Skeleton, Spinner, Table } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
 import {
   apiLoadWatchlist, apiSaveWatchlist, loadWatchlistLocal, saveWatchlistLocal,
@@ -247,7 +247,9 @@ export default function Watchlist() {
           rows={watchItems}
           rowKey={w => w.id ?? w.symbol}
           onRowClick={w => setSelectedItem({ symbol: w.symbol, name: w.name })}
-          empty={<EmptyState icon={Eye} title={t('watch_empty_title')} description={t('watched_synced')} />}
+          empty={!initialized ? (
+            <div className="grid gap-3 p-4" role="status" aria-label={t('loading')}>{[0, 1, 2].map(i => <Skeleton key={i} className="h-10 w-full" />)}</div>
+          ) : <EmptyState icon={Eye} title={t('watch_empty_title')} description={t('watched_synced')} />}
         />
       </Card>
 

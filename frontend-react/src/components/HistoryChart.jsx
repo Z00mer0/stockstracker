@@ -1,3 +1,4 @@
+import { dateAxisLabels } from '../utils/axisLabels.js';
 import { formatDate } from '../utils/format.js';
 import { useRef, useState, useEffect } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
@@ -91,13 +92,7 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
   const yTicks    = Array.from({ length: tickCount }, (_, i) => minVal + i * tickStep);
 
   // X-axis labels (at most 7)
-  const labelStep  = Math.max(1, Math.floor(data.length / 7));
-  const dateLabels = data
-    .map((d, i) => ({ i, date: d.date }))
-    .filter((_, i) => i === data.length - 1
-      // Ostatnia data jest zawsze; regularna etykieta tuż przed nią nachodziła
-      // na nią tekstem („23 wrz" + „26 wrz" w jednym miejscu).
-      || (i % labelStep === 0 && data.length - 1 - i >= labelStep / 2));
+  const dateLabels = dateAxisLabels(data, chartW);
 
   const handleMouseMove = (e) => {
     if (!svgRef.current) return;
@@ -189,8 +184,8 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
           stroke="var(--border)" strokeWidth={0.5} />
 
         {/* X-axis date labels */}
-        {dateLabels.map(({ i, date }) => (
-          <text key={i} x={xScale(i)} y={M.top + H + 17} fill="var(--text-faint)" fontSize={9} textAnchor="middle">
+        {dateLabels.map(({ i, date, anchor }) => (
+          <text key={i} x={xScale(i)} y={M.top + H + 17} fill="var(--text-faint)" fontSize={9} textAnchor={anchor}>
             {fmtXDate(date)}
           </text>
         ))}

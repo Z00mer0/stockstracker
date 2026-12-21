@@ -7,6 +7,9 @@
 // taxable: false dla IKE/IKZE — tam nie ma podatku Belki
 // Zwraca [{ kind: 'warn'|'up'|'down'|'info', title, lines: string[] }].
 
+import { sectorLookThrough } from '../../utils/lookThrough.js';
+import { sectorLabel } from '../../utils/sectors.js';
+
 export const SECTOR_PE = {
   'Technology': 26, 'Financial Services': 15, 'Healthcare': 22,
   'Consumer Cyclical': 20, 'Consumer Defensive': 20, 'Energy': 14,
@@ -16,8 +19,9 @@ export const SECTOR_PE = {
 
 const BELKA = 0.19;
 
-export function buildInsights(positions, { t, locale, realizedYtdPLN = 0, taxable = true, now = Date.now() }) {
+export function buildInsights(positions, { t, locale, realizedYtdPLN = 0, taxable = true, etfs, now = Date.now() }) {
   const rp = (key, vars) => Object.entries(vars).reduce((s, [k, v]) => s.replace(`{${k}}`, v), t(key));
+  const zl = n => n.toLocaleString(locale, { maximumFractionDigits: 0 });
   const valid = positions.filter(p => p.valuePLN != null && p.costPLN > 0);
   if (!valid.length) return [];
 
@@ -46,8 +50,9 @@ export function buildInsights(positions, { t, locale, realizedYtdPLN = 0, taxabl
   }
 
   // 2. Koncentracja w sektorze
+  // (ETF-y rozłożone na sektory — jak w karcie alokacji)
   const secMap = {};
-  for (const p of valid) {
+  for (const p of sectorLookThrough(valid, etfs ?? {})) {
     const sec = p.sector || 'Inne';
     secMap[sec] = (secMap[sec] || 0) + p.valuePLN;
   }
@@ -55,13 +60,13 @@ export function buildInsights(positions, { t, locale, realizedYtdPLN = 0, taxabl
   if (topSec && topSec[1] / totalValue > 0.30 && topSec[0] !== 'Inne') {
     out.push({
       kind: 'warn',
-      title: rp('insight_sec_title', { sec: topSec[0] }),
+      title: rp('insight_sec_title', { sec: sectorLabel(topSec[0], t) }),
       lines: [
-        rp('insight_sec_l1', { sec: topSec[0], pct: (topSec[1] / totalValue * 100).toFixed(0) }),
+        rp('insight_sec_l1', { sec: sectorLabel(topSec[0], t), pct: (topSec[1] / totalValue * 100).toFixed(0) }),
         '',
         t('insight_conc_opts'),
         t('insight_sec_add'),
-        rp('insight_sec_reduce', { sec: topSec[0] }),
+        rp('insight_sec_reduce', { sec: sectorLabel(topSec[0], t) }),
         t('insight_sec_etf'),
       ],
     });
@@ -74,8 +79,8 @@ export function buildInsights(positions, { t, locale, realizedYtdPLN = 0, taxabl
       kind: 'up',
       title: rp('insight_profit_title', { sym: bigWin.symbol, pct: bigWin.pnlPct.toFixed(0) }),
       lines: [
-        rp('insight_profit_l1', { pln: bigWin.pnlPLN.toFixed(0) }),
-        ...(taxable ? [rp('insight_profit_l2', { tax: (bigWin.pnlPLN * BELKA).toFixed(0) })] : []),
+        rp('insight_profit_l1', { pln: zl(bigWin.pnlPLN) }),
+        ...(taxable ? [rp('insight_profit_l2', { tax: zl(bigWin.pnlPLN * BELKA) })] : []),
         '',
         t('insight_profit_rec'),
         rp('insight_profit_sell', { sym: bigWin.symbol }),
@@ -96,12 +101,12 @@ export function buildInsights(positions, { t, locale, realizedYtdPLN = 0, taxabl
     const saving = Math.min(totalLoss, offsetable) * BELKA;
     out.push({
       kind: 'up',
-      title: rp('insight_tlh_title', { saving: saving.toFixed(0) }),
+      title: rp('insight_tlh_title', { saving: zl(saving) }),
       lines: [
         t('insight_tlh_l1'),
         '',
         t('insight_tlh_cands'),
-        ...losers.slice(0, 3).map((p, i, a) => `${i === a.length - 1 ? '└' : '├'}─ ${p.symbol}: ${p.pnlPLN.toFixed(0)} PLN`),
+        ...losers.slice(0, 3).map(p => `• ${p.symbol}: ${zl(p.pnlPLN)} zł`),
         '',
         t('insight_tlh_wash'),
       ],
@@ -118,7 +123,7 @@ export function buildInsights(positions, { t, locale, realizedYtdPLN = 0, taxabl
         kind: 'down',
         title: rp('insight_pe_exp_title', { sym: p.symbol }),
         lines: [
-          rp('insight_pe_l1', { sym: p.symbol, pe: p.pe.toFixed(1), sec: p.sector, spe }),
+          rp('insight_pe_l1', { sym: p.symbol, pe: p.pe.toFixed(1), sec: sectorLabel(p.sector, t), spe }),
           rp('insight_pe_exp_l2', { pct: diff.toFixed(0) }),
           '',
           t('insight_pe_rec'),
@@ -134,7 +139,7 @@ export function buildInsights(positions, { t, locale, realizedYtdPLN = 0, taxabl
         kind: 'up',
         title: rp('insight_pe_cheap_title', { sym: p.symbol }),
         lines: [
-          rp('insight_pe_l1', { sym: p.symbol, pe: p.pe.toFixed(1), sec: p.sector, spe }),
+          rp('insight_pe_l1', { sym: p.symbol, pe: p.pe.toFixed(1), sec: sectorLabel(p.sector, t), spe }),
           rp('insight_pe_cheap_l2', { pct: Math.abs(diff).toFixed(0) }),
           '',
           t('insight_pe_rec'),
@@ -159,7 +164,7 @@ export function buildInsights(positions, { t, locale, realizedYtdPLN = 0, taxabl
       title: t('insight_earn_title'),
       lines: [
         t('insight_earn_in14'), '',
-        ...upcoming.slice(0, 4).map((p, i, a) => `${i === a.length - 1 ? '└' : '├'}─ ${fmtD(p.earningsTs)}: ${p.symbol} ⭐`),
+        ...upcoming.slice(0, 4).map(p => `• ${fmtD(p.earningsTs)}: ${p.symbol}`),
         '', t('insight_earn_warn'),
       ],
     });
@@ -185,10 +190,10 @@ export function buildInsights(positions, { t, locale, realizedYtdPLN = 0, taxabl
     kind: 'info',
     title: rp('insight_health_title', { total, label: t(`insight_health_${grade}`) }),
     lines: [
-      `├─ ${t('insight_health_div')}: ${divScore}/10`,
-      `├─ ${t('insight_health_val')}: ${valScore}/10`,
-      `├─ ${t('insight_health_perf')}: ${perfScore}/10`,
-      `└─ ${t('insight_health_risk')}: ${riskScore}/10`,
+      `• ${t('insight_health_div')}: ${divScore}/10`,
+      `• ${t('insight_health_val')}: ${valScore}/10`,
+      `• ${t('insight_health_perf')}: ${perfScore}/10`,
+      `• ${t('insight_health_risk')}: ${riskScore}/10`,
       '',
       t(`insight_health_rec_${grade}`),
     ],

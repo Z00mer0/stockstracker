@@ -401,7 +401,9 @@ export default function History() {
           label={t('gain_loss_short')}
           tone={gainDisp == null ? undefined : gainDisp >= 0 ? 'up' : 'down'}
           // „≈”: początek lub koniec okresu ma kapitał szacowany (sprzed zapisywania wpłat).
-          value={`${gainApprox && gainDisp != null ? '≈ ' : ''}${gainDisp > 0 ? `+${fmtMoney(gainDisp, currLabel, locale)}` : fmtMoney(gainDisp, currLabel, locale)}`}
+          value={gainApprox && gainDisp != null
+            ? `≈ ${gainDisp > 0 ? '+' : ''}${fmt(gainDisp, 0, locale)} ${currLabel}`
+            : `${gainDisp > 0 ? '+' : ''}${fmtMoney(gainDisp, currLabel, locale)}`}
           delta={twrPct != null ? formatPercent(twrPct, { locale, decimals: 2 }) : null}
           deltaTone={twrPct >= 0 ? 'up' : 'down'}
           hint={t('history_net_of_deposits')}
@@ -428,7 +430,7 @@ export default function History() {
           className="col-span-2 sm:col-span-1"
           icon={TrendingDown}
           label={t('max_drawdown_label')}
-          tone={mdd ? (mdd.pct > 25 ? 'down' : mdd.pct > 10 ? 'warn' : 'up') : undefined}
+          tone={mdd ? (mdd.pct > 25 ? 'down' : mdd.pct > 10 ? 'warn' : undefined) : undefined}
           value={mdd ? formatPercent(-mdd.pct, { locale, decimals: 1, showSign: false }) : '—'}
           hint={mdd ? `${fmtDate(mdd.from)} → ${fmtDate(mdd.to)}` : t('no_data_short')}
         />

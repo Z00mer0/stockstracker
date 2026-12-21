@@ -1,19 +1,7 @@
 import { useT, useLanguage } from '../../context/LanguageContext';
-
-const SECTOR_KEY_MAP = {
-  'Technology': 'sector_Technology',
-  'Financial Services': 'sector_FinancialServices',
-  'Healthcare': 'sector_Healthcare',
-  'Consumer Cyclical': 'sector_ConsumerCyclical',
-  'Consumer Defensive': 'sector_ConsumerDefensive',
-  'Industrials': 'sector_Industrials',
-  'Basic Materials': 'sector_BasicMaterials',
-  'Energy': 'sector_Energy',
-  'Utilities': 'sector_Utilities',
-  'Real Estate': 'sector_RealEstate',
-  'Communication Services': 'sector_CommunicationServices',
-  'Inne': 'sector_Other',
-};
+import { useEtfHoldings } from '../../hooks/useSymbolProfiles.js';
+import { sectorLookThrough } from '../../utils/lookThrough.js';
+import { sectorLabel } from '../../utils/sectors.js';
 
 const SECTOR_COLORS = {
   Technology: '#7c9eff', Tech: '#7c9eff',
@@ -40,6 +28,7 @@ function getColor(sector) {
 export default function StackedAllocation({ positions = [], totalValue, currency = 'PLN', fxRate = 1 }) {
   const t = useT();
   const { locale } = useLanguage();
+  const etfs = useEtfHoldings(positions);
 
   const currencySymbol = currency === 'PLN' ? ' zł' : ` ${currency}`;
 
@@ -54,8 +43,9 @@ export default function StackedAllocation({ positions = [], totalValue, currency
     return ((n / fxRate) / 1000).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + 'k' + currencySymbol;
   }
 
+  // ETF-y rozłożone na sektory, tak samo jak w Analizie → Alokacja.
   const bySector = {};
-  positions.forEach(p => {
+  sectorLookThrough(positions, etfs ?? {}).forEach(p => {
     const sec = p.sector || 'Inne';
     bySector[sec] = (bySector[sec] || 0) + (p.valuePLN ?? 0);
   });
@@ -63,7 +53,7 @@ export default function StackedAllocation({ positions = [], totalValue, currency
   const total = totalValue || Object.values(bySector).reduce((a, b) => a + b, 0) || 1;
   const slices = Object.entries(bySector)
     .map(([key, value]) => ({
-      label: SECTOR_KEY_MAP[key] ? t(SECTOR_KEY_MAP[key]) : key,
+      label: sectorLabel(key, t),
       value,
       color: getColor(key),
       ratio: value / total,

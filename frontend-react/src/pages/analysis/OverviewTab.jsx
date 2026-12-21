@@ -8,6 +8,8 @@ import { Card, SegmentedControl, Stat, Table } from '../../components/ui';
 import { attribution, sourceBreakdown } from '../../utils/attribution.js';
 import { useHistoricalFx } from '../../hooks/useHistoricalFx.js';
 import { cx } from '../../components/ui/cx.js';
+import { sectorLabel } from '../../utils/sectors.js';
+import { useEtfHoldings } from '../../hooks/useSymbolProfiles.js';
 import { buildInsights } from './insights.js';
 
 const INSIGHT_TONE = {
@@ -43,10 +45,11 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
   const profitable = withReturn.filter(p => (p.plPLN ?? 0) >= 0).length;
   const losing = withReturn.filter(p => (p.plPLN ?? 0) < 0).length;
 
+  const etfs = useEtfHoldings(enriched);
   const insights = useMemo(() => buildInsights(
     enriched.map(p => ({ ...p, pnlPLN: p.plPLN ?? 0, pnlPct: p.costPLN > 0 ? ((p.plPLN ?? 0) / p.costPLN) * 100 : 0 })),
-    { t, locale, realizedYtdPLN, taxable },
-  ), [enriched, t, locale, realizedYtdPLN, taxable]);
+    { t, locale, realizedYtdPLN, taxable, etfs },
+  ), [enriched, t, locale, realizedYtdPLN, taxable, etfs]);
 
   const blur = isPrivate ? 'privacy-blur' : undefined;
   const sign = v => (v >= 0 ? '+' : '');
@@ -103,7 +106,7 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
           ? attr.positions.map(r => ({ key: r.symbol, label: r.symbol, total: r.total, parts: r }))
           : attrBy === 'sources'
             ? sources.parts.map(r => ({ key: r.key, label: t(`attr_src_${r.key}`), total: r.total, hint: t(`attr_src_${r.key}_hint`) }))
-            : attr.sectors.map(r => ({ key: r.sector || '-', label: r.sector || t('attr_no_sector'), total: r.total }));
+            : attr.sectors.map(r => ({ key: r.sector || '-', label: r.sector ? sectorLabel(r.sector, t) : t('attr_no_sector'), total: r.total }));
         const maxAbs = Math.max(...items.map(i => Math.abs(i.total)), 1);
         return (
           <Card
@@ -149,7 +152,11 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
                     <Icon size={15} aria-hidden className={tone.iconClass} />
                     {ins.title}
                   </div>
-                  <div className="whitespace-pre-wrap font-mono text-[12px] leading-relaxed text-dim">{ins.lines.join('\n')}</div>
+                  <div className="text-small leading-relaxed text-dim">
+                    {ins.lines.map((l, j) => (l === '' ? <div key={j} className="h-2" />
+                      : l.startsWith('• ') ? <p key={j} className="flex gap-2"><span aria-hidden>•</span><span>{l.slice(2)}</span></p>
+                        : <p key={j}>{l}</p>))}
+                  </div>
                 </div>
               );
             })}
