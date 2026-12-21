@@ -9,7 +9,8 @@ import { useLanguage, useT } from '../../context/LanguageContext';
 const AddStockModal = lazy(() => import('../AddStockModal'));
 const StockDetailModal = lazy(() => import('../StockDetailModal'));
 import NotificationBell from '../NotificationBell';
-import { Sun, Moon, Eye, EyeOff, Search, CalendarDays } from 'lucide-react';
+import { Sun, Moon, Eye, EyeOff, Search, CalendarDays, ChevronDown } from 'lucide-react';
+import { Menu } from '../ui';
 import { lsSet } from '../../utils/safeStorage.js';
 import { formatNumber } from '../../utils/format.js';
 
@@ -115,9 +116,32 @@ const FALLBACK_TICKERS = [
 
 const SunIcon  = () => <Sun size={15} aria-hidden />;
 const MoonIcon = () => <Moon size={15} aria-hidden />;
-const EyeIcon  = ({ closed }) => closed ? <EyeOff size={15} aria-hidden /> : <Eye size={15} aria-hidden />;
+const EyeIcon  = ({ closed, size = 15 }) => closed ? <EyeOff size={size} aria-hidden /> : <Eye size={size} aria-hidden />;
 
-export default function Header({ theme, onThemeToggle, isMobile, compact = false }) {
+// Telefon: wybór portfela wprost w nagłówku (wcześniej tylko w „Więcej”).
+function PortfolioSwitch() {
+  const t = useT();
+  const { portfolios, groups = [], activePortfolioId, switchPortfolio } = useApp();
+  const items = [{ id: 'all', name: t('nav_all') }, ...groups.map(g => ({ id: `group:${g.id}`, name: g.name })), ...portfolios];
+  const active = items.find(p => p.id === activePortfolioId) ?? items[0];
+  return (
+    <div className="min-w-0 flex-1">
+      <Menu
+        width={260}
+        label={t('nav_portfolios')}
+        items={items.map(p => ({ label: p.name, checked: p.id === active.id, hint: p.currency, onSelect: () => switchPortfolio(p.id) }))}
+        trigger={(
+          <button type="button" aria-label={`${t('nav_portfolios')}: ${active.name}`} className="flex h-11 max-w-full items-center gap-1.5 text-[16px] font-bold text-fg">
+            <span className="truncate">{active.name}</span>
+            <ChevronDown size={16} aria-hidden className="shrink-0 text-dim" />
+          </button>
+        )}
+      />
+    </div>
+  );
+}
+
+export default function Header({ theme, onThemeToggle, isMobile }) {
   const { refresh, portfolio, addPosition } = useApp();
   const { isPrivate, toggle: togglePrivacy } = usePrivacy();
   const { language, locale, toggle: toggleLanguage } = useLanguage();
@@ -125,7 +149,11 @@ export default function Header({ theme, onThemeToggle, isMobile, compact = false
   const navigate = useNavigate();
   // Dodawanie transakcji ma sens tylko na Portfelu — na pozostałych stronach
   // miejsce po prawej zajmuje dzwonek powiadomień.
-  const isPortfolioPage = useLocation().pathname.startsWith('/portfolio');
+  const { pathname } = useLocation();
+  const isPortfolioPage = pathname.startsWith('/portfolio');
+  // Telefon: jeden rząd nagłówka. Notowania indeksów i status giełd zajmowały
+  // stale kawał ekranu — są tam, gdzie się ich szuka, na stronie Rynek.
+  const showTicker = !isMobile || pathname.startsWith('/market');
   const [markets, setMarkets] = useState(getMarketStatuses);
   const [showAdd, setShowAdd] = useState(false);
   const [selectedStock, setSelectedStock] = useState(null);
@@ -190,7 +218,7 @@ export default function Header({ theme, onThemeToggle, isMobile, compact = false
     measurePeriod();
     window.addEventListener('resize', measurePeriod);
     return () => window.removeEventListener('resize', measurePeriod);
-  }, [measurePeriod, tickers, isMobile, locale, copies]);
+  }, [measurePeriod, tickers, isMobile, locale, copies, showTicker]);
 
   // Prędkość liczona w pikselach na sekundę, nie na klatkę: iPhone z
   // ProMotion renderuje 120 Hz, więc stałe „+0.6 na klatkę" jechało tam
@@ -316,33 +344,27 @@ export default function Header({ theme, onThemeToggle, isMobile, compact = false
     setSelectedStock({ symbol: item.symbol, name: item.name, qty: 0, currency: item.exchange?.includes('Warsaw') || item.symbol.endsWith('.WA') ? 'PLN' : 'USD' });
   }
 
-  const collapsed = compact && !searchOpen;
-
   const iconBtn = {
     display: 'flex', alignItems: 'center', justifyContent: 'center',
-    width: 32, height: 32, borderRadius: 8,
+    width: isMobile ? 44 : 32, height: isMobile ? 44 : 32, borderRadius: 8,
     background: 'none', border: 'none',
     color: 'var(--text-dim)', cursor: 'pointer',
     transition: 'background 0.1s, color 0.1s',
   };
 
-  // Na mobile pasek szukania jedzie do własnego rzędu i bierze całą
-  // szerokość — w jednym rzędzie ścisnął taśmę notowań do jednej litery.
   const searchBlock = (
-    <div ref={searchRef} style={isMobile
-      ? { position: 'relative', flex: 1, minWidth: 0 }
-      : { position: 'relative', maxWidth: 200, flex: '0 1 200px' }}>
+    <div ref={searchRef} style={{ position: 'relative', maxWidth: 200, flex: '0 1 200px' }}>
         <Search size={14} aria-hidden style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-faint)', pointerEvents: 'none', zIndex: 1 }} />
         <input
           ref={inputRef}
           className="field-input"
-          style={{ paddingLeft: 32, paddingRight: isMobile ? 12 : 44, height: 34, fontSize: 12, color: 'var(--text-dim)' }}
+          style={{ paddingLeft: 32, paddingRight: 44, height: 34, fontSize: 12, color: 'var(--text-dim)' }}
           placeholder={t('search_placeholder')}
           value={query}
           onChange={e => { setQuery(e.target.value); setSearchOpen(true); }}
           onFocus={() => setSearchOpen(true)}
         />
-        {!query && !isMobile && (
+        {!query && (
           <button
             type="button"
             onClick={() => window.dispatchEvent(new Event('myfund-open-palette'))}
@@ -455,7 +477,7 @@ export default function Header({ theme, onThemeToggle, isMobile, compact = false
       </div>
   );
 
-  // Market status dots — na desktopie w głównym rzędzie, na mobile obok szukajki
+  // Status giełd — na komputerze w głównym rzędzie, na telefonie na stronie Rynek
   const marketDots = (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
           {markets.map(m => (
@@ -469,15 +491,21 @@ export default function Header({ theme, onThemeToggle, isMobile, compact = false
 
   const actions = (
     <>
-      {/* Theme toggle */}
-      <button
+      {/* Motyw i język — na telefonie w menu „Więcej” i w Ustawieniach */}
+      {!isMobile && <button
         style={iconBtn}
         onClick={onThemeToggle}
         title={theme === 'dark' ? t('light_theme') : t('dark_theme')}
         aria-label={theme === 'dark' ? t('light_theme') : t('dark_theme')}
       >
         {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-      </button>
+      </button>}
+
+      {isMobile && (
+        <button style={iconBtn} onClick={() => window.dispatchEvent(new Event('myfund-open-palette'))} aria-label={t('hdr_search')}>
+          <Search size={19} aria-hidden />
+        </button>
+      )}
 
       {/* Privacy toggle */}
       <button
@@ -486,11 +514,11 @@ export default function Header({ theme, onThemeToggle, isMobile, compact = false
         title={isPrivate ? t('show_values') : t('hide_values')}
         aria-label={isPrivate ? t('show_values') : t('hide_values')}
       >
-        <EyeIcon closed={isPrivate} />
+        <EyeIcon closed={isPrivate} size={isMobile ? 19 : 15} />
       </button>
 
       {/* Language toggle */}
-      <button
+      {!isMobile && <button
         style={iconBtn}
         onClick={toggleLanguage}
         title={language === 'pl' ? 'Switch to English' : 'Przełącz na Polski'}
@@ -498,7 +526,7 @@ export default function Header({ theme, onThemeToggle, isMobile, compact = false
         <span style={{ fontSize: 18, lineHeight: 1 }}>
           {language === 'pl' ? '🇬🇧' : '🇵🇱'}
         </span>
-      </button>
+      </button>}
 
       {/* Calendar / earnings shortcut */}
       {!isMobile && (
@@ -536,33 +564,17 @@ export default function Header({ theme, onThemeToggle, isMobile, compact = false
       paddingTop: 'env(safe-area-inset-top)',
     }}>
       <div style={{
-        height: 56, display: 'flex', alignItems: 'center',
-        gap: isMobile ? 8 : 12,
-        padding: isMobile ? '0 12px' : '0 20px',
+        height: isMobile ? 52 : 56, display: 'flex', alignItems: 'center',
+        gap: isMobile ? 0 : 12,
+        padding: isMobile ? '0 8px 0 16px' : '0 20px',
       }}>
-        {!isMobile && searchBlock}
-        {tickerStrip}
-        {!isMobile && marketDots}
+        {isMobile ? <PortfolioSwitch /> : <>{searchBlock}{tickerStrip}{marketDots}</>}
         {actions}
       </div>
 
-      {/* Mobile: drugi rząd — szukajka pełnej szerokości + status giełd,
-          który wcześniej był na mobile całkiem ukryty. Chowa się przy
-          przewijaniu w dół, ale nigdy gdy lista podpowiedzi jest otwarta —
-          zwinięcie w trakcie pisania zabrałoby wyniki sprzed sekundy.
-          overflow tylko w stanie zwiniętym, bo rozwinięty musi wypuścić
-          dropdown szukajki poza swoje granice. */}
-      {isMobile && (
-        <div style={{
-          display: 'flex', alignItems: 'center', gap: 10,
-          padding: collapsed ? '0 12px' : '0 12px 10px',
-          maxHeight: collapsed ? 0 : 60,
-          opacity: collapsed ? 0 : 1,
-          overflow: collapsed ? 'hidden' : 'visible',
-          pointerEvents: collapsed ? 'none' : 'auto',
-          transition: 'max-height 0.22s ease, opacity 0.16s ease, padding 0.22s ease',
-        }}>
-          {searchBlock}
+      {isMobile && showTicker && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0 16px 10px' }}>
+          {tickerStrip}
           {marketDots}
         </div>
       )}

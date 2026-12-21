@@ -345,6 +345,10 @@ body.privacy-mode .lg-pct {
   padding: 6px 8px;
 }
 
+/* Przełączniki na Start (telefon): wygodne dla palca. */
+.seg-lg .seg-block { border-radius: 12px; padding: 3px; }
+.seg-lg .seg-block button { min-height: 38px; font-size: 14px; border-radius: 9px; }
+
 /* ── Ticker logo ── */
 .ticker-logo {
   display: inline-flex;

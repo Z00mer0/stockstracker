@@ -1,7 +1,7 @@
 // src/components/layout/Sidebar.jsx
 import { Fragment, useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import { TrendingUp, LogOut, X, ChevronDown, Plus, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { TrendingUp, LogOut, X, ChevronDown, Plus, PanelLeftClose, PanelLeftOpen, Sun, Moon } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useT } from '../../context/LanguageContext';
 import { getNavItems, getNavBottom } from './navItems.jsx';
@@ -45,7 +45,7 @@ function SectionLabel({ collapsed, children }) {
 
 const initials = name => (name || '?').replace(/[^\p{L}\p{N} ]/gu, '').trim().slice(0, 2).toUpperCase() || '?';
 
-export default function Sidebar({ isMobile, isOpen, onClose, onNewPortfolio, collapsed = false, onToggleCollapse }) {
+export default function Sidebar({ isMobile, isOpen, onClose, onNewPortfolio, collapsed = false, onToggleCollapse, theme, onToggleTheme }) {
   const { displayName, logout, portfolios, groups = [], activePortfolioId, switchPortfolio } = useApp();
   const t = useT();
   const NAV_ITEMS = getNavItems(t);
@@ -81,7 +81,12 @@ export default function Sidebar({ isMobile, isOpen, onClose, onNewPortfolio, col
             myfund<span className="text-accent-text">.</span>
           </span>
         )}
-        {isMobile && <IconButton icon={X} label={t('close_menu')} size="sm" onClick={onClose} className="ml-auto" />}
+        {isMobile && (
+          <span className="ml-auto flex items-center gap-1">
+            <IconButton icon={theme === 'dark' ? Sun : Moon} label={t(theme === 'dark' ? 'light_theme' : 'dark_theme')} onClick={onToggleTheme} />
+            <IconButton icon={X} label={t('close_menu')} onClick={onClose} />
+          </span>
+        )}
       </div>
 
       <nav className="flex flex-1 flex-col gap-px overflow-y-auto px-2.5 py-1">

@@ -1,5 +1,5 @@
 // src/components/layout/Layout.jsx
-import { lazy, useState, useEffect, useRef, useCallback } from 'react';
+import { lazy, useState, useEffect, useCallback } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Suspense } from 'react';
 import RouteFallback from '../RouteFallback';
@@ -56,14 +56,9 @@ export default function Layout() {
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem(COLLAPSE_KEY) === '1'; } catch { return false; }
   });
+  const toggleTheme = useCallback(() => setTheme(th => (th === 'dark' ? 'light' : 'dark')), []);
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
   const [showNewPortfolio, setShowNewPortfolio] = useState(false);
-  // Drugi rząd nagłówka (szukajka + status giełd) chowa się przy przewijaniu
-  // w dół i wraca przy pierwszym ruchu w górę — na telefonie zjadał 45 px
-  // ekranu przez cały czas czytania strony.
-  const [headerCompact, setHeaderCompact] = useState(false);
-  const mainRef = useRef(null);
-  const lastScrollY = useRef(0);
 
   const { portfolios, isAuthenticated, loading, error, portfolio, addPosition, refresh } = useApp();
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -123,28 +118,6 @@ export default function Layout() {
     lsSet(THEME_KEY, theme);
   }, [theme]);
 
-  // Scroll obserwujemy na <main>, nie na oknie — to on jest kontenerem
-  // przewijania (okno stoi, bo html/body mają overflow: hidden).
-  useEffect(() => {
-    const el = mainRef.current;
-    if (!el || !isMobile) { setHeaderCompact(false); return; }
-    lastScrollY.current = el.scrollTop;
-    function onScroll() {
-      const y = el.scrollTop;
-      const prev = lastScrollY.current;
-      // Próg 4 px tłumi drgania z bounce'u i z reflowu po zwinięciu rzędu.
-      if (y < 24) setHeaderCompact(false);
-      else if (y > prev + 4) setHeaderCompact(true);
-      else if (y < prev - 4) setHeaderCompact(false);
-      lastScrollY.current = y;
-    }
-    el.addEventListener('scroll', onScroll, { passive: true });
-    return () => el.removeEventListener('scroll', onScroll);
-  }, [isMobile]);
-
-  // Zmiana strony wraca do pełnego nagłówka — nowa treść startuje od góry.
-  useEffect(() => { setHeaderCompact(false); }, [location.pathname]);
-
   // Szerokosc czyta teraz useIsMobile (jedno zrodlo dla calej aplikacji);
   // tutaj zostaje tylko skutek uboczny: wyjscie z mobile zamyka szuflade.
   useEffect(() => {
@@ -174,6 +147,8 @@ export default function Layout() {
         isOpen={sidebarOpen}
         onClose={closeSidebar}
         onNewPortfolio={() => setShowNewPortfolio(true)}
+        theme={theme}
+        onToggleTheme={toggleTheme}
         collapsed={collapsed}
         onToggleCollapse={() => setCollapsed(c => !c)}
       />
@@ -185,16 +160,15 @@ export default function Layout() {
         <ErrorBoundary name="header" fallback={null}>
           <Header
             theme={theme}
-            onThemeToggle={() => setTheme(t => t === 'dark' ? 'light' : 'dark')}
+            onThemeToggle={toggleTheme}
             isMobile={isMobile}
-            compact={headerCompact}
           />
         </ErrorBoundary>
         {/* Pod nagłówkiem, nie nad nim: nagłówek ma odstęp na pasek statusu
             iPhone'a (safe-area). Nad nim komunikat chował się pod zegarem,
             a nagłówek dokładał drugi odstęp — pusty pas na górze. */}
         <OfflineBanner />
-        <main ref={mainRef} style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', padding: isMobile ? '16px 16px calc(var(--tabbar-h) + 28px)' : '24px 28px 60px', maxWidth: '1640px', width: '100%', margin: '0 auto', containerType: 'inline-size', containerName: 'app' }}>
+        <main style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', padding: isMobile ? '16px 16px calc(var(--tabbar-h) + 28px)' : '24px 28px 60px', maxWidth: '1640px', width: '100%', margin: '0 auto', containerType: 'inline-size', containerName: 'app' }}>
           {/* Suspense tutaj, a nie wokół <Routes> — dzięki temu przy przejściu
               między stronami menu i nagłówek zostają na miejscu, a wymienia się
               tylko obszar treści. Granica błędu w tym samym miejscu i z tego
@@ -228,7 +202,7 @@ export default function Layout() {
             onOpenStock={setPaletteStock}
             onAddPosition={() => setPaletteAdd(true)}
             onNewPortfolio={() => setShowNewPortfolio(true)}
-            onToggleTheme={() => setTheme(th => (th === 'dark' ? 'light' : 'dark'))}
+            onToggleTheme={toggleTheme}
           />
         )}
         {paletteStock && (

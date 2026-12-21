@@ -25,7 +25,7 @@ function getColor(sector) {
   return SECTOR_COLORS[sector] || '#8a929d';
 }
 
-export default function StackedAllocation({ positions = [], totalValue, currency = 'PLN', fxRate = 1 }) {
+export default function StackedAllocation({ positions = [], totalValue, currency = 'PLN', fxRate = 1, compact = false }) {
   const t = useT();
   const { locale } = useLanguage();
   const etfs = useEtfHoldings(positions);
@@ -79,7 +79,17 @@ export default function StackedAllocation({ positions = [], totalValue, currency
           );
         })}
       </div>
-      <div className="stack-legend">
+      {compact ? (
+        <ul className="grid grid-cols-2 gap-x-5 gap-y-2.5 text-[14px] leading-tight">
+          {slices.map(s => (
+            <li key={s.label} className="flex min-w-0 items-center gap-2 text-dim">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: s.color }} />
+              <span className="min-w-0 flex-1">{s.label}</span>
+              <span className="lg-pct font-semibold tabular-nums text-fg">{pctFmt.format(s.ratio)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : <div className="stack-legend">
         {slices.map((s, i) => (
           <div className="lg" key={i}>
             <span className="sw" style={{ background: s.color }} />
@@ -88,7 +98,7 @@ export default function StackedAllocation({ positions = [], totalValue, currency
             <span className="lg-pct">{pctFmt.format(s.ratio)}</span>
           </div>
         ))}
-      </div>
+      </div>}
     </div>
   );
 }

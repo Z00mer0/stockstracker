@@ -4,15 +4,19 @@ import { useRef, useState, useEffect } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { usePrivacy } from '../context/PrivacyContext';
 
-const M = { top: 10, right: 75, bottom: 28, left: 10 };
-const H = 220;
+const SIZE = {
+  full: { M: { top: 10, right: 75, bottom: 28, left: 10 }, H: 220 },
+  // Start na telefonie: od krawędzi do krawędzi, bez osi Y i legendy.
+  compact: { M: { top: 8, right: 0, bottom: 24, left: 0 }, H: 150 },
+};
 
 // Wykres wartości portfela. Bez linii benchmarku: indeks skalowany do
 // pierwszej wartości portfela porównywał go z wartością, w której siedzą
 // późniejsze wpłaty — różnica między liniami nie była wynikiem inwestycji.
 // Porównanie z indeksem jest na wykresie stopy zwrotu (TWR) i w karcie
 // „Ty vs indeks" na stronie Historia.
-export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1 }) {
+export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1, compact = false }) {
+  const { M, H } = compact ? SIZE.compact : SIZE.full;
   const { locale } = useLanguage();
   const t = useT();
   const { isPrivate } = usePrivacy();
@@ -60,14 +64,14 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
   // Y-oś i scale operują na spójnych jednostkach niezależnie od dnia.
   const totals    = data.map(d => (d.total    ?? 0) / rateFor(d));
   const investeds = data.map(d => (d.invested ?? 0) / rateFor(d));
-  const hasInvested = data.some(d => d.invested != null && d.invested > 0);
+  const hasInvested = !compact && data.some(d => d.invested != null && d.invested > 0);
 
   // Scale based on totals; never let stale/zero invested values distort the Y-axis
   const scaleVals = [...totals];
   const minTotal = Math.min(...totals);
   // Include invested in scale only if it's in a reasonable range (≥ 30% of min total)
   const saneinvesteds = investeds.filter(v => v > 0 && v >= minTotal * 0.3);
-  if (saneinvesteds.length) scaleVals.push(...saneinvesteds);
+  if (!compact && saneinvesteds.length) scaleVals.push(...saneinvesteds);
 
   const minVal = Math.min(...scaleVals) * 0.992;
   const maxVal = Math.max(...scaleVals) * 1.008;
@@ -92,7 +96,9 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
   const yTicks    = Array.from({ length: tickCount }, (_, i) => minVal + i * tickStep);
 
   // X-axis labels (at most 7)
-  const dateLabels = dateAxisLabels(data, chartW);
+  const dateLabels = compact
+    ? [{ i: 0, anchor: 'start', dx: 16 }, { i: data.length - 1, anchor: 'end', dx: -16 }].map(l => ({ ...l, date: data[l.i].date }))
+    : dateAxisLabels(data, chartW);
 
   const handleMouseMove = (e) => {
     if (!svgRef.current) return;
@@ -133,7 +139,7 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
         </defs>
 
         {/* Y-axis grid + labels */}
-        {yTicks.map((v, i) => {
+        {!compact && yTicks.map((v, i) => {
           const y = yScale(v);
           return (
             <g key={i}>
@@ -184,8 +190,8 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
           stroke="var(--border)" strokeWidth={0.5} />
 
         {/* X-axis date labels */}
-        {dateLabels.map(({ i, date, anchor }) => (
-          <text key={i} x={xScale(i)} y={M.top + H + 17} fill="var(--text-faint)" fontSize={9} textAnchor={anchor}>
+        {dateLabels.map(({ i, date, anchor, dx }) => (
+          <text key={i} x={xScale(i) + (dx ?? 0)} y={M.top + H + 17} fill={compact ? 'var(--text-dim)' : 'var(--text-faint)'} fontSize={compact ? 12 : 9} textAnchor={anchor}>
             {fmtXDate(date)}
           </text>
         ))}
@@ -219,7 +225,7 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
       )}
 
       {/* Legend */}
-      <div className="hc-legend">
+      {!compact && <div className="hc-legend">
         <div className="hc-legend-item">
           <svg width="18" height="4" aria-hidden="true"><line x1="0" y1="2" x2="18" y2="2" stroke={lineColor} strokeWidth="2.5" strokeLinecap="round" /></svg>
           <span>{t('legend_portfolio_value')}</span>
@@ -230,7 +236,7 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
             <span>{t('legend_invested')}</span>
           </div>
         )}
-      </div>
+      </div>}
     </div>
   );
 }
