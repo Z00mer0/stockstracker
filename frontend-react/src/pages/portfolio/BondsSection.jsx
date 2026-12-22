@@ -1,52 +1,60 @@
 import { formatDate } from '../../utils/format.js';
 import { useEffect, useMemo, useState } from 'react';
-import { Landmark, Plus, Pencil, Trash2 } from 'lucide-react';
+import { Plus, Pencil, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { usePrivacy } from '../../context/PrivacyContext';
-import { fetchCpiSeries, valueBond, defaultEarlyFee, BOND_TYPES } from '../../services/bondService';
+import { fetchBondIndexes, valueBond, defaultEarlyFee, BOND_TYPES, NBP_RATES } from '../../services/bondService';
 import ConfirmModal from '../../components/ConfirmModal';
 import { Badge, Button, Card, Field, IconButton, Input, Modal, Select, Table } from '../../components/ui';
 import { localDate } from '../../utils/localDate.js';
 
-// Obligacje skarbowe EDO/COI — wycena indeksowana inflacją (CPI).
+// Obligacje skarbowe (wycena z odsetek, inflacji i stopy NBP) i korporacyjne
+// (kurs i oprocentowanie wpisywane ręcznie).
+const COUPONS = [[1, 'bond_coupon_1'], [2, 'bond_coupon_2'], [4, 'bond_coupon_4'], [12, 'bond_coupon_12']];
+const num = v => (v === '' || v == null ? null : parseFloat(v));
 
 function BondModal({ initial, onSave, onClose }) {
   const t = useT();
   const eg = v => t('pf_eg').replace('{v}', v);
-  const [type, setType] = useState(initial?.type ?? 'EDO');
-  const [name, setName] = useState(initial?.name ?? '');
-  const [date, setDate] = useState(initial?.purchaseDate ?? localDate());
-  const [count, setCount] = useState(initial?.count ?? '');
-  const [rate1, setRate1] = useState(initial?.firstYearRate ?? '');
-  const [margin, setMargin] = useState(initial?.margin ?? '');
-  const [earlyFee, setEarlyFee] = useState(initial?.earlyFee ?? '');
-  const [taxFree, setTaxFree] = useState(!!initial?.taxFree);
+  const [f, setF] = useState(() => ({
+    type: 'EDO', name: '', purchaseDate: localDate(), count: '', firstYearRate: '', margin: '', earlyFee: '', taxFree: false,
+    nominal: 1000, maturityDate: '', couponsPerYear: 2, buyPrice: 100, price: 100,
+    ...Object.fromEntries(Object.entries(initial ?? {}).filter(([, v]) => v != null)),
+  }));
+  const set = key => e => setF(prev => ({ ...prev, [key]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const corp = f.type === 'CORP';
+  const spec = BOND_TYPES[f.type];
 
   async function handleSave() {
-    if (!name.trim()) { setError(t('enter_name')); return; }
-    const c = parseInt(count, 10);
-    if (!c || c < 1) { setError(t('bond_count_err')); return; }
+    const count = parseInt(f.count, 10);
+    if (!f.name.trim()) { setError(t('enter_name')); return; }
+    if (!(count >= 1)) { setError(t('bond_count_err')); return; }
+    if (corp && !(f.maturityDate > f.purchaseDate && num(f.nominal) > 0 && num(f.price) > 0)) { setError(t('bond_corp_err')); return; }
+    const base = { type: f.type, name: f.name.trim(), purchaseDate: f.purchaseDate, count, firstYearRate: num(f.firstYearRate) ?? 0, taxFree: !!f.taxFree };
     setSaving(true);
     try {
-      await onSave({
-        type, name: name.trim(), purchaseDate: date,
-        count: c, firstYearRate: parseFloat(rate1) || 0, margin: parseFloat(margin) || 0,
-        earlyFee: earlyFee === '' ? null : parseFloat(earlyFee), taxFree,
-      });
+      await onSave(corp
+        ? { ...base, nominal: num(f.nominal), maturityDate: f.maturityDate, couponsPerYear: Number(f.couponsPerYear), buyPrice: num(f.buyPrice) ?? 100, price: num(f.price) }
+        : { ...base, margin: spec.index ? num(f.margin) ?? 0 : 0, earlyFee: num(f.earlyFee) });
       onClose();
     } catch (e) {
       setError(e.message || t('save_error'));
     } finally { setSaving(false); }
   }
 
+  const number = (key, label, props) => (
+    <Field label={t(label)}>
+      <Input type="number" min="0" step="0.01" inputMode="decimal" value={f[key]} onChange={set(key)} {...props} />
+    </Field>
+  );
   return (
     <Modal
       size="sm"
       title={initial ? t('bond_edit_title') : t('bond_add_title')}
-      description={t('bond_modal_hint')}
+      description={t(corp ? 'bond_corp_hint' : 'bond_modal_hint')}
       onClose={onClose}
       footer={
         <>
@@ -56,32 +64,42 @@ function BondModal({ initial, onSave, onClose }) {
       }
     >
       <form className="grid gap-4 sm:grid-cols-2" onSubmit={e => { e.preventDefault(); handleSave(); }}>
-        <Field label={t('bond_type')}>
-          <Select value={type} onChange={e => setType(e.target.value)}>
-            <option value="EDO">EDO (10L)</option>
-            <option value="COI">COI (4L)</option>
+        <Field label={t('bond_type')} className="sm:col-span-2">
+          <Select value={f.type} onChange={set('type')}>
+            {[...Object.keys(BOND_TYPES), 'CORP'].map(k => <option key={k} value={k}>{t(`bond_opt_${k}`)}</option>)}
           </Select>
         </Field>
         <Field label={t('bond_series')}>
-          <Input placeholder={t('bond_series_ph')} value={name} onChange={e => setName(e.target.value)} />
+          <Input placeholder={corp ? eg('KRU0628') : t('bond_series_ph')} value={f.name} onChange={set('name')} />
         </Field>
+        {number('count', 'bond_count', { min: 1, step: 1, inputMode: 'numeric', placeholder: eg('50') })}
         <Field label={t('bond_purchase_date')}>
-          <Input type="date" value={date} onChange={e => setDate(e.target.value)} />
+          <Input type="date" value={f.purchaseDate} onChange={set('purchaseDate')} />
         </Field>
-        <Field label={t('bond_count')}>
-          <Input type="number" min="1" step="1" inputMode="numeric" value={count} onChange={e => setCount(e.target.value)} placeholder={eg('50')} />
-        </Field>
-        <Field label={t('bond_first_rate')}>
-          <Input type="number" min="0" step="0.01" inputMode="decimal" suffix="%" value={rate1} onChange={e => setRate1(e.target.value)} placeholder={eg('6.55')} />
-        </Field>
-        <Field label={t('bond_margin')}>
-          <Input type="number" min="0" step="0.01" inputMode="decimal" suffix="%" value={margin} onChange={e => setMargin(e.target.value)} placeholder={eg('2.00')} />
-        </Field>
-        <Field label={t('bond_early_fee')}>
-          <Input type="number" min="0" step="0.01" inputMode="decimal" suffix="zł" value={earlyFee} onChange={e => setEarlyFee(e.target.value)} placeholder={String(defaultEarlyFee(type, date))} />
-        </Field>
+        {corp ? (
+          <>
+            <Field label={t('bond_maturity')}>
+              <Input type="date" min={f.purchaseDate} value={f.maturityDate} onChange={set('maturityDate')} />
+            </Field>
+            {number('nominal', 'bond_nominal', { suffix: 'zł' })}
+            {number('firstYearRate', 'bond_rate_now', { suffix: '%', placeholder: eg('8.50') })}
+            <Field label={t('bond_coupons')}>
+              <Select value={f.couponsPerYear} onChange={set('couponsPerYear')}>
+                {COUPONS.map(([v, label]) => <option key={v} value={v}>{t(label)}</option>)}
+              </Select>
+            </Field>
+            {number('buyPrice', 'bond_buy_price', { suffix: '%' })}
+            {number('price', 'bond_price_now', { suffix: '%' })}
+          </>
+        ) : (
+          <>
+            {number('firstYearRate', spec.period === 1 ? 'bond_first_rate_month' : spec.index ? 'bond_first_rate' : 'bond_fixed_rate', { suffix: '%', placeholder: eg('5.35') })}
+            {spec.index && number('margin', 'bond_margin', { suffix: '%', placeholder: eg('2.00') })}
+            {spec.fees && number('earlyFee', 'bond_early_fee', { suffix: 'zł', placeholder: String(defaultEarlyFee(f.type, f.purchaseDate)) })}
+          </>
+        )}
         <label className="flex cursor-pointer items-start gap-3 self-end pb-2">
-          <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--accent)]" checked={taxFree} onChange={e => setTaxFree(e.target.checked)} />
+          <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--accent)]" checked={f.taxFree} onChange={set('taxFree')} />
           <span className="text-ui text-fg">{t('bond_tax_free')}</span>
         </label>
         {error && <p role="alert" className="text-small text-down sm:col-span-2">{error}</p>}
@@ -96,18 +114,18 @@ export default function BondsSection() {
   const t = useT();
   const { locale } = useLanguage();
   const { isPrivate } = usePrivacy();
-  const [cpiMap, setCpiMap] = useState(null);
+  const [indexes, setIndexes] = useState({ cpi: new Map(), nbp: NBP_RATES });
   const [showModal, setShowModal] = useState(false);
   const [editTarget, setEditTarget] = useState(null);
   const [confirmDel, setConfirmDel] = useState(null);
 
   useEffect(() => {
-    if (bonds.length) fetchCpiSeries().then(setCpiMap);
-  }, [bonds.length]);
+    if (bonds.length) fetchBondIndexes(bonds).then(setIndexes);
+  }, [bonds]);
 
   const valued = useMemo(
-    () => bonds.map(b => ({ ...b, v: valueBond(b, cpiMap ?? new Map()) })),
-    [bonds, cpiMap],
+    () => bonds.map(b => ({ ...b, v: valueBond(b, indexes) })),
+    [bonds, indexes],
   );
   const totalValue = valued.reduce((s, b) => s + b.v.totalValue, 0);
 
@@ -153,43 +171,67 @@ export default function BondsSection() {
     );
   }
 
+  const typeLabel = b => (b.type === 'CORP' ? t('bond_corp_short') : `${b.type} · ${BOND_TYPES[b.type]?.term ?? '—'}`);
+  const title = b => (
+    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold text-fg">
+      {b.name}
+      {b.v.matured && <Badge tone="warn">{t('bond_matured')}</Badge>}
+      {b.v.estimated && <Badge tone="neutral">{t('bond_estimated')}</Badge>}
+    </span>
+  );
+  const plLine = b => (b.v.plTotal ? (
+    <span className={`block text-tiny font-normal ${b.v.plTotal > 0 ? 'text-up' : 'text-down'}`}>{t('bond_price_pl').replace('{amount}', `${b.v.plTotal > 0 ? '+' : ''}${fmt(b.v.plTotal)}`)}</span>
+  ) : null);
+  const actions = b => (
+    <span className="inline-flex gap-1">
+      <IconButton icon={Pencil} size="sm" label={`${t('edit')}: ${b.name}`} onClick={() => { setEditTarget(b); setShowModal(true); }} />
+      <IconButton icon={Trash2} size="sm" label={`${t('delete_btn')}: ${b.name}`} onClick={() => setConfirmDel(b)} />
+    </span>
+  );
+  const redeemTitle = b => t('bond_redeem_breakdown').replace('{fee}', fmt(b.v.feeTotal)).replace('{tax}', fmt(b.v.taxTotal));
+
+  const mobileRow = b => (
+    <div className="grid gap-1">
+      <div className="flex items-start justify-between gap-3">
+        <span className="min-w-0 text-[15px]">{title(b)}</span>
+        <span className={`shrink-0 text-right text-[15px] font-semibold tabular-nums text-fg ${blur ?? ''}`}>{fmt(b.v.totalValue)} zł{plLine(b)}</span>
+      </div>
+      <div className="flex items-end justify-between gap-3">
+        <span className="min-w-0 text-small text-dim">
+          <span className="block">{typeLabel(b)} · <span className={blur}>{b.count}</span> × {fmt(b.count ? b.v.totalNominal / b.count : 0)} zł</span>
+          <span className="block">{fmtPct(b.v.currentRate)}{b.v.ytm != null && ` · ${t('bond_ytm').replace('{pct}', fmtPct(b.v.ytm))}`} · {t('bond_until').replace('{date}', formatDate(b.v.maturityDate, locale))}</span>
+          <span className={`block ${blur ?? ''}`}>{t('col_bond_redeem')}: {fmt(b.v.redeemTodayTotal)} zł</span>
+        </span>
+        {canWrite && actions(b)}
+      </div>
+    </div>
+  );
+
   const columns = [
     {
       key: 'name', header: t('bond_series'), mobile: 'title',
       render: b => (
-        <span className="inline-flex flex-wrap items-center gap-2 font-semibold text-fg">
-          <Landmark size={15} aria-hidden className="shrink-0 text-dim" />{b.name}
-          {b.v.matured && <Badge tone="warn">{t('bond_matured')}</Badge>}
-          {b.v.estimated && <Badge tone="neutral">{t('bond_estimated')}</Badge>}
+        <span className="block">
+          {title(b)}
+          <span className="block text-tiny font-normal text-faint">{typeLabel(b)}</span>
         </span>
       ),
     },
-    { key: 'type', header: t('bond_type'), render: b => <span className="text-small text-dim">{b.type} · {BOND_TYPES[b.type]?.years ?? '—'}L</span> },
     { key: 'purchaseDate', header: t('bond_purchase_date'), render: b => <span className="text-small text-dim">{formatDate(b.purchaseDate, locale)}</span> },
-    { key: 'count', header: t('bond_count'), align: 'right', render: b => <span className={blur}>{b.count}</span> },
-    { key: 'nominal', header: t('col_nominal'), align: 'right', render: b => <span className={`text-dim ${blur ?? ''}`}>{fmt(b.v.totalNominal)} zł</span> },
-    { key: 'rate', header: t('col_bond_rate'), align: 'right', render: b => <span className="text-up">{fmtPct(b.v.currentRate)}</span> },
-    { key: 'value', header: t('col_bond_value'), align: 'right', mobile: 'aside', render: b => <span className={blur}>{fmt(b.v.totalValue)} zł</span> },
+    { key: 'count', header: t('bond_count'), align: 'right', render: b => <span className={blur}>{b.count}<span className="block text-tiny text-faint">{fmt(b.v.totalNominal)} zł</span></span> },
+    { key: 'rate', header: t('col_bond_rate'), align: 'right', render: b => <span className="text-up">{fmtPct(b.v.currentRate)}{b.v.ytm != null && <span className="block text-tiny text-faint">{t('bond_ytm').replace('{pct}', fmtPct(b.v.ytm))}</span>}</span> },
+    { key: 'maturity', header: t('bond_maturity'), render: b => <span className="text-small text-dim">{formatDate(b.v.maturityDate, locale)}</span> },
+    { key: 'value', header: t('col_bond_value'), align: 'right', mobile: 'aside', render: b => <span className={blur}>{fmt(b.v.totalValue)} zł{plLine(b)}</span> },
     {
       key: 'redeem', header: t('col_bond_redeem'), align: 'right',
       render: b => (
-        <span className={`text-dim ${blur ?? ''}`} title={t('bond_redeem_breakdown').replace('{fee}', fmt(b.v.feeTotal)).replace('{tax}', fmt(b.v.taxTotal))}>
+        <span className={`text-dim ${blur ?? ''}`} title={redeemTitle(b)}>
           {fmt(b.v.redeemTodayTotal)} zł
         </span>
       ),
     },
   ];
-  if (canWrite) {
-    columns.push({
-      key: 'actions', header: '', align: 'right',
-      render: b => (
-        <span className="inline-flex gap-1">
-          <IconButton icon={Pencil} size="sm" label={`${t('edit')}: ${b.name}`} onClick={() => { setEditTarget(b); setShowModal(true); }} />
-          <IconButton icon={Trash2} size="sm" label={`${t('delete_btn')}: ${b.name}`} onClick={() => setConfirmDel(b)} />
-        </span>
-      ),
-    });
-  }
+  if (canWrite) columns.push({ key: 'actions', header: '', align: 'right', render: actions });
 
   return (
     <Card
@@ -201,7 +243,7 @@ export default function BondsSection() {
       }
       actions={canWrite && <Button size="sm" icon={Plus} onClick={openAdd}>{t('add')}</Button>}
     >
-      <Table columns={columns} rows={valued} rowKey={b => b.id} />
+      <Table columns={columns} rows={valued} rowKey={b => b.id} mobileRow={mobileRow} />
       <p className="px-4 pb-3.5 pt-2.5 text-tiny text-faint">{t('bonds_estimate_note')}</p>
       {modals}
     </Card>

@@ -44,7 +44,7 @@ export const KEYSTATS = {
 };
 
 export async function mockMarket(context) {
-  await context.route(/\/api\/(quotes|fx|chart|market|search|bench-pl|cpi-pl|crypto-price|splits|keepalive|finnhub-batch|proxy|financials\/keystats|wig20-quote)(\?|$)/, route => {
+  await context.route(/\/api\/(quotes|fx|chart|market|search|bench-pl|cpi-pl|nbp-ref|crypto-price|splits|keepalive|finnhub-batch|proxy|financials\/keystats|wig20-quote)(\?|$)/, route => {
     const u = new URL(route.request().url());
     const p = u.pathname;
     if (p === '/api/quotes') {
@@ -65,7 +65,7 @@ export async function mockMarket(context) {
     if (p === '/api/crypto-price') return json(route, { 'BTC-USD': { price: 90000, change24h: 2 } });
     if (p === '/api/finnhub-batch') return json(route, {});
     if (p === '/api/wig20-quote') return json(route, { changePct: 0.4 });
-    return json(route, p === '/api/cpi-pl' || p === '/api/splits' ? [] : {});
+    return json(route, p === '/api/cpi-pl' || p === '/api/nbp-ref' || p === '/api/splits' ? [] : {});
   });
 }
 

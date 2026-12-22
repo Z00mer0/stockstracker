@@ -53,7 +53,7 @@ export function buildReviewContext({
     accountType: accountType || 'standardowe (opodatkowane)',
     allocation: {
       stocks: `${pct(stocksPLN)}%`,
-      treasuryBonds: `${pct(bondsPLN)}%`,
+      bonds: `${pct(bondsPLN)}%`,
       cash: `${pct(cashPLN)}%`,
       otherAssets: `${pct(otherPLN)}%`,
     },

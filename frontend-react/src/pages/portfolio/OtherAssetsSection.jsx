@@ -1,12 +1,13 @@
 import { formatDate } from '../../utils/format.js';
 import { useState } from 'react';
-import { Home, Gem, Landmark, Car, Package, CandlestickChart, CircleCheck, Plus, Pencil, Trash2 } from 'lucide-react';
+import { Home, Gem, Landmark, Car, Package, CandlestickChart, CircleCheck, PiggyBank, Plus, Pencil, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { usePrivacy } from '../../context/PrivacyContext';
 import ConfirmModal from '../../components/ConfirmModal';
 import { Button, Card, Field, IconButton, Input, Modal, Select, Table } from '../../components/ui';
 import { defaultMultiplier, futureValue } from '../../utils/futures.js';
+import { pensionStats } from '../../utils/pension.js';
 import { localDate } from '../../utils/localDate.js';
 
 // Nieruchomości, lokaty, złoto, pojazdy — wyceniane ręcznie.
@@ -16,6 +17,8 @@ function getAssetCategories(t) {
     real_estate: { label: t('asset_cat_real_estate'), icon: Home },
     metals:      { label: t('asset_cat_metals'), icon: Gem },
     savings:     { label: t('asset_cat_savings'), icon: Landmark },
+    ppk:         { label: t('asset_cat_ppk'), icon: PiggyBank },
+    ppe:         { label: t('asset_cat_ppe'), icon: PiggyBank },
     vehicle:     { label: t('asset_cat_vehicle'), icon: Car },
     futures:     { label: t('asset_cat_futures'), icon: CandlestickChart },
     other:       { label: t('asset_cat_other'), icon: Package },
@@ -36,6 +39,8 @@ function OtherAssetModal({ initial, onSave, onClose }) {
   const [multiplier, setMultiplier] = useState(fut?.multiplier ?? '');
   const [entryPrice, setEntryPrice] = useState(fut?.entryPrice ?? '');
   const isFuture = category === 'futures';
+  const [pension, setPension] = useState({ own: '', employer: '', state: '', ...initial?.pension });
+  const pensionKeys = category === 'ppk' ? ['own', 'employer', 'state'] : category === 'ppe' ? ['own', 'employer'] : null;
   const dep = initial?.deposit;
   const [mode, setMode] = useState(dep?.kind ?? 'manual');
   const [rate, setRate] = useState(dep?.rate ?? '');
@@ -68,7 +73,8 @@ function OtherAssetModal({ initial, onSave, onClose }) {
     }
     setSaving(true);
     try {
-      await onSave({ name: name.trim(), category, value: v, currency, note: note.trim(), deposit, future });
+      await onSave({ name: name.trim(), category, value: v, currency, note: note.trim(), deposit, future,
+        pension: pensionKeys ? Object.fromEntries(pensionKeys.map(k => [k, parseFloat(pension[k]) || 0])) : undefined });
       onClose();
     } catch (e) {
       setError(e.message || t('save_error'));
@@ -106,7 +112,7 @@ function OtherAssetModal({ initial, onSave, onClose }) {
           </Field>
         )}
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={isDeposit ? t('dep_amount_label') : isFuture ? t('fut_margin_label') : t('asset_value_label')}>
+          <Field label={isDeposit ? t('dep_amount_label') : isFuture ? t('fut_margin_label') : pensionKeys ? t('ppk_value_label') : t('asset_value_label')}>
             <Input type="number" min="0" step="any" inputMode="decimal" value={value} onChange={e => setValue(e.target.value)} />
           </Field>
           <Field label={t('currency_label')}>
@@ -115,6 +121,16 @@ function OtherAssetModal({ initial, onSave, onClose }) {
             </Select>
           </Field>
         </div>
+        {pensionKeys && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {pensionKeys.map(k => (
+              <Field key={k} label={t(`ppk_${k}`)}>
+                <Input type="number" min="0" step="any" inputMode="decimal" value={pension[k]} onChange={e => setPension(p => ({ ...p, [k]: e.target.value }))} />
+              </Field>
+            ))}
+            <p className="text-small text-faint sm:col-span-2">{t(`${category}_hint`)}</p>
+          </div>
+        )}
         {isFuture && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={t('fut_code_label')} hint={t('fut_code_hint')} className="sm:col-span-2">
@@ -236,6 +252,19 @@ export default function OtherAssetsSection() {
       : t('dep_info_term').replace('{rate}', rate).replace('{date}', formatDate(a.deposit.endDate, locale));
   };
 
+  const signed = (n, a) => `${n > 0 ? '+' : ''}${fmtLocal(n)} ${a.currency}`;
+  const pensionLines = a => {
+    const s = a.pension && pensionStats(a);
+    if (!s) return null;
+    return (
+      <span className="block text-tiny text-faint">
+        <span className={`block ${s.gain >= 0 ? 'text-up' : 'text-down'}`}>{t('ppk_gain').replace('{amount}', signed(s.gain, a))}</span>
+        {a.pension.own > 0 && <span className="block">{t('ppk_vs_own').replace('{amount}', signed(s.vsOwn, a))}</span>}
+        {s.refund != null && <span className="block" title={t('ppk_refund_note')}>{t('ppk_refund').replace('{amount}', `${fmtLocal(s.refund)} ${a.currency}`)}</span>}
+      </span>
+    );
+  };
+
   const openAdd = () => { setEditTarget(null); setShowModal(true); };
 
   const modals = (
@@ -282,58 +311,69 @@ export default function OtherAssetsSection() {
     );
   }
 
-  const columns = [
-    {
-      key: 'name', header: t('col_name'), mobile: 'title',
-      render: a => {
-        const Icon = (categories[a.category] ?? categories.other).icon;
-        return (
-          <span className="inline-flex items-center gap-2">
-            <Icon size={15} aria-hidden className="shrink-0 text-dim" />
-            <span>
-              <span className="block font-semibold text-fg">{a.name}</span>
-              {a.deposit && <span className={`block text-tiny ${a.matured ? 'text-warn' : 'text-faint'}`}>{depositInfo(a)}</span>}
-              {a.future && (
-                <span className="block text-tiny text-faint">
-                  {t(a.future.side === 'short' ? 'fut_short' : 'fut_long')} {a.future.contracts} × {a.future.code} @ {a.future.entryPrice.toLocaleString(locale)}
-                  {a.futurePrice != null ? ` · ${t('fut_now')} ${a.futurePrice.toLocaleString(locale)}` : ` · ${t('fut_no_quote')}`}
-                </span>
-              )}
+  const nameCell = a => {
+    const Icon = (categories[a.category] ?? categories.other).icon;
+    return (
+      <span className="inline-flex items-center gap-2">
+        <Icon size={15} aria-hidden className="shrink-0 text-dim" />
+        <span>
+          <span className="block font-semibold text-fg">{a.name}</span>
+          {a.deposit && <span className={`block text-tiny ${a.matured ? 'text-warn' : 'text-faint'}`}>{depositInfo(a)}</span>}
+          {a.future && (
+            <span className="block text-tiny text-faint">
+              {t(a.future.side === 'short' ? 'fut_short' : 'fut_long')} {a.future.contracts} × {a.future.code} @ {a.future.entryPrice.toLocaleString(locale)}
+              {a.futurePrice != null ? ` · ${t('fut_now')} ${a.futurePrice.toLocaleString(locale)}` : ` · ${t('fut_no_quote')}`}
             </span>
-          </span>
-        );
-      },
-    },
-    { key: 'category', header: t('col_category'), render: a => <span className="text-small text-dim">{(categories[a.category] ?? categories.other).label}</span> },
-    {
-      key: 'value', header: t('col_value'), align: 'right',
-      render: a => (
-        <span className={blur}>
-          {fmtLocal(a.value)} {a.currency}
-          {a.deposit && a.interest > 0 && <span className="block text-tiny text-up">{t('dep_interest').replace('{amount}', fmtLocal2(a.interest))}</span>}
-          {a.future && a.pl != null && <span className={`block text-tiny ${a.pl >= 0 ? 'text-up' : 'text-down'}`}>{t('fut_pl').replace('{amount}', `${a.pl >= 0 ? '+' : ''}${fmtLocal2(a.pl)}`)}</span>}
+          )}
         </span>
-      ),
-    },
-    {
-      key: 'approx', header: `≈ ${displayCurrency}`, align: 'right', mobile: 'aside',
-      render: a => <span className={blur}>{fmtLocal(((a.value || 0) * (fxRates[a.currency] ?? 1)) / fx)} {currLabel}</span>,
-    },
+      </span>
+    );
+  };
+  // Pod wartością: odsetki lokaty, wynik kontraktu, zysk i zwrot z PPK.
+  const extraLines = a => (
+    <>
+      {a.deposit && a.interest > 0 && <span className="block text-tiny text-up">{t('dep_interest').replace('{amount}', fmtLocal2(a.interest))}</span>}
+      {pensionLines(a)}
+      {a.future && a.pl != null && <span className={`block text-tiny ${a.pl >= 0 ? 'text-up' : 'text-down'}`}>{t('fut_pl').replace('{amount}', `${a.pl >= 0 ? '+' : ''}${fmtLocal2(a.pl)}`)}</span>}
+    </>
+  );
+  const inDisplay = a => `${fmtLocal(((a.value || 0) * (fxRates[a.currency] ?? 1)) / fx)} ${currLabel}`;
+  const actions = a => (
+    <span className="inline-flex gap-1">
+      {a.future && <IconButton icon={CircleCheck} size="sm" label={`${t('fut_close_btn')}: ${a.name}`} onClick={() => setCloseTarget(a)} />}
+      <IconButton icon={Pencil} size="sm" label={`${t('edit')}: ${a.name}`} onClick={() => { setEditTarget(a); setShowModal(true); }} />
+      <IconButton icon={Trash2} size="sm" label={`${t('delete_btn')}: ${a.name}`} onClick={() => setConfirmDel(a)} />
+    </span>
+  );
+  const mobileRow = a => (
+    <div className="grid gap-1">
+      <div className="flex items-start justify-between gap-3">
+        <span className="min-w-0 text-[15px]">{nameCell(a)}</span>
+        <span className={`shrink-0 text-right text-[15px] font-semibold tabular-nums text-fg ${blur ?? ''}`}>
+          {inDisplay(a)}
+          {a.currency !== displayCurrency && <span className="block text-tiny font-normal text-faint">{fmtLocal(a.value)} {a.currency}</span>}
+        </span>
+      </div>
+      <div className="flex items-end justify-between gap-3">
+        <span className="min-w-0 text-small text-dim">
+          <span className={`block ${blur ?? ''}`}>{extraLines(a)}</span>
+          <span className="block text-tiny text-faint">{(categories[a.category] ?? categories.other).label} · {formatDate(a.updatedAt, locale)}</span>
+          {a.note && <span className="block text-tiny text-faint">{a.note}</span>}
+        </span>
+        {canWrite && actions(a)}
+      </div>
+    </div>
+  );
+
+  const columns = [
+    { key: 'name', header: t('col_name'), mobile: 'title', render: nameCell },
+    { key: 'category', header: t('col_category'), render: a => <span className="text-small text-dim">{(categories[a.category] ?? categories.other).label}</span> },
+    { key: 'value', header: t('col_value'), align: 'right', render: a => <span className={blur}>{fmtLocal(a.value)} {a.currency}{extraLines(a)}</span> },
+    { key: 'approx', header: `≈ ${displayCurrency}`, align: 'right', mobile: 'aside', render: a => <span className={blur}>{inDisplay(a)}</span> },
     { key: 'note', header: t('col_note'), render: a => <span className="text-tiny text-faint">{a.note || '—'}</span> },
     { key: 'updatedAt', header: t('col_last_updated'), render: a => <span className="text-tiny text-faint">{formatDate(a.updatedAt, locale)}</span> },
   ];
-  if (canWrite) {
-    columns.push({
-      key: 'actions', header: '', align: 'right',
-      render: a => (
-        <span className="inline-flex gap-1">
-          {a.future && <IconButton icon={CircleCheck} size="sm" label={`${t('fut_close_btn')}: ${a.name}`} onClick={() => setCloseTarget(a)} />}
-          <IconButton icon={Pencil} size="sm" label={`${t('edit')}: ${a.name}`} onClick={() => { setEditTarget(a); setShowModal(true); }} />
-          <IconButton icon={Trash2} size="sm" label={`${t('delete_btn')}: ${a.name}`} onClick={() => setConfirmDel(a)} />
-        </span>
-      ),
-    });
-  }
+  if (canWrite) columns.push({ key: 'actions', header: '', align: 'right', render: actions });
 
   return (
     <Card
@@ -345,7 +385,8 @@ export default function OtherAssetsSection() {
       }
       actions={canWrite && <Button size="sm" icon={Plus} onClick={openAdd}>{t('add')}</Button>}
     >
-      <Table columns={columns} rows={otherAssets} rowKey={a => a.id} />
+      <Table columns={columns} rows={otherAssets} rowKey={a => a.id} mobileRow={mobileRow} />
+      {otherAssets.some(a => a.category === 'ppk' && a.pension) && <p className="px-4 pb-3.5 pt-2.5 text-tiny text-faint">{t('ppk_refund_note')}</p>}
       {modals}
     </Card>
   );

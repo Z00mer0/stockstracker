@@ -692,3 +692,51 @@ test('raport PDF z logo: pobiera prawdziwy plik i pamięta ustawienia', async ({
   await page.getByRole('button', { name: 'Raport PDF' }).click();
   await expect(page.getByRole('dialog').getByLabel('Tytuł')).toHaveValue('Zażółć gęślą jaźń');
 });
+
+test('obligacje ROR i korporacyjne oraz PPK: dodanie, wycena, zapis na serwerze', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {});
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const bonds = page.locator('.card', { hasText: 'Obligacje' }).last();
+  const add = async (type, fill) => {
+    await bonds.getByRole('button', { name: 'Dodaj' }).click();
+    const m = page.getByRole('dialog');
+    await m.getByLabel('Typ').selectOption(type);
+    await fill(m);
+    await m.getByRole('button', { name: 'Zapisz' }).click();
+    await expect(m).toBeHidden();
+  };
+  await add('ROR', async m => {
+    await m.getByLabel('Seria').fill('ROR0427');
+    await m.getByLabel('Ilość').fill('50');
+    await m.getByLabel('Oproc. 1. miesiąca').fill('4');
+  });
+  await add('CORP', async m => {
+    await m.getByLabel('Seria').fill('KRU0628');
+    await m.getByLabel('Ilość').fill('5');
+    await m.getByLabel('Data wykupu').fill(`${new Date().getFullYear() + 2}-06-15`);
+    await m.getByLabel('Obecne oprocentowanie').fill('8');
+    await m.getByLabel('Obecny kurs').fill('102');
+  });
+  await expect(bonds).toContainText('ROR · 1L');
+  await expect(bonds).toContainText('na kursie +100,00');
+  await expect(bonds).toContainText(/rentowność [67],\d\d%/);
+
+  const assets = page.locator('.card', { hasText: 'Inne aktywa' }).last();
+  await assets.getByRole('button', { name: 'Dodaj' }).click();
+  const m = page.getByRole('dialog');
+  await m.getByLabel('Nazwa').fill('PPK w pracy');
+  await m.getByLabel('Kategoria').selectOption('ppk');
+  await m.getByLabel('Wartość rachunku').fill('12000');
+  await m.getByLabel('Suma Twoich wpłat').fill('4000');
+  await m.getByLabel('Suma wpłat pracodawcy').fill('3000');
+  await m.getByLabel('Suma dopłat państwa').fill('1000');
+  await m.getByRole('button', { name: 'Zapisz' }).click();
+  // (4000 + 70% × 3000) × (1,5 − 19% × 0,5) = 8570,5
+  await expect(assets).toContainText(/zwrot dziś ≈ 8\s57[01] PLN/);
+  await expect(m).toBeHidden();   // okno zamyka się dopiero po zapisie na serwerze
+  await page.reload();
+  await expect(page.locator('main')).toContainText(/zwrot dziś ≈ 8\s57[01] PLN/);
+  const saved = await serverData(context.request, p.id);
+  expect(saved.bonds.map(b => b.type)).toEqual(['ROR', 'CORP']);
+  expect(saved.otherAssets[0].pension).toEqual({ own: 4000, employer: 3000, state: 1000 });
+});
