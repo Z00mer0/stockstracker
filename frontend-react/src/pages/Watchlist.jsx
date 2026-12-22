@@ -19,6 +19,7 @@ import {
 } from '../services/watchlistService';
 import { formatNumber } from '../utils/format.js';
 import { yahooSymbol } from '../utils/crypto.js';
+import { fromQuote } from '../utils/quoteCurrency.js';
 
 async function fetchLivePrice(sym) {
   try {
@@ -33,7 +34,7 @@ async function fetchLivePrice(sym) {
     const meta = json?.chart?.result?.[0]?.meta;
     if (meta?.regularMarketPrice) {
       const prev = meta.chartPreviousClose ?? meta.previousClose ?? null;
-      return { price: meta.regularMarketPrice, dailyChg: prev ? ((meta.regularMarketPrice - prev) / prev) * 100 : null };
+      return { price: fromQuote(meta.regularMarketPrice, meta.currency).price, dailyChg: prev ? ((meta.regularMarketPrice - prev) / prev) * 100 : null };
     }
   } catch { /* brak ceny */ }
   return null;

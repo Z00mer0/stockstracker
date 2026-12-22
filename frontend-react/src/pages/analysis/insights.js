@@ -10,6 +10,7 @@
 import { sectorLookThrough } from '../../utils/lookThrough.js';
 import { sectorLabel } from '../../utils/sectors.js';
 
+// Stałe poziomy orientacyjne C/Z — nie bieżące średnie (tak je opisują teksty).
 export const SECTOR_PE = {
   'Technology': 26, 'Financial Services': 15, 'Healthcare': 22,
   'Consumer Cyclical': 20, 'Consumer Defensive': 20, 'Energy': 14,
@@ -178,20 +179,21 @@ export function buildInsights(positions, { t, locale, realizedYtdPLN = 0, taxabl
   else if (bigPct > 30) divScore = Math.max(3, divScore - 2);
   const perfScore = totalPnlPct > 50 ? 10 : totalPnlPct > 20 ? 8 : totalPnlPct > 0 ? 6 : totalPnlPct > -20 ? 4 : 2;
   const withPE = valid.filter(p => p.pe > 0 && p.sector && SECTOR_PE[p.sector]);
-  let valScore = 6;
+  let valScore = null;   // bez C/Z żadnej spółki nie ma czego oceniać (wcześniej z góry 6/10)
   if (withPE.length) {
     const overCnt = withPE.filter(p => p.pe > SECTOR_PE[p.sector] * 1.2).length;
     valScore = Math.max(1, Math.round(10 - (overCnt / withPE.length) * 6));
   }
   const riskScore = bigPct > 40 ? 4 : bigPct > 30 ? 5 : bigPct > 20 ? 7 : 8;
-  const total = Math.round((divScore + valScore + perfScore + riskScore) / 4);
+  const scores = [divScore, valScore, perfScore, riskScore].filter(v => v != null);
+  const total = Math.round(scores.reduce((a, v) => a + v, 0) / scores.length);
   const grade = total >= 8 ? 'good' : total >= 6 ? 'ok' : 'bad';
   out.push({
     kind: 'info',
     title: rp('insight_health_title', { total, label: t(`insight_health_${grade}`) }),
     lines: [
       `• ${t('insight_health_div')}: ${divScore}/10`,
-      `• ${t('insight_health_val')}: ${valScore}/10`,
+      ...(valScore != null ? [`• ${t('insight_health_val')}: ${valScore}/10`] : []),
       `• ${t('insight_health_perf')}: ${perfScore}/10`,
       `• ${t('insight_health_risk')}: ${riskScore}/10`,
       '',
