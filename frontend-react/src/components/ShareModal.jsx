@@ -46,16 +46,16 @@ export default function ShareModal({ onClose }) {
   async function download() {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(await blob());
-    a.download = `myfund-${localDate()}.png`;
+    a.download = `zyskomierz-${localDate()}.png`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
   async function share() {
-    const file = new File([await blob()], 'myfund.png', { type: 'image/png' });
-    const payload = { title: 'myfund', text: t('share_img_text'), url, files: [file] };
+    const file = new File([await blob()], 'zyskomierz.png', { type: 'image/png' });
+    const payload = { title: 'Zyskomierz', text: t('share_img_text'), url, files: [file] };
     try {
       if (navigator.canShare?.(payload)) await navigator.share(payload);
-      else if (navigator.share) await navigator.share({ title: 'myfund', url });
+      else if (navigator.share) await navigator.share({ title: 'Zyskomierz', url });
       else await copy();
     } catch { /* anulowane */ }
   }

@@ -1,4 +1,4 @@
-// „Twój rok w myfund” — podsumowanie roku w formie relacji (slajdy na cały
+// „Twój rok w Zyskomierzu” — podsumowanie roku w formie relacji (slajdy na cały
 // ekran, przewijane stuknięciem albo same). Liczone z danych zalogowanego
 // użytkownika: całe konto (wszystkie portfele) albo jeden portfel.
 // Liczby: utils/yearWrapped.js. Karta do udostępnienia rysowana na canvasie.
@@ -345,7 +345,7 @@ function Story({ slides, onClose, t }) {
           ))}
         </div>
         <div className="wrp-head">
-          <span className="wrp-brand">myfund</span>
+          <span className="wrp-brand">Zyskomierz</span>
           <button type="button" className="wrp-close" aria-label={t('wrp_close')}
             onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onClick={onClose}>
             <X size={22} />
@@ -379,7 +379,7 @@ function SummaryCard({ s, persona, year, scopeName, pct, money, t, showAmounts, 
     setBusy(true);
     try {
       const blob = await drawShareImage({ scopeName, personaTitle, rows, title: t('wrp_share_title').replace('{year}', year), statusLabel: t('wrp_status_label') });
-      const file = new File([blob], `myfund-${year}.png`, { type: 'image/png' });
+      const file = new File([blob], `zyskomierz-${year}.png`, { type: 'image/png' });
       if (navigator.canShare?.({ files: [file] })) {
         await navigator.share({ files: [file], title: t('wrp_share_title').replace('{year}', year) });
       } else {
@@ -429,7 +429,7 @@ export async function drawShareImage({ scopeName, personaTitle, rows, title, sta
   const font = (w, s) => `${w} ${s}px Inter, -apple-system, Helvetica, Arial, sans-serif`;
   x.fillStyle = '#c7d2fe';
   x.font = font(700, 44);
-  x.fillText('myfund', 90, 150);
+  x.fillText('Zyskomierz', 90, 150);
   x.fillStyle = '#ffffff';
   x.font = font(900, 96);
   x.fillText(title, 90, 420);

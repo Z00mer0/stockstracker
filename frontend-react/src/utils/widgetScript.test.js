@@ -100,7 +100,7 @@ describe('widgetScript (Scriptable)', () => {
   it('średni: nazwa portfela, wartość, dzień, zysk, wykres 30 dni, zarobiło/straciło, rynek', async () => {
     const h = await run({ response: DATA });
     const t = all(h);
-    expect(t).toContain('myfund · XTB');
+    expect(t).toContain('Zyskomierz · XTB');
     expect(t).toContain('217 341 zł');
     expect(t).toContain('−0,77% −1680 zł');
     expect(t).toContain('Zysk +32 410 zł (+17,5%)');
@@ -143,7 +143,7 @@ describe('widgetScript (Scriptable)', () => {
     const h = await run({ response: { ...DATA, chart: [], change30: null, totalGain: null, ytd: null, gainers: [], losers: [], market: [] } });
     expect(h.strokes).toHaveLength(0);
     expect(all(h)).toContain('Dziś bez zmian');
-    expect(all(h).some(s => s.startsWith('Zysk'))).toBe(false);
+    expect(all(h).some(s => /^Zysk\b/.test(s))).toBe(false);
   });
 
   it('ekran blokady: prostokątny, w linii, okrągły', async () => {
@@ -169,7 +169,7 @@ describe('widgetScript (Scriptable)', () => {
 
   it('klucz nieważny albo zły portfel — komunikat, nie stare dane', async () => {
     const t = (await run({ status: 401, response: { error: 'invalid widget key' }, cached: DATA })).texts;
-    expect(t).toContain('Klucz nieważny — utwórz nowy w myfund');
+    expect(t).toContain('Klucz nieważny — utwórz nowy w Zyskomierzu');
     expect(t.map(norm)).not.toContain('217 341 zł');
     const t2 = (await run({ status: 404, response: { error: 'Nie ma portfela „Revolut”' }, parameter: 'Revolut' })).texts;
     expect(t2).toContain('Nie ma portfela „Revolut” — sprawdź Parameter');

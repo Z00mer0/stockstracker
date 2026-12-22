@@ -554,7 +554,7 @@ test('podsumowanie roku: slajdy, przełączenie na jeden portfel, udostępnianie
   });
   await openApp(page, user, { portfolioId: xtb.id, path: `/wrapped?y=${y}` });
   const story = page.getByRole('dialog', { name: 'Podsumowanie roku' });
-  await expect(story.getByText(`Twój rok ${y} w myfund`)).toBeVisible();
+  await expect(story.getByText(`Twój rok ${y} w Zyskomierzu`)).toBeVisible();
   // Cały ekran: na wierzchu nagłówka i nawigacji (wcześniej był zamknięty w <main>)
   const box = await story.boundingBox();
   const vp = page.viewportSize();
@@ -579,7 +579,7 @@ test('podsumowanie roku: slajdy, przełączenie na jeden portfel, udostępnianie
   await expect(story.getByRole('button', { name: 'Pokaż kwoty' })).toBeVisible();
   const dl = page.waitForEvent('download');
   await story.getByRole('button', { name: 'Udostępnij' }).click();
-  expect((await dl).suggestedFilename()).toBe(`myfund-${y}.png`);
+  expect((await dl).suggestedFilename()).toBe(`zyskomierz-${y}.png`);
 
   // Jeden portfel: IKE — 1 transakcja
   await story.getByRole('button', { name: 'Poprzedni slajd' }).click();

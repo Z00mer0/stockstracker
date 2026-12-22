@@ -53,7 +53,7 @@ registerRoute(
 self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data.json(); } catch { /* pusty payload */ }
-  event.waitUntil(self.registration.showNotification(data.title || 'MyFund', {
+  event.waitUntil(self.registration.showNotification(data.title || 'Zyskomierz', {
     body: data.body || '',
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',

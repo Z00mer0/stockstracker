@@ -81,7 +81,7 @@ export default function Sidebar({ isMobile, isOpen, onClose, onNewPortfolio, col
         </div>
         {!rail && (
           <span className="text-sm font-bold tracking-tight text-fg">
-            myfund<span className="text-accent-text">.</span>
+            Zyskomierz<span className="text-accent-text">.</span>
           </span>
         )}
         {isMobile && (

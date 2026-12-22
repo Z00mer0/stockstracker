@@ -1,4 +1,4 @@
-// Podsumowanie roku („Twój rok w myfund”): liczby do slajdów, liczone
+// Podsumowanie roku („Twój rok w Zyskomierzu”): liczby do slajdów, liczone
 // z danych jednego użytkownika — całego konta albo jednego portfela.
 // Wynik roku bez wpłat jak w raporcie rocznym (utils/monthlyReport.js),
 // transakcje zrealizowane jak w Zamkniętych pozycjach (utils/realizedPL.js).
