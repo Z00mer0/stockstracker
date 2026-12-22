@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { dateAxisLabels } from './axisLabels.js';
+import { dateAxisLabels, roundTicks } from './axisLabels.js';
 
 const days = n => Array.from({ length: n }, (_, i) => ({ date: `d${i}` }));
 
@@ -20,4 +20,11 @@ describe('dateAxisLabels', () => {
     expect(dateAxisLabels(days(3), 800).map(d => d.i)).toEqual([0, 1, 2]);
     expect(dateAxisLabels([], 800)).toEqual([]);
   });
+});
+
+it('roundTicks: okrągłe kwoty w zakresie wykresu', () => {
+  expect(roundTicks(480, 15900)).toEqual([5000, 10000, 15000]);
+  expect(roundTicks(14210, 15100)).toEqual([14250, 14500, 14750, 15000]);
+  expect(roundTicks(5, 5)).toEqual([]);
+  roundTicks(1_234_000, 1_300_000).forEach(v => expect(v % 10000).toBe(0));
 });

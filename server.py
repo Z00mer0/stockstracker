@@ -2473,6 +2473,26 @@ def migrate_user_to_portfolios(username):
     return list_portfolios(username)
 
 
+_SNAP_GAP_DAYS = 31
+
+
+def _filled_snapshot_dates(own, all_dates, active):
+    """{dzień: dzień własnego zapisu, z którego wziąć wartość} dla jednego portfela.
+
+    Zapisy powstają przy otwarciu portfela i w nocy, więc w pojedyncze dni któryś
+    portfel ich nie ma. Suma „Wszystkie” pomijała go wtedy w całości — wykres
+    pokazywał spadek o jego wartość i gotówkę. Brakujący dzień dostaje ostatnią
+    znaną wartość (do 31 dni wstecz); opróżniony portfel (active=False) nie
+    przeciąga jej poza swój ostatni zapis."""
+    out, last, end = {}, None, max(own, default='')
+    for d in sorted(set(own) | set(all_dates)):
+        if d in own:
+            last = d
+        if last and (active or d <= end) and (datetime.date.fromisoformat(d) - datetime.date.fromisoformat(last)).days <= _SNAP_GAP_DAYS:
+            out[d] = last
+    return out
+
+
 def load_aggregate_data(username, only_ids=None):
     """Merge all portfolios into a single data blob for dashboard 'Wszystkie' view.
     only_ids — tylko te portfele (grupa portfeli, np. „Emerytura” = IKE + zwykły)."""
@@ -2494,9 +2514,9 @@ def load_aggregate_data(username, only_ids=None):
     # rachunek, a merged_holdings łączy tę samą spółkę ze wszystkich portfeli.
     holdings_by_portfolio = []
 
-    for p in portfolios:
-        pid = p['id']
-        data = load_portfolio_data(pid)
+    loaded = [(p, load_portfolio_data(p['id'])) for p in portfolios]
+    all_dates = {d for _, data in loaded for d in data.get('snapshots', {})}
+    for p, data in loaded:
         for h in data.get('portfolio', {}).get('holdings', []):
             holdings_by_portfolio.append({**h, '_portfolioId': p['id'], '_portfolioName': p['name']})
             key = h['symbol']
@@ -2515,19 +2535,21 @@ def load_aggregate_data(username, only_ids=None):
                 merged_holdings.append({**h, '_portfolioId': p['id'], '_portfolioName': p['name']})
         for tx in data.get('transactions', []):
             merged_txs.append({**tx, '_portfolioId': p['id'], '_portfolioName': p['name']})
-        for date, val in data.get('snapshots', {}).items():
-            merged_snaps[date] = merged_snaps.get(date, 0) + val
-        for date, val in data.get('snapshotsInvested', {}).items():
-            merged_snaps_inv[date] = merged_snaps_inv.get(date, 0) + val
+        active = bool(data.get('portfolio', {}).get('holdings')) or any(data.get('cash', {}).values())
+        source = _filled_snapshot_dates(data.get('snapshots', {}), all_dates, active)
+        for date, own in source.items():
+            merged_snaps[date] = merged_snaps.get(date, 0) + data['snapshots'][own]
+            if own in data.get('snapshotsInvested', {}):
+                merged_snaps_inv[date] = merged_snaps_inv.get(date, 0) + data['snapshotsInvested'][own]
         # Suma kapitału tylko tam, gdzie mają go wszystkie portfele z wartością
         # w tym dniu — częściowa suma byłaby gorsza niż szacunek po stronie klienta.
         caps = data.get('snapshotsCapital', {})
         caps_native = data.get('snapshotsCapitalNative', {})
-        for date in data.get('snapshots', {}):
-            if date in caps and isinstance(caps_native.get(date), dict):
-                merged_snaps_cap[date] = merged_snaps_cap.get(date, 0) + caps[date]
+        for date, own in source.items():
+            if own in caps and isinstance(caps_native.get(own), dict):
+                merged_snaps_cap[date] = merged_snaps_cap.get(date, 0) + caps[own]
                 bucket = merged_snaps_cap_native.setdefault(date, {})
-                for ccy, amt in caps_native[date].items():
+                for ccy, amt in caps_native[own].items():
                     bucket[ccy] = bucket.get(ccy, 0) + amt
             else:
                 cap_incomplete.add(date)
@@ -3453,7 +3475,10 @@ def _widget_history(snapshots, today, value_now, extra=None):
     if not by_pid:
         return {'chart': [], 'change30': None, 'totalGain': None, 'ytd': None}
     dates = sorted({d for m in by_pid.values() for d in m if d < today})
-    last = {pid: None for pid in by_pid}
+    # Portfel, który zaczyna się od samej wpłaty (kapitał = wartość), przed nią był
+    # pusty. Inny nowy portfel miał już zysk, którego nie da się rozłożyć na dni.
+    first = {pid: m[min(m)] for pid, m in by_pid.items()}
+    last = {pid: (0.0, 0.0) if first[pid][1] is not None and abs(first[pid][0] - first[pid][1]) < 0.01 else None for pid in by_pid}
     daily = {}                                   # data → (wartość, kapitał | None)
     for d in dates:
         for pid, m in by_pid.items():
@@ -8988,9 +9013,8 @@ def _run_daily_snapshots():
         partial = []
         for pid in all_pids:
             holdings = pid_holdings.get(pid, [])
-            if not holdings:
-                skipped.append(pid)
-                continue
+            if not holdings and not any(float(c['amount']) for c in pid_cash.get(pid, [])):
+                continue                              # pusty portfel
             pid_prices, at_cost = prices, set()
             missing = [h['symbol'] for h in holdings if h['symbol'] not in prices]
             if missing:
@@ -9056,6 +9080,14 @@ def _run_daily_snapshots():
                     "ORDER BY date DESC LIMIT 1", (pid, today))
                 prev = cur.fetchone()
                 capital, capital_native = (prev[0], prev[1]) if prev else (None, None)
+                if not holdings and not prev:
+                    # Sama gotówka: kapitał to wpłaty, o ile nic tu nie sprzedano ani
+                    # nie wypłacono dywidendy. Inaczej policzy go aplikacja przy otwarciu.
+                    cur.execute("SELECT 1 FROM portfolio_transactions WHERE portfolio_id=%s AND upper(type) NOT IN ('CASH','BUY') LIMIT 1", (pid,))
+                    if cur.fetchone():
+                        continue
+                    capital = total_cash
+                    capital_native = json.dumps({c.get('currency') or 'PLN': float(c['amount']) for c in pid_cash[pid]})
                 cur.execute("""
                     INSERT INTO portfolio_snapshots (portfolio_id, date, total, invested, fx_json, capital, capital_native)
                     VALUES (%s, %s, %s, %s, %s, %s, %s)

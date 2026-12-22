@@ -29,6 +29,9 @@ CACHE_MAX_AGE_OK = True  # gdy False, _load_symbol_price_cache zwraca {}
 class _RealDictCursor: pass
 
 
+SOLD = set()      # portfele ze sprzedażą albo dywidendą
+
+
 class FakeCursor:
     def __init__(self, cursor_factory=None):
         self.dict_rows = cursor_factory is _RealDictCursor
@@ -71,6 +74,9 @@ class FakeCursor:
                 'capital': old.get('capital') if old.get('capital') is not None else capital,
                 'capital_native': old.get('capital_native') if old.get('capital_native') is not None else capital_native,
             }
+
+        elif 'FROM portfolio_transactions' in s:
+            self.rows = [(1,)] if p[0] in SOLD else []
 
         elif 'FROM fx_rates_history' in s:
             currency, dates = p[0], list(p[1])
@@ -408,6 +414,19 @@ PRICES.update({'AAPL': 180.0})
 server._run_daily_snapshots()
 check('bez wcześniejszego kapitału — pusty (klient oszacuje)',
       SNAPSHOTS_WRITTEN[('pid1', TODAY)]['capital'] is None, SNAPSHOTS_WRITTEN[('pid1', TODAY)])
+
+
+# ── 11b. Portfel z samą gotówką: bez zapisu brakowało jej w historii „Wszystkie” ─
+reset()
+HOLDINGS.update({'pid1': [{'symbol': 'AAPL', 'qty': 1, 'avg_price': 150.0, 'currency': 'USD'}], 'got': [], 'pusty': [], 'posprzedazy': []})
+CASH.update({'got': [{'currency': 'PLN', 'amount': 5000}, {'currency': 'EUR', 'amount': 100}], 'pusty': [{'currency': 'PLN', 'amount': 0}],
+             'posprzedazy': [{'currency': 'PLN', 'amount': 900}]})
+SOLD.add('posprzedazy')
+PRICES.update({'AAPL': 180.0})
+server._run_daily_snapshots()
+got = SNAPSHOTS_WRITTEN.get(('got', TODAY), {})
+check('gotówka: wartość i kapitał = wpłaty', abs(got.get('total', 0) - 5430) < 0.01 and abs((got.get('capital') or 0) - 5430) < 0.01 and got.get('invested') == 0, got)
+check('pusty portfel i nieznany kapitał — bez zapisu', set(p for p, _ in SNAPSHOTS_WRITTEN) == {'pid1', 'got'}, SNAPSHOTS_WRITTEN.keys())
 
 
 # ── 12. Demo: wartość = pozycje + gotówka, zysk = wartość − kapitał zgadza się
