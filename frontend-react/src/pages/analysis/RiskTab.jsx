@@ -3,7 +3,7 @@ import { Activity, TrendingDown, Gauge, ShieldCheck, Sigma, Hourglass } from 'lu
 import { useApp } from '../../context/AppContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { usePrivacy } from '../../context/PrivacyContext';
-import { useFxBreakdown } from '../../hooks/useFxBreakdown';
+import { fxBreakdown } from '../../hooks/useFxBreakdown';
 import { Card, EmptyState, Stat, Table } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { formatNumber, formatPercent } from '../../utils/format.js';
@@ -212,16 +212,14 @@ function CorrelationCard({ positions, charts }) {
 function FxBreakdownCard({ enriched }) {
   const t = useT();
   const { locale } = useLanguage();
-  const { transactions, fxRates } = useApp();
+  const { fxRates } = useApp();
   const { isPrivate } = usePrivacy();
-  // Kursy z dat zakupu pobieramy dopiero po wejściu na tę zakładkę.
-  const { breakdown, fxLoading } = useFxBreakdown(enriched, transactions, fxRates);
+  const breakdown = fxBreakdown(enriched, fxRates);
   const rows = enriched.filter(p => p.currency && p.currency !== 'PLN' && p.price != null);
   if (!rows.length) return null;
 
   const pct = v => (v == null ? '—' : formatPercent(v, { locale, decimals: 2 }));
   const tone = v => (v == null ? 'text-faint' : v >= 0 ? 'text-up' : 'text-down');
-  const pending = fxLoading ? '…' : '—';
   const zl = v => (v == null ? '' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toLocaleString(locale, { maximumFractionDigits: 0 })} zł`);
   const both = (pctKey, plnKey, bold) => p => cell(p, pctKey, v => (
     <span className="inline-flex flex-col items-end leading-tight">
@@ -233,7 +231,7 @@ function FxBreakdownCard({ enriched }) {
   const sum = k => done.reduce((s, b) => s + b[k], 0);
   const cell = (p, k, render) => {
     const bd = breakdown[p.symbol];
-    return bd ? render(bd[k]) : <span className="text-faint">{pending}</span>;
+    return bd ? render(bd[k]) : <span className="text-faint">—</span>;
   };
 
   return (

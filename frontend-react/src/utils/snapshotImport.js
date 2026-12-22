@@ -28,7 +28,7 @@ export function groupIntoRows(items) {
 // ── Shared metadata + position extractor ─────────────────────────────────────
 
 // Known currency codes — prevents matching "Sal" from "Saldo" or other Polish words
-const KNOWN_CURRENCIES = ['USD', 'EUR', 'GBP', 'PLN', 'CHF', 'SEK', 'NOK', 'DKK', 'CZK'];
+const KNOWN_CURRENCIES = ['USD', 'EUR', 'GBP', 'PLN', 'CHF', 'SEK', 'NOK', 'DKK', 'CZK', 'CAD', 'AUD', 'JPY', 'HUF', 'HKD'];
 
 export function parseRowsToResult(allRows) {
   const fullText = allRows.map(r => r.map(i => i.text).join(' ')).join('\n');
