@@ -14,7 +14,7 @@ export default function DividendForecastCard({ forecast, isNet, dispFx, currency
   const money = (v, d = 0) => `${(v / dispFx).toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d })} ${currency}`;
   const monthName = ym => new Date(`${ym}-01T00:00:00`).toLocaleDateString(locale, { month: 'short' });
   const key = isNet ? 'net' : 'gross';
-  const data = forecast.months.map(m => ({ ym: m.ym, label: monthName(m.ym), value: m[key] / dispFx, items: m.items }));
+  const data = forecast.months.map(m => ({ ym: m.ym, value: m[key] / dispFx, items: m.items }));
   const empty = forecast.gross <= 0;
 
   return (
@@ -26,7 +26,7 @@ export default function DividendForecastCard({ forecast, isNet, dispFx, currency
           <Stat
             blur={isPrivate} icon={CalendarCheck} label={t('divfc_next')}
             value={forecast.next ? forecast.next.symbol.replace(/\.WA$/, '') : '—'}
-            hint={forecast.next ? `${formatDate(forecast.next.date, locale)} · ${money(forecast.next[key], 2)}${forecast.next.announced ? '' : ` · ${t('divfc_estimated')}`}` : undefined}
+            hint={forecast.next ? `${t(forecast.next.isPayDate ? 'divfc_pay' : 'divfc_ex').replace('{date}', formatDate(forecast.next.date, locale))} · ${money(forecast.next[key], 2)}${forecast.next.announced ? '' : ` · ${t('divfc_estimated')}`}` : undefined}
           />
         </div>
         {empty ? (
@@ -36,15 +36,15 @@ export default function DividendForecastCard({ forecast, isNet, dispFx, currency
             <ResponsiveContainer width="100%" height={200}>
               <BarChart data={data} margin={{ top: 6, right: 4, bottom: 0, left: 0 }}>
                 <CartesianGrid {...gridProps} />
-                <XAxis dataKey="label" {...axisProps} interval={0} />
-                <YAxis {...axisProps} width={48} tickFormatter={v => Math.round(v).toLocaleString(locale)} />
+                <XAxis dataKey="ym" tickFormatter={monthName} {...axisProps} interval={0} />
+                <YAxis {...axisProps} width={38} tickFormatter={v => Math.round(v).toLocaleString(locale)} />
                 <Tooltip
                   {...tooltipProps}
                   cursor={{ fill: 'var(--panel-2)' }}
                   formatter={v => [money(v * dispFx, 2), isNet ? t('net') : t('gross')]}
                   labelFormatter={(_, p) => {
                     const row = p?.[0]?.payload;
-                    return row ? `${row.ym} · ${row.items.map(i => i.symbol.replace(/\.WA$/, '')).join(', ')}` : '';
+                    return row ? `${new Date(`${row.ym}-01T00:00:00`).toLocaleDateString(locale, { month: 'long', year: 'numeric' })} · ${row.items.map(i => i.symbol.replace(/\.WA$/, '')).join(', ')}` : '';
                   }}
                 />
                 <Bar dataKey="value" radius={[4, 4, 0, 0]} style={{ fill: 'var(--warn)' }} />

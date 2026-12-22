@@ -30,6 +30,8 @@ import { useSplitDetector } from '../hooks/useSplitDetector';
 import { addRetro, loadJournal, setThesis } from '../services/journalService';
 import { apiLoadWatchlist, apiSaveWatchlist, addAlertToItems } from '../services/watchlistService';
 import { computePortfolioValue, dailyChangePLN } from '../utils/portfolioValue.js';
+import { valueHistory } from '../utils/valueHistory.js';
+import { localDate } from '../utils/localDate.js';
 import { computeRealizedTrades } from '../utils/realizedPL.js';
 import PortfolioOverview from './portfolio/PortfolioOverview.jsx';
 import PositionsTable from './portfolio/PositionsTable.jsx';
@@ -176,14 +178,19 @@ export default function Portfolio() {
   }, [watchItems]);
 
   const totalCostPLN = enriched.reduce((sum, p) => sum + (p.costPLN ?? 0), 0);
-  // Ta sama funkcja co w Dashboard — patrz utils/portfolioValue.js. Bez
-  // extraValue, bo nagłówek portfela pokazuje same pozycje, bez gotówki
-  // i innych aktywów.
+  const cashPLN = Object.entries(cash).reduce((s, [cur, amt]) => s + (amt || 0) * (fxRates[cur] ?? 1), 0);
+  // Ta sama funkcja co w Dashboard — patrz utils/portfolioValue.js. Z gotówką,
+  // jak wykres pod spodem: przy samych pozycjach liczba (16 tys.) nie zgadzała
+  // się z jego końcem (20 tys.).
   const {
     totalValue: totalValuePLN,
-    positionsValue: positionsValuePLN,
+    positionsValue: positionsValuePLN, hybridValue,
     anyPriceLoaded, staleTotal, partialPrices,
-  } = computePortfolioValue(enriched, snapshots);
+  } = computePortfolioValue(enriched, snapshots, cashPLN);
+  const history = useMemo(() => valueHistory({
+    snapshots, total: staleTotal || !anyPriceLoaded ? null : totalValuePLN, invested: totalCostPLN, holdings: portfolio, cash, cashPLN,
+    transactions, fxRates, today: localDate(), aggregate: isAggregateView(activePortfolioId),
+  }), [snapshots, staleTotal, anyPriceLoaded, totalValuePLN, totalCostPLN, portfolio, cash, cashPLN, transactions, fxRates, activePortfolioId]);
   const portFx = fxRates[displayCurrency] ?? 1;
   const portCurrLabel = displayCurrency === 'PLN' ? 'zł' : displayCurrency;
   const portToDisp = v => v / portFx;
@@ -443,7 +450,8 @@ export default function Portfolio() {
 
       <PortfolioOverview
         activePortfolioId={activePortfolioId}
-        snapshots={snapshots}
+        history={history}
+        cashPLN={cashPLN}
         displayCurrency={displayCurrency}
         fxRates={fxRates}
         fxStale={fxStale}
@@ -501,8 +509,8 @@ export default function Portfolio() {
           key={activePortfolioId}
           portfolioId={activePortfolioId}
           positions={enriched}
-          positionsValuePLN={totalValuePLN}
-          cashPLN={Object.entries(cash ?? {}).reduce((s, [cur, amt]) => s + (amt || 0) * (fxRates[cur] ?? 1), 0)}
+          positionsValuePLN={hybridValue}
+          cashPLN={cashPLN}
           portFx={portFx}
           portCurrLabel={portCurrLabel}
           partialPrices={partialPrices}

@@ -1,4 +1,7 @@
-// Prognoza dochodu z dywidend na 12 miesięcy (od bieżącego miesiąca).
+// Prognoza dochodu z dywidend na 12 miesięcy od dziś: reszta bieżącego miesiąca,
+// 11 pełnych i początek tego samego miesiąca za rok (13 słupków). Przy samych
+// 12 miesiącach kalendarzowych wypadały wypłaty z początku ostatniego — 22 grudnia
+// prognoza nie miała prawie żadnych dywidend grudniowych.
 //
 // Założenie: spółka wypłaci to samo co w ostatnich 12 miesiącach, w tych
 // samych terminach — każda wypłata z historii przesunięta o rok. Ogłoszone
@@ -31,8 +34,8 @@ const daysBetween = (a, b) => Math.abs(new Date(a) - new Date(b)) / DAY;
 
 export function forecastDividends({ positions = [], history = {}, announced = [], fx = {}, taxRate = () => 0.19, today }) {
   const first = today.slice(0, 7);
-  const months = Array.from({ length: 12 }, (_, i) => ({ ym: addMonths(first, i), gross: 0, net: 0, items: [] }));
-  const end = `${addMonths(first, 12)}-01`;
+  const months = Array.from({ length: 13 }, (_, i) => ({ ym: addMonths(first, i), gross: 0, net: 0, items: [] }));
+  const end = shiftYear(today);
   const yearAgo = `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`;
   const bySymbol = {};
 
@@ -47,7 +50,11 @@ export function forecastDividends({ positions = [], history = {}, announced = []
     const past = (history[pos.symbol] ?? []).filter(h => h.date <= today);
     planned = planned.filter(p => !past.some(h => h.date > yearAgo && h.date < p.date && daysBetween(h.date, p.date) <= near));
     for (const a of announced) {
-      if (a.symbol !== pos.symbol || !(a.amount > 0) || !(a.date > today)) continue;
+      if (a.symbol !== pos.symbol || !(a.amount > 0)) continue;
+      if (!(a.date > today)) {                                  // po odcięciu, pieniądze jeszcze w drodze
+        if (a.payDate > today) planned.push({ date: a.date, payDate: a.payDate, amount: a.amount, announced: true });
+        continue;
+      }
       let best = -1;
       planned.forEach((p, i) => {
         if (!p.announced && daysBetween(p.date, a.date) <= MATCH_DAYS && (best < 0 || daysBetween(p.date, a.date) < daysBetween(planned[best].date, a.date))) best = i;
@@ -59,12 +66,13 @@ export function forecastDividends({ positions = [], history = {}, announced = []
     if (rate == null) continue;
     const tax = taxRate(pos.symbol, cur);
     for (const p of planned) {
-      const when = p.payDate && p.payDate > today ? p.payDate : p.date;
-      if (!(when > today) || when >= end) continue;
+      const paid = p.payDate && p.payDate > today;            // inaczej znamy tylko dzień odcięcia
+      const when = paid ? p.payDate : p.date;
+      if (!(when > today) || when > end) continue;
       const month = months.find(m => m.ym === when.slice(0, 7));
       if (!month) continue;
       const gross = pos.qty * p.amount * rate;
-      const item = { symbol: pos.symbol, date: when, perShare: p.amount, currency: cur, gross, net: gross * (1 - tax), announced: p.announced };
+      const item = { symbol: pos.symbol, date: when, perShare: p.amount, currency: cur, gross, net: gross * (1 - tax), announced: p.announced, isPayDate: Boolean(paid) };
       month.items.push(item);
       month.gross += item.gross;
       month.net += item.net;

@@ -20,7 +20,7 @@ const taxRate = (sym, cur) => (cur === 'PLN' ? 0.19 : 0.19);
 describe('forecastDividends', () => {
   it('przesuwa wypłaty z ostatnich 12 mies. o rok i liczy netto', () => {
     const r = forecastDividends({ positions, history, fx: { USD: 4 }, taxRate, today });
-    expect(r.months).toHaveLength(12);
+    expect(r.months).toHaveLength(13);
     expect(r.months[0].ym).toBe('2026-09');
     expect(r.months[11].ym).toBe('2027-08');
     const pko = r.months.find(m => m.ym === '2027-07');
@@ -33,6 +33,17 @@ describe('forecastDividends', () => {
     expect(r.gross).toBeCloseTo(596.6, 9);
     expect(r.net).toBeCloseTo(596.6 * 0.81, 9);
     expect(r.next).toMatchObject({ symbol: 'AAPL', date: '2026-11-10' });
+  });
+
+  it('22 grudnia: wypłata z początku grudnia za rok jest w prognozie (12 miesięcy od dziś)', () => {
+    const r = forecastDividends({
+      positions: [{ symbol: 'MU', qty: 100, currency: 'PLN' }, { symbol: 'NVDA', qty: 100, currency: 'PLN' }], today: '2026-12-22',
+      history: { MU: [{ date: '2025-12-30', amount: 1 }], NVDA: [{ date: '2026-06-04', amount: 2 }, { date: '2026-12-04', amount: 3 }] },
+    });
+    expect(r.months.filter(m => m.gross).map(m => [m.ym, m.gross])).toEqual([['2026-12', 100], ['2027-06', 200], ['2027-12', 300]]);
+    expect(r.next).toMatchObject({ date: '2026-12-30', isPayDate: false });
+    const paid = forecastDividends({ positions: [{ symbol: 'CDR.WA', qty: 1, currency: 'PLN' }], today: '2026-12-22', announced: [{ symbol: 'CDR.WA', date: '2026-12-21', payDate: '2026-12-29', amount: 1.2 }] });
+    expect(paid.next).toMatchObject({ date: '2026-12-29', isPayDate: true });
   });
 
   it('ogłoszona dywidenda zastępuje przewidywaną (kwota i data wypłaty)', () => {
