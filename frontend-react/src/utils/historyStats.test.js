@@ -43,7 +43,7 @@ describe('historyStats', () => {
     // Stary wzór: (wartość / koszt)^(365/dni) — przy kapitale dokładanym po
     // drodze dawał +74% dla okresu z wynikiem +2,3%.
     const s = historyStats([row('2026-01-01', 10000, 10000), row('2026-04-01', 30690, 30000)]);
-    expect(s.twrPct).toBeCloseTo(6.9, 10);
+    expect(s.twrPct).toBeCloseTo(2.3, 10);
     // Poniżej roku stopa w skali roku byłaby fikcją — CAGR nie ma.
     expect(s.cagr).toBeNull();
   });
@@ -63,6 +63,18 @@ describe('twrSeries', () => {
   it('indeks zaczyna od 1 i łańcuchuje dzienne stopy', () => {
     const s = twrSeries([row('a', 100, 100), row('b', 110, 100), row('c', 121, 100)]);
     expect(s.map(p => +p.index.toFixed(10))).toEqual([1, 1.1, 1.21]);
+  });
+});
+
+describe('twrSeries — wpłaty', () => {
+  it('duża wpłata do małego portfela nie zeruje wyniku', () => {
+    // 1000 zł, dopłata 99 000 zł, tego dnia −1% całości
+    const s = twrSeries([row('a', 1000, 1000), row('b', 99000, 100000)]);
+    expect(s[1].index).toBeCloseTo(0.99, 6);
+  });
+  it('wypłata liczy się od wartości sprzed niej', () => {
+    // 1000 → +10% → wypłata 600
+    expect(twrSeries([row('a', 1000, 1000), row('b', 500, 400)])[1].index).toBeCloseTo(1.1, 6);
   });
 });
 

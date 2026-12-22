@@ -51,9 +51,10 @@ export function sharpe(returns, rf = 0.045, ppy = periodsPerYear(returns)) {
 export function sortino(returns, rf = 0.045, ppy = periodsPerYear(returns)) {
   const r = returns.map(x => x.r);
   if (r.length < 10) return null;
-  const downside = r.filter(x => x < 0);
-  if (!downside.length) return null;
-  const downVol = Math.sqrt(downside.reduce((s, x) => s + x ** 2, 0) / downside.length * ppy);
+  // Odchylenie w dół liczy się po WSZYSTKICH dniach (dni na plus jako zero).
+  // Dzielenie tylko przez dni spadkowe zawyżało ryzyko, a więc zaniżało
+  // wskaźnik o ok. 30%.
+  const downVol = Math.sqrt(r.reduce((s, x) => s + Math.min(x, 0) ** 2, 0) / r.length * ppy);
   return downVol > 0 ? (mean(r) * ppy - rf) / downVol : null;
 }
 

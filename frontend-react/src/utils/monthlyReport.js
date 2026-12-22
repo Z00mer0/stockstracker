@@ -69,7 +69,19 @@ export function monthlyReport({ snapshots = [], transactions = [], fxRates = {},
   const net = startSnap.capital != null && endSnap.capital != null;
   const flows = net ? endSnap.capital - startSnap.capital : 0;
   const result = endSnap.total - startSnap.total - flows;
-  const base = startSnap.total - (startSnap.fixed ?? 0) + flows / 2;
+  // Każda wpłata waży tyle, ile czasu pracowała. Dawniej wszystkie liczyły się
+  // jak ze środka okresu — przy dużej wpłacie w styczniu wynik roku był zawyżony.
+  const t0 = Date.parse(startSnap.date), span = Date.parse(endSnap.date) - t0;
+  let weighted = 0;
+  if (net && span > 0) {
+    let prev = startSnap.capital;
+    for (const s of asc) {
+      if (s.date <= startSnap.date || s.date > endSnap.date || s.capital == null) continue;
+      weighted += (s.capital - prev) * (1 - (Date.parse(s.date) - t0) / span);
+      prev = s.capital;
+    }
+  }
+  const base = startSnap.total - (startSnap.fixed ?? 0) + weighted;
 
   const inMonth = t => t.date && t.date.slice(0, 10) >= start && t.date.slice(0, 10) <= end;
   const rate = cur => fxRates[cur] ?? 1;

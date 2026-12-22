@@ -9,6 +9,7 @@ import { useHistoricalFx } from './useHistoricalFx.js';
 import { replayFx, cashflowPLN } from '../utils/fxHistory.js';
 import { splitAdjusted } from '../utils/splits.js';
 import { normalizeType } from '../utils/transactions.js';
+import { positionStats } from '../utils/positionStats.js';
 import { cryptoQuoteCurrency, isCryptoSymbol } from '../utils/crypto.js';
 import { comparePrice } from '../utils/priceCheck.js';
 import { localDate } from '../utils/localDate.js';
@@ -444,21 +445,23 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
       ? fxDecompose({ qty: pos.qty, price: currentPrice, avgPrice: pos.avgPrice, purchaseFx: pfx, currentFx: fx })
       : null;
 
-    // Period: days since earliest BUY transaction (or holding date as fallback)
     const txs = transactions.filter(
       t => t.symbol === pos.symbol && (normalizeType(t.type) === 'BUY' || normalizeType(t.type) === 'SELL')
     );
-    const firstDate = txs.length > 0
-      ? txs.map(t => t.date).sort()[0]
-      : pos.date;
+    // „Trzymasz od”: od ostatniego otwarcia pozycji, nie od partii dawno sprzedanej.
+    const firstDate = positionStats(transactions, pos.symbol).since ?? pos.date;
     const periodDays = firstDate
       ? Math.max(0, Math.round((Date.now() - new Date(firstDate).getTime()) / 86400000))
       : null;
 
     // IRR via XIRR — w skali roku dopiero od roku trzymania; wcześniej
-    // wynik pozycji pokazuje kolumna zwrotu.
+    // wynik pozycji pokazuje kolumna zwrotu. Tylko gdy historia zgadza się
+    // z pozycją: przy brakujących zakupach (pozycja z importu stanu, ręczna
+    // korekta) wartość na dziś dzieliła się przez ułamek kosztu.
+    const historyQty = splitAdjusted(transactions.filter(t => t.symbol === pos.symbol))
+      .reduce((s, t) => s + ({ BUY: 1, SELL: -1 }[normalizeType(t.type)] ?? 0) * (t.qty || 0), 0);
     let irr = null;
-    if (txs.length > 0 && currentPrice != null && periodDays != null && periodDays >= 365) {
+    if (Math.abs(historyQty - pos.qty) <= pos.qty * 0.01 && txs.length > 0 && currentPrice != null && periodDays != null && periodDays >= 365) {
       // Przepływy po kursach z ich dni, z prowizjami i dywidendami (netto) —
       // wcześniej dywidendy i prowizje nie wchodziły, a wszystko szło po
       // dzisiejszym kursie.

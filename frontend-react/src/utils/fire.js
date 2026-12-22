@@ -16,12 +16,13 @@ function mulberry32(seed) {
 export function yearsToFire({ start, monthlySav, realReturn, target }) {
   if (!(target > 0) || !(start >= 0)) return null;
   if (start >= target) return 0;
+  // Ujemny realny zwrot zjada też wpłaty (dawniej liczone wtedy bez strat).
   const mr = Math.pow(1 + realReturn, 1 / 12) - 1;
   let lo = 0, hi = 1200;
   while (lo < hi - 1) {
     const mid = Math.floor((lo + hi) / 2);
     const fv = start * Math.pow(1 + mr, mid) +
-      (mr > 0.000001 ? monthlySav * (Math.pow(1 + mr, mid) - 1) / mr : monthlySav * mid);
+      (Math.abs(mr) > 1e-9 ? monthlySav * (Math.pow(1 + mr, mid) - 1) / mr : monthlySav * mid);
     if (fv >= target) hi = mid; else lo = mid;
   }
   return hi <= 1199 ? hi / 12 : null;

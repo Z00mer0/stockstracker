@@ -13,8 +13,10 @@ function backfillCostBasis(transactions) {
   const bySym = new Map();
   for (const tx of transactions) {
     if ((tx.type !== 'BUY' && tx.type !== 'SELL') || !tx.qty || tx.qty <= 0) continue;
-    if (!bySym.has(tx.symbol)) bySym.set(tx.symbol, []);
-    bySym.get(tx.symbol).push(tx);
+    // W widoku „Wszystkie” ta sama spółka w dwóch portfelach ma osobne średnie.
+    const key = `${tx._portfolioId ?? ''}|${tx.symbol}`;
+    if (!bySym.has(key)) bySym.set(key, []);
+    bySym.get(key).push(tx);
   }
   const filled = new Map(); // tx (referencja) → odtworzony costBasis
   for (const txs of bySym.values()) {
@@ -26,7 +28,9 @@ function backfillCostBasis(transactions) {
     });
     let qty = 0, avg = 0;
     for (const tx of sorted) {
-      if (tx.type === 'BUY') {
+      if (tx.type === 'BUY' && tx.fromSnapshot) {
+        qty = tx.qty; avg = tx.price ?? 0;   // stan z importu zastępuje dotychczasowy (jak w holdingsAt)
+      } else if (tx.type === 'BUY') {
         avg = weightedAvg(qty, avg, tx.qty, buyUnitCost(tx));
         qty = qty + tx.qty;
       } else {

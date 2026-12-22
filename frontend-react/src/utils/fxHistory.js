@@ -34,12 +34,14 @@ export function replayFx(transactions, hist) {
   for (const t of transactions) {
     const type = normalizeType(t.type);
     if ((type !== 'BUY' && type !== 'SELL') || !(t.qty > 0) || t.fromClosedPosition) continue;
-    if (!bySym.has(t.symbol)) bySym.set(t.symbol, []);
-    bySym.get(t.symbol).push({ t, type });
+    // Portfele osobno: sprzedaż w jednym nie zmienia kosztu w drugim.
+    const key = `${t._portfolioId ?? ''}|${t.symbol}`;
+    if (!bySym.has(key)) bySym.set(key, []);
+    bySym.get(key).push({ t, type });
   }
-  const bySymbol = new Map();
+  const sums = new Map();   // symbol → { native, pln, known } ze wszystkich portfeli
   const atSell = new Map();
-  for (const [sym, list] of bySym) {
+  for (const list of bySym.values()) {
     list.sort((a, b) => (a.t.date || '').localeCompare(b.t.date || '') || (a.type === 'BUY' ? 0 : 1) - (b.type === 'BUY' ? 0 : 1));
     let qty = 0, native = 0, pln = 0, known = true;
     for (const { t, type } of list) {
@@ -59,8 +61,10 @@ export function replayFx(transactions, hist) {
         if (qty <= 1e-9) { qty = 0; native = 0; pln = 0; known = true; }
       }
     }
-    bySymbol.set(sym, known && native > 0 ? pln / native : null);
+    const sym = list[0].t.symbol, s = sums.get(sym) ?? { native: 0, pln: 0, known: true };
+    sums.set(sym, { native: s.native + native, pln: s.pln + pln, known: s.known && known });
   }
+  const bySymbol = new Map([...sums].map(([sym, s]) => [sym, s.known && s.native > 0 ? s.pln / s.native : null]));
   return { bySymbol, atSell };
 }
 

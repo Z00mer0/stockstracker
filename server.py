@@ -4631,11 +4631,27 @@ def _week_pairs(snapshots, days=7):
     return pairs
 
 
-def _week_result(pairs):
+def _weighted_flows(snapshots, start, end):
+    """Wpłaty między zapisami ważone czasem, przez jaki pracowały. Bez dziennych
+    zapisów (obligacje i inne aktywa) — jak ze środka okresu."""
+    rows = next((r for r in (snapshots or {}).values() if any(x is end for x in r)), None)
+    span = (end[0] - start[0]).days
+    if rows is None or span <= 0:
+        return (end[2] - start[2]) / 2
+    out, prev = 0.0, start[2]
+    for d, _, cap in rows:
+        if d <= start[0] or d > end[0] or cap is None:
+            continue
+        out += (cap - prev) * (1 - (d - start[0]).days / span)
+        prev = cap
+    return out
+
+
+def _week_result(pairs, snapshots=None):
     """Wynik tygodnia bez wpłat i wypłat. Wpłaty to zmiana kapitału własnego
     (snapshots.capital); gdy brakuje go w którymkolwiek snapshocie, nie da się
     ich oddzielić — wtedy zwracamy samą zmianę wartości z net=False.
-    Procent metodą Dietza (przepływy liczone w połowie okresu), bez aktywów
+    Procent metodą Dietza (wpłaty ważone czasem — _weighted_flows), bez aktywów
     o nieznanej historii (czwarta liczba w zapisie, zob. _outside_pair)."""
     if not pairs:
         return None
@@ -4644,7 +4660,7 @@ def _week_result(pairs):
     net = all(s[2] is not None and e[2] is not None for s, e in pairs)
     flows = sum(e[2] - s[2] for s, e in pairs) if net else 0.0
     result = end - start - flows
-    base = start - sum(s[3] for s, _ in pairs if len(s) > 3) + flows / 2
+    base = start - sum(s[3] for s, _ in pairs if len(s) > 3) + (sum(_weighted_flows(snapshots, s, e) for s, e in pairs) if net else 0)
     return {'start': start, 'end': end, 'flows': flows, 'result': result, 'net': net,
             'pct': result / base * 100 if base > 0 else None}
 
@@ -5359,7 +5375,7 @@ def _run_push_checks():
                     if wrow[2]:
                         yesterday = now_warsaw.date() - datetime.timedelta(days=1)
                         pairs += _outside_pair(username, snaps, pairs, yesterday - datetime.timedelta(days=7), yesterday, fx_rates, price_cache)
-                    summary = _week_result(pairs)
+                    summary = _week_result(pairs, snaps)
                     if summary:
                         movers = {s: ch for s in held if (ch := _fetch_week_change(s)) is not None}
                         title, body = _weekly_summary_text(summary, movers, wrow[1] or 'pl', bool(wrow[2]))
@@ -5400,7 +5416,7 @@ def _run_push_checks():
                     pairs = _month_pairs(snaps, period_start, month_end)
                     if mrow_m[2]:
                         pairs += _outside_pair(username, snaps, pairs, period_start - datetime.timedelta(days=1), month_end, fx_rates, price_cache)
-                    summary = _week_result(pairs)
+                    summary = _week_result(pairs, snaps)
                     if summary:
                         fx = _nbp_rates() if any((r[2] or 'PLN') != 'PLN' for r in div_rows) else {}
                         dividends = 0.0
