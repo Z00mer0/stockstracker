@@ -21,6 +21,8 @@ def test_typy_i_waluty():
         {'type': 'DIVIDEND', 'qty': 8, 'price': 3, 'currency': 'PLN', 'date': '2025-07-01'},
         {'type': 'div', 'qty': None, 'price': 5, 'currency': 'USD', 'date': '2025-08-01'},
         {'type': 'CASH', 'qty': 1, 'price': 1000, 'currency': 'PLN', 'date': '2025-01-01'},
+        {'type': 'BUY', 'qty': 1, 'price': 100, 'fee': 2, 'currency': 'PLN', 'date': '2025-09-01', 'symbol': 'F'},
+        {'type': 'DIV', 'qty': 1, 'price': 10, 'tax': 1.9, 'currency': 'PLN', 'date': '2025-09-02', 'symbol': 'F'},
         {'type': 'BUY', 'qty': 0, 'price': 10, 'currency': 'PLN', 'date': '2025-03-01'},
     ]
     assert server._share_cashflows(txs, FX) == [
@@ -29,6 +31,8 @@ def test_typy_i_waluty():
         (240.0, '2025-06-01'),
         (24.0, '2025-07-01'),
         (20.0, '2025-08-01'),
+        (-102.0, '2025-09-01'),
+        (8.1, '2025-09-02'),
     ]
 
 
@@ -38,7 +42,15 @@ def test_xirr_dokladnie_10_procent():
     assert abs(server._xirr(cfs) - 0.10) < 1e-6
 
 
+def test_niepelna_historia():
+    b = lambda typ, sym, qty, date, **k: {'type': typ, 'symbol': sym, 'qty': qty, 'price': 1, 'date': date, **k}
+    txs = [b('BUY', 'A', 10, '2025-01-01'), b('SPLIT', 'A', None, '2025-06-01', ratio=2), b('SELL', 'A', 5, '2025-07-01'),
+           b('SELL', 'B', 5, '2025-01-01'), b('BUY', 'C', 1, '2025-01-01')]
+    assert server._incomplete_history(txs, [{'symbol': 'A', 'qty': 15}, {'symbol': 'C', 'qty': 4}, {'symbol': 'D', 'qty': 1}]) == {'B', 'C', 'D'}
+
+
 if __name__ == '__main__':
     test_typy_i_waluty()
+    test_niepelna_historia()
     test_xirr_dokladnie_10_procent()
     print('WSZYSTKO OK')

@@ -91,7 +91,8 @@ export default function PortfolioOverview({
   const t = useT();
   const { locale } = useLanguage();
   const year = new Date().getFullYear();
-  const unrealized = positionsValuePLN > 0 ? positionsValuePLN - totalCostPLN : null;
+  // Tylko pozycje z kursem: koszt spółki bez notowania wyglądał jak strata.
+  const unrealized = positionsValuePLN > 0 ? positions.reduce((s, p) => s + (p.plPLN ?? 0), 0) : null;
   // Część niezrealizowanego wyniku z samej zmiany kursów walut (pozycje zagraniczne).
   const fxParts = positions.filter(p => p.fxEffectPLN != null);
   const fxEffect = fxParts.length ? fxParts.reduce((s, p) => s + p.fxEffectPLN, 0) : null;

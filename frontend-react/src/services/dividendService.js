@@ -1,7 +1,8 @@
 import { isBelkaFree } from '../utils/accounts.js';
 import { yahooSymbol } from '../utils/crypto.js';
 import { lsSet } from '../utils/safeStorage.js';
-const CACHE_PREFIX = 'st_div_cache_';
+import { fromQuote } from '../utils/quoteCurrency.js';
+const CACHE_PREFIX = 'st_div_cache2_';
 const CACHE_TTL = 24 * 60 * 60 * 1000;
 
 export const US_TAX_KEY = 'myfund_us_div_tax';
@@ -74,9 +75,10 @@ export async function fetchDividendHistory(symbol) {
     const r = await fetch(`/api/proxy?url=${encodeURIComponent(url)}`, { signal: AbortSignal.timeout(10000), });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const json = await r.json();
-    const evts = json?.chart?.result?.[0]?.events?.dividends ?? {};
+    const result = json?.chart?.result?.[0];
+    const evts = result?.events?.dividends ?? {};
     const data = Object.values(evts)
-      .map(d => ({ date: new Date(d.date * 1000).toISOString().slice(0, 10), amount: d.amount }))
+      .map(d => ({ date: new Date(d.date * 1000).toISOString().slice(0, 10), amount: fromQuote(d.amount, result.meta?.currency).price })) // Londyn: pensy → funty
       .sort((a, b) => a.date.localeCompare(b.date));
     lsSet(cacheKey, JSON.stringify({ ts: Date.now(), data }));
     return data;
