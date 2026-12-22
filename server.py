@@ -434,8 +434,39 @@ def _get_yf_opener():
     _YF_SESSION.update({'crumb': crumb, 'opener': opener, 'ts': now})
     return opener, crumb
 
+def _yahoo_via_vercel(symbol, **query):
+    """Dane spółki z Yahoo przez funkcję na Vercelu (api/yahoo.js) — adresy
+    Rendera Yahoo często odrzuca. Surowa odpowiedź Yahoo albo wyjątek."""
+    url = f'{QUOTES_BASE}/api/yahoo?' + urllib.parse.urlencode({'symbol': symbol, **query}, safe=',')
+    req = urllib.request.Request(url, headers={'User-Agent': _YF_UA, 'Accept': 'application/json'})
+    with urllib.request.urlopen(req, timeout=25) as r:
+        return json.loads(r.read())
+
+
+def _yahoo_timeseries(symbol, types):
+    """Sprawozdania z Yahoo (fundamentals-timeseries, bez logowania): przez
+    Vercela, a gdy nie odpowie — wprost."""
+    try:
+        return _yahoo_via_vercel(symbol, types=','.join(types))
+    except Exception as e:
+        log.info(f'[yahoo/vercel] {symbol}: {getattr(e, "code", type(e).__name__)}')
+    now = int(time.time())
+    url = (f'https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/{urllib.parse.quote(symbol)}'
+           f'?type={",".join(types)}&merge=false&period1={now - 6 * 366 * 86400}&period2={now}')
+    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': _YF_UA, 'Accept': 'application/json'}), timeout=12) as r:
+        return json.loads(r.read())
+
+
 def _yf_quotesummary(symbol, modules):
-    """Fetch Yahoo Finance quoteSummary with crumb auth. Returns result dict."""
+    """Yahoo quoteSummary: przez Vercela, a gdy nie odpowie — wprost (crumb)."""
+    try:
+        return ((_yahoo_via_vercel(symbol, modules=modules).get('quoteSummary') or {}).get('result') or [None])[0]
+    except urllib.error.HTTPError as e:
+        if e.code == 404:          # Yahoo nie zna spółki — drugie pytanie nic nie da
+            raise
+        log.info(f'[yahoo/vercel] {symbol}: HTTP {e.code}')
+    except Exception as e:
+        log.info(f'[yahoo/vercel] {symbol}: {type(e).__name__}')
     for attempt in range(2):
         opener, crumb = _get_yf_opener()
         url = (
@@ -506,13 +537,9 @@ def _peer_metrics(symbol):
     hit = _PEER_CACHE.get(symbol)
     if hit and time.time() < hit[0]:
         return hit[1]
-    today, now, out = datetime.date.today(), int(time.time()), {'pe': None, 'netMargin': None, 'asOf': None}
+    today, out = datetime.date.today(), {'pe': None, 'netMargin': None, 'asOf': None}
     try:
-        url = (f'https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/{urllib.parse.quote(symbol)}'
-               f'?type={",".join(_PEER_TYPES)}&merge=false&period1={now - 2 * 366 * 86400}&period2={now}')
-        req = urllib.request.Request(url, headers={'User-Agent': _YF_UA, 'Accept': 'application/json'})
-        with urllib.request.urlopen(req, timeout=12) as r:
-            out = _peer_from_timeseries(json.loads(r.read()), today)
+        out = _peer_from_timeseries(_yahoo_timeseries(symbol, _PEER_TYPES), today)
     except Exception as e:
         log.warning(f'[peers/yahoo] {symbol}: {type(e).__name__}')
     if out['netMargin'] is None and DATABASE_URL and (symbol.endswith('.WA') or '.' not in symbol):
