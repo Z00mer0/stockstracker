@@ -51,7 +51,7 @@ describe('parseTransactionsCsv', () => {
     expect(valid[0]).toMatchObject({ type: 'BUY', currency: 'PLN', qty: null });
   });
   it('za mało wierszy → pusto', () => {
-    expect(parseTransactionsCsv('Symbol,Price', id)).toEqual({ valid: [], skippedCount: 0 });
+    expect(parseTransactionsCsv('Symbol,Price', id)).toEqual({ valid: [], skippedCount: 0, unresolved: [] });
   });
 
   // Najważniejsze: to, co eksportujemy, wraca w całości — w obu językach.

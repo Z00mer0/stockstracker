@@ -1,29 +1,52 @@
 import { formatDate } from '../../utils/format.js';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileUp, RotateCcw } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { CSV_FIELDS, readCsv, guessMapping, rowsToTransactions } from '../../utils/transactionsCsv.js';
+import { decodeCsv, pickSymbol } from '../../utils/csvBrokers.js';
+import { dedupeAgainstExisting } from '../../utils/brokerDedupe.js';
+import { lsSet } from '../../utils/safeStorage.js';
 import { normalizeType } from '../../utils/transactions.js';
-import { Badge, Button, Field, Modal, Select, Table } from '../../components/ui';
+import { Badge, Button, Field, Input, Modal, Select, Table } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 
 // Etykiety pól dopasowania kolumn.
 const FIELD_LABEL = {
-  date: 'col_date', type: 'col_type', symbol: 'col_symbol', isin: 'csv_isin', qty: 'col_qty', price: 'col_price',
+  date: 'col_date', type: 'col_type', symbol: 'col_symbol', name: 'col_name', isin: 'csv_isin', qty: 'col_qty', price: 'col_price',
   total: 'col_value', currency: 'col_currency', totalCurrency: 'csv_total_currency', fee: 'fee_label', tax: 'div_tax_label', note: 'col_note',
 };
 
 const TYPE_TONE = { BUY: 'up', SELL: 'down', DIV: 'info', CASH: 'warn' };
 const TYPE_LABEL = { BUY: 'type_buy', SELL: 'type_sell', DIV: 'type_div', CASH: 'type_cash' };
 
+// Tickery wskazane przy poprzednich importach ({ ISIN albo nazwa: symbol }).
+const SYMBOLS_KEY = 'myfund_csv_symbols';
+const loadSymbols = () => { try { return JSON.parse(localStorage.getItem(SYMBOLS_KEY) || '{}'); } catch { return {}; } };
+
+const search = async q => {
+  const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(8000) });
+  return r.ok ? (await r.json()).results ?? [] : [];
+};
+// Najpierw po ISIN, potem po nazwie; pusto, gdy nic nie pasuje do waluty.
+async function suggest({ isin, name, symbol, currency }) {
+  for (const q of [isin, symbol, name].filter(Boolean)) {
+    const found = pickSymbol(await search(q).catch(() => []), currency);
+    if (found) return found;
+  }
+  return '';
+}
+
 // onSave(transactions, { apply }) — apply: zmienić też pozycje i gotówkę.
 export default function ImportCsvModal({ onSave, onClose }) {
   const t = useT();
   const { locale } = useLanguage();
+  const { transactions: existing } = useApp();
   const fileInputRef = useRef(null);
   // Plik: nagłówki, surowe wiersze i dopasowanie kolumn (zgadnięte, do poprawienia).
   const [file, setFile] = useState(null);
   const [mapping, setMapping] = useState(null);
+  const [symbols, setSymbols] = useState(loadSymbols);
   const [apply, setApply] = useState(false);
   // Dopasowanie otwarte od razu tylko, gdy zgadywanie nic nie dało; potem
   // zostaje tak, jak je zostawi użytkownik (nie zwija się w trakcie wyboru).
@@ -38,9 +61,9 @@ export default function ImportCsvModal({ onSave, onClose }) {
     const reader = new FileReader();
     reader.onload = evt => {
       try {
-        const parsed = readCsv(evt.target.result);
+        const parsed = readCsv(decodeCsv(evt.target.result));
         if (!parsed.headers.length) throw new Error('empty');
-        const guessed = guessMapping(parsed.headers);
+        const guessed = guessMapping(parsed.headers, parsed.rows);
         setFile(parsed);
         setMapping(guessed);
         setMappingOpen(rowsToTransactions(parsed.rows, guessed).valid.length === 0);
@@ -48,20 +71,41 @@ export default function ImportCsvModal({ onSave, onClose }) {
         setError(t('tx_csv_parse_err'));
       }
     };
-    reader.readAsText(file, 'utf-8');
+    reader.readAsArrayBuffer(file);
   }
 
-  const { valid: rows, skippedCount: skipped } = useMemo(
-    () => (file && mapping ? rowsToTransactions(file.rows, mapping) : { valid: null, skippedCount: 0 }),
-    [file, mapping],
+  const { valid, skippedCount: skipped, unresolved } = useMemo(
+    () => (file && mapping ? rowsToTransactions(file.rows, mapping, undefined, symbols) : { valid: [], skippedCount: 0, unresolved: [] }),
+    [file, mapping, symbols],
   );
+  const known = useMemo(() => valid.filter(r => !r.missing), [valid]);
+  const missing = valid.length - known.length;
+  // Ten sam plik wczytany drugi raz albo okresy zachodzące na siebie.
+  const rows = useMemo(() => dedupeAgainstExisting(known, existing), [known, existing]);
+
+  // Podpowiedzi tickerów z wyszukiwarki, po cztery naraz.
+  const asked = useRef(new Set());
+  const todo = unresolved.filter(u => symbols[u.key] == null && !asked.current.has(u.key));
+  const todoKey = todo.map(u => u.key).join('|');
+  useEffect(() => {
+    const queue = [...todo];
+    queue.forEach(u => asked.current.add(u.key));
+    const worker = async () => {
+      for (let u = queue.shift(); u; u = queue.shift()) {
+        const symbol = await suggest(u);
+        if (symbol) setSymbols(prev => (prev[u.key] == null ? { ...prev, [u.key]: symbol } : prev));
+      }
+    };
+    for (let i = 0; i < 4; i++) worker();
+  }, [todoKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function handleConfirm() {
-    if (!rows?.length) return;
+    if (!rows.length) return;
     setSaving(true);
     setError('');
     try {
       await onSave(rows, { apply });
+      lsSet(SYMBOLS_KEY, JSON.stringify(Object.fromEntries(Object.entries(symbols).filter(([, v]) => v))));
       onClose();
     } catch (e) {
       setError(e.message || t('save_error'));
@@ -87,7 +131,7 @@ export default function ImportCsvModal({ onSave, onClose }) {
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>{t('cancel')}</Button>
-          {rows?.length > 0 && (
+          {rows.length > 0 && (
             <Button variant="primary" loading={saving} onClick={handleConfirm}>
               {t('tx_csv_import').replace('{n}', rows.length)}
             </Button>
@@ -120,11 +164,35 @@ export default function ImportCsvModal({ onSave, onClose }) {
         <div className="grid gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone="up">{t('tx_csv_valid').replace('{n}', rows.length)}</Badge>
+            {known.length > rows.length && <Badge>{t('csv_dupes').replace('{n}', known.length - rows.length)}</Badge>}
+            {missing > 0 && <Badge tone="warn">{t('csv_missing').replace('{n}', missing)}</Badge>}
             {skipped > 0 && <Badge tone="down">{t('tx_csv_skipped').replace('{n}', skipped)}</Badge>}
             <Button size="sm" variant="ghost" icon={RotateCcw} className="ml-auto" onClick={() => { setFile(null); setMapping(null); setError(''); if (fileInputRef.current) fileInputRef.current.value = ''; }}>
               {t('tx_csv_other_file')}
             </Button>
           </div>
+          {unresolved.length > 0 && (
+            <section className="grid gap-2 rounded-card-sm border border-line px-3 py-3">
+              <h3 className="text-small font-semibold text-fg">{t('csv_symbols_title')}</h3>
+              <p className="text-tiny text-faint">{t('csv_symbols_hint')}</p>
+              <ul className="grid max-h-72 gap-2 overflow-y-auto">
+                {unresolved.map(u => (
+                  <li key={u.key} className="flex items-center gap-3">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-ui text-fg">{u.name || u.symbol || u.isin}</span>
+                      <span className="block truncate text-tiny text-faint">{[u.isin, u.currency].filter(Boolean).join(' · ')}</span>
+                    </span>
+                    <div className="w-32 shrink-0">
+                      <Input
+                        aria-label={`${t('col_symbol')}: ${u.name || u.key}`} placeholder={u.symbol || t('col_symbol')}
+                        value={symbols[u.key] ?? ''} onChange={e => { const v = e.target.value.toUpperCase().trim(); setSymbols(prev => ({ ...prev, [u.key]: v })); }}
+                      />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <details className="rounded-card-sm border border-line px-3 py-2" open={mappingOpen} onToggle={e => setMappingOpen(e.currentTarget.open)}>
             <summary className="cursor-pointer text-small font-semibold text-fg">{t('csv_mapping_title')}</summary>
             <p className="mt-1 text-tiny text-faint">{t('csv_mapping_hint')}</p>

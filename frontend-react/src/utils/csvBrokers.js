@@ -1,0 +1,92 @@
+// Różnice między plikami biur: kodowanie, sekcje Interactive Brokers i nazwy
+// spółek zamiast tickerów (mBank, Bossa, DEGIRO). Resztę robi transactionsCsv.js.
+
+// Polskie biura zapisują CSV w Windows-1250 — czytany jako UTF-8 dawał krzaki
+// w nagłówkach („Giełda”, „Wartość”), więc kolumn nie dało się dopasować.
+export function decodeCsv(buffer) {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buffer); }
+  catch { return new TextDecoder('windows-1250').decode(buffer); }
+}
+
+// Giełda notowania w IBKR → sufiks Yahoo; giełdy z USA nie mają sufiksu.
+const IBKR_SUFFIX = {
+  WSE: 'WA', LSE: 'L', LSEETF: 'L', IBIS: 'DE', IBIS2: 'DE', AEB: 'AS', SBF: 'PA', BVME: 'MI', 'BVME.ETF': 'MI',
+  BM: 'MC', EBS: 'SW', SFB: 'ST', CPH: 'CO', OSE: 'OL', VSE: 'VI', PRA: 'PR',
+};
+// Układ, na który przerabiamy pliki wymagające czegoś więcej niż dopasowania kolumn.
+export const COMMON_HEADERS = ['date', 'type', 'symbol', 'name', 'isin', 'qty', 'price', 'currency', 'fee', 'tax', 'note'];
+
+// Wyciąg „Activity Statement” z IBKR to wiele tabel w jednym pliku: pierwsza
+// kolumna to nazwa sekcji, druga — Header/Data. Zwraca wiersze w układzie
+// COMMON_HEADERS albo null, gdy to nie ten format. lines: tablice komórek.
+export function ibkrRows(lines) {
+  const sections = new Map();
+  for (const [name, kind, ...cells] of lines) {
+    if (kind === 'Header') sections.set(name, [...(sections.get(name) ?? []), { headers: cells, rows: [] }]);
+    else if (kind === 'Data') sections.get(name)?.at(-1).rows.push(cells);
+  }
+  if (!sections.has('Trades') && !sections.has('Dividends')) return null;
+  const records = name => (sections.get(name) ?? []).flatMap(({ headers, rows }) => rows.map(r => Object.fromEntries(headers.map((h, i) => [h, r[i] ?? '']))));
+
+  const info = new Map();
+  for (const r of records('Financial Instrument Information')) {
+    for (const s of (r.Symbol ?? '').split(',')) info.set(s.trim(), { suffix: IBKR_SUFFIX[r['Listing Exch']], isin: r['Security ID'] ?? '' });
+  }
+  const symbolOf = raw => { const s = info.get(raw)?.suffix; return s ? `${raw}.${s}` : raw.replace(' ', '-'); };
+  const num = v => parseFloat(String(v).replace(/,/g, ''));
+
+  const out = [];
+  for (const r of records('Trades')) {
+    if (r.DataDiscriminator !== 'Order' || !/^stocks/i.test(r['Asset Category'])) continue;
+    const qty = num(r.Quantity);
+    out.push([r['Date/Time'], qty < 0 ? 'SELL' : 'BUY', symbolOf(r.Symbol), '', info.get(r.Symbol)?.isin ?? '', Math.abs(qty), r['T. Price'], r.Currency, Math.abs(num(r['Comm/Fee'])) || '', '', '']);
+  }
+  // „AAPL(US0378331005) Cash Dividend USD 0.24 per Share (Ordinary Dividend)” + podatek w osobnej sekcji.
+  const parts = r => /^\s*([^(]+)\((\w+)\)/.exec(r.Description ?? '');
+  const taxes = new Map();
+  const key = r => `${parts(r)?.[1]}|${r.Date}|${r.Currency}`;
+  for (const r of records('Withholding Tax')) if (parts(r)) taxes.set(key(r), (taxes.get(key(r)) ?? 0) - num(r.Amount));
+  for (const r of records('Dividends')) {
+    const m = parts(r);
+    if (!m) continue;   // wiersze „Total”
+    const tax = taxes.get(key(r)) ?? 0;
+    taxes.delete(key(r));
+    out.push([r.Date, 'DIV', symbolOf(m[1].trim()), '', m[2], '', r.Amount, r.Currency, '', tax > 0 ? tax : '', '']);
+  }
+  for (const r of records('Deposits & Withdrawals')) {
+    if (r['Settle Date']) out.push([r['Settle Date'], num(r.Amount) < 0 ? 'withdrawal' : 'deposit', '', '', '', '', r.Amount, r.Currency, '', '', r.Description ?? '']);
+  }
+  return out;
+}
+
+// Transakcje z DEGIRO (po angielsku albo po polsku): waluty są w kolumnach bez
+// nazwy, a opłaty w euro — przeliczamy je na walutę transakcji kursem z wiersza.
+// null, gdy to nie ten plik.
+export function degiroRows(headers, rows) {
+  const at = re => headers.findIndex(h => re.test(h));
+  const [date, product, isin, qty, price, rate] = [/^dat[ae]$/i, /^produ[ck]t$/i, /^isin$/i, /^(quantity|liczba|ilość)$/i, /^(price|kurs|cena)$/i, /^(exchange rate|kurs wymiany)/i].map(at);
+  const fees = headers.flatMap((h, i) => (/^(transaction (and\/or|costs)|autofx|opłat[ay]|koszty)/i.test(h) ? [i] : []));
+  if ([date, product, isin, qty, price, rate].some(i => i < 0) || !fees.length || headers[price + 1] !== '') return null;
+  const num = v => { const t = String(v ?? ''); return parseFloat(t.lastIndexOf(',') > t.lastIndexOf('.') ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '')); };
+  return rows.map(r => {
+    const fee = fees.reduce((s, i) => s + Math.abs(num(r[i]) || 0), 0) * (num(r[rate]) || 1);
+    return [r[date], num(r[qty]) < 0 ? 'SELL' : 'BUY', '', r[product], r[isin], Math.abs(num(r[qty])), r[price], r[price + 1], fee ? fee.toFixed(2) : '', '', ''];
+  });
+}
+
+// Skrócone nazwy z GPW (tak podają je biura) → ticker, gdy różnią się od niego.
+const GPW_NAMES = {
+  PKOBP: 'PKO', PKNORLEN: 'PKN', ORLEN: 'PKN', PEKAO: 'PEO', KGHM: 'KGH', CDPROJEKT: 'CDR', DINOPL: 'DNP', ALLEGRO: 'ALE',
+  MBANK: 'MBK', ALIOR: 'ALR', KRUK: 'KRU', KETY: 'KTY', TAURONPE: 'TPE', ENEA: 'ENA', CYFRPLSAT: 'CPS', ORANGEPL: 'OPL',
+  ASSECOPOL: 'ACP', BUDIMEX: 'BDX', PEPCO: 'PCO', ZABKA: 'ZAB', TEXT: 'TXT', LIVECHAT: 'TXT', '11BIT': '11B', INGBSK: 'ING',
+  HANDLOWY: 'BHW', MILLENNIUM: 'MIL', BOGDANKA: 'LWB', GRUPAAZOTY: 'ATT', EUROCASH: 'EUR', TSGAMES: 'TEN', PLAYWAY: 'PLW',
+  DOMDEV: 'DOM', DEVELIA: 'DVL', AMREST: 'EAT', WIRTUALNA: 'WPL', KERNEL: 'KER', BENEFIT: 'BFT', RAINBOW: 'RBW', NEUCA: 'NEU',
+  AUTOPARTN: 'APR', INTERCARS: 'CAR', COGNOR: 'COG', SYNEKTIK: 'SNT', CREOTECH: 'CRI', LUBAWA: 'LBW', ASBIS: 'ASB', ATAL: '1AT',
+};
+export const gpwTicker = name => { const t = GPW_NAMES[String(name).toUpperCase().replace(/\s/g, '')]; return t ? `${t}.WA` : null; };
+
+const EXCHANGE_BY_CCY = { PLN: /\.WA$/, USD: /^[^.]+$/, GBP: /\.L$/, EUR: /\.(DE|AS|PA|MI|MC|BR|LS|HE|VI)$/, CHF: /\.SW$/, SEK: /\.ST$/, DKK: /\.CO$/, NOK: /\.OL$/, CZK: /\.PR$/ };
+
+// Z wyników wyszukiwarki notowanie na giełdzie w walucie transakcji — inaczej
+// pusto: zły ticker jest gorszy niż pytanie do użytkownika.
+export const pickSymbol = (results, currency) => results.find(r => EXCHANGE_BY_CCY[currency]?.test(r.symbol))?.symbol ?? '';
