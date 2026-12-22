@@ -54,7 +54,8 @@ export function shiftPeriod(p, n) {
   return shiftMonth(p, n);
 }
 
-// snapshots: [{ date, total, capital }] (PLN). month: dowolny okres (miesiąc,
+// snapshots: [{ date, total, capital, fixed? }] (PLN); fixed — aktywa bez znanej
+// historii: w wartości tak, w podstawie procentu nie (utils/outsideAssets.js). month: dowolny okres (miesiąc,
 // kwartał, rok — zob. periodBounds). → raport albo null bez danych.
 export function monthlyReport({ snapshots = [], transactions = [], fxRates = {}, hist = null, month }) {
   const { start, end } = periodBounds(month);
@@ -68,7 +69,7 @@ export function monthlyReport({ snapshots = [], transactions = [], fxRates = {},
   const net = startSnap.capital != null && endSnap.capital != null;
   const flows = net ? endSnap.capital - startSnap.capital : 0;
   const result = endSnap.total - startSnap.total - flows;
-  const base = startSnap.total + flows / 2;
+  const base = startSnap.total - (startSnap.fixed ?? 0) + flows / 2;
 
   const inMonth = t => t.date && t.date.slice(0, 10) >= start && t.date.slice(0, 10) <= end;
   const rate = cur => fxRates[cur] ?? 1;

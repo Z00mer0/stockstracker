@@ -12,8 +12,8 @@ import Sparkline from '../components/shared/Sparkline';
 import TickerLogo from '../components/shared/TickerLogo';
 import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
 import useDividendEvents from '../hooks/useDividendEvents';
-import { useBondIndexes } from '../hooks/useBonds';
-import { outsideAt, outsideDates, outsideRows } from '../utils/outsideAssets.js';
+import { useOutside } from '../hooks/useBonds';
+import { addOutside } from '../utils/outsideAssets.js';
 import OutsideCard from './dashboard/OutsideCard.jsx';
 import useMissingDividends from '../hooks/useMissingDividends';
 import GoalsCard from '../components/GoalsCard';
@@ -119,7 +119,7 @@ function MoverGroup({ tone, label, items, ...rowProps }) {
 }
 
 export default function Dashboard() {
-  const { portfolio, transactions, snapshots, loading, stale, error, fxRates, fxStale, cash, otherAssets, bonds, saveCash, invested, saveSnapshot, saveBatchSnapshots, activePortfolioId, portfolios, displayName, displayCurrency, refresh, applySplit, canWrite, shared, viewOnly } = useApp();
+  const { portfolio, transactions, snapshots, loading, stale, error, fxRates, fxStale, cash, saveCash, invested, saveSnapshot, saveBatchSnapshots, activePortfolioId, portfolios, displayName, displayCurrency, refresh, applySplit, canWrite, shared, viewOnly } = useApp();
   const currLabel = displayCurrency === 'PLN' ? 'zł' : displayCurrency;
   const { isPrivate } = usePrivacy();
   const { locale } = useLanguage();
@@ -135,12 +135,7 @@ export default function Dashboard() {
   const [wlMode, setWlMode] = useState('pct');
   const { enrichPosition, histFx } = usePortfolioMetrics(portfolio, transactions, fxRates);
   // Obligacje, PPK, lokaty… — poza dziennymi zapisami, które obejmują akcje i gotówkę.
-  const bondIndexes = useBondIndexes(bonds);
-  const outside = useMemo(() => {
-    const input = { bonds, otherAssets, indexes: bondIndexes, fxRates };
-    const rows = outsideRows(input);
-    return { input, rows, value: rows.reduce((s, r) => s + r.valuePLN, 0) };
-  }, [bonds, otherAssets, bondIndexes, fxRates]);
+  const outside = useOutside();
   // Do uzupełnienia: niezastosowane splity i dywidendy bez zapisu — bez tego
   // widać je tylko po wejściu na Portfel albo Dywidendy.
   const { alerts: splitAlerts } = useSplitDetector(portfolio, transactions);
@@ -349,16 +344,10 @@ export default function Dashboard() {
     // Linia przerywana to kapitał własny (wpłaty), nie koszt pozycji: wartość
     // obejmuje gotówkę, więc przy koszcie różnica między liniami była
     // „zyskiem + gotówką". Dni bez zapisanego kapitału — szacunek.
-    sorted = withCapital(sorted, { transactions, fxRates, cashPLN: kpi.cashValue })
-      .map(s => ({ ...s, invested: s.capital }));
-    // Portfel bez akcji nie ma zapisów — obligacje i lokaty wyceniamy wstecz.
-    if (!portfolio.length && sorted.length < 2) {
-      sorted = [...outsideDates(outside.input, today).map(date => ({ date, total: listed, invested: listed })), ...sorted.map(s => ({ ...s, invested: s.total }))];
-    }
-    sorted = sorted.map(s => {
-      const o = outsideAt(outside.input, s.date);
-      return { ...s, total: s.total + o.value, invested: s.invested == null ? null : s.invested + o.capital };
-    });
+    sorted = withCapital(sorted, { transactions, fxRates, cashPLN: kpi.cashValue });
+    // Nowy portfel z akcjami: bez zmyślania dni sprzed pierwszego zapisu.
+    if (outside.rows.length && (sorted.length >= 2 || !portfolio.length)) sorted = addOutside(sorted, outside.input, { listed, today });
+    sorted = sorted.map(s => ({ ...s, invested: s.capital }));
     if (tf === 'MAX') return sorted;
     const days = { '1T': 7, '1M': 30, '3M': 90, '6M': 180, '1R': 365 }[tf] || 30;
     const cutoff = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);

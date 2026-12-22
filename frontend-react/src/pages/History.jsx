@@ -14,6 +14,9 @@ import { PageSkeleton } from '../components/RouteFallback';
 import { Button, Callout, Card, EmptyState, SegmentedControl, Select, Spinner, Stat, Table } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
 import { fxForSnapshot } from '../utils/investedAtDate.js';
+import WealthScope from '../components/WealthScope.jsx';
+import { useOutside, useWealthScope } from '../hooks/useBonds.js';
+import { addOutside, withoutFixed } from '../utils/outsideAssets.js';
 import MonthList from './history/MonthList.jsx';
 import { monthRows } from '../utils/monthRows.js';
 import { snapshotRows } from '../utils/capital.js';
@@ -103,7 +106,9 @@ function generateSynthBench(key, startDate, endDate) {
 const USD_BENCHMARKS = new Set(['^GSPC', '^IXIC', 'URTH']);
 
 export default function History() {
-  const { snapshots, loading, displayCurrency, fxRates, transactions, cash, activePortfolioId } = useApp();
+  const { snapshots, loading, displayCurrency, fxRates, transactions, cash, portfolio, activePortfolioId } = useApp();
+  const outside = useOutside();
+  const [scope, setScope] = useWealthScope();
   // Snapshoty rosnąco — potrzebne, żeby dla wpisu bez zapisanych kursów sięgnąć
   // po kursy najbliższego wcześniejszego snapshotu zamiast po dzisiejsze.
   const snapshotsAsc = useMemo(
@@ -163,10 +168,12 @@ export default function History() {
   // wypłaty). Kapitał liczymy na całej historii, zanim wytniemy okres —
   // szacunek dla starszych dni opiera się na pierwszym dniu ze znanym
   // kapitałem, który może leżeć poza okresem.
-  const allRows = useMemo(
-    () => snapshotRows(snapshots, { transactions, fxRates, cashPLN }),
-    [snapshots, transactions, fxRates, cashPLN]
-  );
+  // „Cały majątek” dokłada obligacje, lokaty i resztę (utils/outsideAssets.js).
+  const allRows = useMemo(() => {
+    const listed = snapshotRows(snapshots, { transactions, fxRates, cashPLN });
+    const whole = scope === 'all' && outside.rows.length > 0 && (listed.length >= 2 || !portfolio.length);
+    return whole ? addOutside(listed, outside.input, { listed: cashPLN, today: localDate() }) : listed;
+  }, [snapshots, transactions, fxRates, cashPLN, scope, outside, portfolio.length]);
 
   const filtered = useMemo(() => {
     const p = PERIODS_BASE.find(p => p.key === period);
@@ -185,7 +192,8 @@ export default function History() {
 
   // Zysk, stopa zwrotu (ważona czasem), CAGR i obsunięcie bez wpłat i wypłat —
   // patrz utils/historyStats.js. W walucie wyświetlania, po kursie z dnia.
-  const inDisplay = rows => rows.map(r => ({ date: r.date, total: toDispAt(r.total, r), capital: toDispAt(r.capital, r) }));
+  // Procenty bez aktywów o nieznanej historii — stała kwota by je rozwadniała.
+  const inDisplay = rows => rows.map(withoutFixed).map(r => ({ date: r.date, total: toDispAt(r.total, r), capital: toDispAt(r.capital, r) }));
   const stats = useMemo(
     () => historyStats(inDisplay(filtered)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -215,8 +223,8 @@ export default function History() {
   const estimatedUntil = [...filtered].reverse().find(r => r.capitalEstimated)?.date ?? null;
   const gainApprox = Boolean(filtered[0]?.capitalEstimated || filteredLast?.capitalEstimated);
 
-  const cagrUnlockStr = cagr == null && sorted.length > 0 ? (() => {
-    const unlock = new Date(sorted[0].date);
+  const cagrUnlockStr = cagr == null && allRows.length > 0 ? (() => {
+    const unlock = new Date(allRows[0].date);
     unlock.setDate(unlock.getDate() + 365);
     return unlock.toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' });
   })() : null;
@@ -227,15 +235,16 @@ export default function History() {
   const chartRows = useMemo(() => filtered.map(r => ({ ...r, invested: r.capital })), [filtered]);
 
   const ath = useMemo(
-    () => sorted.reduce((best, s) => (s.total ?? 0) > (best?.total ?? 0) ? s : best, null),
-    [sorted]
+    () => allRows.reduce((best, s) => (s.total ?? 0) > (best?.total ?? 0) ? s : best, null),
+    [allRows]
   );
 
+  const firstDate = allRows[0]?.date ?? null;
   useEffect(() => {
     if (!benchmark) { setBenchData([]); return; }
     let cancelled = false;
     setBenchLoading(true);
-    const startDate = sorted.length ? sorted[0].date : new Date(Date.now() - 5 * 365 * 86400000).toISOString().slice(0, 10);
+    const startDate = firstDate ?? new Date(Date.now() - 5 * 365 * 86400000).toISOString().slice(0, 10);
     const endDate   = localDate();
 
     // Notowania jednego benchmarku: [{ date, price }] (pusto przy błędzie).
@@ -290,7 +299,7 @@ export default function History() {
       .finally(() => { if (!cancelled) setBenchLoading(false); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [benchmark, sorted, benchInPln]);
+  }, [benchmark, sorted, firstDate, benchInPln]);
 
   function handleExportHistory() {
     const headers = [t('col_date'), t('value_pln_header'), t('invested_pln_header'), t('capital_pln_header'), t('capital_estimated_header')];
@@ -309,7 +318,7 @@ export default function History() {
 
   if (loading && !snapshots.length) return <PageSkeleton />;
 
-  if (!snapshots.length) {
+  if (!allRows.length) {
     return <EmptyState icon={ChartLine} title={t('no_history')} description={t('history_first_refresh')} className="py-16" />;
   }
 
@@ -321,7 +330,8 @@ export default function History() {
     const capDisp = toDispAt(s.capital, s);
     const totDisp = toDispAt(s.total, s);
     const pl      = totDisp != null && capDisp != null ? totDisp - capDisp : null;
-    const pct     = capDisp > 0 && pl != null ? (pl / capDisp) * 100 : null;
+    const paid    = toDispAt(withoutFixed(s).capital, s);
+    const pct     = paid > 0 && pl != null ? (pl / paid) * 100 : null;
     const prev    = rowsDesc[i + 1];
     const prevTot = prev != null ? toDispAt(prev.total, prev) : null;
     const delta   = prevTot != null && totDisp != null ? totDisp - prevTot : null;
@@ -387,6 +397,7 @@ export default function History() {
           {benchLoading && <Spinner size="sm" label={t('loading')} />}
         </div>
       </div>
+      {outside.rows.length > 0 && <WealthScope scope={scope} onChange={setScope} fixed={filteredLast?.fixed > 0} />}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <Stat

@@ -831,3 +831,28 @@ test('widget: do wyboru same akcje i gotówka albo cały majątek, bez nowego sk
   await pick('Akcje i gotówka', 1000);
   await anon.dispose();
 });
+
+test('Historia i Raporty: cały majątek albo same akcje i gotówka', async ({ page, context, user }) => {
+  const dates = Array.from({ length: 60 }, (_, i) => day(-60 + i));
+  const flat = v => Object.fromEntries(dates.map(d => [d, v]));
+  const p = await seedPortfolio(context.request, {
+    holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }], cash: { PLN: 380 },
+    snapshots: flat(1000),
+    extra: {
+      snapshotsCapital: flat(900), snapshotsInvested: flat(500),
+      bonds: [{ id: 'h1', type: 'TOS', name: 'TOS', purchaseDate: day(-400), count: 100, firstYearRate: 0 }],     // 10 000 zł, bez odsetek
+      otherAssets: [{ id: 'h2', name: 'Mieszkanie', category: 'real_estate', value: 500000, currency: 'PLN', note: '', updatedAt: day(0) }],
+    },
+  });
+  await openApp(page, user, { portfolioId: p.id, path: '/history' });
+  const main = page.locator('main');
+  await expect(main).toContainText(/511\s\d{3},\d\d zł/);                     // 1000 + 10 000 + 500 000
+  await expect(main).toContainText('Procenty liczymy bez aktywów');
+  await main.getByRole('radio', { name: 'Akcje i gotówka' }).or(main.getByRole('button', { name: 'Akcje i gotówka' })).first().click();
+  await expect(main).not.toContainText(/511\s\d{3}/);
+  // Wybór działa też w Raportach i zostaje po odświeżeniu.
+  await page.goto(`/report?m=${day(-1).slice(0, 7)}`);
+  await expect(main).toContainText(/Wartość na koniec\s*1\s\d{3} zł/);
+  await main.getByRole('radio', { name: 'Cały majątek' }).or(main.getByRole('button', { name: 'Cały majątek' })).first().click();
+  await expect(main).toContainText(/Wartość na koniec\s*511\s\d{3} zł/);
+});

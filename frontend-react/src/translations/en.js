@@ -48,6 +48,8 @@ export default {
   cagr_label: 'CAGR',
   rolling_too_short: 'Not enough history — the chart appears after at least 10 recorded days',
   hist_list_title: 'Value history',
+  scope_label: 'What the figures cover',
+  scope_fixed: 'Amounts cover everything. Percentages leave out assets whose past values we do not know (e.g. PPK, real estate).',
   hist_by_month: 'Months',
   hist_by_day: 'Days',
   hist_deposits: 'deposits',
