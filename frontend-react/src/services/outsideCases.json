@@ -200,7 +200,9 @@
    ],
    "assets": [],
    "day": "2026-12-22",
-   "value": 1144.29
+   "value": 1144.29,
+   "capital": 1000,
+   "fixed": 0
   },
   {
    "name": "EDO po wykupie",
@@ -217,7 +219,9 @@
    ],
    "assets": [],
    "day": "2026-12-22",
-   "value": 1623.54
+   "value": 1623.54,
+   "capital": 1000,
+   "fixed": 0
   },
   {
    "name": "COI",
@@ -234,7 +238,9 @@
    ],
    "assets": [],
    "day": "2026-12-22",
-   "value": 1025.51
+   "value": 1025.51,
+   "capital": 907.89,
+   "fixed": 0
   },
   {
    "name": "ROS i ROD",
@@ -260,7 +266,9 @@
    ],
    "assets": [],
    "day": "2026-12-22",
-   "value": 2573.02
+   "value": 2573.02,
+   "capital": 2000,
+   "fixed": 0
   },
   {
    "name": "ROR i DOR po zmianach stóp",
@@ -286,7 +294,9 @@
    ],
    "assets": [],
    "day": "2026-04-20",
-   "value": 2003.57
+   "value": 2003.57,
+   "capital": 1934.73,
+   "fixed": 0
   },
   {
    "name": "TOS i OTS",
@@ -312,7 +322,9 @@
    ],
    "assets": [],
    "day": "2026-12-22",
-   "value": 2090.2
+   "value": 2090.2,
+   "capital": 2000,
+   "fixed": 0
   },
   {
    "name": "inflacja jeszcze nieznana",
@@ -329,7 +341,9 @@
    ],
    "assets": [],
    "day": "2026-12-22",
-   "value": 1055.9
+   "value": 1055.9,
+   "capital": 1000,
+   "fixed": 0
   },
   {
    "name": "przed zakupem",
@@ -346,7 +360,9 @@
    ],
    "assets": [],
    "day": "2026-12-22",
-   "value": 0.0
+   "value": 0,
+   "capital": 0,
+   "fixed": 0
   },
   {
    "name": "korporacyjna",
@@ -367,7 +383,9 @@
    ],
    "assets": [],
    "day": "2026-12-22",
-   "value": 7123.22
+   "value": 7123.22,
+   "capital": 5983.11,
+   "fixed": 0
   },
   {
    "name": "korporacyjna po wykupie",
@@ -387,7 +405,9 @@
    ],
    "assets": [],
    "day": "2026-12-22",
-   "value": 7000.0
+   "value": 7000,
+   "capital": 6092.8,
+   "fixed": 0
   },
   {
    "name": "lokaty i konto",
@@ -444,7 +464,9 @@
     }
    ],
    "day": "2026-12-22",
-   "value": 11616.55
+   "value": 11616.55,
+   "capital": 11300.5,
+   "fixed": 0
   },
   {
    "name": "PPK, mieszkanie i złoto",
@@ -464,7 +486,9 @@
     }
    ],
    "day": "2026-12-22",
-   "value": 13080.0
+   "value": 13080,
+   "capital": 13080,
+   "fixed": 13080
   },
   {
    "name": "kontrakt krótki",
@@ -485,7 +509,9 @@
     }
    ],
    "day": "2026-12-22",
-   "value": 6980.0
+   "value": 6980,
+   "capital": 6980,
+   "fixed": 6980
   },
   {
    "name": "wykupiona i jeszcze nie",
@@ -519,7 +545,9 @@
    ],
    "assets": [],
    "day": "2026-12-22",
-   "value": 1144.29
+   "value": 1144.29,
+   "capital": 900,
+   "fixed": 0
   },
   {
    "name": "PPK z historią wartości",
@@ -550,7 +578,9 @@
     }
    ],
    "day": "2026-12-22",
-   "value": 11677.42
+   "value": 11677.42,
+   "capital": 10203.23,
+   "fixed": 0
   },
   {
    "name": "PPK przed pierwszym zapisem",
@@ -581,7 +611,142 @@
     }
    ],
    "day": "2026-09-01",
-   "value": 9000
+   "value": 9000,
+   "capital": 9000,
+   "fixed": 9000
+  },
+  {
+   "name": "COI wykupiona przed terminem, IKE",
+   "bonds": [
+    {
+     "id": "COI",
+     "type": "COI",
+     "name": "COI",
+     "count": 10,
+     "firstYearRate": 5.5,
+     "margin": 1.5,
+     "purchaseDate": "2024-05-10",
+     "taxFree": true,
+     "closed": {
+      "date": "2026-11-02",
+      "amount": 1010.5
+     }
+    }
+   ],
+   "assets": [],
+   "day": "2026-12-22",
+   "value": 0,
+   "capital": -124.22,
+   "fixed": 0
+  },
+  {
+   "name": "ROR wykupiona w terminie",
+   "bonds": [
+    {
+     "id": "ROR",
+     "type": "ROR",
+     "name": "ROR",
+     "count": 10,
+     "firstYearRate": 5.5,
+     "margin": 1.5,
+     "purchaseDate": "2025-10-31",
+     "closed": {
+      "date": "2026-10-31",
+      "amount": 1003.2
+     }
+    }
+   ],
+   "assets": [],
+   "day": "2026-12-22",
+   "value": 0,
+   "capital": -43.53,
+   "fixed": 0
+  },
+  {
+   "name": "korporacyjna sprzedana i wykupiona",
+   "bonds": [
+    {
+     "id": "c",
+     "type": "CORP",
+     "name": "KRU",
+     "purchaseDate": "2025-01-10",
+     "maturityDate": "2026-08-31",
+     "count": 7,
+     "nominal": 1000,
+     "firstYearRate": 8,
+     "couponsPerYear": 4,
+     "buyPrice": 99,
+     "price": 101,
+     "closed": {
+      "date": "2026-03-15",
+      "amount": 7050
+     }
+    },
+    {
+     "id": "c2",
+     "type": "CORP",
+     "name": "KRU",
+     "purchaseDate": "2025-01-10",
+     "maturityDate": "2026-08-31",
+     "count": 7,
+     "nominal": 1000,
+     "firstYearRate": 8,
+     "couponsPerYear": 4,
+     "buyPrice": 99,
+     "price": 101,
+     "closed": {
+      "date": "2026-08-31",
+      "amount": 7113.4
+     }
+    }
+   ],
+   "assets": [],
+   "day": "2026-12-22",
+   "value": 0,
+   "capital": -1550.8,
+   "fixed": 0
+  },
+  {
+   "name": "mieszkanie i konto z historią",
+   "bonds": [],
+   "assets": [
+    {
+     "id": "real_estate",
+     "category": "real_estate",
+     "currency": "PLN",
+     "value": 660000,
+     "history": [
+      {
+       "date": "2026-01-01",
+       "value": 600000
+      },
+      {
+       "date": "2026-12-31",
+       "value": 650000
+      }
+     ]
+    },
+    {
+     "id": "other",
+     "category": "other",
+     "currency": "EUR",
+     "value": 660000,
+     "history": [
+      {
+       "date": "2026-01-01",
+       "value": 600000
+      },
+      {
+       "date": "2026-12-31",
+       "value": 650000
+      }
+     ]
+    }
+   ],
+   "day": "2026-07-01",
+   "value": 3338126.37,
+   "capital": 3308291.21,
+   "fixed": 0
   }
  ]
 }

@@ -1,4 +1,4 @@
-"""Obligacje, lokaty i reszta majątku na serwerze (widget) — te same kwoty co w aplikacji.
+"""Obligacje, lokaty i reszta majątku na serwerze (widget, powiadomienia) — te same kwoty co w aplikacji.
 Przypadki wspólne z frontend-react/src/services/outsideCases.test.js."""
 import datetime
 import json
@@ -10,12 +10,15 @@ import outside_assets as o
 data = json.loads((Path(__file__).parent / 'frontend-react/src/services/outsideCases.json').read_text(encoding='utf-8'))
 fails = []
 def run(bonds, assets, day):
-    return o.outside_value(bonds, assets, datetime.date.fromisoformat(day), data['cpi'], [tuple(r) for r in data['nbp']], data['rates'], data['prices'])
+    return at(bonds, assets, day)[0]
+def at(bonds, assets, day):
+    return o.outside_at(bonds, assets, datetime.date.fromisoformat(day), data['cpi'], [tuple(r) for r in data['nbp']], data['rates'], data['prices'])
 
 for c in data['cases']:
-    v = run(c['bonds'], c['assets'], c['day'])
-    if abs(v - c['value']) > 0.01:
-        fails.append(f"{c['name']}: {v} zamiast {c['value']}")
+    got = at(c['bonds'], c['assets'], c['day'])
+    for v, key in zip(got, ('value', 'capital', 'fixed')):
+        if abs(v - c[key]) > 0.01:
+            fails.append(f"{c['name']} ({key}): {v} zamiast {c[key]}")
 
 # Zepsuty wpis nie zabiera reszty; brak wskaźników nie wywraca wyceny.
 good = {'type': 'TOS', 'purchaseDate': '2026-01-01', 'count': 1, 'firstYearRate': 0}

@@ -9,6 +9,7 @@ import datetime
 import math
 
 NOMINAL = 100
+BOND_TAX = 0.19
 # miesiące trwania, długość okresu odsetkowego, dopisywanie odsetek, wskaźnik
 BOND_TYPES = {
     'OTS': (3, 3, True, None), 'ROR': (12, 1, False, 'nbp'), 'DOR': (24, 1, False, 'nbp'), 'TOS': (36, 12, True, None),
@@ -53,24 +54,28 @@ def _inflation(cpi, start):
 
 
 def bond_value(bond, cpi, nbp, day):
-    """Wartość pozycji w złotych. cpi: {'RRRR-MM': poziom}, nbp: [('RRRR-MM-DD', %)] rosnąco."""
+    """(wartość, odsetki wypłacone do tego dnia brutto) pozycji w złotych. cpi: {'RRRR-MM': poziom}, nbp: [('RRRR-MM-DD', %)] rosnąco."""
     count = _num(bond.get('count'))
     if bond.get('type') == 'CORP':
         nominal, maturity = _num(bond.get('nominal')), _date(bond['maturityDate'])
-        if day >= maturity:
-            return nominal * count
-        step = 12 // int(_num(bond.get('couponsPerYear')) or 2)
-        left = 1
-        while add_months(maturity, -left * step) > day:
-            left += 1
-        prev, nxt = add_months(maturity, -left * step), add_months(maturity, -(left - 1) * step)
+        step = max(1, 12 // int(_num(bond.get('couponsPerYear')) or 2))
         coupon = nominal * _num(bond.get('firstYearRate')) / 100 * step / 12
-        return (nominal * (_num(bond.get('price')) or 100) / 100 + coupon * (day - prev).days / (nxt - prev).days) * count
+        left = 0 if day >= maturity else 1    # wypłaty odsetek do wykupu
+        while left and add_months(maturity, -left * step) > day:
+            left += 1
+        buy, k = _date(bond['purchaseDate']), left
+        while add_months(maturity, -k * step) > buy:
+            k += 1
+        paid = coupon * (k - left) * count
+        if not left:
+            return nominal * count, paid
+        prev, nxt = add_months(maturity, -left * step), add_months(maturity, -(left - 1) * step)
+        return (nominal * (_num(bond.get('price')) or 100) / 100 + coupon * (day - prev).days / (nxt - prev).days) * count, paid
 
     months, period, capitalizes, index = BOND_TYPES.get(bond.get('type'), BOND_TYPES['EDO'])
     buy, margin = _date(bond['purchaseDate']), _num(bond.get('margin')) / 100
     day = min(day, add_months(buy, months))
-    capital, accrued = NOMINAL, 0
+    capital, accrued, paid = NOMINAL, 0, 0
     for k in range(months // period):
         start, end = add_months(buy, k * period), add_months(buy, (k + 1) * period)
         if day <= start:
@@ -88,7 +93,25 @@ def bond_value(bond, cpi, nbp, day):
             break
         if capitalizes:
             capital += interest
-    return (capital + accrued) * count
+        else:
+            paid += interest
+    return (capital + accrued) * count, paid * count
+
+
+def _bond_at(bond, cpi, nbp, day):
+    """(wartość, wpłacony kapitał). Wypłacone odsetki i kwota wykupu pomniejszają
+    kapitał jak wypłata na konto, więc nie wyglądają na stratę."""
+    corp, closed = bond.get('type') == 'CORP', bond.get('closed')
+    cost = _num(bond.get('count')) * (_num(bond.get('nominal')) * (_num(bond.get('buyPrice')) or 100) / 100 if corp else NOMINAL)
+    net = 1 if bond.get('taxFree') else 1 - BOND_TAX
+    if not (closed and day >= _date(closed['date'])):
+        value, paid = bond_value(bond, cpi, nbp, day)
+        return value, cost - paid * net
+    # Wykupiona: zero od dnia wykupu. Ostatnie odsetki przy wykupie w terminie
+    # są w kwocie wykupu, nie osobno.
+    maturity = _date(bond['maturityDate']) if corp else add_months(_date(bond['purchaseDate']), BOND_TYPES.get(bond.get('type'), BOND_TYPES['EDO'])[0])
+    paid = bond_value(bond, cpi, nbp, min(_date(closed['date']), maturity - datetime.timedelta(days=1)))[1]
+    return 0, cost - paid * net - _num(closed.get('amount'))
 
 
 def deposit_value(principal, dep, day):
@@ -107,19 +130,25 @@ def deposit_value(principal, dep, day):
     return _round2(p + _round2(p * rate * max(0, (until - start).days) / 365 * net))
 
 
-def asset_value(asset, day):
-    """Aktywo wyceniane ręcznie: po linii prostej między zapisanymi wartościami (assetHistory.js)."""
+def _asset_at(asset, day):
+    """(wartość, kapitał, czy historia nieznana) aktywa wycenianego ręcznie: po linii
+    prostej między zapisanymi wartościami, kapitał jak w assetHistory.js (assetAt)."""
     now, h = _num(asset.get('value')), asset.get('history') or []
     if len(h) < 2:
-        return now
-    pts = [(_date(p['date']), _num(p['value'])) for p in h]
-    pts[-1] = (pts[-1][0], now)
+        return now, now, True
+    pts = [(_date(p['date']), _num(p['value']), _num(p.get('paid'))) for p in h]
+    pts[-1] = (pts[-1][0], now, pts[-1][2])
     if day < pts[0][0]:
-        return pts[0][1]
-    for (d0, v0), (d1, v1) in zip(pts, pts[1:]):
+        return pts[0][1], pts[0][1], True
+    value, paid = pts[-1][1:]
+    for (d0, v0, p0), (d1, v1, p1) in zip(pts, pts[1:]):
         if day < d1:
-            return v0 + (v1 - v0) * (day - d0).days / (d1 - d0).days
-    return now
+            part = (day - d0).days / (d1 - d0).days
+            value, paid = v0 + (v1 - v0) * part, p0 + (p1 - p0) * part
+            break
+    if all(p[2] > 0 for p in pts):
+        return value, pts[0][1] + paid - pts[0][2], False
+    return value, pts[0][1] if asset.get('category') in ('real_estate', 'metals', 'vehicle') else value, False
 
 
 def future_symbol(asset):
@@ -127,29 +156,39 @@ def future_symbol(asset):
     return f'STOOQ:{code}' if code else None
 
 
-def outside_value(bonds, assets, day, cpi, nbp, rates, prices=None):
-    """Suma w złotych na dany dzień. Obligacje i lokaty od daty zakupu, reszta
-    w obecnej wartości. Zepsuty wpis pomijamy — nie może zabrać całego widgetu."""
-    total = 0.0
+def outside_at(bonds, assets, day, cpi, nbp, rates, prices=None):
+    """(wartość, kapitał, w tym aktywa bez znanej historii) w złotych na dany dzień.
+    Obligacje i lokaty od daty zakupu. Zepsuty wpis pomijamy — nie może zabrać
+    całego widgetu ani powiadomienia."""
+    total = capital = fixed = 0.0
     for b in bonds:
         try:
-            closed = b.get('closed')          # wykupiona: zero od dnia wykupu
-            if _date(b['purchaseDate']) <= day and not (closed and day >= _date(closed['date'])):
-                total += bond_value(b, cpi, nbp, day)
+            if _date(b['purchaseDate']) <= day:
+                v, c = _bond_at(b, cpi, nbp, day)
+                total, capital = total + v, capital + c
         except (KeyError, TypeError, ValueError, ArithmeticError, AttributeError):
             continue
     for a in assets:
         try:
             fx, dep, fut = rates.get(a.get('currency') or 'PLN', 1), a.get('deposit'), a.get('future')
-            v = asset_value(a, day)
             if dep:
-                v = deposit_value(a.get('value'), dep, day) if _date(dep['startDate']) <= day else 0
-            elif fut:
-                price = (prices or {}).get(future_symbol(a))
+                if _date(dep['startDate']) > day:
+                    continue
+                v, c, unknown = deposit_value(a.get('value'), dep, day), _num(a.get('value')), False
+            else:
+                price = (prices or {}).get(future_symbol(a)) if fut else None
                 if price and price > 0:
                     side = -1 if fut.get('side') == 'short' else 1
-                    v = _round2(v + _round2(side * _num(fut.get('contracts')) * _num(fut.get('multiplier')) * (price - _num(fut.get('entryPrice')))))
-            total += v * fx
+                    pl = _round2(side * _num(fut.get('contracts')) * _num(fut.get('multiplier')) * (price - _num(fut.get('entryPrice'))))
+                    a = {**a, 'value': _round2(_num(a.get('value')) + pl)}
+                v, c, unknown = _asset_at(a, day)
+            total, capital = total + v * fx, capital + c * fx
+            if unknown:
+                fixed += v * fx
         except (KeyError, TypeError, ValueError, ArithmeticError, AttributeError):
             continue
-    return total
+    return total, capital, fixed
+
+
+def outside_value(*args):
+    return outside_at(*args)[0]
