@@ -2303,6 +2303,7 @@ export default {
   pdf_disclaimer: 'This document is for information only and is not investment advice. Past performance does not guarantee future results. Prices and exchange rates may be delayed.',
   report_to_history: 'Full history →',
   report_open: 'Periodic reports',
+  pa_scope_desc: 'Amounts in the weekly summary and periodic reports:',
   pa_monthly_desc: 'Periodic reports — on the 1st for the month, plus after each quarter and year: result, deposits, dividends and a link to the full report',
   pa_analyst_desc: 'Analyst rating changes — upgrades, downgrades and price target changes for your stocks (e.g. “Morgan Stanley upgrades: Equal-Weight → Overweight, target 210 → 240”)',
   pa_tax_reminder_desc: 'Tax optimization reminder — in December, when you sold shares this year and hold positions at a loss',

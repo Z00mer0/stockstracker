@@ -832,6 +832,25 @@ test('widget: do wyboru same akcje i gotówka albo cały majątek, bez nowego sk
   await anon.dispose();
 });
 
+test('powiadomienia o wyniku: wybór między akcjami a całym majątkiem', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { cash: { PLN: 1000 } });
+  const cfg = async () => (await context.request.get('/api/portfolio-alert')).json();
+  await openApp(page, user, { portfolioId: p.id, path: '/settings' });
+  const pick = page.getByRole('radiogroup', { name: /^Kwoty w podsumowaniu/ }).or(page.getByRole('group', { name: /^Kwoty w podsumowaniu/ }));
+  await page.getByRole('main').getByRole('button', { name: 'Powiadomienia' }).click();
+  await expect(page.getByText(/^Podsumowanie tygodnia/)).toBeVisible();
+  await expect(pick).toHaveCount(0);                                    // dopiero przy włączonym podsumowaniu albo raporcie
+  await context.request.post('/api/portfolio-alert', { data: { ...await cfg(), weeklySummary: true } });
+  expect((await cfg()).wholeWealth).toBe(false);
+  await page.reload();
+  await pick.getByText('Cały majątek').click();
+  await expect.poll(async () => (await cfg()).wholeWealth).toBe(true);
+  // starszy klient nie zna tego pola i nie może go skasować
+  const { wholeWealth: _, ...old } = await cfg();
+  await context.request.post('/api/portfolio-alert', { data: old });
+  expect((await cfg()).wholeWealth).toBe(true);
+});
+
 test('Historia i Raporty: cały majątek albo same akcje i gotówka', async ({ page, context, user }) => {
   const dates = Array.from({ length: 60 }, (_, i) => day(-60 + i));
   const flat = v => Object.fromEntries(dates.map(d => [d, v]));

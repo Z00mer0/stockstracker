@@ -20,6 +20,7 @@ function PortfolioAlertCard() {
   const [gpwSummary, setGpwSummary] = useState(false);
   const [weeklySummary, setWeeklySummary] = useState(false);
   const [monthlyReport, setMonthlyReport] = useState(false);
+  const [wholeWealth, setWholeWealth] = useState(false);
   const [analystAlerts, setAnalystAlerts] = useState(false);
   const [taxReminder, setTaxReminder] = useState(true);
   const [marketGpw, setMarketGpw] = useState(false);
@@ -34,7 +35,7 @@ function PortfolioAlertCard() {
   useEffect(() => {
     fetch('/api/portfolio-alert', { headers: authHeader() })
       .then(r => (r.ok ? r.json() : null))
-      .then(d => { if (d) { setEnabled(d.enabled); setThreshold(d.thresholdPct); setUsSummary(!!d.usSummary); setGpwSummary(!!d.gpwSummary); setWeeklySummary(!!d.weeklySummary); setMonthlyReport(!!d.monthlyReport); setAnalystAlerts(!!d.analystAlerts); setTaxReminder(d.taxReminder !== false); setMarketGpw(!!d.marketGpw); setMarketUs(!!d.marketUs); setEarnings(!!d.earnings); setConcPct(d.concentrationPct ?? null); if (d.concentrationPct) setConcDraft(d.concentrationPct); } })
+      .then(d => { if (d) { setEnabled(d.enabled); setThreshold(d.thresholdPct); setUsSummary(!!d.usSummary); setGpwSummary(!!d.gpwSummary); setWeeklySummary(!!d.weeklySummary); setMonthlyReport(!!d.monthlyReport); setWholeWealth(!!d.wholeWealth); setAnalystAlerts(!!d.analystAlerts); setTaxReminder(d.taxReminder !== false); setMarketGpw(!!d.marketGpw); setMarketUs(!!d.marketUs); setEarnings(!!d.earnings); setConcPct(d.concentrationPct ?? null); if (d.concentrationPct) setConcDraft(d.concentrationPct); } })
       .catch(() => {});
     getPushSubscription().then(sub => setHasSub(!!sub));
   }, []);
@@ -61,7 +62,7 @@ function PortfolioAlertCard() {
       setHasSub(true); setMsg('');
     }
     setBusy(true); setMsg('');
-    const cfg = { enabled, thresholdPct: threshold, usSummary, gpwSummary, weeklySummary, monthlyReport, analystAlerts, taxReminder, marketGpw, marketUs, earnings, concentrationPct: concPct, ...next };
+    const cfg = { enabled, thresholdPct: threshold, usSummary, gpwSummary, weeklySummary, monthlyReport, wholeWealth, analystAlerts, taxReminder, marketGpw, marketUs, earnings, concentrationPct: concPct, ...next };
     try {
       const r = await fetch('/api/portfolio-alert', {
         method: 'POST',
@@ -69,7 +70,7 @@ function PortfolioAlertCard() {
         body: JSON.stringify(cfg),
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      setEnabled(cfg.enabled); setThreshold(cfg.thresholdPct); setUsSummary(cfg.usSummary); setGpwSummary(cfg.gpwSummary); setWeeklySummary(cfg.weeklySummary); setMonthlyReport(cfg.monthlyReport); setAnalystAlerts(cfg.analystAlerts); setTaxReminder(cfg.taxReminder);
+      setEnabled(cfg.enabled); setThreshold(cfg.thresholdPct); setUsSummary(cfg.usSummary); setGpwSummary(cfg.gpwSummary); setWeeklySummary(cfg.weeklySummary); setMonthlyReport(cfg.monthlyReport); setWholeWealth(cfg.wholeWealth); setAnalystAlerts(cfg.analystAlerts); setTaxReminder(cfg.taxReminder);
       setMarketGpw(cfg.marketGpw); setMarketUs(cfg.marketUs); setEarnings(cfg.earnings); setConcPct(cfg.concentrationPct);
       setMsg(t('pa_saved'));
     } catch {
@@ -137,6 +138,16 @@ function PortfolioAlertCard() {
             {monthlyReport ? t('pa_summary_off') : t('pa_summary_on')}
           </Button>
         </Row>
+        {(weeklySummary || monthlyReport) && (
+          <Row label={t('pa_scope_desc')}>
+            <SegmentedControl
+              aria-label={t('pa_scope_desc')}
+              options={[{ value: 'listed', label: t('wdg_amount_listed') }, { value: 'all', label: t('wdg_amount_all') }]}
+              value={wholeWealth ? 'all' : 'listed'}
+              onChange={v => save({ wholeWealth: v === 'all' })}
+            />
+          </Row>
+        )}
         <Row label={t('pa_analyst_desc')}>
           <Button size="sm" variant={analystAlerts ? 'secondary' : 'primary'} disabled={busy} onClick={() => save({ analystAlerts: !analystAlerts })}>
             {analystAlerts ? t('pa_summary_off') : t('pa_summary_on')}

@@ -2303,6 +2303,7 @@ export default {
   pdf_disclaimer: 'Dokument ma charakter informacyjny i nie stanowi porady inwestycyjnej. Wyniki z przeszłości nie gwarantują przyszłych. Ceny i kursy walut mogą być opóźnione.',
   report_to_history: 'Pełna historia →',
   report_open: 'Raporty okresowe',
+  pa_scope_desc: 'Kwoty w podsumowaniu tygodnia i raportach okresowych:',
   pa_monthly_desc: 'Raporty okresowe — 1. dnia miesiąca za miesiąc, po kwartale i po roku: wynik, wpłaty, dywidendy i link do pełnego raportu',
   pa_analyst_desc: 'Zmiany rekomendacji analityków — podniesienie lub obniżenie oceny i ceny docelowej Twoich spółek (np. „Morgan Stanley podnosi: Equal-Weight → Overweight, cena docelowa 210 → 240”)',
   pa_tax_reminder_desc: 'Przypomnienie o optymalizacji podatku — w grudniu, gdy w tym roku sprzedawano akcje i masz pozycje na minusie',

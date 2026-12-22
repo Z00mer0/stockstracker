@@ -1865,6 +1865,7 @@ if DATABASE_URL:
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS gpw_summary BOOLEAN DEFAULT FALSE")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS weekly_summary BOOLEAN DEFAULT FALSE")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS monthly_report BOOLEAN DEFAULT FALSE")
+            cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS whole_wealth BOOLEAN DEFAULT FALSE")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS analyst_alerts BOOLEAN DEFAULT FALSE")
             # Przypomnienie o optymalizacji podatku w grudniu — domyślnie włączone.
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS tax_reminder BOOLEAN DEFAULT TRUE")
@@ -4487,7 +4488,8 @@ def _week_result(pairs):
     """Wynik tygodnia bez wpłat i wypłat. Wpłaty to zmiana kapitału własnego
     (snapshots.capital); gdy brakuje go w którymkolwiek snapshocie, nie da się
     ich oddzielić — wtedy zwracamy samą zmianę wartości z net=False.
-    Procent metodą Dietza (przepływy liczone w połowie okresu)."""
+    Procent metodą Dietza (przepływy liczone w połowie okresu), bez aktywów
+    o nieznanej historii (czwarta liczba w zapisie, zob. _outside_pair)."""
     if not pairs:
         return None
     start = sum(s[1] for s, _ in pairs)
@@ -4495,9 +4497,42 @@ def _week_result(pairs):
     net = all(s[2] is not None and e[2] is not None for s, e in pairs)
     flows = sum(e[2] - s[2] for s, e in pairs) if net else 0.0
     result = end - start - flows
-    base = start + flows / 2
+    base = start - sum(s[3] for s, _ in pairs if len(s) > 3) + flows / 2
     return {'start': start, 'end': end, 'flows': flows, 'result': result, 'net': net,
             'pct': result / base * 100 if base > 0 else None}
+
+
+def _outside_pair(username, snapshots, pairs, start, end, rates, price_cache):
+    """Obligacje i inne aktywa użytkownika jako jeszcze jedna para do _week_result
+    (w liście; pusta, gdy ich nie ma). Dni te same co w zapisach portfeli, a bez
+    zapisów (same obligacje) — start i end. Portfel bez akcji nie ma zapisów,
+    więc jego gotówkę doliczamy tutaj, po równo na oba dni (jak addOutside w aplikacji)."""
+    with _conn() as c, c.cursor() as cur:
+        cur.execute("SELECT id FROM portfolio_list WHERE user_id=%s", (username,))
+        pids = [r[0] for r in cur.fetchall()]
+        cur.execute("SELECT DISTINCT portfolio_id FROM portfolio_holdings WHERE portfolio_id = ANY(%s) AND qty > 0", (pids,))
+        held = {r[0] for r in cur.fetchall()}
+        if held and not pairs:
+            return []                           # są akcje, ale bez zapisów z tego okresu — suma byłaby bez nich
+        bonds, assets = _widget_outside(cur, pids)
+        cur.execute("SELECT currency, SUM(amount) FROM portfolio_cash WHERE portfolio_id = ANY(%s) GROUP BY currency",
+                    ([p for p in pids if p not in held and p not in snapshots],))
+        cash = sum(float(a or 0) * rates.get(cur_code or 'PLN', 1.0) for cur_code, a in cur.fetchall())
+    if not (bonds or assets or cash):
+        return []
+    cpi, nbp = _bond_indexes() if bonds else ({}, [])
+    indexes = {outside_assets.BOND_TYPES.get(b.get('type'), (None,) * 4)[3] for b in bonds}
+    if ('cpi' in indexes and not cpi) or ('nbp' in indexes and not nbp):
+        raise RuntimeError('brak inflacji albo stopy NBP')   # kwota byłaby zaniżona — ponowi następny cykl
+    futures = [s for s in map(outside_assets.future_symbol, assets) if s]
+    _prefill_quotes(futures, price_cache)
+    prices = {s: (price_cache.get(s) or {}).get('price') for s in futures}
+    days = (min((s[0] for s, _ in pairs), default=start), max((e[0] for _, e in pairs), default=end))
+    ends = []
+    for d in days:
+        value, capital, fixed = outside_assets.outside_at(bonds, assets, d, cpi, nbp, rates, prices)
+        ends.append((d, value + cash, capital + cash, fixed))
+    return [tuple(ends)]
 
 
 def _change_over_days(points, days=7):
@@ -4785,9 +4820,15 @@ def _analyst_signal(symbol, today):
     return sig
 
 
-def _monthly_report_text(summary, month_start, dividends, lang, kind='month'):
+def _amount_label(en, whole):
+    if whole:
+        return 'All assets' if en else 'Cały majątek'
+    return 'Portfolio' if en else 'Portfel'
+
+
+def _monthly_report_text(summary, month_start, dividends, lang, kind='month', whole=False):
     """Tytuł i treść pusha z raportem za miesiąc, kwartał (month_start = pierwszy
-    dzień kwartału) albo rok. dividends: netto w zł."""
+    dzień kwartału) albo rok. dividends: netto w zł. whole: kwoty całego majątku."""
     en = lang == 'en'
     if kind == 'year':
         name = f"{'Year' if en else 'Rok'} {month_start.year}"
@@ -4800,7 +4841,7 @@ def _monthly_report_text(summary, month_start, dividends, lang, kind='month'):
     r = summary['result']
     pct = f" ({summary['pct']:+.1f}%)" if summary['pct'] is not None else ''
     title = f"📅 {name}: {r:+,.0f} zł{pct}".replace(',', ' ')
-    parts = [f"{'Portfolio' if en else 'Portfel'}: {summary['end']:,.0f} zł".replace(',', ' ')]
+    parts = [f"{_amount_label(en, whole)}: {summary['end']:,.0f} zł".replace(',', ' ')]
     if summary['net'] and abs(summary['flows']) >= 1:
         parts.append(f"{'Deposits' if en else 'Wpłaty'}: {summary['flows']:+,.0f} zł".replace(',', ' '))
     if dividends >= 1:
@@ -4809,14 +4850,14 @@ def _monthly_report_text(summary, month_start, dividends, lang, kind='month'):
     return title, ' · '.join(parts)
 
 
-def _weekly_summary_text(summary, movers, lang):
+def _weekly_summary_text(summary, movers, lang, whole=False):
     """movers: {symbol: zmiana % tygodnia}. Zwraca (tytuł, treść)."""
     en = lang == 'en'
     r = summary['result']
     pct = f" ({summary['pct']:+.2f}%)" if summary['pct'] is not None else ''
     label = ('Week' if en else 'Tydzień') if summary['net'] else ('Value change' if en else 'Zmiana wartości')
     title = f"{'📈' if r >= 0 else '📉'} {label}: {r:+,.0f} zł{pct}".replace(',', ' ')
-    lines = [f"{'Portfolio' if en else 'Portfel'}: {summary['end']:,.0f} zł".replace(',', ' ')]
+    lines = [f"{_amount_label(en, whole)}: {summary['end']:,.0f} zł".replace(',', ' ')]
     if summary['net'] and abs(summary['flows']) >= 1:
         lines.append(f"{'Deposits' if en else 'Wpłaty'}: {summary['flows']:+,.0f} zł".replace(',', ' '))
     ranked = sorted(movers.items(), key=lambda kv: kv[1])
@@ -5148,7 +5189,7 @@ def _run_push_checks():
                 iso = now_warsaw.isocalendar()
                 key = f'weekly:{iso[0]}-W{iso[1]:02d}'
                 with _conn() as c, c.cursor() as cur:
-                    cur.execute("SELECT weekly_summary, notification_language FROM portfolio_alerts WHERE username=%s",
+                    cur.execute("SELECT weekly_summary, notification_language, whole_wealth FROM portfolio_alerts WHERE username=%s",
                                 (username,))
                     wrow = cur.fetchone()
                 if wrow and wrow[0] and not _already_sent(username, key):
@@ -5165,10 +5206,14 @@ def _run_push_checks():
                                        JOIN portfolio_list p ON p.id = h.portfolio_id
                                        WHERE p.user_id=%s AND h.qty > 0""", (username,))
                         held = [r[0] for r in cur.fetchall() if r[0]]
-                    summary = _week_result(_week_pairs(snaps))
+                    pairs = _week_pairs(snaps)
+                    if wrow[2]:
+                        yesterday = now_warsaw.date() - datetime.timedelta(days=1)
+                        pairs += _outside_pair(username, snaps, pairs, yesterday - datetime.timedelta(days=7), yesterday, fx_rates, price_cache)
+                    summary = _week_result(pairs)
                     if summary:
                         movers = {s: ch for s in held if (ch := _fetch_week_change(s)) is not None}
-                        title, body = _weekly_summary_text(summary, movers, wrow[1] or 'pl')
+                        title, body = _weekly_summary_text(summary, movers, wrow[1] or 'pl', bool(wrow[2]))
                         if _send_push(username, title, body, '/history'):
                             _mark_sent(username, key)
                             stats['weekly'] += 1
@@ -5183,7 +5228,7 @@ def _run_push_checks():
             if now_warsaw.day <= 3 and now_warsaw.hour >= 9:
                 month_end = now_warsaw.date().replace(day=1) - datetime.timedelta(days=1)
                 with _conn() as c, c.cursor() as cur:
-                    cur.execute("SELECT monthly_report, notification_language FROM portfolio_alerts WHERE username=%s",
+                    cur.execute("SELECT monthly_report, notification_language, whole_wealth FROM portfolio_alerts WHERE username=%s",
                                 (username,))
                     mrow_m = cur.fetchone()
                 for kind, period_start, key, period_param in (_report_periods(month_end) if mrow_m and mrow_m[0] else []):
@@ -5203,14 +5248,17 @@ def _run_push_checks():
                                        WHERE p.user_id=%s AND upper(t.type) IN ('DIV','DIVIDEND') AND t.date BETWEEN %s AND %s""",
                                     (username, period_start, month_end))
                         div_rows = cur.fetchall()
-                    summary = _week_result(_month_pairs(snaps, period_start, month_end))
+                    pairs = _month_pairs(snaps, period_start, month_end)
+                    if mrow_m[2]:
+                        pairs += _outside_pair(username, snaps, pairs, period_start - datetime.timedelta(days=1), month_end, fx_rates, price_cache)
+                    summary = _week_result(pairs)
                     if summary:
                         fx = _nbp_rates() if any((r[2] or 'PLN') != 'PLN' for r in div_rows) else {}
                         dividends = 0.0
                         for price, qty, cur_code, extra in div_rows:
                             tax = (json.loads(extra or '{}') or {}).get('tax') or 0
                             dividends += ((float(qty) if qty else 1) * float(price or 0) - float(tax)) * fx.get(cur_code or 'PLN', 1.0)
-                        title, body = _monthly_report_text(summary, period_start, dividends, mrow_m[1] or 'pl', kind)
+                        title, body = _monthly_report_text(summary, period_start, dividends, mrow_m[1] or 'pl', kind, bool(mrow_m[2]))
                         if _send_push(username, title, body, f'/report?m={period_param}'):
                             _mark_sent(username, key)
                             stats['monthly'] += 1
@@ -5724,20 +5772,21 @@ class Handler(SimpleHTTPRequestHandler):
             if not DATABASE_URL:
                 # Tryb plikowy (lokalny dev/demo): brak tabeli portfolio_alerts — zwróć domyślne
                 self.send_json(200, {'enabled': False, 'thresholdPct': 10, 'usSummary': False, 'gpwSummary': False, 'weeklySummary': False,
-                                     'marketGpw': False, 'marketUs': False, 'earnings': False, 'concentrationPct': None, 'monthlyReport': False, 'analystAlerts': False, 'taxReminder': True}); return
+                                     'marketGpw': False, 'marketUs': False, 'earnings': False, 'concentrationPct': None, 'monthlyReport': False, 'wholeWealth': False, 'analystAlerts': False, 'taxReminder': True}); return
             with _conn() as c, c.cursor() as cur:
                 cur.execute("""SELECT enabled, threshold_pct, us_summary, gpw_summary, weekly_summary, market_gpw, market_us,
-                                      earnings_reminder, concentration_pct, monthly_report, analyst_alerts, tax_reminder FROM portfolio_alerts WHERE username=%s""", (username,))
+                                      earnings_reminder, concentration_pct, monthly_report, analyst_alerts, tax_reminder, whole_wealth FROM portfolio_alerts WHERE username=%s""", (username,))
                 row = cur.fetchone()
             if row:
                 self.send_json(200, {'enabled': bool(row[0]), 'thresholdPct': float(row[1]),
                                      'usSummary': bool(row[2]), 'gpwSummary': bool(row[3]), 'weeklySummary': bool(row[4]),
                                      'marketGpw': bool(row[5]), 'marketUs': bool(row[6]), 'earnings': bool(row[7]),
                                      'concentrationPct': float(row[8]) if row[8] is not None else None,
-                                     'monthlyReport': bool(row[9]), 'analystAlerts': bool(row[10]), 'taxReminder': row[11] is not False})
+                                     'monthlyReport': bool(row[9]), 'analystAlerts': bool(row[10]), 'taxReminder': row[11] is not False,
+                                     'wholeWealth': bool(row[12])})
             else:
                 self.send_json(200, {'enabled': False, 'thresholdPct': 10, 'usSummary': False, 'gpwSummary': False, 'weeklySummary': False,
-                                     'marketGpw': False, 'marketUs': False, 'earnings': False, 'concentrationPct': None, 'monthlyReport': False, 'analystAlerts': False, 'taxReminder': True})
+                                     'marketGpw': False, 'marketUs': False, 'earnings': False, 'concentrationPct': None, 'monthlyReport': False, 'wholeWealth': False, 'analystAlerts': False, 'taxReminder': True})
             return
 
         elif path == '/api/market-summary':
@@ -8771,6 +8820,7 @@ async function doRecover() {
                 market_us = bool(body['marketUs']) if 'marketUs' in body else None
                 earnings = bool(body['earnings']) if 'earnings' in body else None
                 monthly = bool(body['monthlyReport']) if 'monthlyReport' in body else None
+                whole = bool(body['wholeWealth']) if 'wholeWealth' in body else None
                 analyst = bool(body['analystAlerts']) if 'analystAlerts' in body else None
                 tax_rem = bool(body['taxReminder']) if 'taxReminder' in body else None
                 # concentrationPct: liczba = włączone z tym progiem, null = wyłączone, brak klucza = bez zmian.
@@ -8806,6 +8856,8 @@ async function doRecover() {
                         cur.execute("UPDATE portfolio_alerts SET earnings_reminder=%s WHERE username=%s", (earnings, username))
                     if monthly is not None:
                         cur.execute("UPDATE portfolio_alerts SET monthly_report=%s WHERE username=%s", (monthly, username))
+                    if whole is not None:
+                        cur.execute("UPDATE portfolio_alerts SET whole_wealth=%s WHERE username=%s", (whole, username))
                     if analyst is not None:
                         cur.execute("UPDATE portfolio_alerts SET analyst_alerts=%s WHERE username=%s", (analyst, username))
                     if tax_rem is not None:
