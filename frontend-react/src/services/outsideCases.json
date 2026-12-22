@@ -520,6 +520,68 @@
    "assets": [],
    "day": "2026-12-22",
    "value": 1144.29
+  },
+  {
+   "name": "PPK z historią wartości",
+   "bonds": [],
+   "assets": [
+    {
+     "id": "h",
+     "category": "ppk",
+     "currency": "PLN",
+     "value": 12000,
+     "history": [
+      {
+       "date": "2026-10-01",
+       "value": 9000,
+       "paid": 8000
+      },
+      {
+       "date": "2026-12-01",
+       "value": 11000,
+       "paid": 9000
+      },
+      {
+       "date": "2027-01-01",
+       "value": 12000,
+       "paid": 9300
+      }
+     ]
+    }
+   ],
+   "day": "2026-12-22",
+   "value": 11677.42
+  },
+  {
+   "name": "PPK przed pierwszym zapisem",
+   "bonds": [],
+   "assets": [
+    {
+     "id": "h",
+     "category": "ppk",
+     "currency": "PLN",
+     "value": 12000,
+     "history": [
+      {
+       "date": "2026-10-01",
+       "value": 9000,
+       "paid": 8000
+      },
+      {
+       "date": "2026-12-01",
+       "value": 11000,
+       "paid": 9000
+      },
+      {
+       "date": "2027-01-01",
+       "value": 12000,
+       "paid": 9300
+      }
+     ]
+    }
+   ],
+   "day": "2026-09-01",
+   "value": 9000
   }
  ]
 }

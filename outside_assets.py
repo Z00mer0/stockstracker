@@ -107,6 +107,21 @@ def deposit_value(principal, dep, day):
     return _round2(p + _round2(p * rate * max(0, (until - start).days) / 365 * net))
 
 
+def asset_value(asset, day):
+    """Aktywo wyceniane ręcznie: po linii prostej między zapisanymi wartościami (assetHistory.js)."""
+    now, h = _num(asset.get('value')), asset.get('history') or []
+    if len(h) < 2:
+        return now
+    pts = [(_date(p['date']), _num(p['value'])) for p in h]
+    pts[-1] = (pts[-1][0], now)
+    if day < pts[0][0]:
+        return pts[0][1]
+    for (d0, v0), (d1, v1) in zip(pts, pts[1:]):
+        if day < d1:
+            return v0 + (v1 - v0) * (day - d0).days / (d1 - d0).days
+    return now
+
+
 def future_symbol(asset):
     code = str((asset.get('future') or {}).get('code') or '').strip().upper()
     return f'STOOQ:{code}' if code else None
@@ -126,9 +141,9 @@ def outside_value(bonds, assets, day, cpi, nbp, rates, prices=None):
     for a in assets:
         try:
             fx, dep, fut = rates.get(a.get('currency') or 'PLN', 1), a.get('deposit'), a.get('future')
-            v = _num(a.get('value'))
+            v = asset_value(a, day)
             if dep:
-                v = deposit_value(v, dep, day) if _date(dep['startDate']) <= day else 0
+                v = deposit_value(a.get('value'), dep, day) if _date(dep['startDate']) <= day else 0
             elif fut:
                 price = (prices or {}).get(future_symbol(a))
                 if price and price > 0:

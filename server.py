@@ -2100,7 +2100,7 @@ if DATABASE_URL:
                 'transactions': txs, 'cash': cash}
 
     # Pola „inne aktywa" spoza stałych kolumn, które zapisujemy w extra_json.
-    _OTHER_ASSET_EXTRA = ('deposit', 'future', 'pension')
+    _OTHER_ASSET_EXTRA = ('deposit', 'future', 'pension', 'history')
 
     def _transaction_rows(portfolio_id, transactions):
         """Wiersze do INSERT; przy powtórzonym id wygrywa ostatni wpis — jak przy

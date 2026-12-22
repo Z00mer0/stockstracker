@@ -895,3 +895,31 @@ test('obligacje: odsetki do gotówki ze Startu, wykup części i cofnięcie, his
   expect(d.transactions).toHaveLength(1);
   expect(d.bonds.every(b => !b.closed)).toBe(true);
 });
+
+test('historia wartości PPK: nowa i dawna kwota, poprawianie, bez zmiany obecnej', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {
+    extra: { otherAssets: [{ id: 'v1', name: 'PPK', category: 'ppk', value: 10000, currency: 'PLN', note: '', updatedAt: day(-60), pension: { own: 5000, employer: 3000, state: 1000 } }] },
+  });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const edit = async fields => {
+    await page.getByRole('button', { name: 'Edytuj: PPK' }).click();
+    const m = page.getByRole('dialog');
+    for (const [label, v] of Object.entries(fields)) await m.getByLabel(label).fill(v);
+    await m.getByRole('button', { name: 'Zapisz' }).click();
+    await expect(m).toBeHidden();
+    return (await serverData(context.request, p.id)).otherAssets[0];
+  };
+  let a = await edit({ 'Wartość rachunku': '11000', 'Suma Twoich wpłat': '5400' });
+  expect(a.value).toBe(11000);
+  expect(a.history).toEqual([{ date: day(-60), value: 10000, paid: 9000 }, { date: expect.any(String), value: 11000, paid: 9400 }]);
+  // Dawna wartość: trafia do historii, obecna i suma wpłat zostają.
+  a = await edit({ 'Wartość rachunku': '7000', 'Suma Twoich wpłat': '3000', 'Wartość na dzień': day(-200) });
+  expect([a.value, a.pension.own]).toEqual([11000, 5400]);
+  expect(a.history.map(h => h.value)).toEqual([7000, 10000, 11000]);
+  await page.getByRole('button', { name: 'Edytuj: PPK' }).click();
+  await page.getByText('Zapisane wartości: 3').click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Usuń: / }).last().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Zapisz' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect.poll(async () => (await serverData(context.request, p.id)).otherAssets[0].history.map(h => h.value)).toEqual([10000, 11000]);
+});
