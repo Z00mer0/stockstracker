@@ -1,0 +1,85 @@
+"""Raporty ESPI/EBI z gpw.pl (gpw_reports.py): układ stron i liczby z prawdziwych raportów z grudnia 2026."""
+import gpw_reports as g
+
+item = lambda rid, date, kind, num, name, isin, title: (f'<li style="padding: 15px 0;">\n <span class="date">{date} | {kind} | ESPI | {num}</span>\n<strong class="name">'
+    f'<a href="komunikat?geru_id={rid}&amp;title=x">\n   {name} ({isin})\n </a></strong><span class="loss"><small>Zmiana</small> 1%</span><p>\n  {title} </p><a href="komunikat?geru_id={rid}">więcej &gt;</a></li>')
+rows = g.listing(item(503140, '22-12-2026 23:10:28', 'Bieżący', '/2025', 'SYNEKTIK SPÓŁKA AKCYJNA', 'PLSNKTK00019', '') +
+                 item(503075, '22-12-2026 13:51:06', 'Bieżący', '48/2026', 'KGHM POLSKA MIEDŹ SPÓŁKA AKCYJNA', 'PLKGHM000017', 'Wstępne wyniki za listopad 2026 r.'))
+assert rows[0] == {'id': 503140, 'at': '2026-12-22 23:10:28', 'system': 'ESPI', 'number': '2025', 'company': 'SYNEKTIK', 'isin': 'PLSNKTK00019', 'title': ''}, rows[0]
+assert rows[1]['number'] == '48/2026' and rows[1]['title'] == 'Wstępne wyniki za listopad 2026 r.', rows[1]
+# „CDR” to CD Projekt, a nie CDRL — dlatego szukamy po ISIN.
+assert g.isins('<td class="left col3" >PLOPTTC00011</td><td class="left col4" >CDR</td><td>PLCDRL000043</td><td>CDL</td>') == {'CDR': 'PLOPTTC00011', 'CDL': 'PLCDRL000043'}
+
+for title, want in (('Projekty uchwał na Walne Zgromadzenie w sprawie dywidendy', 'meeting'), ('Podjęcie decyzji dot. zaliczki na poczet dywidendy', 'dividend'),
+                    ('Informacja o transakcjach osoby pełniącej obowiązki zarządcze', 'holders'), ('Podsumowanie subskrypcji akcji serii E', 'capital'),
+                    ('Skup akcji własnych', 'capital'), ('Wstępne wyniki produkcyjne i sprzedażowe', 'results'), ('Zgoda Zarządu na zawarcie umowy kredytu', 'contracts'),
+                    ('Rezygnacja członka Rady Nadzorczej', 'board'), ('Rejestracja zmiany Statutu', 'other')):
+    assert g.category(title) == want, (title, g.category(title))
+assert g.category('', 'annual') == 'results'
+
+tr = lambda *c: '<TR CLASS="nTekst"> <TD> </TD> ' + ' '.join(f'<TD ALIGN="RIGHT" NOWRAP=""> {x}</TD>' for x in c) + ' <TD> </TD> </TR>'
+def page(code, sheets, files=()):
+    return ('<div class="report-data"><table><tr><td><span class="bold">' + code + ': </span></td></tr></table>'
+            + ''.join(f'<li><a href="attachment/zal_{f},2026_1,2026"> {f}</a></li>' for f in files * 2) + '<a href="attachment/,2026_1,2026"> </a>'
+            + ''.join(f'<H4>Nazwa arkusza: <a name="x">{n}</a></H4> <table>{b}</table>' for n, b in sheets) + 'Copyright PAP SA')
+# Raport roczny Synektika za rok obrotowy 2025/26
+SYN = [tr('WYBRANE DANE FINANSOWE', 'w tys.', 'PLN', 'w tys.', 'EUR'), tr('2025', '2024', '2025', '2024'), tr('WYBRANE ELEMENTY RACHUNKU', '', '', '', ''),
+       tr('Przychód razem', '898 713,81', '681 598,58', '210 481,89', '160 191,45'), tr('Zysk _ strata_ na działalności operacyjnej', '210 010,65', '157 408,54', '49 185,22', '36 994,65'),
+       tr('Zysk _strata_ netto z działalności kontynuowanej', '166 593,82', '126 019,16', '39 016,85', '29 617,42'),
+       tr('Zysk _strata_ na wydzieleniu', '261 324,44', '0,00', '61 203,09', '0,00'), tr('Zysk _strata_ netto z działalności wydzielanej razem', '248 462,10', '-23 091,29', '58 190,68', '-5 426,99'),
+       tr('Zysk _strata_ netto', '415 055,92', '102 927,87', '97 207,53', '24 190,43'), tr('Średnia ważona liczba akcji', '8 529 129,00', '8 529 129,00', '8 529 129,00', '8 529 129,00'),
+       tr('Zysk _ strata_ na jedną akcję _zł i EUR_', '48,66', '12,07', '11,40', '2,84')]
+d = g.detail(page('SRR', [('STRONA TYTUŁOWA', tr('Raport roczny')), ('WYBRANE DANE FINANSOWE', ''.join(SYN))], ('raport.xhtml', 'raport.xhtml.xades')))
+assert d['period'] == 'annual' and d['consolidated'] and d['files'] == ['raport.xhtml'], d
+f = {x['label']: x for x in d['figures']}
+assert f['Przychód razem']['now'] == 898_713_810 and f['Zysk (strata) netto z działalności wydzielanej razem']['prev'] == -23_091_290, f
+assert f['Zysk (strata) na jedną akcję']['now'] == 48.66 and not any('liczba akcji' in k for k in f), f
+key = {k['key']: k for k in g.key_figures(d['figures'])}
+assert key['revenue']['now'] == 898_713_810 and key['operating']['prev'] == 157_408_540 and key['net']['now'] == 415_055_920 and key['netContinuing']['now'] == 166_593_820, key
+src = g.ai_source('SYNEKTIK', 'Raport roczny', d)
+assert 'Przychód razem: 898,7 mln zł (poprzednio 681,6 mln zł, zmiana 31,9%)' in src and 'zmiana' not in next(l for l in src.split('\n') if 'wydzielanej' in l), src
+
+# Streszczenie z liczbą, której nie ma w raporcie, odpada.
+assert g.numbers_ok('Przychody wzrosły o 31,9% do 898,7 mln zł.', src) and not g.numbers_ok('Przychody wzrosły o 35% do 898,7 mln zł.', src)
+
+# KGHM i LPP: w nagłówku „w tys.”, kwoty w milionach; 11 bit: złote. Zdradza to wartość księgowa z GPW.
+assert g.book_value('<td>Liczba wyemitowanych akcji</td><td>2 417 199</td><td>Wartość księgowa (mln&nbsp;zł)</td><td>41 589,20</td><td>C/WK</td>') == 41_589.2e6
+qs = lambda *rows, book=None: g.detail(page('QSr', [('STRONA TYTUŁOWA', tr('okres od 2026-01-01 do 2026-09-30')), ('WYBRANE DANE FINANSOWE', ''.join(rows))]), lambda: book)
+kgh = qs(tr('WYBRANE DANE FINANSOWE', 'w tys.', 'PLN', 'w tys.', 'EUR'), tr('I. Przychody z umów z klientami', '36 746,00', '25 871,00', '8 603,00', '6 100,00'),
+         tr('II. Zysk netto ze sprzedaży', '8 215,00', '2 960,00', '1 923,00', '698,00'), tr('IV. Zysk netto', '7 516,00', '1 013,00', '1 760,00', '239,00'),
+         tr('XI. Ilość akcji _w mln szt._', '200,00', '200,00', '200,00', '200,00'), tr('XII. Zysk netto na jedną akcję zwykłą _w PLN/EUR_ przypadający akcjonariuszom', '37,58', '5,06', '8,80', '1,20'),
+         tr('XXII. Kapitał własny', '41 662,00', '32 898,00', '9 540,00', '7 784,00'), tr('dane dotyczące informacji finansowej spółki'), tr('I.Przychody z umów z klientami', '32 562,00', '21 986,00', '7 623,00', '5 184,00'), tr('IV. Inny zysk', '1,00', '1,00', '1,00', '1,00'), book=40_000e6)
+key = {k['key']: k['now'] for k in g.key_figures(kgh['figures'])}
+assert key == {'revenue': 36_746e6, 'net': 7_516e6} and len(kgh['figures']) == 5 and kgh['span'] == ['2026-01-01', '2026-09-30'], kgh
+lpp = qs(tr('w tys. PLN'), tr('WYBRANE DANE SKONSOLIDOWANE'), tr('Przychody ze sprzedaży', '19 470,00', '16 649,00', '4 528,00', '3 926,00'),
+         tr('Zysk _strata_ netto przypadający akcjonariuszom jednostki dominującej', '2 448,00', '786,00', '569,00', '185,00'), tr('Średnia ważona liczba akcji', '1 857 979,00', '1 855 890,00', '1 857 979,00', '1 855 890,00'),
+         tr('Zysk _strata_ na jedną akcję _w PLN_', '1 317,56', '423,52', '306,40', '99,86'), tr('Aktywa razem', '22 227,00', '19 183,00', '5 057,00', '4 553,00'), tr('WYBRANE DANE JEDNOSTKOWE'), tr('Zysk _strata_ netto', '2 542,00', '940,00', '591,00', '222,00'), book=6_454e6)
+assert {k['key']: k['now'] for k in g.key_figures(lpp['figures'])} == {'revenue': 19_470e6, 'net': 2_448e6}, lpp
+bit = qs(tr('w tys. PLN'), tr('Przychody ze sprzedaży', '80 087 085,00', '101 310 402,00', '18 711 936,00', '23 913 703,00'), tr('Kapitał własny', '237 198 398,00', '236 421 687,00', '54 313 610,00', '55 935 289,00'), book=237.2e6)
+assert bit['figures'][0]['now'] == 80_087_085, bit
+cps = g.detail(page('QSr', [('STRONA TYTUŁOWA', tr('okres od 2026-07-01 do 2026-09-30')), ('WYBRANE DANE FINANSOWE', tr('w tys. PLN') + tr('dane w mln zł oraz mln EUR') + tr('3 kwartał narastająco / 2026 okres od 2026-01-01 do 2026-09-30', '3 kwartał / 2025 okres od 2025-01-01 do 2025-09-30')
+    + tr('Przychody ze sprzedaży', '11 000,00', '10 600,00', '2 570,00', '2 500,00') + tr('Zysk netto', '423,00', '257,00', '98,80', '60,60') + tr('Zysk na jedną akcję _nie w milionach_', '0,77', '0,47', '0,18', '0,11'))]))
+assert g.key_figures(cps['figures'])[0]['now'] == 11_000e6 and cps['span'] == ['2026-01-01', '2026-09-30'] and len(cps['figures']) == 3, cps
+# Nazwy wierszy przy stracie i u banków
+key = lambda *labels: {k['key']: labels[int(k['now'])] for k in g.key_figures([{'label': l, 'now': i, 'prev': 1, 'perShare': False} for i, l in enumerate(labels)])}
+assert key('(Strata) operacyjna', '(Strata) netto z działalności kontynuowanej', 'Zysk/(strata) netto z działalności zaniechanej', '(Strata) netto') == {
+    'operating': '(Strata) operacyjna', 'net': '(Strata) netto', 'netContinuing': '(Strata) netto z działalności kontynuowanej'}
+assert key('Zysk brutto', 'Zysk/(strata) netto z działalności zaniechanej', 'Zysk netto z działalności kontynuowanej i zaniechanej') == {'net': 'Zysk netto z działalności kontynuowanej i zaniechanej'}
+assert key('Wynik netto na działalności inwestycyjnej', 'Wynik finansowy po opodatkowaniu') == {'net': 'Wynik finansowy po opodatkowaniu'}
+# Asseco: miliony złotych obok tysięcy euro; PKO: bank bez przychodów
+acp = qs(tr('w mln. PLN'), tr('Przychody operacyjne', '14 205,90', '12 254,50', '3 319 136,00', '2 892 600,00'))
+assert acp['figures'][0]['now'] == 14_205.9e6, acp
+pko = qs(tr('w mln. PLN'), tr('Wynik odsetkowy', '18 499,00', '18 197,00', '4 322,00', '4 295,00'), tr('Współczynnik _%_', '15,30', '17,40', '15,30', '17,40'))
+assert g.key_figures(pko['figures']) == [{'key': 'interest', 'now': 18_499e6, 'prev': 18_197e6}] and len(pko['figures']) == 1, pko
+# Raport jednostkowy: nagłówki „jednostkowego” nie kończą odczytu
+rr = g.detail(page('RR', [('WYBRANE DANE FINANSOWE', tr('w tys.', 'PLN', 'EUR') + tr('ELEMENTY JEDNOSTKOWEGO RACHUNKU') + tr('Razem przychody', '647 584,32', '449 444,53', '151 666,49', '105 629,87') + tr('ELEMENTY JEDNOSTKOWEGO BILANSU') + tr('Aktywa razem', '362 490,06', '345 698,94', '83 002,85', '80 975,11'))]))
+assert rr['consolidated'] is False and len(rr['figures']) == 2 and g.key_figures(rr['figures'])[0]['now'] == 647_584_320, rr
+
+# Kolumny niepasujące do kursu euro albo odwrócone lata
+assert g.detail(page('SRR', [('WYBRANE DANE FINANSOWE', tr('w tys. PLN') + tr('Przychody', '100', '90', '100', '90'))]))['figures'] == []
+rev = g.detail(page('QSr', [('WYBRANE DANE FINANSOWE', tr('w tys. PLN') + tr('2025', '2026') + tr('I. Przychody ze sprzedaży', '430', '860', '100', '200'))]))
+assert rev['period'] == 'quarter' and rev['figures'] == [{'label': 'Przychody ze sprzedaży', 'now': 860000.0, 'prev': 430000.0, 'perShare': False}], rev
+
+rb = g.detail(page('RB-W', [('RAPORT BIEŻĄCY', tr('Temat') + tr('Wstępne wyniki') + tr('Podstawa prawna') + tr('Art. 17 MAR') + tr('Treść raportu:') + tr('Zarząd przekazuje wyniki.') + tr('Załączniki') + tr('Plik', 'Opis'))]))
+assert rb == {'period': None, 'consolidated': None, 'span': None, 'title': 'Wstępne wyniki', 'text': 'Zarząd przekazuje wyniki.', 'figures': [], 'files': []}, rb
+print('raporty GPW: OK')

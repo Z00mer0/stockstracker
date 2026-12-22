@@ -1,5 +1,5 @@
 // src/components/layout/navItems.jsx
-import { Activity, ArrowLeftRight, BarChart3, Bell, Briefcase, Calculator, CalendarDays, CalendarRange, ChartPie, Coins, Eye, FlaskConical, Gift, LayoutGrid, Newspaper, Settings, Sparkles, SquareCheckBig, TrendingUpDown, Users, UsersRound } from 'lucide-react';
+import { Activity, ArrowLeftRight, BarChart3, Bell, Briefcase, Calculator, CalendarDays, CalendarRange, ChartPie, Coins, Eye, FileText, FlaskConical, Gift, LayoutGrid, Newspaper, Settings, Sparkles, SquareCheckBig, TrendingUpDown, Users, UsersRound } from 'lucide-react';
 
 // Jeden rozmiar i grubość dla całej nawigacji (docs/REDESIGN-PLAN.md).
 const ICON = { size: 18, strokeWidth: 2, 'aria-hidden': true };
@@ -19,6 +19,7 @@ export function getNavItems(t) {
     { to: '/moves',        icon: <TrendingUpDown {...ICON} />, group: 'market', label: t('nav_moves'), section: 'nav_market_section' },
     { to: '/calendar',     icon: <CalendarDays {...ICON} />, group: 'market', label: t('nav_calendar'), section: 'nav_market_section' },
     { to: '/news',         icon: <Newspaper {...ICON} />, group: 'market', label: t('nav_news'), section: 'nav_market_section' },
+    { to: '/espi',         icon: <FileText {...ICON} />, group: 'market', label: t('nav_espi') },
     { to: '/watchlist',    icon: <Eye {...ICON} />, group: 'market', label: t('nav_watchlist'), section: 'nav_watchlist' },
     { to: '/alerts',       icon: <Bell {...ICON} />, group: 'market', label: t('nav_alerts'), section: 'nav_watchlist' },
     { to: '/public',       icon: <Users {...ICON} />, group: 'market', label: t('nav_public') },

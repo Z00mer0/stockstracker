@@ -116,6 +116,18 @@ def _():
     return f"KGHM {e['earnings']}, tabela dywidend: {len(rows)} spółek"
 
 
+@check('raporty ESPI (GPW)')
+def _():
+    isin = server._gpw_isins()['KGH']
+    q = f'ajaxindex.php?action=GPWEspiReportUnion&start=ajaxSearch&page=komunikaty&format=html&lang=PL&offset=0&limit=1&categoryRaports%5B%5D=ESPI&typeRaports%5B%5D=Q&typeRaports%5B%5D=P&typeRaports%5B%5D=R&searchText={isin}'
+    last = server.gpw_reports.listing(server._gpw_page(q))[0]
+    book = lambda: server.gpw_reports.book_value(server._gpw_page(f'ajaxindex.php?start=indicatorsTab&format=html&action=GPWListaSp&gls_isin={isin}&lang=PL'))
+    d = server.gpw_reports.detail(server._gpw_page(f"komunikat?geru_id={last['id']}"), book)
+    key = {k['key']: k['now'] for k in server.gpw_reports.key_figures(d['figures'])}
+    assert last['isin'] == isin and key['revenue'] > 5e9, (last, key)     # KGHM myli tysiące z milionami
+    return f"KGHM {last['at'][:10]}: przychody {server.gpw_reports.money(key['revenue'])}"
+
+
 @check('wyszukiwarka funduszy')
 def _():
     rows = get(f'{BASE}/api/search?type=fund&q=pko')['results']
