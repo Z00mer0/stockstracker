@@ -1386,7 +1386,7 @@ export default {
   bond_estimated:       'szacunek',
   bond_redeem_breakdown: 'Opłata: {fee} zł · podatek: {tax} zł',
   col_bond_redeem:      'Wykup dziś (netto)',
-  bonds_estimate_note: 'Wycena szacunkowa. COI, EDO, ROS i ROD zależą od inflacji: używamy wskaźnika HICP dla Polski (Eurostat) — bliskiego, ale nie identycznego z CPI GUS, według którego naliczane są odsetki. ROR i DOR zależą od stopy referencyjnej NBP. „Wartość dziś” ma narosłe odsetki już po 19% podatku (poza IKE/IKZE), więc bank może pokazywać kwotę przed podatkiem — trochę wyższą. „Wykup dziś (netto)” odejmuje jeszcze opłatę za przedterminowy wykup; przy OTS przepadają odsetki. Korporacyjne: kurs, który wpisujesz, plus narosłe odsetki, a podatek jak przy sprzedaży dziś. Dzień przed wykupem dostaniesz powiadomienie, jeśli masz je włączone.',
+  bonds_estimate_note: 'Wycena szacunkowa. COI, EDO, ROS i ROD zależą od inflacji CPI, którą ogłasza GUS (gdy GUS nie odpowiada — od zbliżonego wskaźnika Eurostatu). ROR i DOR zależą od stopy referencyjnej NBP. „Wartość dziś” ma narosłe odsetki już po 19% podatku (poza IKE/IKZE), więc bank może pokazywać kwotę przed podatkiem — trochę wyższą. „Wykup dziś (netto)” odejmuje jeszcze opłatę za przedterminowy wykup; przy OTS przepadają odsetki. Korporacyjne: kurs, który wpisujesz, plus narosłe odsetki, a podatek jak przy sprzedaży dziś. Dzień przed wykupem dostaniesz powiadomienie, jeśli masz je włączone.',
   restore_desc:         'Odtworzenie z pliku kopii tworzy nowe portfele — istniejące zostają bez zmian, więc możesz porównać i usunąć niepotrzebne. Obserwowane, alerty i notatki nie wchodzą do kopii.',
   restore_btn:          'Przywróć z kopii',
   restore_confirm:      'Utworzyć {n} portfel(e) z kopii?',
