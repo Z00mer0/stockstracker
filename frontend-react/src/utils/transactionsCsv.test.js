@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { decodeCsv, pickSymbol } from './csvBrokers.js';
 import { readCsv, guessMapping, rowsToTransactions, parseTransactionsCsv, parseNumber, parseDate, mapType } from './transactionsCsv.js';
 
 const id = () => 'x';
@@ -106,5 +107,79 @@ describe('import z wyciągów', () => {
     expect(strip(rowsToTransactions(rows, fixed, id).valid)).toEqual([
       { date: '2026-05-01', type: 'SELL', symbol: 'NVDA', qty: 3, price: 120, currency: 'PLN', note: '' },
     ]);
+  });
+
+  it('mBank eMakler: dane rachunku nad tabelą, nazwy spółek zamiast tickerów', () => {
+    const csv = [
+      'mBank S.A. Biuro maklerskie;', 'Historia transakcji;', 'Rachunek;12345678;',
+      'Czas transakcji;Papier;Giełda;K/S;Liczba;Kurs;Waluta;Prowizja;Waluta;Wartość;Waluta;',
+      '05.03.2026 10:12:33;CDPROJEKT;WWA-GPW;K;5;250,40;PLN;4,88;PLN;1 252,00;PLN;',
+      '06.03.2026 16:02:01;APPLE INC;USA-NASDAQ;K;2;210,10;USD;5,00;USD;420,20;USD;',
+    ].join('\n');
+    const { headers, rows } = readCsv(csv);
+    const first = rowsToTransactions(rows, guessMapping(headers, rows), id);
+    expect(first.valid[0]).toMatchObject({ date: '2026-03-05', type: 'BUY', symbol: 'CDR.WA', qty: 5, price: 250.4, fee: 4.88, currency: 'PLN' });
+    expect(first.valid[1]).toMatchObject({ symbol: '', missing: 'APPLE INC' });
+    expect(first.unresolved).toEqual([{ key: 'APPLE INC', name: 'APPLE INC', isin: '', currency: 'USD', symbol: '' }]);
+    const done = rowsToTransactions(rows, guessMapping(headers, rows), id, { 'APPLE INC': 'AAPL' });
+    expect(done.valid[1]).toMatchObject({ symbol: 'AAPL', price: 210.1, currency: 'USD' });
+    expect(done.valid[1].missing).toBeUndefined();
+  });
+
+  it('Bossa: kupno/sprzedaż w kolumnie bez nazwy', () => {
+    const csv = 'data;papier;ISIN;ilość;-;kurs;wartość;prowizja;po prowizji;waluta\n2026-04-01;PKOBP;PLPKO0000016;10;K;62,10;621,00;3,00;624,00;PLN\n2026-05-01;PKOBP;PLPKO0000016;4;S;70,00;280,00;3,00;277,00;PLN';
+    expect(parseTransactionsCsv(csv, id).valid.map(x => [x.type, x.symbol, x.qty, x.price, x.fee])).toEqual([['BUY', 'PKO.WA', 10, 62.1, 3], ['SELL', 'PKO.WA', 4, 70, 3]]);
+  });
+
+  it('DEGIRO: waluta w kolumnie bez nazwy, opłata w euro przeliczona', () => {
+    const csv = [
+      'Date,Time,Product,ISIN,Reference exchange,Venue,Quantity,Price,,Local value,,Value EUR,Exchange rate,AutoFX Fee,Transaction and/or third party fees EUR,Total EUR,Order ID',
+      '03-02-2026,15:31,MICROSOFT CORP,US5949181045,NDQ,XNAS,2,410.5000,USD,-821.00,USD,-760.19,1.0800,-1.00,-2.00,-763.19,a',
+      '10-02-2026,09:05,ASML HOLDING,NL0010273215,EAM,XAMS,-1,700.00,EUR,700.00,EUR,700.00,,0.00,-3.00,697.00,b',
+    ].join('\n');
+    const { valid, unresolved } = parseTransactionsCsv(csv, id);
+    expect(valid.map(x => [x.date, x.type, x.qty, x.price, x.currency, x.fee])).toEqual([['2026-02-03', 'BUY', 2, 410.5, 'USD', 3.24], ['2026-02-10', 'SELL', 1, 700, 'EUR', 3]]);
+    expect(unresolved.map(u => u.key)).toEqual(['US5949181045', 'NL0010273215']);
+  });
+
+  it('Interactive Brokers: transakcje, dywidenda z podatkiem, wpłata', () => {
+    const csv = [
+      'Statement,Header,Field Name,Field Value', 'Statement,Data,Title,Activity Statement',
+      'Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,C. Price,Proceeds,Comm/Fee,Basis,Realized P/L,MTM P/L,Code',
+      'Trades,Data,Order,Stocks,USD,AAPL,"2026-01-05, 10:30:00",10,200.5,201,-2005,-1,2006,0,5,O',
+      'Trades,Data,Order,Stocks,PLN,CDR,"2026-01-06, 10:30:00","-1,000",250,251,250000,-125,0,0,0,C',
+      'Trades,Data,Order,Forex,PLN,USD.PLN,"2026-01-06, 10:30:00",100,4,4,-400,-2,,,0,', 'Trades,SubTotal,,Stocks,USD,AAPL,,10,,,-2005,-1,2006,0,5,',
+      'Deposits & Withdrawals,Header,Currency,Settle Date,Description,Amount', 'Deposits & Withdrawals,Data,PLN,2026-01-02,Electronic Fund Transfer,5000', 'Deposits & Withdrawals,Data,Total,,,5000',
+      'Dividends,Header,Currency,Date,Description,Amount', 'Dividends,Data,USD,2026-02-12,AAPL(US0378331005) Cash Dividend USD 0.25 per Share (Ordinary Dividend),2.5', 'Dividends,Data,Total,,,2.5',
+      'Withholding Tax,Header,Currency,Date,Description,Amount,Code', 'Withholding Tax,Data,USD,2026-02-12,AAPL(US0378331005) Cash Dividend USD 0.25 per Share - US Tax,-0.38,',
+      'Financial Instrument Information,Header,Asset Category,Symbol,Description,Conid,Security ID,Underlying,Listing Exch,Multiplier,Type,Code',
+      'Financial Instrument Information,Data,Stocks,AAPL,APPLE INC,265598,US0378331005,AAPL,NASDAQ,1,COMMON,', 'Financial Instrument Information,Data,Stocks,CDR,CD PROJEKT SA,1,PLOPTTC00011,CDR,WSE,1,COMMON,',
+    ].join('\n');
+    const { valid, unresolved } = parseTransactionsCsv(csv, id);
+    expect(valid.map(x => [x.date, x.type, x.symbol, x.qty, x.price, x.currency, x.fee ?? x.tax])).toEqual([
+      ['2026-01-05', 'BUY', 'AAPL', 10, 200.5, 'USD', 1], ['2026-01-06', 'SELL', 'CDR.WA', 1000, 250, 'PLN', 125],
+      ['2026-02-12', 'DIV', 'AAPL', null, 2.5, 'USD', 0.38], ['2026-01-02', 'CASH', '', null, 5000, 'PLN', undefined],
+    ]);
+    expect(unresolved).toEqual([]);
+  });
+
+  it('Trading 212: Londyn w pensach, ETF w euro wymaga wskazania giełdy', () => {
+    const csv = 'Action,Time,ISIN,Ticker,Name,No. of shares,Price / share,Currency (Price / share),Exchange rate,Total,Currency (Total)\nMarket buy,2026-01-03 15:31:12,IE00BFMXXD54,VUAA,Vanguard S&P 500,2,95.10,EUR,4.3,820,PLN\nMarket buy,2026-01-03 15:31:12,GB00B10RZP78,ULVR,Unilever,1,4550,GBX,0.05,227,PLN';
+    const { valid, unresolved } = parseTransactionsCsv(csv, id);
+    expect(valid[1]).toMatchObject({ price: 45.5, currency: 'GBP' });
+    expect(unresolved.map(u => [u.symbol, u.currency])).toEqual([['VUAA', 'EUR'], ['ULVR', 'GBP']]);
+  });
+});
+
+describe('csvBrokers', () => {
+  it('Windows-1250 i UTF-8', () => {
+    expect(decodeCsv(new Uint8Array([0x47, 0x69, 0x65, 0xB3, 0x64, 0x61]).buffer)).toBe('Giełda');
+    expect(decodeCsv(new TextEncoder().encode('Giełda').buffer)).toBe('Giełda');
+  });
+
+  it('pickSymbol: giełda zgodna z walutą albo nic', () => {
+    const results = [{ symbol: 'VUAA.L' }, { symbol: 'VUAA.DE' }];
+    expect(pickSymbol(results, 'EUR')).toBe('VUAA.DE');
+    expect(pickSymbol(results, 'USD')).toBe('');
   });
 });
