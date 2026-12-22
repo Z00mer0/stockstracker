@@ -11,20 +11,11 @@ import { snapshotRows } from '../../utils/capital.js';
 import { twrSeries, maxDrawdown } from '../../utils/historyStats.js';
 import { dailyReturns, volatility, sharpe, sortino, beta } from '../../utils/riskMetrics.js';
 import { benchInPLN } from '../../utils/benchmarkCompare.js';
+import { chartPoints, loadMany } from '../../services/chartSeries.js';
+import { LossRiskCard, StressCard } from './LossRiskCards.jsx';
 import { correlationMatrix, weightedAvgCorrelation } from '../../utils/correlation.js';
 
 const MIN_SESSIONS = 60;
-
-// Odpowiedź Yahoo /chart → [{ date, price }] rosnąco; cena skorygowana
-// o dywidendy i splity, gdy Yahoo ją podaje.
-function chartPoints(data) {
-  const result = data?.chart?.result?.[0];
-  const ts = result?.timestamp ?? [];
-  const prices = result?.indicators?.adjclose?.[0]?.adjclose ?? result?.indicators?.quote?.[0]?.close ?? [];
-  return ts
-    .map((s, i) => ({ date: new Date(s * 1000).toISOString().slice(0, 10), price: prices[i] }))
-    .filter(p => p.price > 0);
-}
 
 // Miary ryzyka na dziennych stopach ważonych czasem (bez wpłat i wypłat) —
 // patrz utils/riskMetrics.js. Beta względem WIG i względem S&P 500
@@ -134,38 +125,18 @@ function RiskCard() {
 // Korelacja dziennych stóp między największymi pozycjami (rok notowań z
 // Yahoo). Fundusze TFI i kontrakty mają kurs tylko ze stooq — pomijane.
 const CORR_MAX = 12;
+const RISK_MAX = 30;
 const STOOQ_ONLY = /^\d+\.N$|^STOOQ:/i;
 
-function CorrelationCard({ enriched }) {
+function CorrelationCard({ positions, charts }) {
   const t = useT();
   const { locale } = useLanguage();
-  const top = useMemo(
-    () => enriched
-      .filter(p => p.valuePLN > 0 && p.symbol && !STOOQ_ONLY.test(p.symbol))
-      .sort((a, b) => b.valuePLN - a.valuePLN)
-      .slice(0, CORR_MAX),
-    [enriched]
-  );
-  const key = top.map(p => p.symbol).join(',');
-  const [series, setSeries] = useState(null);   // null = ładowanie
-
-  useEffect(() => {
-    if (top.length < 2) return;
-    const ctrl = new AbortController();
-    setSeries(null);
-    Promise.allSettled(top.map(p =>
-      fetch(`/api/chart?symbol=${encodeURIComponent(p.symbol)}&interval=1d&range=1y`, { signal: ctrl.signal })
-        .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-        .then(chartPoints)
-    )).then(res => {
-      if (ctrl.signal.aborted) return;
-      const out = {};
-      res.forEach((r, i) => { if (r.status === 'fulfilled' && r.value.length) out[top[i].symbol] = r.value; });
-      setSeries(out);
-    });
-    return () => ctrl.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  const top = useMemo(() => positions.slice(0, CORR_MAX), [positions]);
+  const series = useMemo(() => {
+    if (!charts) return null;   // ładowanie
+    const yearAgo = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10);
+    return Object.fromEntries(top.filter(p => charts[p.symbol]).map(p => [p.symbol, charts[p.symbol].filter(x => x.date >= yearAgo)]));
+  }, [top, charts]);
 
   const corr = useMemo(() => (series ? correlationMatrix(series) : null), [series]);
   if (top.length < 2) return null;
@@ -293,11 +264,34 @@ function FxBreakdownCard({ enriched }) {
   );
 }
 
+// Największe pozycje z notowaniami i ich ceny z 5 lat — wspólne dla kart.
+function usePositionCharts(enriched) {
+  const positions = useMemo(
+    () => enriched
+      .filter(p => p.valuePLN > 0 && p.symbol && !STOOQ_ONLY.test(p.symbol))
+      .sort((a, b) => b.valuePLN - a.valuePLN)
+      .slice(0, RISK_MAX),
+    [enriched]
+  );
+  const key = positions.map(p => p.symbol).join(',');
+  const [charts, setCharts] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    setCharts(null);
+    if (key) loadMany(key.split(','), '5y').then(r => { if (!cancelled) setCharts(r); });
+    return () => { cancelled = true; };
+  }, [key]);
+  return { positions, charts };
+}
+
 export default function RiskTab({ enriched }) {
+  const { positions, charts } = usePositionCharts(enriched);
   return (
     <div className="space-y-4">
       <RiskCard />
-      <CorrelationCard enriched={enriched} />
+      {positions.length > 0 && <LossRiskCard positions={positions} charts={charts} />}
+      {positions.length > 0 && <StressCard positions={positions} />}
+      <CorrelationCard positions={positions} charts={charts} />
       <FxBreakdownCard enriched={enriched} />
     </div>
   );
