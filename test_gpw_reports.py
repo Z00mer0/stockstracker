@@ -1,5 +1,10 @@
 """Raporty ESPI/EBI z gpw.pl (gpw_reports.py): układ stron i liczby z prawdziwych raportów z grudnia 2026."""
-import gpw_reports as g
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import gpw_reports as g                          # noqa: E402
+import server                                     # noqa: E402
 
 item = lambda rid, date, kind, num, name, isin, title: (f'<li style="padding: 15px 0;">\n <span class="date">{date} | {kind} | ESPI | {num}</span>\n<strong class="name">'
     f'<a href="komunikat?geru_id={rid}&amp;title=x">\n   {name} ({isin})\n </a></strong><span class="loss"><small>Zmiana</small> 1%</span><p>\n  {title} </p><a href="komunikat?geru_id={rid}">więcej &gt;</a></li>')
@@ -82,4 +87,12 @@ assert rev['period'] == 'quarter' and rev['figures'] == [{'label': 'Przychody ze
 
 rb = g.detail(page('RB-W', [('RAPORT BIEŻĄCY', tr('Temat') + tr('Wstępne wyniki') + tr('Podstawa prawna') + tr('Art. 17 MAR') + tr('Treść raportu:') + tr('Zarząd przekazuje wyniki.') + tr('Załączniki') + tr('Plik', 'Opis'))]))
 assert rb == {'period': None, 'consolidated': None, 'span': None, 'title': 'Wstępne wyniki', 'text': 'Zarząd przekazuje wyniki.', 'figures': [], 'files': []}, rb
+# Powiadomienia: do trzech osobno (ze streszczeniem), więcej razem
+rep = lambda i, sym, **k: {'id': i, 'symbol': sym, 'company': sym[:3], 'title': '', 'period': None, 'consolidated': None, 'summary': None, **k}
+one = server._report_pushes([rep(1, 'SNT.WA', period='annual', consolidated=True, summary='Zysk wzrósł.'), rep(2, 'KGH.WA', title='Budżet na 2027')])
+assert one == [([1], '📄 SNT: Raport roczny grupy', 'Zysk wzrósł.'), ([2], '📄 KGH: Budżet na 2027', 'KGH: nowy raport. Szczegóły w aplikacji.')], one
+many = server._report_pushes([rep(i, s) for i, s in enumerate(('SNT.WA', 'SNT.WA', 'KGH.WA', 'PKO.WA'))])
+assert many == [([0, 1, 2, 3], '📄 Nowe komunikaty ESPI: 4', 'SNT, KGH, PKO')], many
+assert server._report_pushes([]) == []
+
 print('raporty GPW: OK')

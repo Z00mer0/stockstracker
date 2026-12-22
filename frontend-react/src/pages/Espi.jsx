@@ -5,19 +5,11 @@ import { useLanguage, useT } from '../context/LanguageContext';
 import TickerLogo from '../components/shared/TickerLogo';
 import { Badge, Button, Callout, EmptyState, Input, SegmentedControl, Select, Skeleton } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
-import { authHeader } from '../utils/auth.js';
+import { SENTIMENT_TONE as TONE, gpwSymbols as gpw, loadReports as api, reportTitle } from '../services/reportService.js';
 import { apiLoadWatchlist } from '../services/watchlistService.js';
 
-const TONE = { positive: 'up', negative: 'down', neutral: 'neutral' };
 const CATEGORIES = ['results', 'dividend', 'holders', 'capital', 'contracts', 'meeting', 'board', 'other'];
 const POLL_MS = 12000, POLLS = 12;
-const gpw = list => [...new Set(list.map(x => x.symbol).filter(s => s?.endsWith('.WA')))];
-
-async function api(path) {
-  const r = await fetch(`${import.meta.env.VITE_API_URL ?? ''}/api/reports${path}`, { headers: authHeader(), signal: AbortSignal.timeout(90000) });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  return r.json();
-}
 
 function Figure({ label, now, prev, money, t, locale }) {
   const change = now > 0 && prev > 0 ? (now / prev - 1) * 100 : null;
@@ -42,8 +34,6 @@ function ReportCard({ item, onLoaded }) {
   const money = n => `${n.toLocaleString(locale, { notation: 'compact', maximumFractionDigits: 1 })} zł`;
   const exact = f => (f.perShare ? f.v.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' zł' : money(f.v));
   const day = d => new Date(d).toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' });
-  // Raport okresowy nie ma tytułu; przed wczytaniem strony wiadomo tylko, że jest bez numeru kolejnego.
-  const title = item.title || (item.period ? t(`rep_${item.period}`) : t(item.number.includes('/') ? 'rep_untitled' : 'rep_periodic'));
 
   async function summarize() {
     setBusy(true); setFailed(false);
@@ -64,7 +54,7 @@ function ReportCard({ item, onLoaded }) {
         {item.sentiment && <Badge tone={TONE[item.sentiment]}>{t(`sentiment_${item.sentiment}`)}</Badge>}
       </div>
 
-      <h2 className="mt-2.5 text-ui font-semibold leading-snug text-fg">{title}</h2>
+      <h2 className="mt-2.5 text-ui font-semibold leading-snug text-fg">{reportTitle(item, t)}</h2>
       {item.period && (
         <p className="mt-0.5 text-small text-faint">
           {t(item.consolidated ? 'rep_group' : 'rep_single')}{item.span && ` · ${day(item.span[0])} – ${day(item.span[1])}`}
@@ -125,7 +115,7 @@ export default function Espi() {
   const t = useT();
   const { portfolio } = useApp();
   const mine = gpw(portfolio).join(',');
-  const [scope, setScope] = useState(mine ? 'mine' : 'market');
+  const [scope, setScope] = useState('mine');
   const [watched, setWatched] = useState(null);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);

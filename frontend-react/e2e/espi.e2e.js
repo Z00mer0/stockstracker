@@ -46,3 +46,26 @@ test('Komunikaty ESPI: raport roczny z liczbami, streszczenia dochodzą, filtry 
   await cards.first().getByRole('button', { name: 'Streść' }).click();
   await expect(cards.first()).toContainText('Umowa na 12 mln zł.');
 });
+
+test('Start: karta z komunikatami z dziś i wczoraj, bez nowych nie ma karty; wyłącznik powiadomień', async ({ page, context, user }) => {
+  let items = [];
+  await context.route(/\/api\/reports\?/, route => {
+    expect(new URL(route.request().url()).searchParams.get('recent')).toBe('1');
+    return route.fulfill({ json: { items, missing: [], pending: false } });
+  });
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'SNT.WA', qty: 10, avgPrice: 200, currency: 'PLN' }] });
+  await openApp(page, user, { portfolioId: p.id, path: '/' });
+  const card = page.locator('main section, main .card', { hasText: 'Komunikaty ESPI' }).first();
+  await expect(page.locator('main')).toContainText('SNT');
+  await expect(page.locator('main')).not.toContainText('Komunikaty ESPI');
+
+  items = [{ ...annual, at: new Date().toISOString() }, { ...deal, at: new Date(Date.now() - 864e5).toISOString() }];
+  await page.reload();
+  await expect(card).toContainText(/Raport roczny.*SNT · dziś/s);
+  await expect(card).toContainText(/Zawarcie istotnej umowy sprzedaży.*SNT · wczoraj/s);
+
+  await page.evaluate(() => localStorage.setItem('myfund_settings_section', 'notifications'));
+  await page.goto('/settings');
+  await page.getByText(/^Nowe komunikaty ESPI Twoich spółek/).locator('xpath=ancestor::*[.//button][1]').getByRole('button').click();
+  await expect.poll(async () => (await (await context.request.get('/api/portfolio-alert')).json()).espi).toBe(false);
+});
