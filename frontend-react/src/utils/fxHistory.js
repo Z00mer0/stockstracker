@@ -4,24 +4,33 @@
 // walucie (Historia ją pokazywała — strony się nie zgadzały).
 //   hist: { USD: { '2025-03-05': 4.01, … } } — kursy średnie NBP z tych dni
 //   (serwer cofa się przez weekend i święta do ostatniej tabeli).
+//   hist.base / hist.baseNow — portfel prowadzony w innej walucie niż złoty.
+//   Kursy z dnia są wtedy liczone do niej, a potem razy jej dzisiejszy kurs:
+//   kwota „PLN” podzielona na ekranie przez dzisiejszy kurs daje dokładnie tyle
+//   dolarów, ile było w dniu transakcji. Bez tego akcje kupione za 1000 $ miały
+//   w portfelu dolarowym koszt 905 $, bo dolar w międzyczasie podrożał.
 import { normalizeType, txAmount, txFee, buyUnitCost, divNet } from './transactions.js';
 
 // Daty do pobrania: { USD: Set(dat) } — kupno, sprzedaż i dywidendy w walucie.
-export function fxDatesNeeded(transactions = []) {
+export function fxDatesNeeded(transactions = [], base = 'PLN') {
   const out = {};
   for (const t of transactions) {
     const type = normalizeType(t.type);
     if ((type !== 'BUY' && type !== 'SELL' && type !== 'DIV') || !t.date) continue;
     const ccy = t.currency || 'PLN';
-    if (ccy === 'PLN') continue;
-    (out[ccy] ??= new Set()).add(t.date.slice(0, 10));
+    if (ccy === base) continue;
+    for (const c of [ccy, base]) if (c !== 'PLN') (out[c] ??= new Set()).add(t.date.slice(0, 10));
   }
   return out;
 }
 
 export function rateOn(hist, ccy, date) {
-  if ((ccy || 'PLN') === 'PLN') return 1;
-  return hist?.[ccy]?.[String(date ?? '').slice(0, 10)] ?? null;
+  const day = String(date ?? '').slice(0, 10);
+  const inPln = c => ((c || 'PLN') === 'PLN' ? 1 : hist?.[c]?.[day] ?? null);
+  if (!hist?.base || hist.base === 'PLN') return inPln(ccy);
+  if ((ccy || 'PLN') === hist.base) return hist.baseNow;
+  const own = inPln(ccy), base = inPln(hist.base);
+  return own != null && base ? own / base * hist.baseNow : null;
 }
 
 // Średni kurs zakupu trzymanych akcji (ważony kosztem, metoda średniej jak

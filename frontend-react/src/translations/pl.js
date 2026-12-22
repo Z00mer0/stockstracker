@@ -473,7 +473,7 @@ export default {
 
   // ── Chart legend ─────────────────────────────────────────────
   legend_portfolio_value: 'Wartość portfela',
-  legend_invested:        'Zainwestowany kapitał',
+  legend_invested:        'Wpłaty minus wypłaty',
 
   // ── Winners/Losers toggle ────────────────────────────────────
   wl_mode_pct:          '%',
@@ -718,7 +718,7 @@ export default {
   export_csv:           '⬇ Eksport CSV',
   no_data_short:        'brak danych',
   gain_loss_short:      'Zysk/strata',
-  invested_label_short: 'Zainwestowano',
+  invested_label_short: 'Wpłacono',
   value_filter:         'Wartość na koniec okresu',
   rolling_returns:      'Kroczące stopy zwrotu',
   rolling_3m:           'Kroczące 3M',
@@ -1627,6 +1627,9 @@ export default {
   stats_daily:          'Wynik dnia',
   totals_roi_hint:      'ROI liczony od kosztu zakupu (wartość / koszt − 1).',
   stats_unrealized:     'Zysk niezrealizowany',
+  stats_paid_in:        'Wpłaty minus wypłaty',
+  stats_total_gain:     'Zysk razem',
+  stats_total_gain_hint: 'Wartość portfela minus wpłaty: otwarte pozycje, sprzedane spółki i dywidendy.',
   stats_largest:        'Największa pozycja',
   stats_positions:      'Pozycji',
   alloc_section:        'Alokacja sektorowa',

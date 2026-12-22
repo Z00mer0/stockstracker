@@ -160,3 +160,39 @@ test('Portfel „Wszystkie”: liczba nad wykresem z gotówką, wykres kończy s
   expect(ys.at(-1)).toBeLessThanOrEqual(ys[0]);            // 9800 → 9843, a nie spadek do 6223
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
 });
+
+test('portfel w dolarach: koszt i wpłaty w dolarach z dnia zakupu, legenda i statystyki nieucięte', async ({ page, context, user }) => {
+  // Dolar po 3,20 przy zakupie i w zapisach, dziś drożej (fixtures) — w dolarach nic się przez to nie zmienia.
+  await context.route(/\/api\/fx-rate/, route => {
+    const dates = (new URL(route.request().url()).searchParams.get('dates') || '').split(',');
+    return route.fulfill({ json: { rates: Object.fromEntries(dates.map(d => [d, 3.2])) } });
+  });
+  const days = Array.from({ length: 30 }, (_, i) => day(i - 30));
+  const of = v => Object.fromEntries(days.map(d => [d, v]));
+  const p = await (await context.request.post('/api/portfolios', { data: { name: 'Dolary', currency: 'USD', account_type: '' } })).json();
+  const r = await context.request.post(`/api/portfolios/${p.id}/data`, { data: {
+    portfolio: { holdings: [{ symbol: 'AAPL', qty: 5, avgPrice: 180, currency: 'USD' }] }, cash: { USD: 100 },
+    transactions: [
+      { id: 'us1', type: 'BUY', symbol: 'AAPL', qty: 10, price: 180, currency: 'USD', date: day(-40) },
+      { id: 'us2', type: 'SELL', symbol: 'AAPL', qty: 5, price: 220, costBasis: 180, currency: 'USD', date: day(-35) },
+    ],
+    snapshots: of(1000 * 3.2), snapshotsInvested: of(900 * 3.2), snapshotsFx: of({ USD: 3.2 }),
+    snapshotsCapital: of(800 * 3.2), snapshotsCapitalNative: of({ USD: 800 }),
+  } });
+  expect(r.ok()).toBeTruthy();
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const stats = page.locator('.card', { hasText: 'Statystyki' }).first();
+  const row = name => stats.locator('.rail-stat', { hasText: name });
+  await expect(row('Koszt zakupu')).toContainText('900,00 USD');              // 5 × 180 $, a nie 900 × 3,2 / dzisiejszy kurs
+  await expect(row('Zysk niezrealizowany')).toContainText('+100,00 USD');     // 5 × (200 − 180)
+  await expect(row('Wpłaty minus wypłaty')).toContainText('800,00 USD');      // 900 + 100 − 200 zysku ze sprzedaży
+  await expect(row('Zysk razem')).toContainText('+300,00 USD');
+  await expect(row('w tym kursy walut')).toHaveCount(0);
+  for (const size of [{ width: 1366, height: 900 }, { width: 393, height: 852 }]) {
+    await page.setViewportSize(size);
+    await page.waitForTimeout(600);
+    const cut = await page.locator('.card').evaluateAll(cards => cards.filter(c => c.closest('.react-grid-item') && c.scrollHeight > c.clientHeight + 1).map(c => c.innerText.slice(0, 20)));
+    expect(cut, `ucięte karty przy ${size.width}px`).toEqual([]);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}${size.width}.png`, fullPage: true });
+  }
+});

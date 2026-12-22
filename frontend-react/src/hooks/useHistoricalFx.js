@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useApp } from '../context/AppContext';
 import { fetchFxRates } from './useFxBreakdown.js';
 import { fxDatesNeeded } from '../utils/fxHistory.js';
 
@@ -8,7 +9,9 @@ import { fxDatesNeeded } from '../utils/fxHistory.js';
 const cache = {};   // { USD: { date: rate } }
 
 export function useHistoricalFx(transactions) {
-  const need = useMemo(() => fxDatesNeeded(transactions), [transactions]);
+  const { displayCurrency: base, fxRates } = useApp();
+  const baseNow = fxRates[base] ?? 1;
+  const need = useMemo(() => fxDatesNeeded(transactions, base), [transactions, base]);
   const missingKey = JSON.stringify(Object.entries(need)
     .map(([c, s]) => [c, [...s].filter(d => cache[c]?.[d] == null).sort()])
     .filter(([, d]) => d.length));
@@ -30,5 +33,5 @@ export function useHistoricalFx(transactions) {
 
   // Nowy obiekt po każdym pobraniu, żeby zależne useMemo się przeliczyły.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => ({ ...cache }), [version, missingKey]);
+  return useMemo(() => ({ ...cache, base, baseNow }), [version, missingKey, base, baseNow]);
 }

@@ -25,9 +25,9 @@ const TYPE_KEY = { BUY: 'type_buy', SELL: 'type_sell', DIV: 'type_div', CASH: 't
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } };
 
 // Raport okresu jako PDF: tytuł, dla kogo i logo zapamiętane na tym urządzeniu.
-// wealth — wiersze całego majątku (utils/outsideAssets.js) albo null: akcje i gotówka;
+// wealth — wiersze do wykresu (z całym majątkiem, gdy whole) albo null: same zapisy akcji i gotówki;
 // positions — dzisiejsze pozycje z wyceną; report i bench — jak na stronie Raporty.
-export default function PdfReportModal({ report, bench, period, periodLabel, range, positions, wealth, onClose }) {
+export default function PdfReportModal({ report, bench, period, periodLabel, range, positions, wealth, whole, onClose }) {
   const t = useT();
   const { locale } = useLanguage();
   const { showToast } = useToast();
@@ -90,7 +90,7 @@ export default function PdfReportModal({ report, bench, period, periodLabel, ran
         { title: 'sector_label', rows: share(r => (cashRows.includes(r) ? t('type_cash') : sectorLabel(r.sector || 'Inne', t))) },
         { title: 'col_currency', rows: share(r => r.currency) },
       ],
-      outsideNote: outside.length > 0 && !wealth,
+      outsideNote: outside.length > 0 && !whole,
       transactions: form.withTransactions
         ? transactions.filter(x => x.date?.slice(0, 10) >= start && x.date.slice(0, 10) <= end)
           .sort((a, b) => a.date.localeCompare(b.date))

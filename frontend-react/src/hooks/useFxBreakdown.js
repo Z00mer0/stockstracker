@@ -30,18 +30,20 @@ export function fxDecompose({ qty, price, avgPrice, purchaseFx, currentFx }) {
 // spółki (koszt po kursach z dni zakupu trzymanych akcji). Wcześniej tabela
 // liczyła kurs zakupu osobno, ważony liczbą akcji i razem z partiami dawno
 // sprzedanymi, więc pokazywała inny wpływ waluty niż portfel.
-export function fxBreakdown(positions, fxRates) {
+// base: waluta portfela — kursy i kwoty w niej (dla złotego bez zmian).
+export function fxBreakdown(positions, fxRates, base = 'PLN') {
+  const now = fxRates[base] ?? 1;
   const out = {};
   for (const p of positions) {
     const cost = (p.qty ?? 0) * (p.avgPrice ?? 0);
     if (p.fxEffectPLN == null || !(cost > 0) || !(p.costPLN > 0)) continue;
-    const purchaseFx = p.costPLN / cost, currentFx = fxRates[p.currency] ?? 1;
+    const purchaseFx = p.costPLN / cost / now, currentFx = (fxRates[p.currency] ?? 1) / now;
     out[p.symbol] = {
       symbol: p.symbol, currency: p.currency, purchaseFx, currentFx,
       assetReturn: (p.price / p.avgPrice - 1) * 100,
       fxReturn: (currentFx / purchaseFx - 1) * 100,
       totalReturn: (p.stockEffectPLN + p.fxEffectPLN) / p.costPLN * 100,
-      stockPLN: p.stockEffectPLN, fxPLN: p.fxEffectPLN, totalPLN: p.stockEffectPLN + p.fxEffectPLN,
+      stockPLN: p.stockEffectPLN / now, fxPLN: p.fxEffectPLN / now, totalPLN: (p.stockEffectPLN + p.fxEffectPLN) / now,
     };
   }
   return out;
