@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { lsSet } from '../utils/safeStorage.js';
 import { yahooSymbol } from '../utils/crypto.js';
+import { fromQuote } from '../utils/quoteCurrency.js';
 import { CHART_PERIODS, displayStart } from '../utils/chartPeriods.js';
 
 // 1D/1W refresh frequently during session; longer periods can cache longer
@@ -32,6 +33,7 @@ export function parseYF(raw, interval) {
   // Godziny w strefie giełdy (wcześniej zawsze Warszawa — sesja w USA
   // wyglądała na 15:30–22:00).
   const tz = result.meta?.exchangeTimezoneName || 'Europe/Warsaw';
+  const px = v => fromQuote(v ?? null, result.meta?.currency).price; // Londyn: pensy → funty
   return timestamps.map((ts, i) => {
     const dt = new Date(ts * 1000);
     return {
@@ -40,10 +42,10 @@ export function parseYF(raw, interval) {
         ? dt.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', timeZone: tz })
         : null,
       timestamp: ts,
-      open:   q.open?.[i]   ?? null,
-      high:   q.high?.[i]   ?? null,
-      low:    q.low?.[i]    ?? null,
-      close:  q.close?.[i]  ?? null,
+      open:   px(q.open?.[i]),
+      high:   px(q.high?.[i]),
+      low:    px(q.low?.[i]),
+      close:  px(q.close?.[i]),
       volume: q.volume?.[i] ?? null,
     };
   }).filter(c => c.timestamp != null && c.open != null && c.close != null && !isNaN(c.close));
@@ -65,7 +67,7 @@ export function usePriceHistory(symbol, period) {
     const { range, interval } = mapping;
     const cacheTtl  = CACHE_TTL_BY_PERIOD[period] ?? DEFAULT_CACHE_TTL;
     const refreshMs = REFRESH_INTERVAL_BY_PERIOD[period] ?? null;
-    const key       = `chart3_${symbol}_${period}`;
+    const key       = `chart4_${symbol}_${period}`;
     const apply = data => { setCandles(data); setStart(displayStart(data, period)); };
     let cancelled   = false;
 

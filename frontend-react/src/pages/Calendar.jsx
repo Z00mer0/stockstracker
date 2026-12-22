@@ -56,7 +56,7 @@ export default function Calendar() {
   const { portfolio, transactions, bonds, loading: appLoading } = useApp();
   const { isPrivate } = usePrivacy();
   const symbols = useMemo(() => [...new Set(portfolio.map(p => p.symbol))], [portfolio]);
-  const { events: calEvents, loading: calLoading, noDate, failed } = useCalendarData(symbols);
+  const { events: calEvents, loading: calLoading, noDate, noSource, failed } = useCalendarData(symbols);
   const divHistory = useDividendHistory(portfolio);
   const { allCalendarEvents: announced, manualDividends, loading: divLoading, deleteDividend, addDividend } = useDividendEvents(symbols);
 
@@ -288,6 +288,7 @@ export default function Calendar() {
                         <span className="ml-2 text-small text-dim">{t(ev.kind === 'pay' ? 'cal_div_pay' : 'ex_dividend')}</span>
                         {ev.amount != null && <span className="ml-2 text-small font-medium text-warn">{(ev.amountApprox || ev.projected) && '≈ '}{formatNumber(Number(ev.amount), 2)} {ev.currency ?? ''}</span>}
                         {ev.projected && <span className="ml-2 text-small text-faint">{t('forecast_approx')}</span>}
+                        {ev.proposed && <span className="ml-2 text-small text-faint">{t('cal_div_proposed')}</span>}
                         {ev.isManual && <span className="ml-2 text-small text-faint">{t('manual_source')}</span>}
                       </div>
                       {ev.isManual && ev.kind !== 'pay' && <IconButton size="sm" icon={Trash2} label={`${t('delete_btn')} — ${ev.symbol}`} onClick={() => removeDividend(ev)} className="hover:text-down" />}
@@ -314,6 +315,9 @@ export default function Calendar() {
         )}
         {!calLoading && noDate.length > 0 && (
           <p className="border-t border-line px-4 py-2.5 text-small text-faint">{t('cal_no_date').replace('{list}', noDate.join(', '))}</p>
+        )}
+        {!calLoading && noSource.length > 0 && (
+          <p className="border-t border-line px-4 py-2.5 text-small text-faint">{t('cal_no_source').replace('{list}', noSource.join(', '))}</p>
         )}
       </Card>
     </div>

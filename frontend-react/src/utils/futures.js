@@ -1,6 +1,6 @@
 // Kontrakty terminowe (GPW): w majątku liczy się depozyt zabezpieczający
 // plus bieżący wynik = liczba kontraktów × mnożnik × (kurs − kurs otwarcia),
-// dla pozycji krótkiej z odwrotnym znakiem. Kurs ze stooq (/api/quotes).
+// dla pozycji krótkiej z odwrotnym znakiem. Kurs z Bankiera (/api/quotes).
 
 // Mnożniki GPW: indeksy WIG20 20 zł, mWIG40 40 zł; akcje zwykle 100 szt.;
 // waluty 1000 jednostek. Dla innych serii użytkownik wpisuje sam.
@@ -12,7 +12,7 @@ export function defaultMultiplier(code) {
   return 100;
 }
 
-/** Symbol do /api/quotes: seria prosto ze stooq. */
+/** Symbol do /api/quotes: kontrakt z GPW (przedrostek z dawnego źródła, jest w zapisanych danych). */
 export const futureQuoteSymbol = code => `STOOQ:${String(code ?? '').trim().toUpperCase()}`;
 
 /** @returns {{ value:number, pl:number|null }} — bez kursu sam depozyt. */

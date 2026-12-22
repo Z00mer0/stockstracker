@@ -163,7 +163,7 @@ function OtherAssetModal({ initial, onSave, onClose }) {
         {isFuture && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={t('fut_code_label')} hint={t('fut_code_hint')} className="sm:col-span-2">
-              <Input placeholder="FW20Z2620" value={code} onChange={e => setCode(e.target.value)} />
+              <Input placeholder="FW20H2720" value={code} onChange={e => setCode(e.target.value)} />
             </Field>
             <Field label={t('fut_side_label')}>
               <Select value={side} onChange={e => setSide(e.target.value)}>

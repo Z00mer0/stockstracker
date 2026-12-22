@@ -10,7 +10,7 @@ export const NOW = Math.floor(Date.now() / 1000);
 export const PRICES = {
   'PKO.WA': [62, 'PLN'], 'CDR.WA': [250, 'PLN'], 'PZU.WA': [55, 'PLN'],
   AAPL: [200, 'USD'], MSFT: [500, 'USD'], NVDA: [180, 'USD'], MRVL: [90, 'USD'],
-  '^GSPC': [6800, 'USD'], 'BTC-USD': [90000, 'USD'],
+  'PCS61.TFI': [274.94, 'PLN'], '^GSPC': [6800, 'USD'], 'BTC-USD': [90000, 'USD'],
 };
 export const USD_PLN = 3.6;
 
@@ -57,6 +57,7 @@ export async function mockMarket(context) {
     if (p === '/api/proxy') { const m = decodeURIComponent(u.search).match(/chart\/([^?&/]+)/); return json(route, chart(m ? m[1] : 'AAPL')); }
     if (p === '/api/market') return json(route, { tickers: [{ key: 'WIG20', price: 2900, delta: 0.4 }, { key: 'SP500', price: 6800, delta: 0.2 }], ts: Date.now() });
     if (p === '/api/search') {
+      if (u.searchParams.get('type') === 'fund') return json(route, { results: [{ symbol: 'PCS61.TFI', name: 'PKO Akcji Dużych Spółek Europejskich', price: 274.94, currency: 'PLN', date: '2026-12-21' }] });
       const q = (u.searchParams.get('q') || '').toUpperCase();
       return json(route, { results: Object.keys(PRICES).filter(s => s.startsWith(q) && !s.startsWith('^')).map(s => ({ symbol: s, name: `${s} Inc.`, exchange: s.endsWith('.WA') ? 'WSE' : 'NASDAQ' })) });
     }

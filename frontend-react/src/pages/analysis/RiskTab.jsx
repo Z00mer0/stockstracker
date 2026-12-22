@@ -3,6 +3,7 @@ import { Activity, TrendingDown, Gauge, ShieldCheck, Sigma, Hourglass } from 'lu
 import { useApp } from '../../context/AppContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { usePrivacy } from '../../context/PrivacyContext';
+import { isFundSymbol } from '../../utils/funds.js';
 import { fxBreakdown } from '../../hooks/useFxBreakdown';
 import { Card, EmptyState, Stat, Table } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
@@ -123,10 +124,10 @@ function RiskCard() {
 }
 
 // Korelacja dziennych stóp między największymi pozycjami (rok notowań z
-// Yahoo). Fundusze TFI i kontrakty mają kurs tylko ze stooq — pomijane.
+// Yahoo). Fundusze TFI i kontrakty nie mają historii w Yahoo — pomijane.
 const CORR_MAX = 12;
 const RISK_MAX = 30;
-const STOOQ_ONLY = /^\d+\.N$|^STOOQ:/i;
+const noHistory = sym => isFundSymbol(sym) || /^STOOQ:/i.test(sym);
 
 function CorrelationCard({ positions, charts }) {
   const t = useT();
@@ -266,7 +267,7 @@ function FxBreakdownCard({ enriched }) {
 function usePositionCharts(enriched) {
   const positions = useMemo(
     () => enriched
-      .filter(p => p.valuePLN > 0 && p.symbol && !STOOQ_ONLY.test(p.symbol))
+      .filter(p => p.valuePLN > 0 && p.symbol && !noHistory(p.symbol))
       .sort((a, b) => b.valuePLN - a.valuePLN)
       .slice(0, RISK_MAX),
     [enriched]

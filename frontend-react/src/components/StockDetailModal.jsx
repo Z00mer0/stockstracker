@@ -12,6 +12,7 @@ import { getThesis, setThesis } from '../services/journalService';
 import { alignBenchmark } from '../utils/benchmark.js';
 import { positionStats } from '../utils/positionStats.js';
 import { yahooSymbol } from '../utils/crypto.js';
+import { fromQuote } from '../utils/quoteCurrency.js';
 import { Button, IconButton, Modal, SegmentedControl, Spinner, Tabs, TabPanel } from './ui';
 import { cx } from './ui/cx.js';
 
@@ -263,7 +264,9 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, onClos
   const [benchSymbol, setBenchSymbol] = useState(null);
   const [benchData, setBenchData] = useState([]);
   const [benchLoading, setBenchLoading] = useState(false);
-  const [currency] = useState(item.currency || (item.symbol?.endsWith('.WA') ? 'PLN' : 'USD'));
+  // Waluta z pozycji; spółka otwarta z wyszukiwarki — z notowań (ETF z Frankfurtu to euro).
+  const [quoteCcy, setQuoteCcy] = useState(null);
+  const currency = item.currency || quoteCcy || (item.symbol?.endsWith('.WA') ? 'PLN' : 'USD');
   const [prePost, setPrePost] = useState(false);
   const [intradayData, setIntradayData] = useState([]);
   const [intradayLoading, setIntradayLoading] = useState(false);
@@ -327,8 +330,9 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, onClos
         const closes  = result.indicators?.quote?.[0]?.close  ?? [];
         const volumes = result.indicators?.quote?.[0]?.volume ?? [];
         const pts = timestamps
-          .map((ts, i) => ({ date: new Date(ts * 1000).toISOString().slice(0, 10), price: closes[i], volume: volumes[i] ?? null }))
+          .map((ts, i) => ({ date: new Date(ts * 1000).toISOString().slice(0, 10), price: fromQuote(closes[i], result.meta?.currency).price, volume: volumes[i] ?? null }))
           .filter(p => p.price != null);
+        setQuoteCcy(fromQuote(1, result.meta?.currency).currency);
         setChartData(pts);
       })
       .catch(() => {})
@@ -358,7 +362,7 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, onClos
           const dt = new Date(ts * 1000);
           const date = dt.toISOString().slice(0, 10);
           const time = dt.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', timeZone: tz });
-          return { date, time, price: closes[i], volume: volumes[i] ?? null };
+          return { date, time, price: fromQuote(closes[i], result.meta?.currency).price, volume: volumes[i] ?? null };
         }).filter(p => p.price != null);
         setIntradayData(pts);
       })

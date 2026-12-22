@@ -20,7 +20,7 @@ def check(cond, msg):
         fails.append(msg)
 
 def fy(end, val):
-    return {'end': end, 'val': val, 'fp': 'FY', 'form': '10-K', 'filed': end[:4] + '-02-15'}
+    return {'start': end[:4] + '-01-01', 'end': end, 'val': val, 'fp': 'FY', 'form': '10-K', 'filed': end[:4] + '-02-15'}
 
 CONCEPTS = {
     'Revenues': {'USD': [fy('2024-12-31', 1000.0), fy('2025-12-31', 1200.0)]},

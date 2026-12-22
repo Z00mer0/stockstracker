@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { fromQuote } from '../utils/quoteCurrency.js';
 import { useApp } from '../context/AppContext';
 import { apiLoadWatchlist, loadWatchlistLocal } from '../services/watchlistService';
 import { isAuthed } from '../utils/auth.js';
@@ -75,7 +76,7 @@ function chunk(list, size) {
 export function quoteFromEntry(symbol, entry) {
   if (!entry || entry.notFound) return null;
   const q = entry.quote || {};
-  const price = Number(q.regularMarketPrice);
+  const price = fromQuote(Number(q.regularMarketPrice), q.currency).price;
   const changePct = q.regularMarketChangePercent;
   if (!(price > 0) || changePct == null) return null;
   const dp = Number(changePct);

@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Eye, EyeOff, Share2, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { isFundSymbol } from '../utils/funds.js';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { api } from '../hooks/useApi';
@@ -59,7 +60,7 @@ function useYearPrices(data, year) {
     if (!data) return [];
     const traded = data.transactions.filter(t => String(t.date).startsWith(String(year)) && ['BUY', 'SELL'].includes(normalizeType(t.type))).map(t => t.symbol);
     return [...new Set([...data.holdings.filter(h => h.qty > 0).map(h => h.symbol), ...traded])]
-      .filter(s => s && !/^\d+\.N$/i.test(s)).slice(0, 30);
+      .filter(s => s && !isFundSymbol(s)).slice(0, 30);
   }, [data, year]);
   const key = symbols.join(',');
   useEffect(() => {

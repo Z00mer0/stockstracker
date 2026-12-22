@@ -161,7 +161,7 @@ test('dywidenda: akcje z dnia odcięcia, podatek szacowany, do gotówki netto', 
 
 test('analiza AI: „Generuj analizę” wysyła zapytanie, tekst się wyświetla, błąd ma powód', async ({ page, context, user }) => {
   const periods = Array.from({ length: 4 }, (_, i) => ({ date: `${2022 + i}-12-31`, revenue: 1e9 * (1 + i / 5), netIncome: 1e8 * (i + 1), grossMargin: 0.5 }));
-  await context.route(/\/api\/financials\?/, route => route.fulfill({ json: { period: 'annual', currency: 'USD', source: 'sec', periods } }));
+  await context.route(/\/api\/financials\?/, route => route.fulfill({ json: { period: 'annual', currency: 'USD', source: 'sec', periods, summary: { ttmRevenue: 1.6e9, ttmNetIncome: 4e8 } } }));
   const sse = lines => ({ status: 200, contentType: 'text/event-stream', body: lines.map(l => `data: ${l}\n\n`).join('') });
   let body = null;
   await context.route(/\/api\/analyze$/, route => {
@@ -773,9 +773,10 @@ test('Twoje spółki a indeks: porównanie i pominięte spółki bez historii', 
 test('kalendarz spółek: wyniki, dzień odcięcia i wypłaty, brak daty i awaria źródła', async ({ page, context, user }) => {
   const soon = day(2), later = day(4);
   await context.route(/\/api\/calendar\/earnings/, route => route.fulfill({ json: {
-    events: [{ symbol: 'AAPL', date: soon, estimated: true }], noDate: ['PKO.WA'], failed: ['CDR.WA'],
+    events: [{ symbol: 'AAPL', date: soon, estimated: true }], noDate: ['PKO.WA'], noSource: ['ASML.AS'], failed: ['CDR.WA'],
   } }));
-  await context.route(/\/api\/dividends\/upcoming/, route => route.fulfill({ json: [{ symbol: 'PKO.WA', exDate: soon, payDate: later, amount: 5.48, amountApprox: true, currency: 'PLN' }] }));
+  await context.route(/\/api\/dividends\/upcoming/, route => route.fulfill({ json: [{ symbol: 'PKO.WA', exDate: soon, payDate: later, amount: 5.48, amountApprox: true, currency: 'PLN' },
+    { symbol: 'CDR.WA', exDate: soon, payDate: null, amount: 1, proposed: true, currency: 'PLN' }] }));
   const p = await seedPortfolio(context.request, { holdings: ['PKO.WA', 'CDR.WA', 'AAPL'].map(symbol => ({ symbol, qty: 5, avgPrice: 50, currency: symbol === 'AAPL' ? 'USD' : 'PLN' })) });
   await openApp(page, user, { portfolioId: p.id, path: '/calendar' });
   const main = page.locator('main');
@@ -785,6 +786,8 @@ test('kalendarz spółek: wyniki, dzień odcięcia i wypłaty, brak daty i awari
   await expect(main).toContainText(/PKO\.WA\s*dzień odcięcia dywidendy\s*≈ 5,48 PLN/);
   await expect(main).toContainText('Źródło nie podało dat wyników dla: CDR.WA.');
   await expect(main).toContainText('Bez podanej daty wyników: PKO.WA.');
+  await expect(main).toContainText(/CDR\.WA\s*dzień odcięcia dywidendy\s*1,00 PLN\s*propozycja zarządu/);
+  await expect(main).toContainText('Terminy wyników mamy dla spółek z GPW i USA. Bez terminów: ASML.AS.');
   if (later.slice(0, 7) !== soon.slice(0, 7)) await page.getByRole('button', { name: 'Następny miesiąc' }).click();
   await expect(main).toContainText(/PKO\.WA\s*wypłata dywidendy\s*≈ 5,48 PLN/);
 });
@@ -1140,4 +1143,34 @@ test('krypto kupione za złotówki wycenione z kursu w dolarach', async ({ page,
   // 0,1 × 90 000 $ × 3,6 = 32 400 zł, koszt 30 000 zł
   await expect(page.getByText(/32\s400/).first()).toBeVisible();
   await expect(page.getByText(/9\s000,00/)).toHaveCount(0);
+});
+
+test('sprawozdania wgrane ręcznie widzi tylko ten, kto je wgrał', async ({ context, user, playwright, baseURL, ip }) => {
+  expect(user.username).toBeTruthy();
+  const sym = `T${Date.now().toString(36).toUpperCase()}`.slice(0, 12) + '.XX';
+  const data = { period: 'annual', currency: 'PLN', valuation: { sharesOutstanding: 10e6 },
+    periods: [{ label: '2025', date: '2025-12-31', revenue: 500e6, netIncome: 50e6, equity: 200e6 }] };
+  expect((await context.request.post('/api/financials/manual', { data: { symbol: sym, period: 'annual', data } })).ok()).toBeTruthy();
+  const mine = await (await context.request.get(`/api/financials?symbol=${sym}&period=annual`)).json();
+  expect(mine).toMatchObject({ source: 'manual', periods: [{ revenue: 500e6 }] });
+  const other = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { 'X-Forwarded-For': `${ip}9`.slice(0, 15) } });
+  await other.post('/api/register', { data: { username: `${user.username}b`.slice(0, 40), password: 'Haslo-testowe-123' } });
+  expect((await other.get(`/api/financials?symbol=${sym}&period=annual`)).status()).toBe(404);
+  await other.dispose();
+});
+
+test('fundusz TFI: wybór po nazwie, wycena jednostki', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 1, avgPrice: 50, currency: 'PLN' }] });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  await page.getByRole('main').getByRole('button', { name: 'Dodaj', exact: true }).first().click();
+  await page.getByRole('menuitem', { name: 'Fundusze TFI' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel(/^Fundusz/).fill('pko europ');
+  await dlg.getByRole('button', { name: /PKO Akcji Dużych Spółek/ }).click();
+  await expect(dlg).toContainText('PCS61.TFI');
+  await dlg.getByLabel(/^Liczba jednostek/).fill('10');
+  await expect(dlg.getByLabel(/^Cena jednostki/)).toHaveValue('274.94');
+  if (process.env.SHOT) await page.screenshot({ path: '/tmp/shot_fund.png' });
+  await dlg.getByRole('button', { name: 'Dodaj', exact: true }).click();
+  await expect.poll(async () => (await serverData(context.request, p.id)).portfolio.holdings.find(h => h.symbol === 'PCS61.TFI')).toMatchObject({ qty: 10, assetType: 'fund', currency: 'PLN' });
 });

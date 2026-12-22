@@ -1,7 +1,7 @@
 import { rateLimited } from './_rateLimit.js';
 const COINGECKO_IDS = {
   BTC: 'bitcoin', ETH: 'ethereum', SOL: 'solana', BNB: 'binancecoin',
-  XRP: 'ripple', ADA: 'cardano', DOGE: 'dogecoin', MATIC: 'matic-network',
+  XRP: 'ripple', ADA: 'cardano', DOGE: 'dogecoin', MATIC: 'polygon-ecosystem-token', POL: 'polygon-ecosystem-token',
   DOT: 'polkadot', SHIB: 'shiba-inu', AVAX: 'avalanche-2', LINK: 'chainlink',
   UNI: 'uniswap', LTC: 'litecoin', BCH: 'bitcoin-cash', ATOM: 'cosmos',
   XLM: 'stellar', NEAR: 'near', APT: 'aptos', ARB: 'arbitrum',
@@ -23,11 +23,10 @@ export default async function handler(req, res) {
     const upstream = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(10000) });
     if (!upstream.ok) { res.status(502).json({ error: 'coingecko error' }); return; }
     const cgData = await upstream.json();
-    const idToSym = Object.fromEntries(Object.entries(symToId).map(([s, id]) => [id, s]));
     const result = {};
-    for (const [cgId, vals] of Object.entries(cgData)) {
-      const sym = idToSym[cgId];
-      if (sym) result[sym] = { usd: vals.usd, pln: vals.pln, eur: vals.eur, change24h: vals.usd_24h_change };
+    for (const [sym, cgId] of Object.entries(symToId)) {
+      const vals = cgData[cgId];
+      if (vals) result[sym] = { usd: vals.usd, pln: vals.pln, eur: vals.eur, change24h: vals.usd_24h_change };
     }
     res.setHeader('Cache-Control', 's-maxage=300');
     res.status(200).json(result);

@@ -468,7 +468,7 @@ export function AppProvider({ children }) {
     : [];
 
   // Lokaty wyceniane z oprocentowania; w rawData zostaje wpisana kwota.
-  // Kontrakty terminowe: depozyt + bieżący wynik z kursu (stooq).
+  // Kontrakty terminowe: depozyt + bieżący wynik z kursu.
   const futuresKey = [...new Set((rawData?.otherAssets ?? []).filter(a => a.future?.code).map(a => futureQuoteSymbol(a.future.code)))].sort().join(',');
   const [futureQuotes, setFutureQuotes] = useState({});
   useEffect(() => {

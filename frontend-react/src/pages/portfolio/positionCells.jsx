@@ -28,9 +28,9 @@ export function renderCell(key, pos, fxRates, divBySymbol, locale, displayCurren
       // Źródło i godzina kursu w dymku; rozjazd z drugim źródłem — ostrzeżenie.
       const chk = pos.priceCheck;
       const time = pos.marketTime ? new Date(pos.marketTime * 1000).toLocaleString(locale, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : null;
-      const src = pos.priceSource === 'stooq' ? 'stooq' : 'Yahoo';
+      const src = !pos.priceSource || pos.priceSource === 'yahoo' ? 'Yahoo' : pos.priceSource;
       let title = [tStatic('price_source').replace('{src}', src), time].filter(Boolean).join(' · ');
-      if (chk) title += ` · ${tStatic(chk.mismatch ? 'price_check_diff' : 'price_check_ok').replace('{src}', 'stooq').replace('{price}', fmt(chk.price, 2, locale)).replace('{pct}', fmt(Math.abs(chk.diffPct), 1, locale))}`;
+      if (chk) title += ` · ${tStatic(chk.mismatch ? 'price_check_diff' : 'price_check_ok').replace('{src}', chk.source).replace('{price}', fmt(chk.price, 2, locale)).replace('{pct}', fmt(Math.abs(chk.diffPct), 1, locale))}`;
       return (
         <span className="text-fg" title={title}>
           {chk?.mismatch && <span className="mr-1 text-warn" aria-label={title}>⚠</span>}

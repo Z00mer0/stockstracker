@@ -6,10 +6,13 @@ import { usePrivacy } from '../../context/PrivacyContext';
 import { Button, Callout, Card, Stat, Table } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { formatDate } from '../../utils/format.js';
+import { cryptoQuoteCurrency } from '../../utils/crypto.js';
 import { loadMany, loadSeries, loadWig } from '../../services/chartSeries.js';
 import { EPISODES, changeBetween, customShock, riskShares, simulateReturns, stressEpisode, tailRisk } from '../../utils/portfolioRisk.js';
 
 const fxSymbol = ccy => `${ccy}PLN=X`;
+// Waluta notowań: krypto zapisane w złotych i tak ma wykres w dolarach.
+const quoteCcy = p => (p.sector === 'Cryptocurrency' ? cryptoQuoteCurrency(p.symbol) ?? 'USD' : p.currency);
 const isPl = p => p.symbol.endsWith('.WA');
 
 // Portfel z gotówką: wartości w PLN i waluty, których kursy są potrzebne.
@@ -20,7 +23,7 @@ function useBook(positions) {
       .map(([ccy, a]) => ({ ccy, value: (a || 0) * (fxRates[ccy] ?? 1) }))
       .filter(c => c.value > 0);
     const total = positions.reduce((s, p) => s + p.valuePLN, 0) + cashRows.reduce((s, c) => s + c.value, 0);
-    const currencies = [...new Set([...positions.map(p => p.currency), ...cashRows.map(c => c.ccy)])].filter(c => c && c !== 'PLN').sort();
+    const currencies = [...new Set([...positions.map(quoteCcy), ...cashRows.map(c => c.ccy)])].filter(c => c && c !== 'PLN').sort();
     return { cashRows, total, currencies };
   }, [positions, cash, fxRates]);
 }
@@ -55,7 +58,7 @@ export function LossRiskCard({ positions, charts }) {
   const sim = useMemo(() => {
     if (!charts || !fx) return null;
     const assets = positions.filter(p => charts[p.symbol]).map(p => ({
-      symbol: p.symbol, value: p.valuePLN, points: charts[p.symbol], fx: p.currency === 'PLN' ? null : fx[fxSymbol(p.currency)],
+      symbol: p.symbol, value: p.valuePLN, points: charts[p.symbol], fx: quoteCcy(p) === 'PLN' ? null : fx[fxSymbol(quoteCcy(p))],
     }));
     // Gotówka w obcej walucie zmienia wartość razem z kursem.
     for (const c of cashRows) if (fx[fxSymbol(c.ccy)]) assets.push({ symbol: `${t('dash_cash')} ${c.ccy}`, value: c.value, points: fx[fxSymbol(c.ccy)] });
@@ -136,7 +139,7 @@ export function StressCard({ positions }) {
     ]);
     const assets = positions.map(p => ({
       symbol: p.symbol, value: p.valuePLN, points: own[p.symbol] ?? [], proxy: isPl(p) ? wig : spx,
-      fx: p.currency === 'PLN' ? null : fx[fxSymbol(p.currency)] ?? [],
+      fx: quoteCcy(p) === 'PLN' ? null : fx[fxSymbol(quoteCcy(p))] ?? [],
     }));
     for (const c of cashRows) if (c.ccy !== 'PLN') assets.push({ symbol: c.ccy, value: c.value, points: fx[fxSymbol(c.ccy)] ?? [], proxy: null });
     const rows = EPISODES.flatMap(ep => {

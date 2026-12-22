@@ -1,5 +1,5 @@
 import { rateLimited } from './_rateLimit.js';
-import { fetchStooq, isFundSymbol, isStooqDirect } from './_stooq.js';
+import { gpwQuote, isFundSymbol, isFuture } from './_gpwQuotes.js';
 import { cachedQuote } from './_quoteCache.js';
 import { yahooSymbol } from './_crypto.js';
 // Vercel serverless function — fetches stock quotes server-side (different IP than Render)
@@ -16,15 +16,17 @@ const MAX_SYMBOLS = 60;
 // Tylko gdy każdy symbol się rozwiązał — błąd przejściowy nie może utknąć w cache.
 const CDN_CACHE = 's-maxage=60';
 
-// Zwraca { quote } | { stooq } | { notFound: true } | null (błąd przejściowy)
+// Zwraca { quote } | { stooq } | { notFound: true } | null (błąd przejściowy).
+// `stooq: true` to dziś po prostu „sam kurs, bez zmiany dnia” (nazwa z czasów
+// jedynego takiego źródła; czyta ją też server.py) — skąd, mówi `source`.
 async function fetchOne(sym) {
   let yahooStatus = null;
-  // GPW: stooq równolegle — kontrola kursu z Yahoo albo zapas, gdy Yahoo padnie.
-  const stooqP = fetchStooq(sym, { headers: { 'User-Agent': UA } });
-  // Fundusze TFI i kontrakty terminowe: Yahoo ich nie zna — kurs tylko ze stooq.
-  if (isFundSymbol(sym) || isStooqDirect(sym)) {
-    const f = await stooqP;
-    return f ? { stooq: true, price: f.price, date: f.date, time: f.time } : { notFound: true, error: 'fund not found' };
+  // GPW: drugie źródło równolegle — kontrola kursu z Yahoo albo zapas, gdy Yahoo padnie.
+  const secondP = gpwQuote(sym);
+  // Fundusze TFI i kontrakty terminowe: Yahoo ich nie zna.
+  if (isFundSymbol(sym) || isFuture(sym)) {
+    const f = await secondP;
+    return f ? { stooq: true, ...f } : { notFound: true, error: 'fund not found' };
   }
   try {
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(sym))}?interval=1d&range=1d`;
@@ -55,27 +57,13 @@ async function fetchOne(sym) {
         // Waluta notowania (Londyn: GBp = pensy) — klient sprawdza z walutą pozycji.
         currency: meta.currency ?? null,
         // Kurs z drugiego źródła (GPW) — klient porównuje i ostrzega przy rozjeździe.
-        priceCheck: await stooqP,
+        priceCheck: await secondP,
       },
     };
   } catch (e1) {
-    // Zapas: stooq (GPW — już pobrany równolegle, reszta jak dotąd).
-    try {
-      const gpw = await stooqP;
-      if (gpw) return { stooq: true, price: gpw.price, date: gpw.date, time: gpw.time };
-      if (!sym.endsWith('.WA') && yahooSymbol(sym) === sym) {
-        const url = `https://stooq.com/q/l/?s=${sym.toLowerCase()}.us&f=sd2ohlcv&h&e=csv`;
-        const r = await fetch(url, {
-          headers: { 'User-Agent': UA, 'Referer': 'https://stooq.com/' },
-          signal: AbortSignal.timeout(6000),
-        });
-        const lines = (await r.text()).trim().split('\n');
-        if (lines.length >= 2) {
-          const price = parseFloat(lines[1].split(',')[5]);
-          if (price > 0) return { stooq: true, price };
-        }
-      }
-    } catch {}
+    // Zapas dla GPW — już pobrany równolegle.
+    const second = await secondP;
+    if (second) return { stooq: true, ...second };
     // Yahoo powiedziało 404 → symbol nie istnieje, nie ma po co ponawiać
     return yahooStatus === 404 ? { notFound: true, error: e1.message } : null;
   }

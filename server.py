@@ -29,6 +29,8 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import market_summary as _ms
+import fundamentals
+import gpw_calendar
 import outside_assets
 
 # Harmonogram snapshotów liczył offset Warszawy z miesiąca (`2 if 4 <= month <= 10`).
@@ -323,7 +325,6 @@ _PROXY_ALLOWED = (
     'https://query1.finance.yahoo.com/',
     'https://query2.finance.yahoo.com/',
     'https://finance.yahoo.com/',
-    'https://stooq.com/',
     'https://nfs.faireconomy.media/',
     'https://api.frankfurter.app/',
 )
@@ -390,8 +391,12 @@ _YF_SESSION     = {'crumb': None, 'opener': None, 'ts': 0}
 _YF_SESSION_TTL = 3600  # 1 hour
 _YF_UA          = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 
+# Własna nazwa zamiast udawanej przeglądarki: na taką Yahoo odpowiada przy
+# sprawozdaniach 429, a na podpisane zapytanie — danymi.
+_APP_UA = 'Zyskomierz/1.0 (+https://myfund-app.vercel.app)'
+
 def _yf_open(opener, url, extra_headers=None, timeout=15):
-    headers = {'User-Agent': _YF_UA, 'Accept-Encoding': 'identity'}
+    headers = {'User-Agent': _APP_UA, 'Accept-Encoding': 'identity'}
     if extra_headers:
         headers.update(extra_headers)
     req = urllib.request.Request(url, headers=headers)
@@ -453,12 +458,20 @@ def _yahoo_timeseries(symbol, types):
     now = int(time.time())
     url = (f'https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/{urllib.parse.quote(symbol)}'
            f'?type={",".join(types)}&merge=false&period1={now - 6 * 366 * 86400}&period2={now}')
-    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': _YF_UA, 'Accept': 'application/json'}), timeout=12) as r:
+    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': _APP_UA, 'Accept': 'application/json'}), timeout=12) as r:
         return json.loads(r.read())
+
+
+# Gdy Yahoo odmawia sesji (429/401), nie pytamy ponownie przez pół godziny —
+# każda próba to kilka–kilkanaście sekund czekania dla użytkownika.
+_YF_REFUSED = {'until': 0}
+_YF_REFUSED_TTL = 1800
 
 
 def _yf_quotesummary(symbol, modules):
     """Yahoo quoteSummary: przez Vercela, a gdy nie odpowie — wprost (crumb)."""
+    if time.time() < _YF_REFUSED['until']:
+        raise RuntimeError('Yahoo odmawia sesji')
     try:
         return ((_yahoo_via_vercel(symbol, modules=modules).get('quoteSummary') or {}).get('result') or [None])[0]
     except urllib.error.HTTPError as e:
@@ -468,7 +481,11 @@ def _yf_quotesummary(symbol, modules):
     except Exception as e:
         log.info(f'[yahoo/vercel] {symbol}: {type(e).__name__}')
     for attempt in range(2):
-        opener, crumb = _get_yf_opener()
+        try:
+            opener, crumb = _get_yf_opener()
+        except Exception:
+            _YF_REFUSED['until'] = time.time() + _YF_REFUSED_TTL
+            raise
         url = (
             f'https://query1.finance.yahoo.com/v10/finance/quoteSummary/'
             f'{urllib.parse.quote(symbol)}?modules={urllib.parse.quote(modules)}'
@@ -489,13 +506,6 @@ def _yf_quotesummary(symbol, modules):
 # ── Wskaźniki konkurentów (karta spółki) ─────────────────────────────────────
 _PEER_CACHE = _BoundedCache(256)   # symbol → (ważne do, {'pe', 'netMargin', 'asOf'})
 _PEER_TYPES = ('trailingPeRatio', 'trailingNetIncome', 'trailingTotalRevenue')
-
-
-def _ttm(periods, field, n):
-    """Suma pola z n okresów (4 kwartały albo 1 rok). None, gdy któregoś brakuje —
-    suma trzech kwartałów podana jako rok zawyżała C/Z o jedną trzecią."""
-    vals = [p.get(field) for p in periods[:n]]
-    return sum(vals) if len(vals) == n and None not in vals else None
 
 
 def _peer_from_timeseries(payload, today):
@@ -519,14 +529,14 @@ def _peer_from_timeseries(payload, today):
 def _peer_from_financials(fin, price, today):
     """To samo ze sprawozdań zapisanych na serwerze. price: kurs w walucie
     sprawozdania albo None (wtedy bez C/Z)."""
-    n = 4 if fin.get('period') == 'quarterly' else 1
     periods = sorted(fin.get('periods') or [], key=lambda p: p.get('date') or '', reverse=True)
     if not periods or (periods[0].get('date') or '') < (today - datetime.timedelta(days=500)).isoformat():
         return None
-    ni, rev = _ttm(periods, 'netIncome', n), _ttm(periods, 'revenue', n)
+    year = fundamentals.last12(fin)
+    ni, rev = year['netIncome'], year['revenue']
     if ni is None or not rev or rev <= 0:
         return None
-    shares = (fin.get('valuation') or {}).get('sharesOutstanding')
+    shares = fundamentals.shares_for_price(fin)
     return {'pe': price * shares / ni if price and shares and ni > 0 else None,
             'netMargin': ni / rev * 100, 'asOf': periods[0]['date'][:10]}
 
@@ -546,9 +556,7 @@ def _peer_metrics(symbol):
         # Zapas tylko dla GPW i USA: tam wiemy, w jakiej walucie jest kurs.
         try:
             _refresh_financials_background([symbol])
-            with _conn() as c, c.cursor() as cur:
-                cur.execute("SELECT data_json FROM financials WHERE symbol=%s ORDER BY period DESC", (symbol,))
-                stored = [json.loads(r[0]) for r in cur.fetchall()]      # quarterly przed annual
+            stored = _stored_financials(symbol)
             home = 'PLN' if symbol.endswith('.WA') else 'USD'
             for fin in stored:
                 price = (_fetch_quote(symbol) or {}).get('price') if (fin.get('currency') or home) == home else None
@@ -685,30 +693,7 @@ def _fetch_calendar(week):
         stale = _CAL_CACHE.get(week, {}).get('data')
         return stale if stale is not None else []
 
-def _raw(obj, key):
-    """Extract raw numeric value from a Yahoo Finance field dict like {'raw': 1.18e9, 'fmt': '1.18B'}."""
-    v = obj.get(key) if isinstance(obj, dict) else None
-    if isinstance(v, dict):
-        return v.get('raw')
-    if isinstance(v, (int, float)):
-        return v
-    return None
-
-
-def _quarter_label(ts):
-    """Convert Unix timestamp to 'Q1 2025' label."""
-    dt = datetime.datetime.fromtimestamp(ts, tz=datetime.timezone.utc)
-    q  = (dt.month - 1) // 3 + 1
-    return f'Q{q} {dt.year}'
-
-
-def _annual_label(ts):
-    """Convert Unix timestamp to fiscal year label like '2024'."""
-    dt = datetime.datetime.fromtimestamp(ts, tz=datetime.timezone.utc)
-    return str(dt.year)
-
-
-def _dcf_valuation(ttm_fcf, ttm_net_income, growth_rate, shares, liab_ratio=None,
+def _dcf_valuation(ttm_fcf, ttm_net_income, growth_rate, shares, financial=False,
                    terminal_growth=0.03, years=10):
     """Uproszczony DCF w trzech wariantach → {'low','base','high','basis','growth'} albo None.
 
@@ -716,14 +701,13 @@ def _dcf_valuation(ttm_fcf, ttm_net_income, growth_rate, shares, liab_ratio=None
     inwestycyjne). Wcześniej zysk netto przez 5 lat ze stałym wzrostem
     przychodów (obciętym do 20%) — w praktyce mnożnik 13-29× zysku, ślepy na
     inwestycje (META) i identyczny dla każdej szybko rosnącej spółki.
-    - Instytucje finansowe (zobowiązania ≥ 75% aktywów: banki, brokerzy) —
+    - Instytucje finansowe (banki, brokerzy, ubezpieczyciele) —
       zysk netto, bo FCF banku nie mówi nic o jego wartości.
     - Ujemny FCF zwykłej spółki → brak wyceny zamiast liczby z kosmosu.
     - Wzrost: od wzrostu przychodów (0-25%) liniowo wygasa do 3% przez 10 lat.
     - Warianty: pesymistyczny (dyskonto 11%, połowa wzrostu), bazowy (10%),
       optymistyczny (9%, wzrost ×1,25, maks. 30%).
     """
-    financial = liab_ratio is not None and liab_ratio >= 0.75
     if financial or ttm_fcf is None:
         base_cf, basis = ttm_net_income, 'ni'
     else:
@@ -758,294 +742,13 @@ def _dcf_position_sentence(dcf, price):
     return f'Aktualny kurs ({price:.2f}) jest {where}.'
 
 
-def _normalize_financials(result, period):
-    """Normalise raw Yahoo Finance quoteSummary result into the app's financials schema."""
-    suffix      = 'Quarterly' if period == 'quarterly' else ''
-    income_list = result.get(f'incomeStatementHistory{suffix}', {}).get('incomeStatementHistory', [])
-    bs_list     = result.get(f'balanceSheetHistory{suffix}',    {}).get('balanceSheetStatements', [])
-    cf_list     = result.get(f'cashflowStatementHistory{suffix}', {}).get('cashflowStatements', [])
-    key_stats   = result.get('defaultKeyStatistics', {})
-    summary     = result.get('summaryDetail', {})
-    currency    = summary.get('currency', 'USD') if isinstance(summary.get('currency'), str) else 'USD'
-
-    # Index balance sheet and cash flow by period end timestamp for O(1) join
-    bs_by_ts = {_raw(r, 'endDate'): r for r in bs_list if _raw(r, 'endDate')}
-    cf_by_ts = {_raw(r, 'endDate'): r for r in cf_list if _raw(r, 'endDate')}
-
-    periods = []
-    for i, row in enumerate(income_list):
-        ts = _raw(row, 'endDate')
-        if not ts:
-            continue
-
-        rev = _raw(row, 'totalRevenue')
-        # YoY: Yahoo returns oldest-first; quarterly: i-4 is same quarter one year ago; annual: i-1
-        rev_yoy = None
-        yoy_step = 4 if period == 'quarterly' else 1
-        if i >= yoy_step and rev is not None:
-            prev_rev = _raw(income_list[i - yoy_step], 'totalRevenue')
-            if prev_rev:
-                rev_yoy = (rev - prev_rev) / abs(prev_rev)
-
-        gp           = _raw(row, 'grossProfit')
-        gross_margin = (gp / rev) if gp is not None and rev else None
-        op_income    = _raw(row, 'operatingIncome')
-        cf           = cf_by_ts.get(ts, {})
-        depreciation  = _raw(cf, 'depreciation')
-        ebitda        = (op_income + depreciation) if op_income is not None and depreciation is not None else None
-        ebitda_margin = (ebitda / rev) if ebitda is not None and rev else None
-        net_income   = _raw(row, 'netIncome')
-        op_cost      = _raw(row, 'totalOperatingExpenses')
-
-        bs = bs_by_ts.get(ts)
-        if bs is not None:
-            total_assets = _raw(bs, 'totalAssets')
-            total_liab   = _raw(bs, 'totalLiab')
-            equity       = _raw(bs, 'totalStockholderEquity')
-            cash         = _raw(bs, 'cash') or 0
-            long_debt    = _raw(bs, 'longTermDebt')
-            short_debt   = _raw(bs, 'shortLongTermDebt')
-            total_debt   = (long_debt or 0) + (short_debt or 0) if (long_debt is not None or short_debt is not None) else None
-            net_debt     = (total_debt - cash) if total_debt is not None else None
-        else:
-            total_assets = total_liab = equity = total_debt = net_debt = None
-            cash = 0
-
-        cfo   = _raw(cf, 'totalCashFromOperatingActivities')
-        capex = _raw(cf, 'capitalExpenditures')
-        fcf   = (cfo - abs(capex)) if cfo is not None and capex is not None else None
-        repurchase = _raw(cf, 'repurchaseOfStock')
-
-        periods.append({
-            'label':            _quarter_label(ts) if period == 'quarterly' else _annual_label(ts),
-            'date':             datetime.datetime.fromtimestamp(ts, tz=datetime.timezone.utc).strftime('%Y-%m-%d'),
-            'revenue':          rev,
-            'revenueGrowthYoY': rev_yoy,
-            'grossProfit':      gp,
-            'grossMargin':      gross_margin,
-            'operatingCost':    op_cost,
-            'operatingIncome':  op_income,
-            'ebitda':           ebitda,
-            'ebitdaMargin':     ebitda_margin,
-            'netIncome':        net_income,
-            'netDebt':          net_debt,
-            'totalAssets':      total_assets,
-            'totalLiabilities': total_liab,
-            'equity':           equity,
-            'cashAndEquivalents': cash if bs is not None else None,
-            'totalDebt':        total_debt,
-            'operatingCashFlow': cfo,
-            'capex':            capex,
-            'fcf':              fcf,
-            'shareRepurchases': repurchase,
-        })
-
-    # TTM FCF = sum of latest 4 quarterly FCFs (for P/FCF valuation)
-    ttm_fcf = None
-    if period == 'quarterly':
-        q_fcfs = [p['fcf'] for p in periods[:4] if p['fcf'] is not None]
-        if len(q_fcfs) == 4:
-            ttm_fcf = sum(q_fcfs)
-
-    price_mod  = result.get('price', {})
-    market_cap = _raw(summary, 'marketCap') or _raw(price_mod, 'marketCap')
-    shares_out = (_raw(key_stats, 'sharesOutstanding') or _raw(price_mod, 'sharesOutstanding')
-                  or _raw(key_stats, 'floatShares') or _raw(key_stats, 'impliedSharesOutstanding'))
-    ev         = _raw(key_stats, 'enterpriseValue')
-    pfcf       = (market_cap / ttm_fcf) if market_cap and ttm_fcf and ttm_fcf > 0 else None
-
-    valuation = {
-        'peRatio':           _raw(key_stats, 'trailingPE'),
-        'forwardPE':         _raw(key_stats, 'forwardPE'),
-        'evEbitda':          _raw(key_stats, 'enterpriseToEbitda'),
-        'ps':                _raw(summary,   'priceToSalesTrailing12Months'),
-        'marketCap':         market_cap,
-        'sharesOutstanding': shares_out,
-        'ev':                ev,
-        'pfcf':              pfcf,
-        'netDebtLatest':     periods[0]['netDebt'] if periods else None,
-    }
-
-    return {
-        'periods':   periods,
-        'valuation': valuation,
-        'currency':  currency,
-        'period':    period,
-    }
-
-
-_BANKIER_MONTHS = {
-    'Sty': ('01', '31'), 'Lut': ('02', '28'), 'Mar': ('03', '31'),
-    'Kwi': ('04', '30'), 'Maj': ('05', '31'), 'Cze': ('06', '30'),
-    'Lip': ('07', '31'), 'Sie': ('08', '31'), 'Wrz': ('09', '30'),
-    'Paź': ('10', '31'), 'Lis': ('11', '30'), 'Gru': ('12', '31'),
-}
-_BANKIER_QUARTER = {'01': 'Q1', '02': 'Q1', '03': 'Q1',
-                    '04': 'Q2', '05': 'Q2', '06': 'Q2',
-                    '07': 'Q3', '08': 'Q3', '09': 'Q3',
-                    '10': 'Q4', '11': 'Q4', '12': 'Q4'}
-
-
-def _fetch_bankier_quarterly_financials(symbol):
-    """Scrape quarterly financial data from Bankier.pl for GPW (.WA) stocks."""
+def _fetch_bankier_financials(symbol):
+    """Kwartały spółki z GPW z Bankiera (fundamentals.from_bankier)."""
     ticker = symbol.replace('.WA', '').replace('.', '').upper()
-    url = f'https://www.bankier.pl/gielda/notowania/akcje/{ticker}/wyniki-finansowe'
-    req = urllib.request.Request(url, headers={
-        'User-Agent': _YF_UA, 'Accept-Language': 'pl-PL,pl;q=0.9',
-    })
+    req = urllib.request.Request(f'https://www.bankier.pl/gielda/notowania/akcje/{ticker}/wyniki-finansowe',
+                                 headers={'User-Agent': _APP_UA, 'Accept-Language': 'pl-PL,pl;q=0.9'})
     with urllib.request.urlopen(req, timeout=12) as r:
-        html = r.read().decode('utf-8', errors='replace')
-
-    table_match = re.search(r'<table[^>]*m-quotes-data-table[^>]*>(.*?)</table>', html, re.DOTALL)
-    if not table_match:
-        return None
-
-    header_row = re.search(r'<tr[^>]*>(.*?)</tr>', table_match.group(1), re.DOTALL)
-    if not header_row:
-        return None
-    ths = re.findall(r'<th[^>]*>(.*?)</th>', header_row.group(1), re.DOTALL)
-    headers = [re.sub(r'<[^>]+>', '', h).replace('\xa0', ' ').strip() for h in ths]
-
-    # Build column index → (date_str, label) mapping
-    col_meta = []
-    for h in headers[1:]:  # skip first col (label col)
-        m = re.match(r'([A-Za-zÀ-žŁ-łŚ-śŻ-žóÓ]+)\s+(\d{4})', h)
-        if m:
-            mon_pl, year = m.group(1)[:3], m.group(2)
-            mon_info = _BANKIER_MONTHS.get(mon_pl) or _BANKIER_MONTHS.get(mon_pl[:2])
-            if mon_info:
-                mm, day = mon_info
-                date_str = f'{year}-{mm}-{day}'
-                q = _BANKIER_QUARTER[mm]
-                col_meta.append((date_str, f"{q} '{year[2:]}"))
-            else:
-                col_meta.append(None)
-        else:
-            col_meta.append(None)
-
-    # Parse all data rows into a dict keyed by row label
-    rows = re.findall(r'<tr[^>]*>(.*?)</tr>', table_match.group(1), re.DOTALL)
-    row_data = {}
-    for row in rows[1:]:
-        cells = re.findall(r'<td[^>]*>(.*?)</td>', row, re.DOTALL)
-        if not cells:
-            continue
-        label = re.sub(r'<[^>]+>', '', cells[0]).replace('\xa0', ' ').strip()
-        vals = []
-        for c in cells[1:]:
-            raw = re.sub(r'<[^>]+>', '', c).replace('\xa0', '').strip()
-            num_str = re.split(r'r/r|~|zł', raw)[0].strip().replace(' ', '').replace(',', '.')
-            try:
-                vals.append(float(num_str) * 1000 if num_str and num_str != '----' else None)
-            except ValueError:
-                vals.append(None)
-        if label and label not in row_data:
-            row_data[label] = vals
-
-    def _col(raw_label):
-        for k, v in row_data.items():
-            if raw_label.lower() in k.lower():
-                return v
-        return None
-
-    rev_vals   = _col('przychody netto ze sprzeda')
-    ebit_vals  = _col('zysk (strata) z dział. operacy')
-    ebitda_vals = _col('ebitda')
-    ni_vals    = _col('zysk (strata) nettoprezent') or _col('zysk (strata) netto')
-    ta_vals    = _col('aktywa')
-    cash_vals  = _col('środk') or _col('rodki pieni')  # środki pieniężne
-    eq_vals    = _col('kapitał własny') or _col('kapita')
-    ltd_vals   = _col('zobowiązania długoterminowe') or _col('zobowi')
-    std_vals   = _col('zobowiązania krótkoterminowe')
-    cfo_vals   = _col('przepływy z działalności operacyjne') or _col('przepływy z działalności operacyjne')
-    capex_vals = _col('przepływy z działalności inwestycyj') or _col('przepływy z działalności inwestycyj')
-
-    if not rev_vals:
-        return None
-
-    # Collect valid (non-None, non-zero) quarterly periods, newest-first
-    n = min(len(col_meta), len(rev_vals))
-    # Take last 12 columns max (most recent)
-    start = max(0, n - 12)
-    all_periods = []
-    for i in range(start, n):
-        meta = col_meta[i] if i < len(col_meta) else None
-        if meta is None:
-            continue
-        date_str, label = meta
-        rev = rev_vals[i] if rev_vals and i < len(rev_vals) else None
-        if rev is None:
-            continue
-        ebit  = ebit_vals[i]  if ebit_vals  and i < len(ebit_vals)  else None
-        ebitda= ebitda_vals[i] if ebitda_vals and i < len(ebitda_vals) else None
-        ni    = ni_vals[i]    if ni_vals    and i < len(ni_vals)    else None
-        ta    = ta_vals[i]    if ta_vals    and i < len(ta_vals)    else None
-        cash  = cash_vals[i]  if cash_vals  and i < len(cash_vals)  else None
-        eq    = eq_vals[i]    if eq_vals    and i < len(eq_vals)    else None
-        ltd   = ltd_vals[i]   if ltd_vals   and i < len(ltd_vals)   else None
-        std   = std_vals[i]   if std_vals   and i < len(std_vals)   else None
-        cfo   = cfo_vals[i]   if cfo_vals   and i < len(cfo_vals)   else None
-        cap   = capex_vals[i] if capex_vals and i < len(capex_vals) else None
-
-        tl    = (ta - eq) if ta is not None and eq is not None else None
-        td    = (ltd or 0) + (std or 0) if (ltd is not None or std is not None) else None
-        nd    = (td - cash) if td is not None and cash is not None else None
-        ebitda_margin = (ebitda / rev) if ebitda and rev else None
-        fcf   = (cfo - abs(cap)) if cfo is not None and cap is not None else None
-
-        all_periods.append({
-            'label':             label,
-            'date':              date_str,
-            'revenue':           rev,
-            'revenueGrowthYoY':  None,  # filled below
-            'grossProfit':       None,
-            'grossMargin':       None,
-            'operatingCost':     None,
-            'operatingIncome':   ebit,
-            'ebitda':            ebitda,
-            'ebitdaMargin':      ebitda_margin,
-            'netIncome':         ni,
-            'netDebt':           nd,
-            'totalAssets':       ta,
-            'totalLiabilities':  tl,
-            'equity':            eq,
-            'cashAndEquivalents': cash,
-            'totalDebt':         td,
-            'operatingCashFlow': cfo,
-            'capex':             cap,
-            'fcf':               fcf,
-            'shareRepurchases':  None,
-        })
-
-    if not all_periods:
-        return None
-
-    # YoY growth: iterate oldest→newest, compare same quarter one year ago
-    # all_periods is already ordered oldest→newest (we iterated i from start to n)
-    for j in range(len(all_periods)):
-        curr = all_periods[j]
-        curr_rev = curr['revenue']
-        curr_date = curr['date']  # YYYY-MM-DD
-        # Find same quarter one year ago
-        try:
-            cy, cm = int(curr_date[:4]), curr_date[5:7]
-            prev_date_prefix = f'{cy-1}-{cm}'
-            prev_period = next((p for p in all_periods[:j] if p['date'].startswith(prev_date_prefix)), None)
-            if prev_period and prev_period['revenue']:
-                curr['revenueGrowthYoY'] = (curr_rev - prev_period['revenue']) / abs(prev_period['revenue'])
-        except Exception:
-            pass
-
-    # Return newest-first
-    all_periods.reverse()
-
-    return {
-        'periods':   all_periods,
-        'valuation': {},
-        'currency':  'PLN',
-        'period':    'quarterly',
-        'source':    'bankier',
-    }
+        return fundamentals.from_bankier(r.read().decode('utf-8', errors='replace'))
 
 
 def _fetch_biznesradar_financials(symbol):
@@ -1104,90 +807,35 @@ def _fetch_biznesradar_financials(symbol):
     if not years or not income:
         return None
 
-    n = len(years)
-
     def _col(src, *keys):
-        for k in keys:
-            if k in src:
-                return [v * 1000 if v is not None else None for v in src[k][:n]]
-        return [None] * n
+        """Wiersz po początku nazwy, w złotych (tabela jest w tysiącach)."""
+        row = next((v for k in keys for name, v in src.items() if name.startswith(k)), [])
+        return [v * 1000 if v is not None else None for v in row[:len(years)]] + [None] * (len(years) - len(row))
 
-    rev_list  = _col(income,   'Przychody ze sprzedaży')
-    gp_list   = _col(income,   'Zysk ze sprzedaży')
-    ebit_list = _col(income,   'Zysk operacyjny (EBIT)')
-    ni_list   = _col(income,   'Zysk netto')
-    ebitda_l  = _col(income,   'EBITDA')
-    ta_list   = _col(balance,  'Aktywa razem')
-    eq_list   = _col(balance,  'Kapitał własny akcjonariuszy jednostki dominującej', 'Kapitał własny')
-    csh_list  = _col(balance,  'Środki pieniężne i inne aktywa pieniężne', 'Środki pieniężne')
-    cfo_list  = _col(cashflow, 'Przepływy pieniężne z działalności operacyjne')
-    cap_list  = _col(cashflow, 'CAPEX (niematerialne i rzeczowe)', 'CAPEX')
-    fcf_list  = _col(cashflow, 'Free Cash Flow')
-
-    # Build periods newest-first (Biznesradar is oldest-first, reverse it)
-    indices = list(reversed(range(n)))
+    # „Zysk ze sprzedaży” to zysk już po kosztach sprzedaży i zarządu, a nie
+    # zysk brutto ze sprzedaży — dlatego go tu nie ma. Długu tabela nie podaje.
+    fields = {
+        'revenue': _col(income, 'Przychody ze sprzedaży'), 'operatingIncome': _col(income, 'Zysk operacyjny (EBIT)'),
+        'netIncome': _col(income, 'Zysk netto'), 'ebitda': _col(income, 'EBITDA'),
+        'totalAssets': _col(balance, 'Aktywa razem'),
+        'equity': _col(balance, 'Kapitał własny akcjonariuszy jednostki dominującej', 'Kapitał własny'),
+        'cashAndEquivalents': _col(balance, 'Środki pieniężne i inne aktywa pieniężne', 'Środki pieniężne'),
+        'operatingCashFlow': _col(cashflow, 'Przepływy pieniężne z działalności operacyjn'),
+        'capex': _col(cashflow, 'CAPEX'), 'fcf': _col(cashflow, 'Free Cash Flow'),
+    }
     periods = []
-    for rank, i in enumerate(indices):
-        rev = rev_list[i]
-        if not rev:
+    for i, year in enumerate(years):
+        p = {'date': f'{year}-12-31', **{f: v[i] for f, v in fields.items()}}
+        if p['revenue'] is None and p['netIncome'] is None:
             continue
-        gp    = gp_list[i]
-        ebit  = ebit_list[i]
-        ni    = ni_list[i]
-        ebitda = ebitda_l[i]
-        ta    = ta_list[i]
-        eq    = eq_list[i]
-        csh   = csh_list[i]
-        cfo   = cfo_list[i]
-        cap   = cap_list[i]
-        fcf   = fcf_list[i]
-        if fcf is None and cfo is not None and cap is not None:
-            fcf = cfo - abs(cap)
-
-        gm   = (gp  / rev) if gp   is not None and rev else None
-        om   = (ebit / rev) if ebit is not None and rev else None
-        em   = (ebitda / rev) if ebitda is not None and rev else None
-        tl   = (ta - eq) if ta is not None and eq is not None else None
-
-        # YoY revenue growth (rank+1 = one year older)
-        prev_i = indices[rank + 1] if rank + 1 < len(indices) else None
-        rev_prev = rev_list[prev_i] if prev_i is not None else None
-        rev_yoy = ((rev - rev_prev) / abs(rev_prev)) if rev_prev else None
-
-        periods.append({
-            'label':            f'FY{years[i]}',
-            'date':             f'{years[i]}-12-31',
-            'revenue':          rev,
-            'revenueGrowthYoY': rev_yoy,
-            'grossProfit':      gp,
-            'grossMargin':      gm,
-            'operatingCost':    None,
-            'operatingIncome':  ebit,
-            'ebitda':           ebitda,
-            'ebitdaMargin':     em,
-            'netIncome':        ni,
-            'netDebt':          None,
-            'totalAssets':      ta,
-            'totalLiabilities': tl,
-            'equity':           eq,
-            'cashAndEquivalents': csh,
-            'totalDebt':        None,
-            'operatingCashFlow': cfo,
-            'capex':            cap,
-            'fcf':              fcf,
-            'shareRepurchases': None,
-        })
-
+        p['capex'] = -abs(p['capex']) if p['capex'] is not None else None
+        if p['totalAssets'] is not None and p['equity'] is not None:
+            p['totalLiabilities'] = p['totalAssets'] - p['equity']
+        periods.append(p)
     if not periods:
         return None
-
-    return {
-        'periods':   periods,
-        'valuation': {'netDebtLatest': None},
-        'currency':  'PLN',
-        'period':    'annual',
-        'source':    'biznesradar',
-    }
+    return {'period': 'annual', 'currency': 'PLN', 'periods': fundamentals.finish(periods, 'annual'),
+            'version': fundamentals.VERSION, 'origin': 'biznesradar', 'valuation': {}}
 
 
 def _fetch_biznesradar_valuation(symbol):
@@ -1217,7 +865,7 @@ def _fetch_biznesradar_valuation(symbol):
     return {k: v for k, v in {
         'sharesOutstanding': shares,
         'marketCap':         mkt_cap,
-        'enterpriseValue':   ev_raw,
+        'ev':                ev_raw,
     }.items() if v is not None}
 
 
@@ -1302,249 +950,151 @@ def _fetch_sec_edgar_financials(symbol, period):
     if not cik:
         return None
     usgaap = _SecConcepts(cik)
+    return fundamentals.from_sec(lambda concept, unit: (usgaap.get(concept) or {}).get('units', {}).get(unit) or [],
+                                 period)
 
-    is_quarterly = period == 'quarterly'
 
-    def _by_date(concepts, unit='USD'):
-        """Return {end_date: value} for the requested period type (FY or Q1-Q4).
-        When multiple entries share the same end_date (e.g. single-quarter vs YTD cumulative),
-        prefer the entry whose period length is closest to 91 days (one quarter)."""
-        import datetime as _dt2
-        out = {}  # date -> (val, filed, period_days)
-        for k in concepts:
-            for f in usgaap.get(k, {}).get('units', {}).get(unit, []):
-                fp = f.get('fp', '')
-                form = f.get('form', '')
-                if is_quarterly:
-                    ok = fp in ('Q1', 'Q2', 'Q3', 'Q4') and '10-Q' in form
-                    ok = ok or (fp == 'Q4' and '10-K' in form)
-                else:
-                    ok = fp == 'FY' and '10-K' in form
-                if not ok:
-                    continue
-                d = f.get('end', '')
-                filed = f.get('filed', '')
-                period_days = None
-                if is_quarterly and f.get('start') and d:
-                    try:
-                        period_days = (_dt2.date.fromisoformat(d) - _dt2.date.fromisoformat(f['start'])).days
-                    except Exception:
-                        pass
-                if d not in out:
-                    out[d] = (f.get('val'), filed, period_days)
-                else:
-                    ex_val, ex_filed, ex_days = out[d]
-                    if filed > ex_filed:
-                        out[d] = (f.get('val'), filed, period_days)
-                    elif filed == ex_filed and is_quarterly:
-                        # Same filing — prefer the entry closer to a single quarter (91 days)
-                        if period_days is not None and (ex_days is None or abs(period_days - 91) < abs(ex_days - 91)):
-                            out[d] = (f.get('val'), filed, period_days)
-        return {d: v[0] for d, v in out.items()}
+def _home_currency(symbol):
+    """Waluta notowań, gdy Yahoo jej nie podało: GPW i USA znamy z symbolu."""
+    return 'PLN' if symbol.endswith('.WA') else 'USD' if '.' not in symbol else None
 
-    revenues  = _by_date(['RevenueFromContractWithCustomerExcludingAssessedTax', 'Revenues', 'SalesRevenueNet'])
-    gp        = _by_date(['GrossProfit'])
-    op_inc    = _by_date(['OperatingIncomeLoss'])
-    net_inc   = _by_date(['NetIncomeLoss'])
-    da        = _by_date(['DepreciationDepletionAndAmortization', 'DepreciationAndAmortization'])
-    assets    = _by_date(['Assets'])
-    liabs     = _by_date(['Liabilities'])
-    equity    = _by_date(['StockholdersEquity',
-                           'StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest'])
-    cash      = _by_date(['CashAndCashEquivalentsAtCarryingValue',
-                           'CashCashEquivalentsAndShortTermInvestments'])
-    lt_debt   = _by_date(['LongTermDebtNoncurrent', 'LongTermDebt'])
-    st_debt   = _by_date(['DebtCurrent', 'ShortTermBorrowings'])
-    op_cf     = _by_date(['NetCashProvidedByUsedInOperatingActivities'])
-    capex_raw = _by_date(['PaymentsToAcquirePropertyPlantAndEquipment'])
 
-    # Shares outstanding — combine all concepts, keep most recent entry per date
-    # WeightedAverage concepts fill gaps left by CommonStockSharesOutstanding (e.g. multi-class stocks)
-    shares_map = {}
-    for _shares_concept in ('CommonStockSharesOutstanding',
-                            'WeightedAverageNumberOfDilutedSharesOutstanding',
-                            'WeightedAverageNumberOfSharesOutstandingBasic'):
-        for f in usgaap.get(_shares_concept, {}).get('units', {}).get('shares', []):
-            if f.get('val', 0) <= 0:
-                continue
-            d = f.get('end', '')
-            filed = f.get('filed', '')
-            if d not in shares_map or filed > shares_map[d][1]:
-                shares_map[d] = (f.get('val'), filed)
-    shares_by_date = {d: v[0] for d, v in shares_map.items()}
+def _market_valuation(symbol):
+    """Kapitalizacja, kurs i waluta kursu z Yahoo — razem dają liczbę akcji
+    zgodną z notowaniem. Londyn: kurs w pensach, kapitalizacja w funtach."""
+    res = _yf_quotesummary(symbol, 'price,summaryDetail,defaultKeyStatistics') or {}
+    raw = lambda m, k: (lambda v: v.get('raw') if isinstance(v, dict) else v)((res.get(m) or {}).get(k))
+    q = _pence_to_pounds({'price': raw('price', 'regularMarketPrice'), 'currency': raw('price', 'currency') or raw('summaryDetail', 'currency')})
+    return {'price': q['price'], 'priceCurrency': q['currency'], 'marketCap': raw('price', 'marketCap') or raw('summaryDetail', 'marketCap'),
+            'forwardPE': raw('summaryDetail', 'forwardPE') or raw('defaultKeyStatistics', 'forwardPE')}
 
-    all_dates = sorted(set(revenues) | set(net_inc), reverse=True)
-    if not all_dates:
+
+def _fetch_financials(symbol, period):
+    """Sprawozdania spółki (fundamentals.py): Yahoo, a gdy nie ma — dla GPW
+    Bankier i Biznesradar, dla USA raporty SEC. Bez kwartałów — dane roczne."""
+    def yahoo(p):
+        return fundamentals.from_yahoo(_yahoo_timeseries(symbol, fundamentals.yahoo_types(p)), p)
+
+    wa, us = symbol.endswith('.WA'), '.' not in symbol
+    sources = [('yahoo', lambda: yahoo(period))]
+    if period == 'quarterly':
+        sources += [('bankier', lambda: _fetch_bankier_financials(symbol))] if wa else [('sec', lambda: _fetch_sec_edgar_financials(symbol, period))] if us else []
+        sources += [('yahoo/rok', lambda: yahoo('annual'))]
+    if wa:
+        sources += [('biznesradar', lambda: _fetch_biznesradar_financials(symbol)),
+                    ('bankier/rok', lambda: fundamentals.quarters_to_years(_fetch_bankier_financials(symbol) or {}))]
+    elif us:
+        sources += [('sec/rok', lambda: _fetch_sec_edgar_financials(symbol, 'annual'))]
+    data = partial = None
+    for name, fetch in sources:
+        data = None
+        try:
+            data = fetch()
+        except Exception as e:
+            log.warning(f'[financials/{name}] {symbol}: {type(e).__name__} {getattr(e, "code", "")}')
+        if data and data.get('periods'):
+            if fundamentals.last12(data)['netIncome'] is not None:
+                break
+            partial = partial or data        # same strzępy (Pepco u Bankiera) — szukamy dalej
+        data = None
+    data = data or partial
+    if not data:
         return None
-
-    periods_out = []
-    prev_rev = None
-    for date in all_dates[:8]:
-        rev  = revenues.get(date)
-        ni   = net_inc.get(date)
-        oi   = op_inc.get(date)
-        da_v = da.get(date)
-        ebitda = (oi + da_v) if (oi is not None and da_v is not None) else None
-        ocf  = op_cf.get(date)
-        cpx  = capex_raw.get(date)
-        fcf  = (ocf - abs(cpx)) if (ocf is not None and cpx is not None) else None
-        ltd  = lt_debt.get(date) or 0
-        std  = st_debt.get(date) or 0
-        total_debt = (ltd + std) if (ltd or std) else None
-        ca   = cash.get(date)
-        net_debt = (total_debt - ca) if (total_debt is not None and ca is not None) else None
-
-        if is_quarterly:
-            try:
-                import datetime as _dt
-                m = int(date[5:7])
-                q = (m - 1) // 3 + 1
-                yr = date[:4]
-                label = f'Q{q} \'{yr[-2:]}'
-            except Exception:
-                label = date
-        else:
-            label = f'FY{date[:4]}'
-
-        p = {
-            'date': date, 'label': label,
-            'revenue': rev, 'grossProfit': gp.get(date),
-            'operatingIncome': oi, 'ebitda': ebitda, 'netIncome': ni,
-            'fcf': fcf, 'totalAssets': assets.get(date),
-            'totalLiabilities': liabs.get(date), 'equity': equity.get(date),
-            'cashAndEquivalents': ca, 'totalDebt': total_debt, 'netDebt': net_debt,
-            'operatingCashFlow': ocf, 'capex': cpx,
-        }
-        if rev and gp.get(date):    p['grossMargin']  = gp[date] / rev
-        if rev and ni:              p['netMargin']    = ni / rev
-        if rev and ebitda:          p['ebitdaMargin'] = ebitda / rev
-        periods_out.append(p)
-
-    # YoY growth: compare same quarter one year ago (match by YYYY-MM prefix shifted by 1 year)
-    for i in range(len(periods_out)):
-        curr = periods_out[i]
-        curr_rev = curr.get('revenue')
-        curr_date = curr.get('date', '')
-        if not curr_rev or len(curr_date) < 7:
-            continue
+    if data['origin'] == 'yahoo' and data['period'] == 'quarterly':
+        # Nowe raporty Yahoo dostaje z opóźnieniem — brakujący kwartał z Bankiera albo SEC.
+        late = (datetime.date.today() - datetime.date.fromisoformat(data['periods'][0]['date'])).days > 100
         try:
-            prev_year_prefix = f'{int(curr_date[:4]) - 1}-{curr_date[5:7]}'
-            prev = next((p for p in periods_out[i + 1:] if p.get('date', '').startswith(prev_year_prefix)), None)
-            if prev and prev.get('revenue'):
-                curr['revenueGrowthYoY'] = (curr_rev - prev['revenue']) / abs(prev['revenue'])
-        except Exception:
-            pass
-
-    # Most-recent shares outstanding
-    latest_shares = None
-    if shares_by_date:
-        latest_shares = shares_by_date[max(shares_by_date)]
-
-    return {
-        'period': period,
-        'currency': 'USD',
-        'source': 'sec',
-        'periods': periods_out,
-        'valuation': {
-            'sharesOutstanding': latest_shares,
-            'peRatio': None, 'forwardPE': None, 'evEbitda': None,
-            'ps': None, 'pfcf': None, 'marketCap': None, 'ev': None,
-            'netDebtLatest': net_debt if periods_out else None,
-        },
-    }
-
-
-def _fetch_yahoo_financials(symbol, period):
-    """Fetch and normalise financial data from Yahoo Finance, with Biznesradar fallback for .WA."""
-    suffix  = 'Quarterly' if period == 'quarterly' else ''
-    modules = (
-        f'incomeStatementHistory{suffix},'
-        f'balanceSheetHistory{suffix},'
-        f'cashflowStatementHistory{suffix},'
-        'defaultKeyStatistics,summaryDetail,price'
-    )
-    data = None
+            if wa:
+                data = fundamentals.with_newer(data, _fetch_bankier_financials(symbol))
+            elif us and late and data['currency'] == 'USD':
+                data = fundamentals.with_newer(data, _fetch_sec_edgar_financials(symbol, period))
+        except Exception as e:
+            log.warning(f'[financials/nowszy kwartał] {symbol}: {type(e).__name__}')
+    data['valuation']['sharesOutstanding'] = fundamentals.listed_shares(symbol, data, us)
     try:
-        result = _yf_quotesummary(symbol, modules)
-        if result:
-            data = _normalize_financials(result, period)
-            if not (data and data.get('periods')):
-                data = None
+        data['valuation'].update({k: v for k, v in _market_valuation(symbol).items() if v is not None})
     except Exception as e:
-        log.warning(f'[financials/yf] {symbol}/{period}: {e}')
-
-    # Quarterly failed for .WA — try Bankier.pl quarterly before falling back to annual
-    if data is None and period == 'quarterly' and symbol.endswith('.WA'):
-        try:
-            data = _fetch_bankier_quarterly_financials(symbol)
-            if not (data and data.get('periods')):
-                data = None
-        except Exception as e:
-            log.warning(f'[financials/bankier] {symbol}: {e}')
-            data = None
-
-    # Quarterly failed — try YF annual as intermediate fallback
-    if data is None and period == 'quarterly':
-        try:
-            result = _yf_quotesummary(symbol, (
-                'incomeStatementHistory,balanceSheetHistory,'
-                'cashflowStatementHistory,defaultKeyStatistics,summaryDetail'
-            ))
-            if result:
-                d = _normalize_financials(result, 'annual')
-                if d and d.get('periods'):
-                    data = d
-        except Exception:
-            pass
-
-    # YF unavailable — scrape Biznesradar for .WA stocks (annual data)
-    if data is None and symbol.endswith('.WA'):
-        try:
-            data = _fetch_biznesradar_financials(symbol)
-        except Exception as e:
-            log.warning(f'[financials/br] {symbol}: {e}')
-
-    # YF unavailable or missing revenue — use SEC EDGAR XBRL for US-listed stocks (no IP blocking)
-    has_revenue = data and any(p.get('revenue') for p in data.get('periods', []))
-    if (data is None or not has_revenue) and not symbol.endswith('.WA') and '.' not in symbol:
-        try:
-            sec_data = _fetch_sec_edgar_financials(symbol, period)
-            if sec_data and sec_data.get('periods'):
-                if data is None:
-                    data = sec_data
-                else:
-                    # Merge: fill missing revenue/ebitda/operatingIncome from SEC into Yahoo periods
-                    sec_by_date = {p['date'][:7]: p for p in sec_data.get('periods', [])}
-                    for p in data.get('periods', []):
-                        sec_p = sec_by_date.get(p.get('date', '')[:7])
-                        if sec_p:
-                            for field in ('revenue', 'grossProfit', 'operatingIncome', 'ebitda',
-                                          'ebitdaMargin', 'grossMargin', 'capex', 'revenueGrowthYoY'):
-                                if p.get(field) is None and sec_p.get(field) is not None:
-                                    p[field] = sec_p[field]
-                    # Fill missing shares from SEC
-                    val = data.get('valuation', {})
-                    if not val.get('sharesOutstanding') and sec_data.get('valuation', {}).get('sharesOutstanding'):
-                        val['sharesOutstanding'] = sec_data['valuation']['sharesOutstanding']
-                        data['valuation'] = val
-        except Exception as e:
-            log.warning(f'[financials/sec] {symbol}: {e}')
-
-    # For .WA stocks, fill valuation gaps (marketCap, sharesOutstanding) from Biznesradar profile
-    if data and symbol.endswith('.WA'):
-        val = data.get('valuation', {})
-        if not val.get('marketCap') or not val.get('sharesOutstanding'):
-            try:
-                br_val = _fetch_biznesradar_valuation(symbol)
-                if br_val:
-                    val.setdefault('marketCap',         br_val.get('marketCap'))
-                    val.setdefault('sharesOutstanding', br_val.get('sharesOutstanding'))
-                    val.setdefault('ev',                br_val.get('enterpriseValue'))
-                    data['valuation'] = val
-            except Exception as e:
-                log.warning(f'[financials/br_val] {symbol}: {e}')
-
+        log.warning(f'[financials/wycena] {symbol}: {type(e).__name__}')
+    val = data['valuation']
+    val.setdefault('priceCurrency', _home_currency(symbol))
+    if wa and not val.get('marketCap') and not val.get('sharesOutstanding'):
+        val.update(_fetch_biznesradar_valuation(symbol))
     return data
+
+
+def _fx_rates_for(*currencies):
+    """Kursy NBP; waluty spoza tabeli A (np. dolar tajwański) z tabeli B."""
+    rates = _nbp_rates()
+    if any(c and c not in rates for c in currencies):
+        try:
+            if time.time() - _NBP_B['ts'] > 12 * 3600:
+                req = urllib.request.Request('https://api.nbp.pl/api/exchangerates/tables/b?format=json', headers={'User-Agent': 'Mozilla/5.0'})
+                with urllib.request.urlopen(req, timeout=8) as r:
+                    _NBP_B.update(ts=time.time(), rates={row['code']: float(row['mid']) for row in json.loads(r.read())[0]['rates']})
+        except Exception as e:
+            log.warning(f'[nbp/b] {type(e).__name__}')
+        rates = {**_NBP_B['rates'], **rates}
+    return rates
+
+
+_NBP_B = {'ts': 0, 'rates': {}}
+
+
+_OWN_DAYS = 100      # wgrane ręcznie obowiązują do następnego kwartału
+
+
+def _own_financials(username, symbol):
+    """{okres: sprawozdanie} wgrane przez tę osobę."""
+    if not username:
+        return {}
+    with _conn() as c, c.cursor() as cur:
+        cur.execute("""SELECT period, data_json, source, fetched_at FROM financials_own
+                       WHERE username=%s AND symbol=%s AND fetched_at > NOW() - %s * INTERVAL '1 day'""", (username, symbol, _OWN_DAYS))
+        return {p: {**json.loads(d), 'source': src, 'fetchedAt': at.isoformat()} for p, d, src, at in cur.fetchall()}
+
+
+def _save_own_financials(username, symbol, period, data, source):
+    with _conn() as c, c.cursor() as cur:
+        cur.execute("""INSERT INTO financials_own (username, symbol, period, data_json, source, fetched_at)
+                       VALUES (%s, %s, %s, %s, %s, NOW())
+                       ON CONFLICT (username, symbol, period) DO UPDATE
+                           SET data_json=EXCLUDED.data_json, source=EXCLUDED.source, fetched_at=NOW()""",
+                    (username, symbol, period, json.dumps(data), source))
+
+
+def _stored_financials(symbol, username=None):
+    """Zapisane sprawozdania [kwartalne, roczne] — te, które są; własne przed wspólnymi."""
+    with _conn() as c, c.cursor() as cur:
+        cur.execute("SELECT period, data_json FROM financials WHERE symbol=%s", (symbol,))
+        found = {p: json.loads(d) for p, d in cur.fetchall()}
+    found.update(_own_financials(username, symbol))
+    return [found[p] for p in ('quarterly', 'annual') if p in found]
+
+
+def _fundamental_snapshot(symbol, username=None):
+    """Zestaw do wskaźników w walucie kursu akcji (fundamentals.snapshot)."""
+    stored = _stored_financials(symbol, username)
+    snap = fundamentals.snapshot(stored)
+    if not snap:
+        return {}
+    quote_ccy = next((c for f in stored if (c := (f.get('valuation') or {}).get('priceCurrency'))), None) or _home_currency(symbol)
+    return fundamentals.convert(snap, quote_ccy, _fx_rates_for(snap['currency'], quote_ccy) if quote_ccy != snap['currency'] else {})
+
+
+def _fin_for_view(symbol, fin):
+    """Sprawozdanie dla aplikacji: z przelicznikiem na walutę kursu (`fxToPrice`)
+    i sumami za 12 miesięcy (`summary`) — tymi samymi, z których liczą się Wskaźniki."""
+    own, quote = fin.get('currency'), (fin.get('valuation') or {}).get('priceCurrency') or _home_currency(symbol)
+    fin['fxToPrice'] = 1
+    if own and quote and own != quote:
+        rates = _fx_rates_for(own, quote)
+        fin['fxToPrice'] = rates[own] / rates[quote] if rates.get(own) and rates.get(quote) else None
+    try:
+        fin['summary'] = fundamentals.snapshot([fin])
+    except Exception as e:                       # plik wgrany ręcznie z nietypowymi polami
+        log.warning(f'[financials/summary] {symbol}: {type(e).__name__}')
+        fin['summary'] = {}
+    return fin
 
 
 def _refresh_financials_background(symbols=None):
@@ -1566,13 +1116,15 @@ def _refresh_financials_background(symbols=None):
                 try:
                     with _conn() as conn, conn.cursor() as cur:
                         cur.execute(
-                            "SELECT fetched_at FROM financials WHERE symbol=%s AND period=%s",
-                            (sym, period)
+                            "SELECT fetched_at, source, data_json LIKE %s FROM financials WHERE symbol=%s AND period=%s",
+                            (f'%"version": {fundamentals.VERSION}%', sym, period)
                         )
                         row = cur.fetchone()
-                    stale = (not row) or (
-                        row[0] and row[0].replace(tzinfo=datetime.timezone.utc) < cutoff
-                    )
+                    # Dane wgrane ręcznie zostają do następnego kwartału — wcześniej
+                    # odświeżanie nadpisywało je po dwóch tygodniach.
+                    by_hand = bool(row) and row[1] in ('manual', 'screenshot')
+                    limit = cutoff - datetime.timedelta(days=90) if by_hand else cutoff
+                    stale = not row or row[0].replace(tzinfo=datetime.timezone.utc) < limit or not (by_hand or row[2])
                     if stale:
                         to_refresh.append((sym, period))
                 except Exception:
@@ -1586,7 +1138,7 @@ def _refresh_financials_background(symbols=None):
         def _fetch_one(sym_period):
             sym, period = sym_period
             try:
-                data = _fetch_yahoo_financials(sym, period)
+                data = _fetch_financials(sym, period)
                 if not data or not data.get('periods'):
                     log.info(f'[financials/bg] {sym}/{period}: no data from Yahoo Finance')
                     return
@@ -1738,7 +1290,7 @@ if DATABASE_URL:
             # nie było tworzone przy starcie — na świeżej bazie zapis portfela
             # kończył się błędem 500 (kolumna istniała tylko na produkcji).
             cur.execute("ALTER TABLE portfolio_holdings ADD COLUMN IF NOT EXISTS asset_type TEXT")
-            # Nazwa pozycji (np. funduszu TFI — jego kod 1048.N nic nie mówi).
+            # Nazwa pozycji (np. funduszu TFI — jego kod PCS61.TFI nic nie mówi).
             cur.execute("ALTER TABLE portfolio_holdings ADD COLUMN IF NOT EXISTS name TEXT")
             # Tak samo „Inne aktywa": tabela używana przy każdym odczycie i zapisie
             # portfela, ale nigdy nie tworzona — świeża baza dawała 500.
@@ -1817,6 +1369,19 @@ if DATABASE_URL:
                     source     TEXT NOT NULL,
                     fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                     PRIMARY KEY (symbol, period)
+                )""")
+            # Sprawozdania wgrane ręcznie (CSV, zrzut) — widzi je tylko ten, kto je
+            # wgrał. Wcześniej trafiały do wspólnej tabeli, więc jedna osoba
+            # zmieniała wskaźniki spółki wszystkim.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS financials_own (
+                    username   TEXT NOT NULL,
+                    symbol     TEXT NOT NULL,
+                    period     TEXT NOT NULL,
+                    data_json  TEXT NOT NULL,
+                    source     TEXT NOT NULL,
+                    fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    PRIMARY KEY (username, symbol, period)
                 )""")
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS stock_summaries (
@@ -3098,6 +2663,7 @@ def _purge_old_demo_users():
                 cur.execute("DELETE FROM user_insights WHERE username=%s", (uname,))
                 cur.execute("DELETE FROM user_journal WHERE username=%s", (uname,))
                 cur.execute("DELETE FROM user_tax_losses WHERE username=%s", (uname,))
+                cur.execute("DELETE FROM financials_own WHERE username=%s", (uname,))
                 cur.execute("DELETE FROM share_links WHERE username=%s", (uname,))
                 # Bez tych czterech po każdym koncie demo zostawały w bazie
                 # jego alerty, przeglądy i wpisy powiadomień.
@@ -3310,11 +2876,12 @@ def _send_push(username, title, body, url='/'):
 # i „UNI” to spółki — więc Yahoo pytamy o parę z dolarem. Ta sama lista:
 # api/_crypto.js i frontend-react/src/utils/crypto.js (pilnuje crypto.test.js).
 _CRYPTO_YAHOO = {s: f'{s}-USD' for s in (
-    'BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'ADA', 'DOGE', 'MATIC', 'DOT', 'SHIB',
+    'BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'ADA', 'DOGE', 'MATIC', 'POL', 'DOT', 'SHIB',
     'AVAX', 'LINK', 'UNI', 'LTC', 'BCH', 'ATOM', 'XLM', 'NEAR', 'APT', 'ARB',
     'OP', 'INJ', 'SUI', 'TRX', 'TON', 'PEPE', 'WIF')}
 _CRYPTO_YAHOO.update(UNI='UNI7083-USD', APT='APT21794-USD', ARB='ARB11841-USD',
-                     SUI='SUI20947-USD', TON='TON11419-USD', PEPE='PEPE24478-USD')
+                     SUI='SUI20947-USD', TON='TON11419-USD', PEPE='PEPE24478-USD',
+                     POL='POL28321-USD', MATIC='POL28321-USD')      # MATIC zamieniony 1:1 na POL
 
 
 def _yahoo_symbol(symbol):
@@ -4315,7 +3882,7 @@ _COMPANY_CAL = _BoundedCache(1024)       # symbol → (ważne do, wpis)
 _COMPANY_CAL_LOCK = __import__('threading').Lock()
 _MAX_CAL_SYMBOLS = 150                   # cały portfel, nie pierwsze 30 spółek
 _COMPANY_CAL_WAIT = 22                   # s; reszta dociąga się w tle na następne wejście
-_NO_COMPANY = re.compile(r'^STOOQ:|^\d+\.N$|-(USD|EUR|PLN|USDT)$|=|^\^')   # fundusze, kontrakty, krypto, waluty, indeksy
+_NO_COMPANY = re.compile(r'^STOOQ:|^ETF\w*\.WA$|^\d+\.N$|\.TFI$|-(USD|EUR|PLN|USDT)$|=|^\^')   # fundusze, ETF-y z GPW, kontrakty, krypto, waluty, indeksy
 
 
 def _iso_utc(ts):
@@ -4347,9 +3914,34 @@ def _company_calendar_entry(result, today):
             'currency': currency, 'equity': price.get('quoteType') in (None, 'EQUITY')}
 
 
+_GPW_DIVS = {'until': 0, 'rows': {}}     # wspólna tabela dywidend Bankiera
+
+
+def _bankier_page(path):
+    req = urllib.request.Request(f'https://www.bankier.pl/gielda/{path}', headers={'User-Agent': _APP_UA, 'Accept-Language': 'pl-PL,pl;q=0.9'})
+    with urllib.request.urlopen(req, timeout=12) as r:
+        return r.read().decode('utf-8', errors='replace')
+
+
+def _fetch_gpw_calendar(symbol, today):
+    """Wpis spółki z GPW z Bankiera (gpw_calendar.py)."""
+    name, events = gpw_calendar.company_page(_bankier_page(f'notowania/akcje/{symbol[:-3]}/kalendarium'), _WARSAW)
+    if not name and not events:
+        raise ValueError('nieznany układ strony')
+    entry = gpw_calendar.entry(events, _GPW_DIVS['rows'].get(name, []), today)
+    first = entry['dividends'][0] if entry['dividends'] else {}
+    return {**entry, **{k: first.get(k) for k in ('exDate', 'payDate', 'amount', 'currency')}, 'amountApprox': False, 'equity': True}
+
+
 def _fetch_company_calendar(symbol, yahoo=True):
-    """Wpis spółki albo None przy awarii źródeł. USA: wyniki w zapasie z Finnhuba."""
+    """Wpis spółki albo None przy awarii źródeł. GPW: Bankier. USA: wyniki
+    w zapasie z Finnhuba. Inne giełdy bez Yahoo: wpis bez dat (noSource)."""
     today = datetime.datetime.now(_WARSAW).date()
+    if symbol.endswith('.WA'):
+        try:
+            return _fetch_gpw_calendar(symbol, today.isoformat())
+        except Exception as e:
+            log.warning(f'[calendar/bankier] {symbol}: {type(e).__name__} {getattr(e, "code", "")}')
     if yahoo:
         try:
             return _company_calendar_entry(_yf_quotesummary(symbol, 'calendarEvents,defaultKeyStatistics,price'), today.isoformat())
@@ -4359,6 +3951,8 @@ def _fetch_company_calendar(symbol, yahoo=True):
             log.warning(f'[calendar] {symbol}: HTTP {e.code}')
         except Exception as e:
             log.warning(f'[calendar] {symbol}: {type(e).__name__}')
+    if '.' in symbol and not symbol.endswith('.WA'):
+        return {**_company_calendar_entry(None, today.isoformat()), 'noSource': True, 'partial': True}
     token = os.environ.get('FINNHUB_TOKEN', '')
     if not token or '.' in symbol:
         return None
@@ -4382,10 +3976,18 @@ def _company_calendar(symbols):
             missing = [s for s in symbols if not fresh(s)]
             if missing:
                 import concurrent.futures as _cf
+                yahoo = time.time() >= _YF_REFUSED['until'] and not all(s.endswith('.WA') for s in missing)
                 try:
-                    _get_yf_opener(); yahoo = True   # jedna sesja dla wszystkich; bez niej nie pytamy po kolei
+                    if yahoo:
+                        _get_yf_opener()         # jedna sesja dla wszystkich; bez niej nie pytamy po kolei
                 except Exception as e:
                     log.warning(f'[calendar] sesja Yahoo: {type(e).__name__}'); yahoo = False
+                    _YF_REFUSED['until'] = time.time() + _YF_REFUSED_TTL
+                if any(s.endswith('.WA') for s in missing) and time.time() > _GPW_DIVS['until']:
+                    try:
+                        _GPW_DIVS.update(until=time.time() + 12 * 3600, rows=gpw_calendar.dividend_table(_bankier_page('dywidendy')))
+                    except Exception as e:       # terminy uchwalone i tak są na stronach spółek
+                        log.warning(f'[calendar/dywidendy] {type(e).__name__} {getattr(e, "code", "")}')
                 def load(sym):
                     entry = _fetch_company_calendar(sym, yahoo)
                     if entry is not None:
@@ -4398,9 +4000,9 @@ def _company_calendar(symbols):
 
 def _upcoming_dividends(symbols):
     """Ogłoszone dywidendy: dzień odcięcia albo wypłaty jeszcze przed nami."""
-    return [{'symbol': s, 'exDate': e['exDate'], 'payDate': e['payDate'], 'amount': e['amount'],
-             'amountApprox': e['amountApprox'], 'currency': e['currency'] or ('PLN' if s.endswith('.WA') else 'USD'), 'isManual': False}
-            for s, e in _company_calendar(symbols).items() if e and e['exDate']]
+    return [{'symbol': s, 'exDate': d['exDate'], 'payDate': d['payDate'], 'amount': d['amount'], 'proposed': d.get('proposed', False),
+             'amountApprox': e['amountApprox'], 'currency': d['currency'] or ('PLN' if s.endswith('.WA') else 'USD'), 'isManual': False}
+            for s, e in _company_calendar(symbols).items() if e and e['exDate'] for d in e.get('dividends') or [e]]
 
 
 _EARN_CACHE = {}   # dzień → [{symbol, hour}] z kalendarza wyników Finnhub
@@ -5613,7 +5215,7 @@ def _run_push_checks():
             tomorrow = (today + datetime.timedelta(days=1)).isoformat()
             user_events = [ev for s in held for ev in div_cache.get(s, [])]
             for ev in user_events:
-                if ev.get('exDate') == tomorrow:
+                if ev.get('exDate') == tomorrow and not ev.get('proposed'):
                     key = f"div:{ev['symbol']}:{ev['exDate']}"
                     if _already_sent(username, key):
                         continue
@@ -6585,39 +6187,28 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(400, {'error': 'invalid symbol'}); return
             if period not in ('quarterly', 'annual'):
                 self.send_json(400, {'error': 'invalid period'}); return
-            # Cache check (skip when force=1)
+            cached = None
             try:
+                own = _own_financials(username, symbol).get(period)
+                if own:
+                    self.send_json(200, _fin_for_view(symbol, own)); return
                 with _conn() as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-                    cur.execute(
-                        "SELECT data_json, source, fetched_at FROM financials WHERE symbol=%s AND period=%s",
-                        (symbol, period)
-                    )
+                    cur.execute("SELECT data_json, source, fetched_at FROM financials WHERE symbol=%s AND period=%s", (symbol, period))
                     row = cur.fetchone()
-                if row and not force:
-                    age_days = (datetime.datetime.now(datetime.timezone.utc) - row['fetched_at']).days
-                    cached = json.loads(row['data_json'])
-                    # If stored data's actual period doesn't match request (e.g. quarterly key holds annual fallback),
-                    # delete the stale record so the re-fetch stores correctly.
-                    actual_stored_period = cached.get('period', period)
-                    if actual_stored_period != period:
-                        try:
-                            with _conn() as conn, conn.cursor() as cur:
-                                cur.execute("DELETE FROM financials WHERE symbol=%s AND period=%s", (symbol, period))
-                        except Exception:
-                            pass
-                    elif age_days < 90:
-                        cached['source']    = row['source']
-                        cached['fetchedAt'] = row['fetched_at'].isoformat()
-                        self.send_json(200, cached); return
+                if row:
+                    cached = {**json.loads(row['data_json']), 'source': row['source'], 'fetchedAt': row['fetched_at'].isoformat()}
+                    age = (datetime.datetime.now(datetime.timezone.utc) - row['fetched_at']).days
+                    by_hand = row['source'] in ('manual', 'screenshot')
+                    if cached.get('period', period) != period:
+                        cached = None                       # pod kluczem kwartałów leżą dane roczne
+                    elif not force and (age < 90 if by_hand else age < 14 and cached.get('version') == fundamentals.VERSION):
+                        self.send_json(200, _fin_for_view(symbol, cached)); return
             except Exception as e:
                 log.warning(f'[financials] db read error: {e}')
-            # Cache miss → Yahoo Finance
-            try:
-                data = _fetch_yahoo_financials(symbol, period)
-            except Exception as e:
-                log.warning(f'[financials] yahoo fetch error for {symbol}: {e}')
-                self.send_json(404, {'error': 'no_data'}); return
-            if not data or not data.get('periods'):
+            data = _fetch_financials(symbol, period)
+            if not data:
+                if cached:                                  # źródła nie odpowiadają — lepsze starsze niż nic
+                    self.send_json(200, _fin_for_view(symbol, cached)); return
                 self.send_json(404, {'error': 'no_data'}); return
             try:
                 with _conn() as conn, conn.cursor() as cur:
@@ -6628,12 +6219,12 @@ class Handler(SimpleHTTPRequestHandler):
                             SET data_json  = EXCLUDED.data_json,
                                 source     = 'yahoo',
                                 fetched_at = NOW()
-                    """, (symbol, data.get('period', period), json.dumps(data)))
+                    """, (symbol, data['period'], json.dumps(data)))
             except Exception as e:
                 log.warning(f'[financials] db write error: {e}')
             data['source']    = 'yahoo'
             data['fetchedAt'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
-            self.send_json(200, data)
+            self.send_json(200, _fin_for_view(symbol, data))
 
         elif path == '/api/financials/keystats':
             username = get_username(self)
@@ -6658,9 +6249,10 @@ class Handler(SimpleHTTPRequestHandler):
                     out['fiftyTwoWeekHigh'] = fh.get('52WeekHigh')
                     out['fiftyTwoWeekLow']  = fh.get('52WeekLow')
                     out['beta']             = fh.get('beta')
-                    out['dividendYield']    = fh.get('currentDividendYieldTTM')
+                    # Finnhub podaje stopę dywidendy w procentach, aplikacja i Yahoo — w ułamku
+                    dy = fh.get('currentDividendYieldTTM')
+                    out['dividendYield']    = dy / 100 if dy is not None else None
                     out['dividendRate']     = fh.get('dividendPerShareAnnual')
-                    out['priceToBook']      = fh.get('pbAnnual')
                 except Exception as e:
                     log.warning(f'[keystats/finnhub] {symbol}: {e}')
                 try:
@@ -6674,7 +6266,8 @@ class Handler(SimpleHTTPRequestHandler):
                         yr = d.get('year')
                         if yr:
                             annual_div[yr] = annual_div.get(yr, 0) + (d.get('amount') or 0)
-                    years_desc = sorted(annual_div.keys(), reverse=True)
+                    # bez bieżącego roku — niepełny zawsze wyglądał na spadek i zerował serię
+                    years_desc = sorted((y for y in annual_div if int(y) < datetime.date.today().year), reverse=True)
                     streak = 0
                     for i in range(len(years_desc) - 1):
                         if annual_div[years_desc[i]] > annual_div[years_desc[i + 1]]:
@@ -6685,61 +6278,17 @@ class Handler(SimpleHTTPRequestHandler):
                 except Exception as e:
                     log.warning(f'[keystats/finnhub/div2] {symbol}: {e}')
 
-            # 2. Stored financials from DB → send raw TTM values for frontend to compute ratios
+            # 2. Sprawozdania z bazy — kwoty w walucie kursu, wskaźniki liczy aplikacja
             try:
-                with _conn() as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-                    for period in ('quarterly', 'annual'):
-                        cur.execute("SELECT data_json FROM financials WHERE symbol=%s AND period=%s",
-                                    (symbol, period))
-                        row = cur.fetchone()
-                        if not row:
-                            continue
-                        fin      = json.loads(row['data_json'])
-                        periods  = fin.get('periods', [])
-                        val      = fin.get('valuation', {})
-                        shares   = val.get('sharesOutstanding')
-                        if shares and not out.get('sharesOutstanding'):
-                            out['sharesOutstanding'] = shares
-                        # Use the actual period stored in JSON (may differ from DB key if fallback occurred)
-                        actual_period = fin.get('period', period)
-                        if periods:
-                            # Sort newest-first — handles Yahoo (already newest-first) and CSV/Biznesradar sources
-                            sorted_p = sorted(periods, key=lambda p: p.get('date', '') or '', reverse=True)
-                            n = 4 if actual_period == 'quarterly' else 1
-                            for p in sorted_p[:n]:
-                                if not p.get('fcf') and p.get('operatingCashFlow') is not None and p.get('capex') is not None:
-                                    p['fcf'] = p['operatingCashFlow'] - abs(p['capex'])
-                            last = sorted_p[0]  # most recent period
-                            equity = last.get('equity')
-                            # Braki z kwartałów uzupełnia sprawozdanie roczne (następny obrót pętli).
-                            for key, value in (
-                                ('ttmNetIncome', _ttm(sorted_p, 'netIncome', n)), ('ttmRevenue', _ttm(sorted_p, 'revenue', n)),
-                                ('ttmEbitda', _ttm(sorted_p, 'ebitda', n)), ('ttmFcf', _ttm(sorted_p, 'fcf', n)),
-                                ('totalDebt', last.get('totalDebt')), ('cashAndEquivalents', last.get('cashAndEquivalents')),
-                                ('equity', equity), ('totalAssets', last.get('totalAssets')),
-                            ):
-                                if value is not None and out.get(key) is None:
-                                    out[key] = value
-                            if last.get('totalAssets') and last.get('totalLiabilities') is not None:
-                                out.setdefault('_liabRatio', last['totalLiabilities'] / last['totalAssets'])
-                            # Book per share (use most recently resolved shares)
-                            eff_shares = out.get('sharesOutstanding') or shares
-                            if equity is not None and eff_shares:
-                                out.setdefault('bookPerShare', equity / eff_shares)
-                            # Revenue growth YoY (TTM vs prior year TTM)
-                            if actual_period == 'quarterly' and len(sorted_p) >= 8:
-                                prev4 = sorted_p[4:8]
-                                ttm_curr = _ttm(sorted_p, 'revenue', 4)
-                                ttm_prev = _ttm(prev4, 'revenue', 4)
-                                if ttm_curr and ttm_prev:
-                                    out.setdefault('revenueGrowthYoY', (ttm_curr - ttm_prev) / ttm_prev)
+                out.update({k: v for k, v in _fundamental_snapshot(symbol, username).items() if v is not None})
+                if out.get('equity') and out.get('sharesOutstanding'):
+                    out['bookPerShare'] = out['equity'] / out['sharesOutstanding']
             except Exception as e:
                 log.warning(f'[keystats/db] {symbol}: {e}')
 
             # Uproszczony DCF (FCF, 10 lat, 3 warianty) — zob. _dcf_valuation.
             dcf = _dcf_valuation(out.get('ttmFcf'), out.get('ttmNetIncome'), out.get('revenueGrowthYoY'),
-                                 out.get('sharesOutstanding'), out.get('_liabRatio'))
-            out.pop('_liabRatio', None)
+                                 out.get('sharesOutstanding'), out.get('financial'))
             out['dcfFairValue'] = dcf['base'] if dcf else None
             if dcf:
                 out.update(dcfLow=dcf['low'], dcfHigh=dcf['high'], dcfBasis=dcf['basis'], dcfGrowth=dcf['growth'])
@@ -6747,18 +6296,26 @@ class Handler(SimpleHTTPRequestHandler):
             # 3. Best-effort Yahoo Finance (crumb) – analyst targets, forward PE, earnings
             try:
                 result = _yf_quotesummary(symbol,
-                    'defaultKeyStatistics,calendarEvents,financialData,earningsTrend')
+                    'defaultKeyStatistics,calendarEvents,financialData,earningsTrend,summaryDetail')
                 if result:
                     def _gv(d, k):
                         v = d.get(k); return v.get('raw') if isinstance(v, dict) else v
                     ks  = result.get('defaultKeyStatistics', {})
                     cal = result.get('calendarEvents', {})
                     fd  = result.get('financialData', {})
+                    sd  = result.get('summaryDetail', {})
+                    # Czego nie ma Finnhub (bezpłatnie tylko USA)
+                    pence = 0.01 if sd.get('currency') in ('GBp', 'GBX') else 1
+                    for key, name, unit in (('dividendYield', 'dividendYield', 1), ('dividendRate', 'dividendRate', 1), ('beta', 'beta', 1),
+                                            ('fiftyTwoWeekHigh', 'fiftyTwoWeekHigh', pence), ('fiftyTwoWeekLow', 'fiftyTwoWeekLow', pence)):
+                        v = _gv(sd, name)
+                        if out.get(key) is None and v is not None:
+                            out[key] = v * unit
                     out.setdefault('forwardPE',               _gv(ks, 'forwardPE'))
                     out.setdefault('forwardEps',              _gv(ks, 'forwardEps'))
                     out.setdefault('pegRatio',                _gv(ks, 'pegRatio'))
-                    out.setdefault('payoutRatio',             _gv(ks, 'payoutRatio'))
-                    ex_div = ks.get('exDividendDate')
+                    out.setdefault('payoutRatio',             _gv(sd, 'payoutRatio'))
+                    ex_div = sd.get('exDividendDate')
                     if isinstance(ex_div, dict):
                         out.setdefault('exDividendDate', ex_div.get('fmt'))
                     elif ex_div:
@@ -6766,9 +6323,9 @@ class Handler(SimpleHTTPRequestHandler):
                             out.setdefault('exDividendDate', datetime.date.fromtimestamp(ex_div).isoformat())
                         except Exception:
                             pass
-                    out.setdefault('targetMeanPrice',         _gv(fd, 'targetMeanPrice'))
-                    out.setdefault('targetLowPrice',          _gv(fd, 'targetLowPrice'))
-                    out.setdefault('targetHighPrice',         _gv(fd, 'targetHighPrice'))
+                    out.setdefault('targetMeanPrice',         (lambda v: v * pence if v is not None else None)(_gv(fd, 'targetMeanPrice')))
+                    out.setdefault('targetLowPrice',          (lambda v: v * pence if v is not None else None)(_gv(fd, 'targetLowPrice')))
+                    out.setdefault('targetHighPrice',         (lambda v: v * pence if v is not None else None)(_gv(fd, 'targetHighPrice')))
                     out.setdefault('numberOfAnalystOpinions', _gv(fd, 'numberOfAnalystOpinions'))
                     out.setdefault('recommendationKey',       fd.get('recommendationKey'))
                     eds = cal.get('earnings', {}).get('earningsDate', [])
@@ -6824,14 +6381,20 @@ class Handler(SimpleHTTPRequestHandler):
                 live_price = None
             force = qs.get('force') == '1'
 
-            # Check 7-day cache (Odśwież = force)
+            # Wspólna pamięć opisów (7 dni, do nowych sprawozdań); Odśwież = force.
+            # Kto wgrał własne dane, dostaje opis z nich i tylko dla siebie.
             try:
-                if force:
+                own_data = bool(_own_financials(username, symbol))
+            except Exception:
+                own_data = False
+            try:
+                if force or own_data:
                     raise LookupError('force')
                 with _conn() as conn, conn.cursor() as cur:
                     cur.execute(
-                        "SELECT summary FROM stock_summaries WHERE symbol=%s AND created_at > NOW() - INTERVAL '7 days'",
-                        (symbol,))
+                        """SELECT summary FROM stock_summaries WHERE symbol=%s AND created_at > NOW() - INTERVAL '7 days'
+                           AND created_at > COALESCE((SELECT MAX(fetched_at) FROM financials WHERE symbol=%s), '-infinity')""",
+                        (symbol, symbol))
                     row = cur.fetchone()
                     if row:
                         self.send_json(200, {'summary': row[0], 'cached': True}); return
@@ -6840,51 +6403,14 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 log.warning(f'[summary/cache_read] {e}')
 
-            # Gather metrics from DB for the prompt
+            # Te same liczby, co w zakładce Statystyki (waluta kursu akcji)
             m = {}
             try:
-                with _conn() as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-                    for period in ('quarterly', 'annual'):
-                        cur.execute("SELECT data_json FROM financials WHERE symbol=%s AND period=%s",
-                                    (symbol, period))
-                        row = cur.fetchone()
-                        if not row: continue
-                        fin = json.loads(row['data_json'])
-                        ps  = fin.get('periods', [])
-                        val = fin.get('valuation', {})
-                        m['shares'] = val.get('sharesOutstanding')
-                        # Use actual period from JSON (may differ from DB key if fallback occurred)
-                        actual_period = fin.get('period', period)
-                        if ps:
-                            sorted_ps = sorted(ps, key=lambda p: p.get('date', '') or '', reverse=True)
-                            last4 = sorted_ps[:4] if actual_period == 'quarterly' else sorted_ps[:1]
-                            def _s(field):
-                                vs = [p[field] for p in last4 if p.get(field) is not None]
-                                return sum(vs) if vs else None
-                            m['revenue']    = _s('revenue')
-                            m['netIncome']  = _s('netIncome')
-                            m['ebitda']     = _s('ebitda')
-                            last = sorted_ps[0]  # most recent period
-                            m['equity']     = last.get('equity')
-                            m['totalDebt']  = last.get('totalDebt')
-                            m['cash']       = last.get('cashAndEquivalents')
-                            if last.get('totalAssets') and last.get('totalLiabilities') is not None:
-                                m['liabRatio'] = last['totalLiabilities'] / last['totalAssets']
-                            # FCF
-                            fcf_vs = []
-                            for p in last4:
-                                f = p.get('fcf')
-                                if (f is None or f == 0) and p.get('operatingCashFlow') is not None and p.get('capex') is not None:
-                                    f = p['operatingCashFlow'] - abs(p['capex'])
-                                if f is not None: fcf_vs.append(f)
-                            m['fcf'] = sum(fcf_vs) if fcf_vs else None
-                            # Revenue growth YoY
-                            if actual_period == 'quarterly' and len(sorted_ps) >= 8:
-                                prev4 = sorted_ps[4:8]
-                                pv = [p['revenue'] for p in prev4 if p.get('revenue') is not None]
-                                if m['revenue'] and len(pv) == 4:
-                                    m['revGrowth'] = (m['revenue'] - sum(pv)) / sum(pv)
-                        break
+                snap = _fundamental_snapshot(symbol, username)
+                m = {'revenue': snap.get('ttmRevenue'), 'netIncome': snap.get('ttmNetIncome'), 'ebitda': snap.get('ttmEbitda'), 'fcf': snap.get('ttmFcf'),
+                     'equity': snap.get('equity'), 'totalDebt': snap.get('totalDebt'), 'cash': snap.get('cashAndEquivalents'),
+                     'shares': snap.get('sharesOutstanding'), 'financial': snap.get('financial'), 'revGrowth': snap.get('revenueGrowthYoY'),
+                     'currency': snap.get('currency')}
             except Exception as e:
                 log.warning(f'[summary/db] {e}')
 
@@ -6943,7 +6469,7 @@ class Handler(SimpleHTTPRequestHandler):
                 ctx_lines.append(f'Pracownicy: {m["employees"]:,}')
 
             # Build financial data block
-            lines = [f'Dane finansowe {symbol} (TTM/ostatni kwartał):']
+            lines = [f'Dane finansowe {symbol} (TTM/ostatni kwartał' + (f', kwoty w {m["currency"]}' if m.get('currency') else '') + '):']
             if m.get('revenue'):    lines.append(f'- Przychody TTM: {_b(m["revenue"])}')
             if m.get('netIncome'):  lines.append(f'- Zysk netto TTM: {_b(m["netIncome"])}')
             if m.get('revenue') and m.get('netIncome'):
@@ -6955,7 +6481,7 @@ class Handler(SimpleHTTPRequestHandler):
                 lines.append(f'- Wzrost przychodów r/r: {m["revGrowth"]*100:.1f}%')
             if m.get('equity') and m.get('shares'):
                 lines.append(f'- Wartość księgowa/akcję: {m["equity"]/m["shares"]:.2f}')
-            if m.get('totalDebt') and m.get('cash'):
+            if m.get('totalDebt') is not None and m.get('cash') is not None:
                 lines.append(f'- Dług netto: {_b(m["totalDebt"] - m["cash"])}')
             if m.get('targetPrice'):
                 lines.append(f'- Cel analityków (śr.): {m["targetPrice"]:.2f}')
@@ -6966,7 +6492,7 @@ class Handler(SimpleHTTPRequestHandler):
             if m.get('epsUp') is not None or m.get('epsDown') is not None:
                 lines.append(f'- Rewizje EPS 30d: ↑{m.get("epsUp") or 0} ↓{m.get("epsDown") or 0}')
             has_fin = len(lines) > 1   # kurs i porównania nie są danymi finansowymi
-            dcf = _dcf_valuation(m.get('fcf'), m.get('netIncome'), m.get('revGrowth'), m.get('shares'), m.get('liabRatio'))
+            dcf = _dcf_valuation(m.get('fcf'), m.get('netIncome'), m.get('revGrowth'), m.get('shares'), m.get('financial'))
             if live_price:
                 lines.append(f'- Aktualny kurs: {live_price:.2f}')
             if dcf:
@@ -7024,6 +6550,8 @@ class Handler(SimpleHTTPRequestHandler):
                 text = resp.choices[0].message.content or ''
                 if resp.choices[0].finish_reason == 'length':
                     self.send_json(200, {'summary': text + _AI_TRUNCATED_NOTE}); return
+                if own_data:
+                    self.send_json(200, {'summary': text}); return
                 try:
                     with _conn() as conn, conn.cursor() as cur:
                         cur.execute("""
@@ -7071,7 +6599,7 @@ class Handler(SimpleHTTPRequestHandler):
             raw_syms = [s.strip().upper() for s in qs.get('symbols', '').split(',') if s.strip()]
             _COINGECKO_IDS = {
                 'BTC': 'bitcoin', 'ETH': 'ethereum', 'SOL': 'solana', 'BNB': 'binancecoin',
-                'XRP': 'ripple', 'ADA': 'cardano', 'DOGE': 'dogecoin', 'MATIC': 'matic-network',
+                'XRP': 'ripple', 'ADA': 'cardano', 'DOGE': 'dogecoin', 'MATIC': 'polygon-ecosystem-token', 'POL': 'polygon-ecosystem-token',
                 'DOT': 'polkadot', 'SHIB': 'shiba-inu', 'AVAX': 'avalanche-2', 'LINK': 'chainlink',
                 'UNI': 'uniswap', 'LTC': 'litecoin', 'BCH': 'bitcoin-cash', 'ATOM': 'cosmos',
                 'XLM': 'stellar', 'NEAR': 'near', 'APT': 'aptos', 'ARB': 'arbitrum',
@@ -7084,7 +6612,8 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(200, {}); return
             ids_str = ','.join(sym_to_id.values())
             # Cache check
-            cache_entry = _CRYPTO_CACHE.get(ids_str)
+            cache_key = ','.join(sym_to_id)          # MATIC i POL to ten sam identyfikator
+            cache_entry = _CRYPTO_CACHE.get(cache_key)
             if cache_entry and time.time() - cache_entry['ts'] < _CRYPTO_TTL:
                 self.send_json(200, cache_entry['data']); return
             try:
@@ -7097,19 +6626,17 @@ class Handler(SimpleHTTPRequestHandler):
                 })
                 with urllib.request.urlopen(req, timeout=10) as resp:
                     cg_data = json.loads(resp.read())
-                # Build id→symbol reverse map
-                id_to_sym = {v: k for k, v in sym_to_id.items()}
                 result = {}
-                for cg_id, vals in cg_data.items():
-                    sym = id_to_sym.get(cg_id)
-                    if sym:
+                for sym, cg_id in sym_to_id.items():
+                    vals = cg_data.get(cg_id)
+                    if vals:
                         result[sym] = {
                             'usd':      vals.get('usd'),
                             'pln':      vals.get('pln'),
                             'eur':      vals.get('eur'),
                             'change24h': vals.get('usd_24h_change'),
                         }
-                _CRYPTO_CACHE[ids_str] = {'data': result, 'ts': time.time()}
+                _CRYPTO_CACHE[cache_key] = {'data': result, 'ts': time.time()}
                 self.send_json(200, result)
             except Exception as e:
                 log.warning(f'[crypto-price] {e}')
@@ -7145,7 +6672,8 @@ class Handler(SimpleHTTPRequestHandler):
             found = _company_calendar(symbols)
             self.send_json(200, {
                 'events': [{'symbol': s, 'date': e['earnings'], 'estimated': e['estimated']} for s, e in found.items() if e and e['earnings']],
-                'noDate': [s for s, e in found.items() if e and not e['earnings'] and e['equity']],
+                'noDate': [s for s, e in found.items() if e and not e['earnings'] and e['equity'] and not e.get('noSource')],
+                'noSource': [s for s, e in found.items() if e and e.get('noSource')],
                 'failed': [s for s, e in found.items() if e is None],
             })
 
@@ -7273,6 +6801,8 @@ class Handler(SimpleHTTPRequestHandler):
                         if rec:    lines.append(f'Rekomendacja: {rec}' + (f' ({n_buy} analityków)' if n_buy else ''))
                         if pe:     lines.append(f'P/E trailing: {pe:.1f}x')
                         if fwd_pe: lines.append(f'P/E forward: {fwd_pe:.1f}x')
+                        fin_ccy = fdata.get('financialCurrency') or 'PLN'      # Pepco czy InPost raportują w euro
+                        if fin_ccy != 'PLN': lines.append(f'Kwoty ze sprawozdań w {fin_ccy}')
                         if rev:    lines.append(f'Przychody TTM: {_bfmt(rev)}')
                         if rev_g:  lines.append(f'Wzrost przychodów r/r: {rev_g*100:.1f}%')
                         if net_i:  lines.append(f'Zysk netto TTM: {_bfmt(net_i)}')
@@ -8607,20 +8137,12 @@ async function doRecover() {
                 log.warning(f'[financials/upload] vision error: {type(e).__name__}: {e}')
                 self.send_json(502, {'error': str(e) or 'vision_error'}); return
             try:
-                with _conn() as conn, conn.cursor() as cur:
-                    cur.execute("""
-                        INSERT INTO financials (symbol, period, data_json, source, fetched_at)
-                        VALUES (%s, %s, %s, 'screenshot', NOW())
-                        ON CONFLICT (symbol, period) DO UPDATE
-                            SET data_json  = EXCLUDED.data_json,
-                                source     = 'screenshot',
-                                fetched_at = NOW()
-                    """, (symbol, period, json.dumps(data)))
+                _save_own_financials(username, symbol, period, data, 'screenshot')
             except Exception as e:
                 log.warning(f'[financials/upload] db write error: {e}')
             data['source']    = 'screenshot'
             data['fetchedAt'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
-            self.send_json(200, data)
+            self.send_json(200, _fin_for_view(symbol, data))
 
         elif path == '/api/financials/manual':
             username = get_username(self)
@@ -8640,21 +8162,13 @@ async function doRecover() {
             except ValueError as e:
                 self.send_json(400, {'error': str(e)}); return
             try:
-                with _conn() as conn, conn.cursor() as cur:
-                    cur.execute("""
-                        INSERT INTO financials (symbol, period, data_json, source, fetched_at)
-                        VALUES (%s, %s, %s, 'manual', NOW())
-                        ON CONFLICT (symbol, period) DO UPDATE
-                            SET data_json  = EXCLUDED.data_json,
-                                source     = 'manual',
-                                fetched_at = NOW()
-                    """, (symbol, period, json.dumps(data)))
+                _save_own_financials(username, symbol, period, data, 'manual')
             except Exception as e:
                 log.warning(f'[financials/manual] db error: {e}')
                 self.send_json(500, {'error': 'db_error'}); return
             data['source']    = 'manual'
             data['fetchedAt'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
-            self.send_json(200, data)
+            self.send_json(200, _fin_for_view(symbol, data))
 
         elif path == '/api/analyze':
             username = get_username(self)
@@ -8673,12 +8187,18 @@ async function doRecover() {
 
             # Check DB cache (skip if force=true)
             row = None
-            if not force:
+            try:
+                own = _own_financials(username, symbol).get(period)
+            except Exception as e:
+                log.warning(f'[analyze] db error: {e}')
+                self.send_json(500, {'error': 'err_db'}); return
+            if not force and not own:
                 try:
                     with _conn() as c, c.cursor() as cur:
                         cur.execute(
-                            "SELECT analysis FROM financial_analyses WHERE symbol=%s AND period=%s AND created_at > NOW() - INTERVAL '7 days'",
-                            (symbol, period)
+                            """SELECT analysis FROM financial_analyses WHERE symbol=%s AND period=%s AND created_at > NOW() - INTERVAL '7 days'
+                               AND created_at > COALESCE((SELECT MAX(fetched_at) FROM financials WHERE symbol=%s), '-infinity')""",
+                            (symbol, period, symbol)
                         )
                         row = cur.fetchone()
                 except Exception as e:
@@ -8713,6 +8233,8 @@ async function doRecover() {
                 log.warning(f'[analyze] db error fetching financials: {e}')
                 self.send_json(500, {'error': 'err_db'}); return
 
+            if own:
+                fin_row = (own,)
             if not fin_row:
                 self.send_json(404, {'error': 'err_no_financials'}); return
 
@@ -8799,8 +8321,8 @@ async function doRecover() {
             self.wfile.write(b'data: [DONE]\n\n')
             self.wfile.flush()
 
-            # Cache to DB
-            if full_text:
+            # Cache to DB (własne dane — bez zapisu do wspólnej pamięci)
+            if full_text and not own:
                 analysis_text = ''.join(full_text)
                 try:
                     with _conn() as c, c.cursor() as cur:

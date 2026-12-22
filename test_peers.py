@@ -37,7 +37,6 @@ check(F(fin, 50, TODAY) == {'pe': 10.0, 'netMargin': 10.0, 'asOf': '2026-09-30'}
 check(F(fin, None, TODAY)['pe'] is None, 'bez kursu bez C/Z')
 check(F({**fin, 'periods': q[:3]}, 50, TODAY) is None, 'trzy kwartały to nie rok')
 check(F({**fin, 'periods': [{**p, 'date': '2024-0' + str(i + 1) + '-01'} for i, p in enumerate(q)]}, 50, TODAY) is None, 'stare sprawozdania')
-check(server._ttm(q, 'revenue', 4) == 400 and server._ttm(q[:3], 'revenue', 4) is None and server._ttm(q, 'ebitda', 4) is None, 'ttm')
 
 # Awaria źródła: brak danych, bez wyjątku; wynik pamiętany.
 calls = []

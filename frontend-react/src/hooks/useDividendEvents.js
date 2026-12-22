@@ -52,6 +52,7 @@ async function fetchAutoUpcoming(symbols) {
       symbol:   d.symbol,
       amount:   d.amount,
       amountApprox: d.amountApprox,
+      proposed: d.proposed,
       currency: d.currency ?? 'USD',
       payDate:  d.payDate,
       isManual: false,
