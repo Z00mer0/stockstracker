@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { capitalNative, nextCapital, lastCapitalBefore, withCapital } from './capital.js';
+import { capitalNative, nextCapital, lastCapitalBefore, withCapital, rebaseRows } from './capital.js';
 
 const tx = (type, symbol, qty, price, date, extra = {}) => ({ type, symbol, qty, price, currency: 'PLN', date, ...extra });
 
@@ -95,5 +95,26 @@ describe('withCapital', () => {
   it('bez żadnego znanego kapitału K = bieżąca gotówka', () => {
     const out = withCapital([{ date: '2026-01-01', total: 1, invested: 100 }], { cashPLN: 50 });
     expect(out[0].capital).toBe(150);
+  });
+});
+
+describe('portfel w dolarach', () => {
+  // 1000 $ wpłacone, gdy dolar był po 3,80; dziś po 4,15. Nikt nic nie wypłacił.
+  const row = (date, usd, total) => ({ date, total: total * usd, invested: 1000 * usd, fx: { USD: usd }, capital: 3800, capitalNative: { USD: 1000 } });
+  const rows = [row('2026-11-02', 3.8, 1000), row('2026-12-22', 4.15, 1100)];
+  const perDay = r => r.capital / r.fx.USD;
+
+  it('wpłaty w dolarach stoją w miejscu, choć dolar drożeje', () => {
+    expect(withCapital(rows, { fxRates: { USD: 4.15 } }).map(perDay)[1]).toBeCloseTo(915.66, 1);      // w złotówkowym liczeniu „ubyło” 84 $
+    expect(withCapital(rows, { fxRates: { USD: 4.15 }, base: 'USD' }).map(perDay)).toEqual([expect.closeTo(1000, 6), expect.closeTo(1000, 6)]);
+  });
+  it('dopłata w złotych liczy się po kursie z jej dnia; dzień bez kapitału — szacunek w dolarach', () => {
+    const more = { ...row('2026-12-22', 4.15, 1100), capitalNative: { USD: 1000, PLN: 415 } };
+    const old = { date: '2026-10-01', total: 3600, invested: 1000 * 3.6, fx: { USD: 3.6 } };
+    expect(withCapital([old, rows[0], more], { fxRates: { USD: 4.15 }, base: 'USD' }).map(perDay)).toEqual([1000, 1000, 1100].map(v => expect.closeTo(v, 6)));
+  });
+  it('rebaseRows: kwoty z dnia po podzieleniu przez dzisiejszy kurs dają dolary z tamtego dnia', () => {
+    expect(rebaseRows(rows, 'USD', { USD: 4.15 }).map(r => r.total / 4.15)).toEqual([expect.closeTo(1000, 6), expect.closeTo(1100, 6)]);
+    expect(rebaseRows(rows, 'PLN', { USD: 4.15 })).toBe(rows);
   });
 });

@@ -213,15 +213,15 @@ function CorrelationCard({ positions, charts }) {
 function FxBreakdownCard({ enriched }) {
   const t = useT();
   const { locale } = useLanguage();
-  const { fxRates } = useApp();
+  const { fxRates, displayCurrency } = useApp();
   const { isPrivate } = usePrivacy();
-  const breakdown = fxBreakdown(enriched, fxRates);
-  const rows = enriched.filter(p => p.currency && p.currency !== 'PLN' && p.price != null);
+  const breakdown = fxBreakdown(enriched, fxRates, displayCurrency);
+  const rows = enriched.filter(p => p.currency && p.currency !== displayCurrency && p.price != null);
   if (!rows.length) return null;
 
   const pct = v => (v == null ? '—' : formatPercent(v, { locale, decimals: 2 }));
   const tone = v => (v == null ? 'text-faint' : v >= 0 ? 'text-up' : 'text-down');
-  const zl = v => (v == null ? '' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toLocaleString(locale, { maximumFractionDigits: 0 })} zł`);
+  const zl = v => (v == null ? '' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toLocaleString(locale, { maximumFractionDigits: 0 })} ${displayCurrency === 'PLN' ? 'zł' : displayCurrency}`);
   const both = (pctKey, plnKey, bold) => p => cell(p, pctKey, v => (
     <span className="inline-flex flex-col items-end leading-tight">
       <span className={cx(bold ? 'font-bold' : 'font-semibold', tone(v))}>{pct(v)}</span>
@@ -253,7 +253,7 @@ function FxBreakdownCard({ enriched }) {
           { key: 'cur', header: t('col_current_rate'), align: 'right', render: p => cell(p, 'currentFx', v => <span className="text-dim">{v != null ? formatNumber(v, 4, locale) : '—'}</span>) },
           { key: 'asset', header: t('col_asset_return'), align: 'right', render: both('assetReturn', 'stockPLN') },
           { key: 'fx', header: t('col_fx_impact'), align: 'right', render: both('fxReturn', 'fxPLN') },
-          { key: 'total', header: t('col_total_pln'), align: 'right', mobile: 'aside', render: both('totalReturn', 'totalPLN', true) },
+          { key: 'total', header: t('col_total_pln').replace('PLN', displayCurrency), align: 'right', mobile: 'aside', render: both('totalReturn', 'totalPLN', true) },
         ]}
         rows={rows}
         rowKey={p => p.symbol}

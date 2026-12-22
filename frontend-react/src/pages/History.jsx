@@ -133,10 +133,10 @@ export default function History() {
   // kapitałem, który może leżeć poza okresem.
   // „Cały majątek” dokłada obligacje, lokaty i resztę (utils/outsideAssets.js).
   const allRows = useMemo(() => {
-    const listed = snapshotRows(snapshots, { transactions, fxRates, cashPLN });
+    const listed = snapshotRows(snapshots, { transactions, fxRates, cashPLN, base: displayCurrency });
     const whole = scope === 'all' && outside.rows.length > 0 && (listed.length >= 2 || !portfolio.length);
     return whole ? addOutside(listed, outside.input, { listed: cashPLN, today: localDate() }) : listed;
-  }, [snapshots, transactions, fxRates, cashPLN, scope, outside, portfolio.length]);
+  }, [snapshots, transactions, fxRates, cashPLN, scope, outside, portfolio.length, displayCurrency]);
 
   const filtered = useMemo(() => {
     const p = PERIODS_BASE.find(p => p.key === period);

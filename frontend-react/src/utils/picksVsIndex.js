@@ -18,7 +18,8 @@ export function picksVsIndex({ positions = [], transactions = [], hist = null, f
   const usd = fxRates.USD ?? 1;
   const indexPLN = (key, tx) => {
     const price = priceAt(indexes[key], tx.date);
-    if (price == null || key === 'WIG') return price;
+    if (price == null) return price;
+    if (key === 'WIG') return price * (rateOn(hist, 'PLN', tx.date) ?? 1);
     // Bez kursu dolara z tego dnia (np. zakup w euro): relacja walut z dziś.
     const rate = rateOn(hist, 'USD', tx.date) ?? (rateOn(hist, tx.currency, tx.date) ?? fxRates[tx.currency] ?? 1) * usd / (fxRates[tx.currency] ?? 1);
     return price * rate;

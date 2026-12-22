@@ -189,8 +189,8 @@ export default function Portfolio() {
   } = computePortfolioValue(enriched, snapshots, cashPLN);
   const history = useMemo(() => valueHistory({
     snapshots, total: staleTotal || !anyPriceLoaded ? null : totalValuePLN, invested: totalCostPLN, holdings: portfolio, cash, cashPLN,
-    transactions, fxRates, today: localDate(), aggregate: isAggregateView(activePortfolioId),
-  }), [snapshots, staleTotal, anyPriceLoaded, totalValuePLN, totalCostPLN, portfolio, cash, cashPLN, transactions, fxRates, activePortfolioId]);
+    transactions, fxRates, today: localDate(), aggregate: isAggregateView(activePortfolioId), base: displayCurrency,
+  }), [displayCurrency, snapshots, staleTotal, anyPriceLoaded, totalValuePLN, totalCostPLN, portfolio, cash, cashPLN, transactions, fxRates, activePortfolioId]);
   const portFx = fxRates[displayCurrency] ?? 1;
   const portCurrLabel = displayCurrency === 'PLN' ? 'zł' : displayCurrency;
   const portToDisp = v => v / portFx;
@@ -239,7 +239,7 @@ export default function Portfolio() {
   }
 
   function handleExport(kind, format, sortedPositions) {
-    if (kind === 'positions') exportPositions(sortedPositions, t, format);
+    if (kind === 'positions') exportPositions(sortedPositions, t, format, displayCurrency, portFx);
     else if (kind === 'transactions') exportTransactions(transactions, t, format);
     else exportSnapshots(snapshots, t, format);
   }

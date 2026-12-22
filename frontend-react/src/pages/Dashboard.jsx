@@ -378,12 +378,12 @@ export default function Dashboard() {
     const listed = kpi.staleTotal ? kpi.totalValue : kpi.totalValue - outside.value;
     let rows = valueHistory({
       snapshots, total: kpi.totalValue > 0 ? listed : null, invested, holdings: portfolio, cash, cashPLN: kpi.cashValue,
-      transactions, fxRates, today, aggregate: isAggregateView(activePortfolioId) && !kpi.staleTotal,
+      transactions, fxRates, today, aggregate: isAggregateView(activePortfolioId) && !kpi.staleTotal, base: displayCurrency,
     });
     // Nowy portfel z akcjami: bez zmyślania dni sprzed pierwszego zapisu.
     if (outside.rows.length && (rows.length >= 2 || !portfolio.length)) rows = addOutside(rows, outside.input, { listed, today });
     return rowsInRange(rows, tf);
-  }, [snapshots, tf, kpi.totalValue, kpi.staleTotal, kpi.cashValue, outside, invested, fxRates, portfolio, cash, transactions, activePortfolioId]);
+  }, [snapshots, tf, kpi.totalValue, kpi.staleTotal, kpi.cashValue, outside, invested, fxRates, portfolio, cash, transactions, activePortfolioId, displayCurrency]);
 
   const blur = isPrivate;
 

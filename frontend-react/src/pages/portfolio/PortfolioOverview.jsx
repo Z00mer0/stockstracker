@@ -25,20 +25,20 @@ const DASH_LAYOUT_KEY = 'portfolio_dash_layout_v6';
 const DASH_ROW_H = 30;
 const DASH_MARGIN = [12, 12];
 const DASH_DEFAULT_LAYOUT = [
-  { i: 'chart',   x: 0, y: 0,  w: 8,  h: 10, minW: 4, minH: 8, maxH: 20 },
-  { i: 'stats',   x: 8, y: 0,  w: 4,  h: 10, minW: 2, minH: 4, maxH: 20 },
+  { i: 'chart',   x: 0, y: 0,  w: 8,  h: 11, minW: 4, minH: 11, maxH: 20 },
+  { i: 'stats',   x: 8, y: 0,  w: 4,  h: 11, minW: 2, minH: 9, maxH: 20 },
   // h/minH pierścienia liczone z treści, nie na oko: nagłówek 48 + wykres 220
   // + legenda w dwóch kolumnach 70 + odstępy 32 ≈ 370 px. 9 wierszy (366) to
   // absolutne minimum, więc domyślnie dajemy 10 (408) na zapas na inne
   // renderowanie czcionek. Przy h: 8 (324) karta ucinała czubek wykresu
   // i dwa ostatnie wiersze legendy.
-  { i: 'dd',      x: 0, y: 10, w: 12, h: 7,  minW: 4, minH: 6, maxH: 20 },
-  { i: 'pie',     x: 0, y: 17, w: 6,  h: 10, minW: 3, minH: 9, maxH: 20 },
+  { i: 'dd',      x: 0, y: 11, w: 12, h: 7,  minW: 4, minH: 6, maxH: 20 },
+  { i: 'pie',     x: 0, y: 18, w: 6,  h: 10, minW: 3, minH: 9, maxH: 20 },
   // minH 4 (132 px karty → ~84 px na treść) było gwarantem suwaka — nie zmieści
   // się nawet nagłówek + pasek + jeden wiersz legendy. 7 sektorów potrzebuje
   // ~250 px na treść, czyli 8 wierszy siatki (300 px).
-  { i: 'alloc',   x: 6, y: 17, w: 6,  h: 8,  minW: 3, minH: 8, maxH: 20 },
-  { i: 'realytd', x: 0, y: 27, w: 12, h: 8,  minW: 4, minH: 5, maxH: 20 },
+  { i: 'alloc',   x: 6, y: 18, w: 6,  h: 8,  minW: 3, minH: 8, maxH: 20 },
+  { i: 'realytd', x: 0, y: 28, w: 12, h: 8,  minW: 4, minH: 5, maxH: 20 },
 ];
 // Poniżej tej szerokości grid zwija się do jednej kolumny (karty na całą
 // szerokość, stos pionowy) — 12-kolumnowy układ desktopowy ściska i ucina
@@ -46,15 +46,15 @@ const DASH_DEFAULT_LAYOUT = [
 const DASH_MOBILE_BREAKPOINT = 640;
 const DASH_MOBILE_LAYOUT = [
   // h: 10 ucinało legendę pod wykresem — na telefonie przełącznik okresu
-  // schodzi do osobnego wiersza i karta jest wyższa.
-  { i: 'chart',   x: 0, y: 0,  w: 12, h: 11, minW: 12, minH: 11, maxH: 20 },
-  // Cztery wiersze statystyk (~270 px z nagłówkiem) — przy h: 8 (324 px) połowa
-  // karty była pusta.
-  { i: 'stats',   x: 0, y: 11, w: 12, h: 7,  minW: 12, minH: 7, maxH: 20 },
-  { i: 'dd',      x: 0, y: 18, w: 12, h: 8,  minW: 12, minH: 7, maxH: 20 },
-  { i: 'pie',     x: 0, y: 26, w: 12, h: 10, minW: 12, minH: 9, maxH: 20 },
-  { i: 'alloc',   x: 0, y: 36, w: 12, h: 8,  minW: 12, minH: 8, maxH: 20 },
-  { i: 'realytd', x: 0, y: 44, w: 12, h: 8,  minW: 12, minH: 5, maxH: 20 },
+  // schodzi do osobnego wiersza i karta jest wyższa. Podział na akcje i gotówkę
+  // to jeszcze jeden wiersz.
+  { i: 'chart',   x: 0, y: 0,  w: 12, h: 12, minW: 12, minH: 12, maxH: 20 },
+  // Do ośmiu wierszy statystyk; przy h: 7 ostatni był ucięty.
+  { i: 'stats',   x: 0, y: 12, w: 12, h: 10, minW: 12, minH: 10, maxH: 20 },
+  { i: 'dd',      x: 0, y: 22, w: 12, h: 8,  minW: 12, minH: 7, maxH: 20 },
+  { i: 'pie',     x: 0, y: 30, w: 12, h: 10, minW: 12, minH: 9, maxH: 20 },
+  { i: 'alloc',   x: 0, y: 40, w: 12, h: 8,  minW: 12, minH: 8, maxH: 20 },
+  { i: 'realytd', x: 0, y: 48, w: 12, h: 8,  minW: 12, minH: 5, maxH: 20 },
 ];
 
 // Zapisany układ z localStorage wygrywa z domyślnym, więc samo podniesienie
@@ -96,6 +96,8 @@ export default function PortfolioOverview({
   // Część niezrealizowanego wyniku z samej zmiany kursów walut (pozycje zagraniczne).
   const fxParts = positions.filter(p => p.fxEffectPLN != null);
   const fxEffect = fxParts.length ? fxParts.reduce((s, p) => s + p.fxEffectPLN, 0) : null;
+  // Ta sama kwota co koniec przerywanej linii na wykresie.
+  const paidIn = anyPriceLoaded && !staleTotal ? history.at(-1)?.capital ?? null : null;
   const largest = positionsValuePLN > 0
     ? positions.reduce((best, p) => ((p.valuePLN ?? 0) > (best?.valuePLN ?? 0) ? p : best), null)
     : null;
@@ -262,6 +264,18 @@ export default function PortfolioOverview({
                         </span>
                       </div>
                     )}
+                    {paidIn != null && (<>
+                      <div className="rail-stat">
+                        <span className="rs-lbl">{t('stats_paid_in')}</span>
+                        <span className="rs-val">{fmt(portToDisp(paidIn), 2, locale)} {portCurrLabel}</span>
+                      </div>
+                      <div className="rail-stat" title={t('stats_total_gain_hint')}>
+                        <span className="rs-lbl">{t('stats_total_gain')}</span>
+                        <span className={cx('rs-val', totalValuePLN >= paidIn ? 'text-up' : 'text-down')}>
+                          {totalValuePLN >= paidIn ? '+' : ''}{fmt(portToDisp(totalValuePLN - paidIn), 2, locale)} {portCurrLabel}
+                        </span>
+                      </div>
+                    </>)}
                     <div className="rail-stat">
                       <span className="rs-lbl">{t('stats_largest')}</span>
                       {largest

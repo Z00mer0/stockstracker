@@ -78,7 +78,30 @@ export function todayCapital({ snapshots = [], holdings, cash, transactions, fxR
 //   fxRates: bieżące kursy (jak na Dashboardzie)
 //   cashPLN: bieżąca gotówka w PLN (K, gdy brak dnia ze znanym kapitałem)
 // Zwraca kopie wierszy z `capital` i `capitalEstimated`.
-export function withCapital(rows, { transactions = [], fxRates = {}, cashPLN = 0 } = {}) {
+// base: waluta portfela. Zapisany kapitał jest w złotych po kursach z dni wpłat,
+// więc w portfelu dolarowym „wpłacone” malało, gdy dolar drożał. Dla innej waluty
+// liczymy go w niej, a wynik oddajemy razy kurs z dnia wiersza — wykres i tabela
+// dzielą przez ten sam kurs i pokazują stałą kwotę.
+export function withCapital(rows, { transactions = [], fxRates = {}, cashPLN = 0, base = 'PLN' } = {}) {
+  if (base !== 'PLN' && fxRates[base] > 0) {
+    const rate = (r, c) => (c === 'PLN' ? 1 : r.fx?.[c] || fxRates[c] || 1);
+    const now = fxRates[base];
+    let prev = null;      // { capital, native } w walucie portfela, dzień po dniu
+    const own = rows.map(r => {
+      const at = rate(r, base);
+      let capital = null;
+      if (r.capital != null && r.capitalNative) {
+        const flow = nextCapital(prev, r.capitalNative, Object.fromEntries(
+          [...new Set([...Object.keys(r.capitalNative), ...Object.keys(prev?.native ?? {})])].map(c => [c, rate(r, c) / at])));
+        prev = { capital: flow, native: r.capitalNative };
+        capital = flow;
+      }
+      return { ...r, capital, invested: r.invested == null ? null : r.invested / at };
+    });
+    const inBase = Object.fromEntries(['PLN', ...Object.keys(fxRates)].map(c => [c, (c === 'PLN' ? 1 : fxRates[c]) / now]));
+    return withCapital(own, { transactions, fxRates: inBase, cashPLN: cashPLN / now })
+      .map((r, i) => ({ ...r, capital: r.capital == null ? null : r.capital * rate(rows[i], base), invested: rows[i].invested }));
+  }
   const trades = computeRealizedTrades(transactions, fxRates)
     .map(t => ({ date: t.date, pln: t.plPLN }));
   const divs = transactions
@@ -104,10 +127,22 @@ export function withCapital(rows, { transactions = [], fxRates = {}, cashPLN = 0
 // końcu dzisiejszy. Koszt: zapisany, a dla starych wpisów z replay
 // transakcji do TEJ daty — nie dzisiejszy koszt, który zmieniałby stary
 // wiersz codziennie.
-export function snapshotRows(snapshots, { transactions = [], fxRates = {}, cashPLN = 0 } = {}) {
+export function snapshotRows(snapshots, { transactions = [], fxRates = {}, cashPLN = 0, base = 'PLN' } = {}) {
   const asc = [...snapshots].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
   return withCapital(asc.map(s => {
     const fx = fxForSnapshot(s, asc) || fxRates;
     return { ...s, fx, invested: s.invested ?? investedPlnAt(transactions, s.date, fx) };
-  }), { transactions, fxRates, cashPLN });
+  }), { transactions, fxRates, cashPLN, base });
+}
+
+// Wiersze dla stron, które dzielą wszystko przez DZISIEJSZY kurs (raport): kwota
+// z dnia przeliczona tak, żeby wyszło tyle dolarów, ile było tamtego dnia.
+export function rebaseRows(rows, base, fxRates = {}) {
+  const now = fxRates[base];
+  if (base === 'PLN' || !(now > 0)) return rows;
+  return rows.map(r => {
+    const k = now / (r.fx?.[base] || now);
+    const x = v => (v == null ? v : v * k);
+    return { ...r, total: x(r.total), capital: x(r.capital), fixed: x(r.fixed) };
+  });
 }

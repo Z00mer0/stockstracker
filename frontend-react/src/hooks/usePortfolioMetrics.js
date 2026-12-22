@@ -406,10 +406,11 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
     const notFound = m.notFound ?? false;
     // Koszt po średnim kursie zakupu (z historii transakcji), więc wynik
     // w PLN zawiera zysk albo stratę na walucie. Pozycja bez historii albo
-    // przed pobraniem kursów — po dzisiejszym kursie, jak wcześniej.
+    // przed pobraniem kursów — po dzisiejszym kursie, jak wcześniej. W portfelu
+    // dolarowym „obca” jest każda waluta poza dolarem (hist.base w fxHistory.js).
     // costPLNNow (dzisiejszy kurs) zostaje dla snapshotów — tak liczony jest
     // zapisany w nich „invested”.
-    const pfx      = pos.currency && pos.currency !== 'PLN' ? purchaseFx.get(pos.symbol) ?? null : null;
+    const pfx      = (pos.currency || 'PLN') !== histFx.base ? purchaseFx.get(pos.symbol) ?? null : null;
     const costPLNNow = pos.qty * pos.avgPrice * fx;
     const costPLN  = pfx != null ? pos.qty * pos.avgPrice * pfx : costPLNNow;
     const valuePLN = currentPrice != null ? pos.qty * currentPrice * fx : null;

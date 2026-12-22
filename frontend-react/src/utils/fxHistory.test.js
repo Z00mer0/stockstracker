@@ -64,3 +64,19 @@ describe('zrealizowany wynik z walutą', () => {
     expect(a.positions.find(r => r.symbol === 'AAPL').realized).toBeCloseTo(tr.plPLN, 10);
   });
 });
+
+describe('portfel w dolarach (hist.base)', () => {
+  const hist = { USD: { '2026-05-04': 3.6, '2026-06-01': 3.5 }, EUR: { '2026-06-01': 4.2 }, base: 'USD', baseNow: 4.15 };
+  it('kurs z dnia liczony do dolara, razy dzisiejszy', () => {
+    expect(rateOn(hist, 'USD', '2020-01-01')).toBe(4.15);                       // dolar w dolarach — kursu nie trzeba
+    expect(rateOn(hist, 'EUR', '2026-06-01') / 4.15).toBeCloseTo(1.2, 9);
+    expect(rateOn(hist, 'PLN', '2026-05-04') / 4.15).toBeCloseTo(1 / 3.6, 9);
+    expect(rateOn(hist, 'EUR', '2026-05-04')).toBeNull();
+  });
+  it('akcje za 1000 $ kosztują w portfelu dolarowym 1000 $', () => {
+    const buy = { type: 'BUY', symbol: 'ORCL', qty: 10, price: 100, currency: 'USD', date: '2026-05-04' };
+    expect(1000 * replayFx([buy], hist).bySymbol.get('ORCL') / 4.15).toBeCloseTo(1000, 6);
+    expect(fxDatesNeeded([buy], 'USD')).toEqual({});
+    expect(fxDatesNeeded([{ ...buy, currency: 'PLN' }], 'USD')).toEqual({ USD: new Set(['2026-05-04']) });
+  });
+});

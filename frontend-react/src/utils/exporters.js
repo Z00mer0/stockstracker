@@ -48,12 +48,13 @@ function save(format, headers, rows, sheetName, baseName) {
 // W CSV liczby jako tekst z dwoma miejscami, w Excelu jako liczby.
 const num2 = (v, xlsx) => (v == null ? '' : xlsx ? parseFloat(v.toFixed(2)) : v.toFixed(2));
 
-export function exportPositions(positions, t, format) {
+// Kwoty w walucie portfela (fx: jej dzisiejszy kurs w złotych).
+export function exportPositions(positions, t, format, currency = 'PLN', fx = 1) {
   const xlsx = format === 'xlsx';
-  const headers = [t('col_symbol'), t('col_qty'), t('col_avg_price'), t('col_currency'), t('col_price'), t('col_cost_pln'), t('col_value_pln'), t('col_pl_pln'), t('col_pl_pct'), t('col_daily_chg')];
+  const headers = [t('col_symbol'), t('col_qty'), t('col_avg_price'), t('col_currency'), t('col_price'), ...['col_cost_pln', 'col_value_pln', 'col_pl_pln'].map(k => t(k).replace('PLN', currency)), t('col_pl_pct'), t('col_daily_chg')];
   const rows = positions.map(p => [
     p.symbol, p.qty ?? '', p.avgPrice ?? '', p.currency ?? '', p.price ?? '',
-    num2(p.costPLN, xlsx), num2(p.valuePLN, xlsx), num2(p.plPLN, xlsx),
+    ...[p.costPLN, p.valuePLN, p.plPLN].map(v => num2(v == null ? v : v / fx, xlsx)),
     p.costPLN > 0 && p.plPLN != null ? num2((p.plPLN / p.costPLN) * 100, xlsx) : '',
     num2(p.dailyChg, xlsx),
   ]);
