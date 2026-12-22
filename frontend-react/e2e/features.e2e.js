@@ -644,3 +644,24 @@ test('kalkulator OKI: akcje zagraniczne bez zwolnienia', async ({ page, context,
   // 100 000 zł, 10% rocznie → średnia ok. 104,9 tys. × 0,85% ≈ 892 zł
   await expect(main).toContainText(/Podatek od wartości aktywów\s*-89\d\szł/);
 });
+
+test('ryzyko straty, test kryzysowy i własny scenariusz', async ({ page, context, user }) => {
+  // PKO 6200 zł, AAPL 10 × 200 × 3,6 = 7200 zł, gotówka 1600 zł → 15 000 zł
+  const p = await seedPortfolio(context.request, {
+    cash: { PLN: 1600 },
+    holdings: [{ symbol: 'PKO.WA', qty: 100, avgPrice: 50, currency: 'PLN' }, { symbol: 'AAPL', qty: 10, avgPrice: 150, currency: 'USD' }],
+  });
+  await openApp(page, user, { portfolioId: p.id, path: '/analysis?tab=risk' });
+  const loss = page.locator('.card', { hasText: 'Ile możesz stracić' });
+  await expect(loss).toContainText('VaR 95%');
+  await expect(loss).toContainText(/−\d[\d\s]*\szł/);
+  await expect(loss).toContainText('Skąd bierze się ryzyko');
+  const stress = page.locator('.card', { hasText: 'Test kryzysowy' });
+  // −20% akcji: (6200 + 7200) × −20% = −2680 zł, czyli −17,9%
+  await expect(stress.getByTestId('shock-result')).toContainText(/−17,9%.*−2\s680\szł/);
+  await stress.getByRole('slider').nth(2).fill('10');     // dolar +10%: 7200 × (0,8 × 1,1 − 1) = −864
+  await expect(stress.getByTestId('shock-result')).toContainText(/−2\s104\szł/);
+  await stress.getByRole('button', { name: 'Sprawdź na dawnych kryzysach' }).click();
+  // notowania testowe obejmują tylko ostatni rok — uczciwy komunikat zamiast zmyślonych liczb
+  await expect(stress).toContainText('Nie udało się pobrać dawnych notowań');
+});
