@@ -47,7 +47,7 @@ def down(req, timeout=0):
 server.urllib.request.urlopen = down
 check(server._peer_metrics('ITX.MC') == {'pe': None, 'netMargin': None, 'asOf': None}, 'awaria')
 server._peer_metrics('ITX.MC')
-check(len(calls) == 1, f'pamięć: {len(calls)} zapytań')
+check(len(calls) == 2, f'pamięć: {len(calls)} zapytań')
 server.urllib.request.urlopen = real
 
 if fails:

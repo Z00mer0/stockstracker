@@ -1,10 +1,12 @@
 import { rateLimited } from './_rateLimit.js';
 // Vercel serverless function — Polish CPI (HICP) monthly index from Eurostat.
-// Returns { date: 'YYYY-MM-01', price: index_value (2015=100) } sorted oldest-first.
+// Returns { date: 'YYYY-MM-01', price: index_value (2025=100) } sorted oldest-first.
+// Zbiór prc_hicp_minr — poprzedni (prc_hicp_midx) Eurostat zamknął na grudniu 2025
+// i inflacja w obligacjach indeksowanych stała od tego czasu w miejscu.
 // Only published months — no estimates for the months Eurostat hasn't released yet.
 
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36';
-const EUROSTAT_URL = 'https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_hicp_midx?geo=PL&coicop=CP00&format=JSON';
+const EUROSTAT_URL = 'https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_hicp_minr?geo=PL&unit=I25&coicop18=TOTAL&format=JSON';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
