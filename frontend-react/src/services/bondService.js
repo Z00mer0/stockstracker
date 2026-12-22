@@ -129,6 +129,21 @@ function periodRate(bond, spec, k, start, { cpi, nbp }) {
   return { rate: margin + Math.max(infl ?? latestInflation(cpi) ?? 0, 0), estimated: infl == null };
 }
 
+// Okresy odsetkowe z oprocentowaniem — raz na obligację i zestaw wskaźników:
+// wykres majątku wycenia te same obligacje na setki dni.
+const scheduleCache = new WeakMap();
+function schedule(bond, spec, indexes) {
+  const hit = scheduleCache.get(bond);
+  if (hit?.indexes === indexes) return hit.periods;
+  const buy = parse(bond.purchaseDate);
+  const periods = Array.from({ length: spec.months / spec.period }, (_, k) => {
+    const start = addMonths(buy, k * spec.period);
+    return { start, end: addMonths(buy, (k + 1) * spec.period), ...periodRate(bond, spec, k, start, indexes) };
+  });
+  scheduleCache.set(bond, { indexes, periods });
+  return periods;
+}
+
 /**
  * Wycena jednej pozycji.
  * Skarbowa: { type, name, purchaseDate:'RRRR-MM-DD', count, firstYearRate(% w skali roku,
@@ -143,8 +158,8 @@ export function valueBond(bond, indexes, today = new Date()) {
   if (bond.type === 'CORP') return valueCorpBond(bond, today);
   const spec = BOND_TYPES[bond.type] ?? BOND_TYPES.EDO;
   const count = Number(bond.count) || 0;
-  const buy = parse(bond.purchaseDate);
-  const maturity = addMonths(buy, spec.months);
+  const periods = schedule(bond, spec, indexes);
+  const maturity = periods.at(-1).end;
   const clampedToday = today > maturity ? maturity : today;
 
   let capital = BOND_NOMINAL;      // rośnie przy kapitalizacji, inaczej stały nominał
@@ -154,12 +169,8 @@ export function valueBond(bond, indexes, today = new Date()) {
   let accruedPerBond = 0;
   let estimated = false;
 
-  for (let k = 0; k < spec.months / spec.period; k++) {
-    const start = addMonths(buy, k * spec.period);
-    const end = addMonths(buy, (k + 1) * spec.period);
+  for (const [k, { start, end, rate, estimated: guessed }] of periods.entries()) {
     if (clampedToday <= start) break;
-
-    const { rate, estimated: guessed } = periodRate(bond, spec, k, start, indexes);
     if (guessed) estimated = true;
     currentRate = rate;
     periodIndex = k;
@@ -224,6 +235,10 @@ function valueCorpBond(bond, today) {
   while (!matured && addMonths(maturity, -left * step) > today) left++;
   const prev = addMonths(maturity, -left * step), next = addMonths(maturity, -(left - 1) * step);
   const frac = matured ? 0 : (today - prev) / (next - prev);
+  // Wypłaty odsetek od zakupu do dziś (terminy liczone wstecz od wykupu).
+  const buy = parse(bond.purchaseDate);
+  let paid = 0;
+  for (let k = matured ? 0 : left; addMonths(maturity, -k * step) > buy; k++) paid++;
   const accrued = coupon * frac;
   const clean = nominal * (matured ? 1 : (Number(bond.price) || 100) / 100);
   const valuePerBond = clean + accrued;
@@ -236,7 +251,7 @@ function valueCorpBond(bond, today) {
     totalValue: valuePerBond * count,
     totalNominal: nominal * count,
     currentRate: rate,
-    paidInterestTotal: 0,
+    paidInterestTotal: coupon * paid * count,
     redeemTodayTotal: (valuePerBond - tax) * count,
     feeTotal: 0,
     taxTotal: tax * count,
@@ -271,14 +286,12 @@ export function bondPayments(bond, indexes, today = new Date()) {
   }
 
   const spec = BOND_TYPES[bond.type] ?? BOND_TYPES.EDO;
-  const buy = parse(bond.purchaseDate);
-  const periods = spec.months / spec.period;
+  const periods = schedule(bond, spec, indexes);
   let capital = BOND_NOMINAL;
-  for (let k = 0; k < periods; k++) {
-    const interest = capital * periodRate(bond, spec, k, addMonths(buy, k * spec.period), indexes).rate * spec.period / 12;
-    const end = addMonths(buy, (k + 1) * spec.period);
+  for (const [k, { end, rate }] of periods.entries()) {
+    const interest = capital * rate * spec.period / 12;
     if (spec.capitalizes) capital += interest;
-    if (k === periods - 1) add(end, 'maturity', spec.capitalizes ? BOND_NOMINAL + (capital - BOND_NOMINAL) * net : BOND_NOMINAL + interest * net);
+    if (k === periods.length - 1) add(end, 'maturity', spec.capitalizes ? BOND_NOMINAL + (capital - BOND_NOMINAL) * net : BOND_NOMINAL + interest * net);
     else if (!spec.capitalizes) add(end, 'interest', interest * net);
   }
   return out;

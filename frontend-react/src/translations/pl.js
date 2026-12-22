@@ -42,6 +42,8 @@ export default {
   cagr_label: 'Średnio rocznie',
   rolling_too_short: 'Za krótka historia — wykres pojawi się po co najmniej 10 zapisanych dniach',
   hist_list_title: 'Historia wartości',
+  scope_label: 'Co obejmują liczby',
+  scope_fixed: 'Kwoty obejmują wszystko. Procenty liczymy bez aktywów, których dawnych wartości nie znamy (np. PPK, nieruchomości).',
   hist_by_month: 'Miesiące',
   hist_by_day: 'Dni',
   hist_deposits: 'wpłaty',

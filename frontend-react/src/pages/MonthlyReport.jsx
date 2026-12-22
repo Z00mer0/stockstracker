@@ -9,6 +9,10 @@ import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
 import {
   monthlyReport, periodBounds, periodKind, periodMonths, periodOf, isPeriod, shiftPeriod, shiftMonth, changePct,
 } from '../utils/monthlyReport.js';
+import WealthScope from '../components/WealthScope.jsx';
+import { useOutside, useWealthScope } from '../hooks/useBonds.js';
+import { addOutside } from '../utils/outsideAssets.js';
+import { snapshotRows } from '../utils/capital.js';
 import { fetchPriceOnDate } from '../utils/priceOnDate.js';
 import { wig20On } from '../utils/wig20.js';
 import { normalizeType } from '../utils/transactions.js';
@@ -30,16 +34,24 @@ export default function MonthlyReport() {
   const { isPrivate } = usePrivacy();
   const navigate = useNavigate();
   const { search } = useLocation();
-  const { snapshots, transactions, fxRates, portfolio, displayCurrency, loading } = useApp();
+  const { snapshots, transactions, fxRates, cash, portfolio, displayCurrency, loading } = useApp();
+  const outside = useOutside();
+  const [scope, setScope] = useWealthScope();
   const { enrichPosition, histFx } = usePortfolioMetrics(portfolio, transactions, fxRates);
   const param = new URLSearchParams(search).get('m');
   const month = isPeriod(param) ? param : shiftMonth(thisMonth(), -1);
   const kind = periodKind(month);
   const go = m => navigate(`/report?m=${m}`, { replace: true });
 
+  // Zapisy akcji i gotówki, a przy „Cały majątek” z resztą majątku; null — same zapisy.
+  const wealth = useMemo(() => {
+    if (scope !== 'all' || !outside.rows.length || (portfolio.length && snapshots.length < 2)) return null;
+    const cashPLN = Object.entries(cash ?? {}).reduce((s, [c, a]) => s + (a || 0) * (fxRates[c] ?? 1), 0);
+    return addOutside(snapshotRows(snapshots, { transactions, fxRates, cashPLN }), outside.input, { listed: cashPLN, today: localDate() });
+  }, [scope, outside, portfolio.length, snapshots, transactions, fxRates, cash]);
   const report = useMemo(
-    () => monthlyReport({ snapshots, transactions, fxRates, hist: histFx, month }),
-    [snapshots, transactions, fxRates, histFx, month],
+    () => monthlyReport({ snapshots: wealth ?? snapshots, transactions, fxRates, hist: histFx, month }),
+    [wealth, snapshots, transactions, fxRates, histFx, month],
   );
 
   // Spółki miesiąca: posiadane dziś i sprzedane w tym miesiącu.
@@ -105,6 +117,7 @@ export default function MonthlyReport() {
   return (
     <div className="space-y-4">
       <PageHeader title={`${t(kind === 'month' ? 'report_title' : `report_title_${kind}`)} — ${label}`} subtitle={range} actions={nav} />
+      {outside.rows.length > 0 && <WealthScope scope={scope} onChange={setScope} fixed={wealth?.at(-1).fixed > 0} />}
       {!report ? (
         <EmptyState icon={CalendarRange} title={t('report_empty')} description={t('report_empty_hint')} className="py-16" />
       ) : (
@@ -158,7 +171,7 @@ export default function MonthlyReport() {
           {pdfOpen && (
             <Suspense fallback={null}>
               <PdfReportModal
-                report={report} bench={bench} period={month} periodLabel={label} range={range}
+                report={report} bench={bench} period={month} periodLabel={label} range={range} wealth={wealth}
                 positions={portfolio.map(p => enrichPosition(p))} onClose={() => setPdfOpen(false)}
               />
             </Suspense>

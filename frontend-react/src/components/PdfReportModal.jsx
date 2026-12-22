@@ -8,6 +8,7 @@ import { fetchBondIndexes, valueBond } from '../services/bondService.js';
 import { downloadPdf } from '../services/pdf.js';
 import { buildReportDoc } from '../utils/reportPdf.js';
 import { monthRows } from '../utils/monthRows.js';
+import { withoutFixed } from '../utils/outsideAssets.js';
 import { snapshotRows } from '../utils/capital.js';
 import { maxDrawdown, twrSeries } from '../utils/historyStats.js';
 import { dailyReturns, sharpe, volatility } from '../utils/riskMetrics.js';
@@ -24,8 +25,9 @@ const TYPE_KEY = { BUY: 'type_buy', SELL: 'type_sell', DIV: 'type_div', CASH: 't
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } };
 
 // Raport okresu jako PDF: tytuł, dla kogo i logo zapamiętane na tym urządzeniu.
+// wealth — wiersze całego majątku (utils/outsideAssets.js) albo null: akcje i gotówka;
 // positions — dzisiejsze pozycje z wyceną; report i bench — jak na stronie Raporty.
-export default function PdfReportModal({ report, bench, period, periodLabel, range, positions, onClose }) {
+export default function PdfReportModal({ report, bench, period, periodLabel, range, positions, wealth, onClose }) {
   const t = useT();
   const { locale } = useLanguage();
   const { showToast } = useToast();
@@ -64,9 +66,9 @@ export default function PdfReportModal({ report, bench, period, periodLabel, ran
       return Object.entries(by).sort((a, b) => b[1] - a[1]).map(([name, v]) => ({ name, share: v / total * 100 }));
     };
     const cashPLN = cashRows.reduce((s, r) => s + r.value, 0);
-    const all = snapshotRows(snapshots, { transactions, fxRates, cashPLN });
+    const all = wealth ?? snapshotRows(snapshots, { transactions, fxRates, cashPLN });
     const inPeriod = all.filter(r => r.date >= report.startDate && r.date <= report.endDate);
-    const series = twrSeries(inPeriod);
+    const series = twrSeries(inPeriod.map(withoutFixed));
     const returns = dailyReturns(series);
     const days = [...inPeriod].reverse().map(r => ({ date: r.date, totDisp: r.total, capDisp: r.capital, pl: r.capital == null ? null : r.total - r.capital }));
     return {
@@ -88,7 +90,7 @@ export default function PdfReportModal({ report, bench, period, periodLabel, ran
         { title: 'sector_label', rows: share(r => (cashRows.includes(r) ? t('type_cash') : sectorLabel(r.sector || 'Inne', t))) },
         { title: 'col_currency', rows: share(r => r.currency) },
       ],
-      outsideNote: outside.length > 0,
+      outsideNote: outside.length > 0 && !wealth,
       transactions: form.withTransactions
         ? transactions.filter(x => x.date?.slice(0, 10) >= start && x.date.slice(0, 10) <= end)
           .sort((a, b) => a.date.localeCompare(b.date))

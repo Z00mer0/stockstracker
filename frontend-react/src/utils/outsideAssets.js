@@ -3,7 +3,7 @@
 // z liczbą nad nim. Tu liczymy brakującą część: dziś i na dowolny dawny dzień.
 //   otherAssets — z kontekstu aplikacji (lokaty i kontrakty już wycenione),
 //   indexes — z fetchBondIndexes; null, dopóki się wczytują (bez obligacji).
-import { valueBond } from '../services/bondService.js';
+import { BOND_TAX, valueBond } from '../services/bondService.js';
 import { depositValue } from './deposits.js';
 import { pensionStats } from './pension.js';
 
@@ -25,18 +25,19 @@ export function outsideRows({ bonds = [], otherAssets = [], indexes, fxRates = {
 
 /**
  * Wartość i wpłacony kapitał tej części majątku w dniu `date` (RRRR-MM-DD), w PLN.
- * Obligacje i lokaty liczone na ten dzień, od daty zakupu; reszta (PPK,
- * nieruchomości…) nie ma historii, więc w dzisiejszej wartości przez cały czas —
- * po obu stronach, żeby nie udawała zysku.
+ * Obligacje i lokaty liczone na ten dzień, od daty zakupu. Wypłacone odsetki
+ * wychodzą z obligacji na konto jak wypłata: pomniejszają kapitał, więc nie
+ * wyglądają na stratę. Reszta (PPK, nieruchomości…) nie ma historii: `fixed` —
+ * dzisiejsza wartość przez cały czas, po obu stronach, żeby nie udawała zysku.
  */
 export function outsideAt({ bonds = [], otherAssets = [], indexes, fxRates = {} }, date) {
-  let value = 0, capital = 0;
+  let value = 0, capital = 0, fixed = 0;
   if (indexes) {
     const day = new Date(`${date}T23:59:59`);
     for (const b of bonds) {
       if (!(b.purchaseDate <= date)) continue;
       const v = valueBond(b, indexes, day);
-      value += v.totalValue; capital += bondCost(b, v);
+      value += v.totalValue; capital += bondCost(b, v) - v.paidInterestTotal * (b.taxFree ? 1 : 1 - BOND_TAX);
     }
   }
   for (const a of otherAssets) {
@@ -45,21 +46,36 @@ export function outsideAt({ bonds = [], otherAssets = [], indexes, fxRates = {} 
       if (!(a.deposit.startDate <= date)) continue;
       value += depositValue(a.principal, a.deposit, date).value * fx;
       capital += (Number(a.principal) || 0) * fx;
-    } else { value += (a.value || 0) * fx; capital += (a.value || 0) * fx; }
+    } else fixed += (a.value || 0) * fx;
   }
-  return { value, capital };
+  return { value: value + fixed, capital: capital + fixed, fixed };
 }
 
-/** Pierwszy dzień każdego miesiąca od najstarszego zakupu — wykres portfela bez akcji. */
+/** Końce miesięcy od najstarszego zakupu, a ostatnie 30 dni codziennie — dla portfela bez zapisów. */
 export function outsideDates({ bonds = [], otherAssets = [] }, today) {
   const first = [...bonds.map(b => b.purchaseDate), ...otherAssets.map(a => a.deposit?.startDate)].filter(d => d && d < today).sort()[0];
   if (!first) return [];
-  const out = [first];
-  let [y, m] = first.split('-').map(Number);
-  for (;;) {
-    if (++m > 12) { m = 1; y++; }
-    const d = `${y}-${String(m).padStart(2, '0')}-01`;
-    if (d >= today) return out;
-    out.push(d);
-  }
+  const iso = d => d.toISOString().slice(0, 10);
+  const dates = new Set([first]);
+  const [y, m] = first.split('-').map(Number);
+  for (let k = 0, d; (d = iso(new Date(Date.UTC(y, m + k, 0)))) < today; k++) dates.add(d);
+  for (let k = 1; k <= 30; k++) dates.add(iso(new Date(Date.parse(today) - k * 86400000)));
+  return [...dates].filter(d => d >= first).sort();
 }
+
+/**
+ * Zapisy akcji i gotówki uzupełnione o resztę majątku: { …wiersz, total, capital, fixed }.
+ * rows: rosnąco, { date, total, capital }. Portfel, który nie ma zapisów (bez
+ * akcji), dostaje dni z wyceny obligacji i lokat; listed — jego gotówka w PLN.
+ */
+export function addOutside(rows, input, { listed = 0, today }) {
+  const base = rows.length >= 2 ? rows
+    : [...outsideDates(input, today), today].map(date => ({ date, total: listed, capital: listed, capitalEstimated: false }));
+  return base.map(r => {
+    const o = outsideAt(input, r.date);
+    return { ...r, total: r.total == null ? null : r.total + o.value, capital: r.capital == null ? null : r.capital + o.capital, fixed: o.fixed };
+  });
+}
+
+/** Wiersz do stóp zwrotu: bez aktywów o nieznanej historii, które rozwadniałyby procent. */
+export const withoutFixed = r => (r.fixed ? { ...r, total: r.total == null ? null : r.total - r.fixed, capital: r.capital == null ? null : r.capital - r.fixed } : r);

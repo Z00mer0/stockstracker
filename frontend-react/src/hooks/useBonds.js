@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { outsideRows } from '../utils/outsideAssets.js';
+import { lsSet } from '../utils/safeStorage.js';
 import { useApp } from '../context/AppContext';
 import { fetchBondIndexes, valueBond } from '../services/bondService';
 import { assetClasses } from '../utils/assetClasses.js';
@@ -30,4 +32,23 @@ export function useAssetClasses(positions) {
     () => assetClasses({ positions, bonds: valued, cash, otherAssets, fxRates }),
     [positions, valued, cash, otherAssets, fxRates],
   );
+}
+
+// Obligacje, PPK, lokaty… — reszta majątku poza dziennymi zapisami wartości,
+// które obejmują akcje i gotówkę. input idzie do utils/outsideAssets.js.
+export function useOutside() {
+  const { bonds, otherAssets, fxRates } = useApp();
+  const indexes = useBondIndexes(bonds);
+  return useMemo(() => {
+    const input = { bonds, otherAssets, indexes, fxRates };
+    const rows = outsideRows(input);
+    return { input, rows, value: rows.reduce((s, r) => s + r.valuePLN, 0) };
+  }, [bonds, otherAssets, indexes, fxRates]);
+}
+
+// Historia i Raporty: cały majątek albo same akcje i gotówka — jeden wybór dla obu.
+const SCOPE_KEY = 'myfund_wealth_scope';
+export function useWealthScope() {
+  const [scope, setScope] = useState(() => { try { return localStorage.getItem(SCOPE_KEY) === 'listed' ? 'listed' : 'all'; } catch { return 'all'; } });
+  return [scope, v => { lsSet(SCOPE_KEY, v); setScope(v); }];
 }
