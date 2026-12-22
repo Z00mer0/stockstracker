@@ -10,8 +10,7 @@ import { lsSet } from '../../utils/safeStorage.js';
 import { rebalanceOrders, allocateNewMoney, REBAL_KEY, DRIFT_KEY, loadTargets, loadDriftThreshold } from '../../utils/rebalance.js';
 import { lookThrough, sectorLookThrough } from '../../utils/lookThrough.js';
 import { sectorLabel } from '../../utils/sectors.js';
-import { useValuedBonds } from '../../hooks/useBonds.js';
-import { assetClasses } from '../../utils/assetClasses.js';
+import { useAssetClasses } from '../../hooks/useBonds.js';
 import { useEtfHoldings } from '../../hooks/useSymbolProfiles.js';
 import { industryLabel } from '../../utils/industries.js';
 
@@ -32,16 +31,11 @@ function useDisplay() {
 
 // Cały majątek: akcje obok obligacji, gotówki, PPK, lokat i nieruchomości.
 // Reszta zakładki dotyczy samych pozycji giełdowych.
-export function AssetClassesCard({ positions = [], min = 2 }) {
+export function AssetClassesCard({ positions, min = 2 }) {
   const t = useT();
   const { isPrivate } = usePrivacy();
   const { fmt, money } = useDisplay();
-  const { bonds, cash, otherAssets, fxRates } = useApp();
-  const valued = useValuedBonds(bonds);
-  const { rows, total } = useMemo(
-    () => assetClasses({ positions, bonds: valued, cash, otherAssets, fxRates }),
-    [positions, valued, cash, otherAssets, fxRates],
-  );
+  const { rows, total } = useAssetClasses(positions);
   if (rows.length < min) return null;
   const blur = isPrivate ? 'privacy-blur' : undefined;
   return (

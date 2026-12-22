@@ -2,13 +2,18 @@ import { useEffect, useMemo, useState } from 'react';
 import { Target, Wallet, Percent, CalendarCheck, Hourglass, Coins, Sparkle } from 'lucide-react';
 import { ComposedChart, Area, Line, XAxis, YAxis, Tooltip as ChartTooltip, ReferenceLine, ResponsiveContainer } from 'recharts';
 import { useApp } from '../../context/AppContext';
+import { usePrivacy } from '../../context/PrivacyContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { Card, Field, Input, Stat } from '../../components/ui';
+import { cx } from '../../components/ui/cx.js';
+import { useAssetClasses } from '../../hooks/useBonds.js';
 import { lsSet } from '../../utils/safeStorage.js';
 import { yearsToFire, runFireMonteCarlo } from '../../utils/fire.js';
 import { axisProps, tooltipProps } from '../../components/charts/theme.js';
 
 const FIRE_KEY = 'myfund_fire_settings';
+// Z mieszkania, w którym się mieszka, ani z auta nie da się wypłacać co roku 4%.
+const SKIP_DEFAULT = ['asset_cat_real_estate', 'asset_cat_vehicle'];
 function loadFireSettings() {
   try { return JSON.parse(localStorage.getItem(FIRE_KEY) || '{}'); } catch { return {}; }
 }
@@ -23,28 +28,34 @@ function Slider({ label, value, min, max, step, onChange }) {
 }
 
 // Wszystko w walucie wyświetlania: wydatki i oszczędności wpisuje się w niej,
-// więc wartość portfela też. Wcześniej przy walucie innej niż PLN wpisane
+// więc wartość majątku też. Wcześniej przy walucie innej niż PLN wpisane
 // dolary porównywano ze złotymi, a część kafelków pokazywała złote bez
 // przeliczenia.
-export default function FireTab({ totalValue }) {
+//
+// Liczy cały majątek (wcześniej same akcje — bez gotówki, obligacji i PPK cel
+// wydawał się dalszy); klasy można wyłączyć.
+export default function FireTab({ positions }) {
   const t = useT();
   const { locale } = useLanguage();
   const { displayCurrency, fxRates } = useApp();
+  const { isPrivate } = usePrivacy();
   const dispFx = fxRates[displayCurrency] ?? 1;
   const currLabel = displayCurrency === 'PLN' ? 'zł' : displayCurrency;
-  const value = totalValue / dispFx;
   const fmt = (n, d = 0) => (n == null || isNaN(n) ? '—' : n.toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d }));
   const money = n => `${fmt(n)} ${currLabel}`;
 
   const saved = loadFireSettings();
+  const { rows } = useAssetClasses(positions);
+  const [skip, setSkip] = useState(saved.skip ?? SKIP_DEFAULT);
+  const value = rows.reduce((s, r) => s + (skip.includes(r.key) ? 0 : r.valuePLN), 0) / dispFx;
   const [expenses, setExpenses] = useState(saved.expenses ?? '');
   const [savings, setSavings] = useState(saved.savings ?? '');
   const [annReturn, setAnnReturn] = useState(saved.annReturn ?? 7);
   const [infl, setInfl] = useState(saved.infl ?? 3);
   const [vol, setVol] = useState(saved.vol ?? 15);
   useEffect(() => {
-    lsSet(FIRE_KEY, JSON.stringify({ expenses, savings, annReturn, infl, vol }));
-  }, [expenses, savings, annReturn, infl, vol]);
+    lsSet(FIRE_KEY, JSON.stringify({ expenses, savings, annReturn, infl, vol, skip }));
+  }, [expenses, savings, annReturn, infl, vol, skip]);
 
   const monthlyExp = parseFloat(expenses) || 0;
   const monthlySav = parseFloat(savings) || 0;
@@ -79,6 +90,25 @@ export default function FireTab({ totalValue }) {
             <Slider label={t('fire_ann_return')} value={annReturn} min={2} max={15} step={0.5} onChange={setAnnReturn} />
             <Slider label={t('fire_inflation')} value={infl} min={0} max={10} step={0.5} onChange={setInfl} />
           </div>
+          {rows.length > 1 && (
+            <fieldset>
+              <legend className="mb-2 text-label font-semibold uppercase text-dim">{t('fire_assets')}</legend>
+              <div className="flex flex-wrap gap-2">
+                {rows.map(r => {
+                  const on = !skip.includes(r.key);
+                  return (
+                    <button
+                      key={r.key} type="button" aria-pressed={on}
+                      onClick={() => setSkip(on ? [...skip, r.key] : skip.filter(k => k !== r.key))}
+                      className={cx('inline-flex min-h-8 touch:min-h-10 items-center gap-1.5 rounded-full border px-3 text-ui transition', on ? 'border-accent bg-panel-2 text-fg' : 'border-line text-faint line-through')}
+                    >
+                      {t(r.key)} <span className={cx('tabular-nums text-dim', isPrivate && 'privacy-blur')}>{money(r.valuePLN / dispFx)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+          )}
           {monthlyExp <= 0 && <p className="text-small italic text-faint">{t('fire_enter_expenses')}</p>}
         </div>
       </Card>
