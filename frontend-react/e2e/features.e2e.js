@@ -733,6 +733,7 @@ test('obligacje ROR i korporacyjne oraz PPK: dodanie, wycena, zapis na serwerze'
   await m.getByRole('button', { name: 'Zapisz' }).click();
   // (4000 + 70% × 3000) × (1,5 − 19% × 0,5) = 8570,5
   await expect(assets).toContainText(/zwrot dziś ≈ 8\s57[01] PLN/);
+  await expect(m).toBeHidden();   // okno zamyka się dopiero po zapisie na serwerze
   await page.reload();
   await expect(page.locator('main')).toContainText(/zwrot dziś ≈ 8\s57[01] PLN/);
   const saved = await serverData(context.request, p.id);
