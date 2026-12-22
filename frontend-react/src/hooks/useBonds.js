@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { outsideRows } from '../utils/outsideAssets.js';
 import { lsSet } from '../utils/safeStorage.js';
 import { useApp } from '../context/AppContext';
@@ -47,8 +48,22 @@ export function useOutside() {
 }
 
 // Historia i Raporty: cały majątek albo same akcje i gotówka — jeden wybór dla obu.
+// Powiadomienie o wyniku otwiera je z ?scope=all|listed: te same kwoty co w nim,
+// czyli ten zakres (tylko tym razem, bez zmiany zapisanego) i wszystkie portfele.
 const SCOPE_KEY = 'myfund_wealth_scope';
 export function useWealthScope() {
   const [scope, setScope] = useState(() => { try { return localStorage.getItem(SCOPE_KEY) === 'listed' ? 'listed' : 'all'; } catch { return 'all'; } });
+  const { portfolios, activePortfolioId, switchPortfolio } = useApp();
+  const { pathname, search } = useLocation();
+  const navigate = useNavigate();
+  const linked = new URLSearchParams(search).get('scope');
+  useEffect(() => {
+    if (!linked || !portfolios.length) return;
+    setScope(linked === 'listed' ? 'listed' : 'all');
+    if (portfolios.length > 1 || portfolios[0].id !== activePortfolioId) switchPortfolio('all');
+    const rest = new URLSearchParams(search);
+    rest.delete('scope');
+    navigate({ pathname, search: rest.toString() }, { replace: true });
+  }, [linked, portfolios]); // eslint-disable-line react-hooks/exhaustive-deps
   return [scope, v => { lsSet(SCOPE_KEY, v); setScope(v); }];
 }

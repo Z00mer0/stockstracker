@@ -5214,7 +5214,7 @@ def _run_push_checks():
                     if summary:
                         movers = {s: ch for s in held if (ch := _fetch_week_change(s)) is not None}
                         title, body = _weekly_summary_text(summary, movers, wrow[1] or 'pl', bool(wrow[2]))
-                        if _send_push(username, title, body, '/history'):
+                        if _send_push(username, title, body, f"/history?scope={'all' if wrow[2] else 'listed'}"):
                             _mark_sent(username, key)
                             stats['weekly'] += 1
         except Exception as e:
@@ -5259,7 +5259,7 @@ def _run_push_checks():
                             tax = (json.loads(extra or '{}') or {}).get('tax') or 0
                             dividends += ((float(qty) if qty else 1) * float(price or 0) - float(tax)) * fx.get(cur_code or 'PLN', 1.0)
                         title, body = _monthly_report_text(summary, period_start, dividends, mrow_m[1] or 'pl', kind, bool(mrow_m[2]))
-                        if _send_push(username, title, body, f'/report?m={period_param}'):
+                        if _send_push(username, title, body, f"/report?m={period_param}&scope={'all' if mrow_m[2] else 'listed'}"):
                             _mark_sent(username, key)
                             stats['monthly'] += 1
         except Exception as e:
