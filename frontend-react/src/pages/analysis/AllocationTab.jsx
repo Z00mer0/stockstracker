@@ -26,7 +26,7 @@ function useDisplay() {
   const dispFx = fxRates[displayCurrency] ?? 1;
   const currLabel = displayCurrency === 'PLN' ? 'zł' : displayCurrency;
   const fmt = (n, d = 0) => (n == null || isNaN(n) ? '—' : n.toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d }));
-  return { fmt, money: (pln, d = 0) => `${fmt(pln == null ? null : pln / dispFx, d)} ${currLabel}` };
+  return { currLabel, dispFx, displayCurrency, fmt, money: (pln, d = 0) => `${fmt(pln == null ? null : pln / dispFx, d)} ${currLabel}` };
 }
 
 // Cały majątek: akcje obok obligacji, gotówki, PPK, lokat i nieruchomości.
@@ -186,7 +186,7 @@ function ConcentrationCard({ enriched, total }) {
 
 function RebalanceCard({ positions, total, targets, setTargets }) {
   const t = useT();
-  const { fmt, money } = useDisplay();
+  const { fmt, money, dispFx, displayCurrency } = useDisplay();
   const [editMode, setEditMode] = useState(false);
   const [draft, setDraft] = useState({});
   const [drift, setDrift] = useState(loadDriftThreshold);
@@ -208,8 +208,8 @@ function RebalanceCard({ positions, total, targets, setTargets }) {
   }
   function exportCsv() {
     const action = o => (o.side === 'buy' ? t('action_buy') : t('action_sell'));
-    const header = `${t('col_symbol')},${t('col_action')},${t('col_amount_pln')},${t('col_shares_approx')},${t('col_price_per_share')}\n`;
-    const rows = orders.map(o => `${o.symbol},${action(o)},${o.amtPLN.toFixed(2)},${o.shares ?? ''},${o.pricePLN?.toFixed(2) ?? ''}`).join('\n');
+    const header = `${t('col_symbol')},${t('col_action')},${t('col_amount_pln').replace('PLN', displayCurrency)},${t('col_shares_approx')},${t('col_price_per_share')}\n`;
+    const rows = orders.map(o => `${o.symbol},${action(o)},${(o.amtPLN / dispFx).toFixed(2)},${o.shares ?? ''},${o.pricePLN != null ? (o.pricePLN / dispFx).toFixed(2) : ''}`).join('\n');
     const blob = new Blob(['﻿' + header + rows], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -288,7 +288,7 @@ function RebalanceCard({ positions, total, targets, setTargets }) {
               columns={[
                 { key: 'symbol', header: t('col_symbol'), mobile: 'title', render: o => <span className="font-semibold text-fg">{o.symbol}</span> },
                 { key: 'side', header: t('col_action'), mobile: 'aside', render: o => <Badge tone={o.side === 'buy' ? 'up' : 'down'}>{o.side === 'buy' ? t('action_buy') : t('action_sell')}</Badge> },
-                { key: 'amtPLN', header: t('col_amount_pln'), align: 'right', render: o => money(o.amtPLN) },
+                { key: 'amtPLN', header: t('col_amount_pln').replace('PLN', displayCurrency), align: 'right', render: o => money(o.amtPLN) },
                 { key: 'shares', header: t('col_shares_approx'), align: 'right', render: o => o.shares ?? '—' },
                 { key: 'pricePLN', header: t('col_price_per_share'), align: 'right', render: o => (o.pricePLN != null ? money(o.pricePLN, 2) : '—') },
               ]}
@@ -311,11 +311,11 @@ function RebalanceCard({ positions, total, targets, setTargets }) {
 // rebalansowania (bez sprzedaży, więc bez podatku).
 function NewMoneyCard({ positions, total, targets }) {
   const t = useT();
-  const { fmt, money } = useDisplay();
+  const { fmt, money, currLabel, dispFx, displayCurrency } = useDisplay();
   const [amount, setAmount] = useState('1000');
   const sumOk = Math.abs(Object.values(targets).reduce((s, v) => s + (v || 0), 0) - 100) < 1;
   const value = parseFloat(String(amount).replace(',', '.')) || 0;
-  const { orders, leftover } = allocateNewMoney(positions, targets, total, value);
+  const { orders, leftover } = allocateNewMoney(positions, targets, total, value * dispFx);
 
   return (
     <Card title={t('newmoney_title')}>
@@ -323,7 +323,7 @@ function NewMoneyCard({ positions, total, targets }) {
         <p className="text-small text-dim">{t('newmoney_desc')}</p>
         <label className="flex items-center gap-3 text-small text-dim">
           {t('newmoney_amount')}
-          <Input type="number" min="0" step="100" inputMode="decimal" suffix="zł" value={amount} onChange={e => setAmount(e.target.value)} className="w-40" />
+          <Input type="number" min="0" step="100" inputMode="decimal" suffix={currLabel} value={amount} onChange={e => setAmount(e.target.value)} className="w-40" />
         </label>
         {!sumOk ? (
           <p className="flex items-center gap-2 text-small text-faint"><Scale size={15} aria-hidden />{t('newmoney_need_targets')}</p>
@@ -335,7 +335,7 @@ function NewMoneyCard({ positions, total, targets }) {
               columns={[
                 { key: 'symbol', header: t('col_symbol'), mobile: 'title', render: o => <span className="font-semibold text-fg">{o.symbol}</span> },
                 { key: 'shares', header: t('newmoney_shares'), align: 'right', mobile: 'aside', render: o => (o.shares > 0 ? <Badge tone="up">{`+${o.shares}`}</Badge> : <span className="text-faint">—</span>) },
-                { key: 'cost', header: t('col_amount_pln'), align: 'right', render: o => money(o.cost) },
+                { key: 'cost', header: t('col_amount_pln').replace('PLN', displayCurrency), align: 'right', render: o => money(o.cost) },
                 { key: 'pricePLN', header: t('col_price_per_share'), align: 'right', render: o => money(o.pricePLN, 2) },
                 { key: 'afterPct', header: t('newmoney_after'), align: 'right', render: o => `${fmt(o.afterPct, 1)}%` },
               ]}

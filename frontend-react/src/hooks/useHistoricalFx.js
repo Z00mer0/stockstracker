@@ -8,8 +8,10 @@ import { fxDatesNeeded } from '../utils/fxHistory.js';
 // nie zmienia). Do czasu pobrania obliczenia używają dzisiejszego kursu.
 const cache = {};   // { USD: { date: rate } }
 
-export function useHistoricalFx(transactions) {
-  const { displayCurrency: base, fxRates } = useApp();
+// inBase — waluta kwot; bez niej waluta aktywnego portfela.
+export function useHistoricalFx(transactions, inBase) {
+  const { displayCurrency, fxRates } = useApp();
+  const base = inBase ?? displayCurrency;
   const baseNow = fxRates[base] ?? 1;
   const need = useMemo(() => fxDatesNeeded(transactions, base), [transactions, base]);
   const missingKey = JSON.stringify(Object.entries(need)

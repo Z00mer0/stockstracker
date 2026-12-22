@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { simulateReturns, tailRisk, riskShares, stressEpisode, customShock, changeBetween, quantile } from './portfolioRisk.js';
+import { simulateReturns, tailRisk, riskShares, stressEpisode, customShock, changeBetween, quantile, ratioSeries } from './portfolioRisk.js';
 
 const start = Date.parse('2025-01-01');
 const day = i => new Date(start + i * 864e5).toISOString().slice(0, 10);
@@ -76,5 +76,13 @@ describe('stressEpisode', () => {
 });
 
 it('customShock: spadek akcji i wzmocnienie dolara częściowo się znoszą', () => {
-  expect(customShock({ pl: 100, foreign: 100, foreignCash: 10 }, { dPl: -0.2, dForeign: -0.2, dFx: 0.1 })).toBeCloseTo(-20 - 12 + 1);
+  expect(customShock([{ value: 100, pl: true, fx: false }, { value: 100, pl: false, fx: true }], 10, { dPl: -0.2, dForeign: -0.2, dFx: 0.1 })).toBeCloseTo(-20 - 12 + 1);
+});
+
+it('portfel w dolarach: dolarowa akcja nie zależy od złotego, polska — tak', () => {
+  expect(customShock([{ value: 100, pl: false, fx: false }, { value: 100, pl: true, fx: true }], 0, { dPl: 0, dForeign: 0, dFx: -0.1 })).toBeCloseTo(-10);
+  const usd = [{ date: '2026-01-01', price: 4 }, { date: '2026-01-02', price: 5 }], eur = [{ date: '2026-01-01', price: 4.4 }];
+  expect(ratioSeries(null, usd).map(p => p.price)).toEqual([0.25, 0.2]);                       // złoty do dolara
+  expect(ratioSeries(eur, usd).map(p => p.price)).toEqual([expect.closeTo(1.1), expect.closeTo(0.88)]);
+  expect(ratioSeries(eur, null)).toBe(eur);
 });

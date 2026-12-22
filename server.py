@@ -2064,14 +2064,14 @@ if DATABASE_URL:
         with _conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute("""
                 SELECT p.id, p.name, p.currency, p.account_type, u.display_name AS owner, a.role,
-                       e.date::text AS date, e.total, e.capital, s.total AS s_total, s.capital AS s_capital,
+                       e.date::text AS date, e.total, e.capital, s.total AS s_total, s.capital AS s_capital, e.fx_json AS e_fx, s.fx_json AS s_fx,
                        (SELECT max(changed_at) FROM portfolio_changes ch WHERE ch.portfolio_id=p.id) AS last_change
                 FROM portfolio_access a
                 JOIN portfolio_list p ON p.id=a.portfolio_id
                 LEFT JOIN users u ON u.username=p.user_id
-                LEFT JOIN LATERAL (SELECT date, total, capital FROM portfolio_snapshots
+                LEFT JOIN LATERAL (SELECT date, total, capital, fx_json FROM portfolio_snapshots
                                    WHERE portfolio_id=p.id AND total > 0 ORDER BY date DESC LIMIT 1) e ON TRUE
-                LEFT JOIN LATERAL (SELECT total, capital FROM portfolio_snapshots
+                LEFT JOIN LATERAL (SELECT total, capital, fx_json FROM portfolio_snapshots
                                    WHERE portfolio_id=p.id AND total > 0 AND date <= e.date - 30 ORDER BY date DESC LIMIT 1) s ON TRUE
                 WHERE a.username=%s ORDER BY lower(u.display_name), p.name""", (username,))
             rows = cur.fetchall()
@@ -2079,14 +2079,18 @@ if DATABASE_URL:
         for r in rows:
             result = pct = None
             if r['s_total'] is not None and r['capital'] is not None and r['s_capital'] is not None:
-                flows = float(r['capital'] - r['s_capital'])
-                result = float(r['total'] - r['s_total']) - flows
-                base = float(r['s_total']) + flows / 2
+                # W walucie portfela, po kursach z dni zapisów — inaczej w portfelu
+                # dolarowym za wynik uchodził sam ruch dolara do złotego.
+                k = [(json.loads(r[f] or '{}').get(r['currency']) if r['currency'] != 'PLN' else 1) or None for f in ('e_fx', 's_fx')]
+                k_end, k_start = k if all(k) else (1, 1)
+                flows = float(r['capital'] - r['s_capital']) / k_end
+                result = float(r['total']) / k_end - float(r['s_total']) / k_start - flows
+                base = float(r['s_total']) / k_start + flows / 2
                 pct = result / base * 100 if base > 0 else None
             out.append({'id': r['id'], 'name': r['name'], 'currency': r['currency'], 'accountType': r['account_type'] or '',
                         'owner': r['owner'] or '', 'role': r['role'], 'date': r['date'],
                         'value': float(r['total']) if r['total'] is not None else None,
-                        'result30': result, 'pct30': pct,
+                        'pct30': pct,
                         'lastChange': r['last_change'].isoformat() if r['last_change'] else None})
         return out
 
@@ -2525,10 +2529,20 @@ def load_aggregate_data(username, only_ids=None):
                 old = merged_holdings[idx]
                 total_qty = old['qty'] + h['qty']
                 if total_qty > 0:
+                    own, other = old.get('currency') or 'PLN', h.get('currency') or 'PLN'
+                    price, lots = h['avgPrice'], {}
+                    if own != other or old.get('costLots'):
+                        # Ta sama spółka kupiona w złotych i w dolarach: średnia
+                        # w walucie pierwszego portfela, a koszt aplikacja liczy
+                        # z części (costLots), każdą po kursie z dni zakupu.
+                        fx = _nbp_last_good or _nbp_rates()
+                        price = price * (fx.get(other) or 1) / (fx.get(own) or 1)
+                        lots['costLots'] = (old.get('costLots') or [{k: old.get(k) for k in ('qty', 'avgPrice', 'currency')}]) + [
+                            {'qty': h['qty'], 'avgPrice': h['avgPrice'], 'currency': other}]
                     merged_holdings[idx] = {
-                        **old,
+                        **old, **lots,
                         'qty': total_qty,
-                        'avgPrice': (old['qty'] * old['avgPrice'] + h['qty'] * h['avgPrice']) / total_qty,
+                        'avgPrice': (old['qty'] * old['avgPrice'] + h['qty'] * price) / total_qty,
                     }
             else:
                 symbol_set[key] = len(merged_holdings)
@@ -2914,13 +2928,23 @@ def _is_crypto(symbol):
     return str(symbol or '').upper() in _CRYPTO_YAHOO or bool(_CRYPTO_RE.search(symbol or ''))
 
 
+_QUOTE_CCY = _BoundedCache(4096)   # symbol → waluta ostatniego notowania (funty zamiast pensów)
+
+
 def _price_in(symbol, price, currency, rates):
     """Kurs w walucie pozycji. Krypto notowane jest w dolarach (para ETH-EUR —
-    w euro), a pozycja bywa zapisana w złotych. None, gdy brakuje kursu waluty."""
-    if price is None or not _is_crypto(symbol):
+    w euro), a pozycja bywa zapisana w złotych; tak samo akcje z USA w części biur.
+    None, gdy brakuje kursu waluty."""
+    if price is None:
         return price
-    pair = re.search(r'-(EUR|PLN)$', symbol)
-    quote_fx, own_fx = rates.get(pair.group(1) if pair else 'USD'), rates.get(currency or 'PLN')
+    if _is_crypto(symbol):
+        pair = re.search(r'-(EUR|PLN)$', symbol)
+        quoted = pair.group(1) if pair else 'USD'
+    else:
+        quoted = _QUOTE_CCY.get(symbol)
+        if not quoted or quoted == (currency or 'PLN') or not rates.get(quoted):
+            return price
+    quote_fx, own_fx = rates.get(quoted), rates.get(currency or 'PLN')
     return price * quote_fx / own_fx if quote_fx and own_fx else None
 
 
@@ -3016,6 +3040,8 @@ def _prefill_quotes(symbols, price_cache):
             q = _quote_from_entry(quotes.get(sym))
             if q is not None:
                 price_cache[sym] = q
+                if q.get('currency'):
+                    _QUOTE_CCY[sym] = q['currency']
 
 
 def _fetch_quote(symbol):
@@ -3034,7 +3060,7 @@ def _fetch_quote(symbol):
             if res:
                 q = res[0]
                 if (q.get('regularMarketPrice') or 0) > 0:
-                    return _pence_to_pounds({
+                    quote = _pence_to_pounds({
                         'price': float(q['regularMarketPrice']),
                         'changePct': q.get('regularMarketChangePercent'),
                         'high52': q.get('fiftyTwoWeekHigh'),
@@ -3043,6 +3069,9 @@ def _fetch_quote(symbol):
                         'tz': q.get('exchangeTimezoneName'),
                         'currency': q.get('currency'),
                     })
+                    if quote.get('currency'):
+                        _QUOTE_CCY[symbol] = quote['currency']
+                    return quote
     except Exception as e:
         log.warning(f'[push] price quotes {symbol}: {e}')
     # zapas dla US — finnhub (c=cena, dp=zmiana dzienna %)
@@ -3055,6 +3084,7 @@ def _fetch_quote(symbol):
                 with urllib.request.urlopen(req, timeout=6) as r:
                     q = json.loads(r.read())
                 if (q.get('c') or 0) > 0:
+                    _QUOTE_CCY[symbol] = 'USD'
                     return {'price': float(q['c']), 'changePct': q.get('dp'), 'high52': None, 'low52': None,
                             'marketTime': q.get('t'), 'tz': 'America/New_York' if q.get('t') else None}
         except Exception as e:
@@ -3742,7 +3772,57 @@ def _incomplete_history(transactions, holdings):
     return bad | {s for s in set(qty) | set(held) if abs(qty.get(s, 0) - held.get(s, 0)) > 1e-6 * max(1, held.get(s, 0))}
 
 
-def _share_cashflows(transactions, fx):
+def _rates_by_day(transactions, base, fx):
+    """rate(waluta, dzień) → kurs z dnia transakcji liczony do waluty portfela,
+    razy jej dzisiejszy kurs — jak rateOn w aplikacji (utils/fxHistory.js). Kursy
+    są w bazie, bo aplikacja pobrała je przy otwarciu portfela; brak → dzisiejszy."""
+    days = {str(t.get('date') or '')[:10] for t in transactions if t.get('date')}
+    hist = {}
+    if DATABASE_URL and days:
+        try:
+            with _conn() as c, c.cursor() as cur:
+                cur.execute("SELECT currency, date::text, rate FROM fx_rates_history WHERE date = ANY(%s::date[])", (sorted(days),))
+                hist = {(ccy, d): float(r) for ccy, d, r in cur.fetchall()}
+        except Exception as e:
+            log.warning(f'[share] kursy z dni: {type(e).__name__}')
+    in_pln = lambda ccy, day: 1.0 if ccy == 'PLN' else hist.get((ccy, day))
+
+    def rate(ccy, day):
+        ccy = ccy or 'PLN'
+        own, b = in_pln(ccy, str(day or '')[:10]), in_pln(base, str(day or '')[:10])
+        if ccy == base or not own or not b:
+            return fx.get(ccy, 1.0)
+        return own / b * fx.get(base, 1.0)
+    return rate
+
+
+def _purchase_rates(transactions, rate):
+    """{(symbol, waluta): średni kurs zakupu trzymanych akcji} — ważony kosztem,
+    sprzedaż nie zmienia średniej (jak replayFx w aplikacji)."""
+    order, state = {'SPLIT': 0, 'BUY': 1, 'SELL': 2}, {}
+    for t in sorted(transactions, key=lambda t: (str(t.get('date') or ''), order.get(str(t.get('type') or '').upper(), 3))):
+        typ, sym, qty = str(t.get('type') or '').upper(), t.get('symbol'), float(t.get('qty') or 0)
+        if typ == 'SPLIT':
+            for key, s in state.items():
+                if key[0] == sym:
+                    s[0] *= float(t.get('ratio') or 1)
+            continue
+        if typ not in ('BUY', 'SELL') or qty <= 0 or t.get('fromClosedPosition'):
+            continue
+        key = (sym, t.get('currency') or 'PLN')
+        s = state.setdefault(key, [0.0, 0.0, 0.0])        # ilość, koszt własny, koszt przeliczony
+        if typ == 'BUY':
+            cost = qty * float(t.get('price') or 0) + float(t.get('fee') or 0)
+            if t.get('fromSnapshot'):
+                s[:] = [0.0, 0.0, 0.0]
+            s[0] += qty; s[1] += cost; s[2] += cost * rate(key[1], t.get('date'))
+        else:
+            left = 1 - min(1, qty / s[0]) if s[0] > 0 else 0
+            s[:] = [x * left for x in s]
+    return {k: s[2] / s[1] for k, s in state.items() if s[1] > 0}
+
+
+def _share_cashflows(transactions, fx, rate_of=None):
     """Przepływy do IRR publicznego portfela: (kwota PLN, data), znak z punktu
     widzenia inwestora (zakup < 0, sprzedaż i dywidenda > 0).
 
@@ -3761,7 +3841,7 @@ def _share_cashflows(transactions, fx):
         dt  = tx.get('date')
         if not dt or qty <= 0 or prc <= 0:
             continue
-        rate = fx.get(tx.get('currency') or 'PLN', 1.0)
+        rate = rate_of(tx.get('currency'), dt) if rate_of else fx.get(tx.get('currency') or 'PLN', 1.0)
         amt = qty * prc * rate
         cost = float(tx.get('tax' if typ == 'DIV' else 'fee') or 0) * rate
         if typ == 'BUY':
@@ -3813,6 +3893,9 @@ def _build_shared_payload(username, portfolio_id):
     holdings = (data.get('portfolio') or {}).get('holdings') or []
     transactions = data.get('transactions') or []
     fx = _share_fx()
+    # Wynik z ruchem walut, w walucie portfela — ten sam, który właściciel widzi w aplikacji.
+    rate_of = _rates_by_day(transactions, meta.get('currency') or 'PLN', fx)
+    bought = _purchase_rates(transactions, rate_of)
     rows, total_val, total_cost = [], 0.0, 0.0
     _prefill_share_prices([h.get('symbol') or '' for h in holdings
                            if float(h.get('qty') or 0) > 0])
@@ -3826,12 +3909,12 @@ def _build_shared_payload(username, portfolio_id):
         eff_price = price if live else avg
         rate = fx.get(h.get('currency') or 'PLN', 1.0)
         value = qty * eff_price * rate
-        cost  = qty * avg * rate
+        cost  = qty * avg * bought.get((h.get('symbol'), h.get('currency') or 'PLN'), rate)
         rows.append({
             'symbol': h.get('symbol'),
             'value': value,
             'cost':  cost,
-            'plPct': round((eff_price / avg - 1) * 100, 2) if live and avg > 0 else None,
+            'plPct': round((value / cost - 1) * 100, 2) if live and cost > 0 else None,
         })
         total_val += value
         total_cost += cost
@@ -3864,7 +3947,7 @@ def _build_shared_payload(username, portfolio_id):
     try:
         # Tylko spółki z pełną historią, o ile to większość portfela.
         skip = _incomplete_history(transactions, holdings)
-        cfs = _share_cashflows([t for t in transactions if t.get('symbol') and t['symbol'] not in skip], fx)
+        cfs = _share_cashflows([t for t in transactions if t.get('symbol') and t['symbol'] not in skip], fx, rate_of)
         known_val = sum(r['value'] for r in rows if r['symbol'] not in skip)
         if cfs and known_val > total_val / 2:
             cfs.sort(key=lambda x: x[1])

@@ -8,10 +8,10 @@ import { fxBreakdown } from '../../hooks/useFxBreakdown';
 import { Card, EmptyState, Stat, Table } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { formatNumber, formatPercent } from '../../utils/format.js';
-import { snapshotRows } from '../../utils/capital.js';
-import { twrSeries, maxDrawdown } from '../../utils/historyStats.js';
+import { useTwrSeries } from '../../hooks/useTwrSeries.js';
+import { maxDrawdown } from '../../utils/historyStats.js';
 import { dailyReturns, volatility, sharpe, sortino, beta } from '../../utils/riskMetrics.js';
-import { benchInPLN } from '../../utils/benchmarkCompare.js';
+import { benchInBase } from '../../utils/benchmarkCompare.js';
 import { chartPoints, loadMany } from '../../services/chartSeries.js';
 import { LossRiskCard, StressCard } from './LossRiskCards.jsx';
 import { correlationMatrix, weightedAvgCorrelation } from '../../utils/correlation.js';
@@ -19,33 +19,19 @@ import { correlationMatrix, weightedAvgCorrelation } from '../../utils/correlati
 const MIN_SESSIONS = 60;
 
 // Miary ryzyka na dziennych stopach ważonych czasem (bez wpłat i wypłat) —
-// patrz utils/riskMetrics.js. Beta względem WIG i względem S&P 500
-// przeliczonego na złote kursem z dnia: portfel liczony jest w złotych, a beta
-// do indeksu w dolarach mieszała w wynik ruch kursu USD/PLN.
+// patrz utils/riskMetrics.js. Portfel i indeksy w walucie portfela: beta do
+// indeksu w innej walucie mieszałaby w wynik ruch kursu.
 function RiskCard() {
   const t = useT();
   const { locale } = useLanguage();
-  const { snapshots, transactions, fxRates, cash } = useApp();
-
-  const cashPLN = Object.entries(cash ?? {}).reduce((s, [c, a]) => s + (a || 0) * (fxRates[c] ?? 1), 0);
-  const series = useMemo(
-    () => twrSeries(snapshotRows(snapshots, { transactions, fxRates, cashPLN }).filter(r => r.total > 0)),
-    [snapshots, transactions, fxRates, cashPLN]
-  );
+  const { snapshots, fxRates, displayCurrency } = useApp();
+  const series = useTwrSeries();
   const returns = useMemo(() => dailyReturns(series), [series]);
   const daySpan = series.length >= 2
     ? Math.round((new Date(series[series.length - 1].date) - new Date(series[0].date)) / 86400000)
     : 0;
   const sessions = series.length;
   const enough = sessions >= MIN_SESSIONS;
-
-  // Kurs USD z dnia snapshotu; przed pierwszym zapisanym — bieżący.
-  const usdRate = fxRates.USD;
-  const fxSeries = useMemo(() => {
-    const pts = snapshots.filter(s => s.fx?.USD > 0).map(s => ({ date: s.date, rate: s.fx.USD }))
-      .sort((a, b) => a.date.localeCompare(b.date));
-    return pts.length ? pts : [{ date: '1970-01-01', rate: usdRate ?? 1 }];
-  }, [snapshots, usdRate]);
 
   const [betas, setBetas] = useState({ wig: null, spx: null });
   const [betaLoading, setBetaLoading] = useState(false);
@@ -57,10 +43,10 @@ function RiskCard() {
     const spxUrl = 'https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?interval=1d&range=5y';
     setBetaLoading(true);
     Promise.allSettled([
-      get('/api/bench-pl?s=WIG').then(pts => (Array.isArray(pts) ? beta(returns, byDate(pts)) : null)),
+      get('/api/bench-pl?s=WIG').then(pts => (Array.isArray(pts) ? beta(returns, byDate(benchInBase(pts, 'PLN', displayCurrency, snapshots, fxRates))) : null)),
       get(`/api/proxy?url=${encodeURIComponent(spxUrl)}`).then(data => {
         const pts = chartPoints(data);
-        return pts.length ? beta(returns, byDate(benchInPLN(pts, fxSeries))) : null;
+        return pts.length ? beta(returns, byDate(benchInBase(pts, 'USD', displayCurrency, snapshots, fxRates))) : null;
       }),
     ]).then(([wig, spx]) => {
       if (ctrl.signal.aborted) return;
@@ -69,7 +55,7 @@ function RiskCard() {
       setBetaLoading(false);
     });
     return () => ctrl.abort();
-  }, [enough, returns, fxSeries]);
+  }, [enough, returns, snapshots, fxRates, displayCurrency]);
 
   if (sessions < 10 || daySpan < 30) {
     return (

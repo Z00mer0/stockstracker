@@ -25,6 +25,16 @@ export function benchInPLN(bench, fxSeries) {
   return bench.map(p => ({ date: p.date, price: p.price * (priceAt(fx, p.date) ?? fx[0].price) }));
 }
 
+// Indeks w walucie portfela: `ccy` — waluta notowań indeksu, `base` — portfela.
+// Kursy z zapisów wartości, a gdy ich nie ma — dzisiejszy.
+export function benchInBase(bench, ccy, base, snapshots, fxRates) {
+  if (ccy === base) return bench;
+  const of = (fx, c) => (c === 'PLN' ? 1 : fx?.[c]);
+  const rates = snapshots.filter(s => of(s.fx, ccy) > 0 && of(s.fx, base) > 0)
+    .map(s => ({ date: s.date, rate: of(s.fx, ccy) / of(s.fx, base) })).sort((a, b) => a.date.localeCompare(b.date));
+  return benchInPLN(bench, rates.length ? rates : [{ date: '1970-01-01', rate: (of(fxRates, ccy) ?? 1) / (of(fxRates, base) ?? 1) }]);
+}
+
 const pct = (a, b) => (a != null && b != null && b > 0 ? (a / b - 1) * 100 : null);
 
 export function compareWithBenchmark(series, bench) {

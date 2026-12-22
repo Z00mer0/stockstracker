@@ -91,7 +91,7 @@ export default function YearWrapped() {
   const year = Number(params.get('y')) || defaultWrappedYear(localDate());
   const [scope, setScope] = useState(params.get('p') || 'all');
   const data = useScopeData(scope, groups);
-  const hist = useHistoricalFx(data?.transactions ?? []);
+  const hist = useHistoricalFx(data?.transactions ?? [], 'PLN');
   const { movers, bench } = useYearPrices(data, year);
   const stats = useMemo(
     () => (data ? yearWrapped({ ...data, fxRates, hist, year, movers }) : undefined),

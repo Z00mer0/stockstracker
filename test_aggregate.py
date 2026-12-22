@@ -22,4 +22,14 @@ assert all_['snapshots'] == {'2026-12-21': 20430, '2026-12-22': 20248}, all_['sn
 assert all_['snapshotsInvested']['2026-12-22'] == 16000 and all_['snapshotsCapital']['2026-12-22'] == 21685
 assert all_['snapshotsCapitalNative']['2026-12-22'] == {'PLN': 21255, 'EUR': 100}
 assert server.load_aggregate_data('x', {'main'})['snapshots']['2026-12-22'] == 14818
+# Ta sama spółka kupiona w złotych i w dolarach: nie wolno uśrednić 700 zł z 150 $
+server._nbp_last_good.update({'PLN': 1.0, 'USD': 4.0})
+DATA.clear()
+DATA.update(a={'portfolio': {'holdings': [{'symbol': 'AAPL', 'qty': 2, 'avgPrice': 700, 'currency': 'PLN'}]}}, b={'portfolio': {'holdings': [{'symbol': 'AAPL', 'qty': 2, 'avgPrice': 150, 'currency': 'USD'}]}})
+aapl, = server.load_aggregate_data('x')['portfolio']['holdings']
+assert (aapl['qty'], aapl['currency'], aapl['avgPrice']) == (4, 'PLN', 650) and aapl['costLots'] == [{'qty': 2, 'avgPrice': 700, 'currency': 'PLN'}, {'qty': 2, 'avgPrice': 150, 'currency': 'USD'}], aapl
+# Notowanie w dolarach, pozycja w złotych (nocny zapis, widżet, alerty)
+server._QUOTE_CCY['AAPL'] = 'USD'
+assert server._price_in('AAPL', 200.0, 'PLN', {'PLN': 1.0, 'USD': 4.0}) == 800 and server._price_in('AAPL', 200.0, 'USD', {'USD': 4.0}) == 200
+assert server._price_in('PKO.WA', 60.0, 'PLN', {'PLN': 1.0}) == 60
 print('OK test_aggregate')

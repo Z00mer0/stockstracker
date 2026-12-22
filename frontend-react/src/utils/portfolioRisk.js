@@ -1,9 +1,9 @@
 // Ryzyko OBECNEGO portfela policzone na historii notowań jego składników
 // (symulacja historyczna): VaR, średnia strata w ogonie, udział pozycji
-// w ryzyku i zachowanie w dawnych kryzysach. W złotych, z ruchem walut.
+// w ryzyku i zachowanie w dawnych kryzysach, z ruchem walut wobec waluty portfela.
 //
 //   assets: [{ symbol, value, points: [{date, price}], fx?: [{date, price}] }]
-//     value — wartość w PLN; fx — kurs waluty do złotego (brak = złoty)
+//     value — wartość w PLN; fx — kurs waluty do waluty portfela (brak = ta sama)
 
 export const MIN_DAYS = 120;
 export const MIN_DAYS_MONTH = 250;
@@ -128,7 +128,22 @@ export function stressEpisode(assets, { from, to }) {
   return { pln: result, proxiedShare: value > 0 ? proxied / value : 0, parts: parts.sort((x, y) => x.pln - y.pln) };
 }
 
-// Własny scenariusz: zmiana akcji z GPW, akcji zagranicznych i walut (ułamki).
-export function customShock({ pl, foreign, foreignCash = 0 }, { dPl, dForeign, dFx }) {
-  return pl * dPl + foreign * ((1 + dForeign) * (1 + dFx) - 1) + foreignCash * dFx;
+// Własny scenariusz (ułamki): zmiana akcji z GPW, akcji zagranicznych i walut
+// innych niż waluta portfela. positions: [{ value, pl, fx }] — pl: GPW, fx: obca waluta.
+export function customShock(positions, foreignCash, { dPl, dForeign, dFx }) {
+  return positions.reduce((s, p) => s + p.value * ((1 + (p.pl ? dPl : dForeign)) * (1 + (p.fx ? dFx : 0)) - 1), foreignCash * dFx);
+}
+
+// Kurs krzyżowy a / b (oba do złotego; null = złoty): [{ date, price }].
+export function ratioSeries(a, b) {
+  if (!b) return a;
+  const dates = [...new Set([...(a ?? []), ...b].map(p => p.date))].sort();
+  let i = 0, j = 0, pa = a ? null : 1, pb = null;
+  const out = [];
+  for (const date of dates) {
+    while (a && i < a.length && a[i].date <= date) pa = a[i++].price;
+    while (j < b.length && b[j].date <= date) pb = b[j++].price;
+    if (pa > 0 && pb > 0) out.push({ date, price: pa / pb });
+  }
+  return out;
 }

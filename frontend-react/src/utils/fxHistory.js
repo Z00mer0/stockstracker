@@ -36,7 +36,9 @@ export function rateOn(hist, ccy, date) {
 // Średni kurs zakupu trzymanych akcji (ważony kosztem, metoda średniej jak
 // avgPrice w portfelu: sprzedaż nie zmienia średniej). Na transakcjach już
 // po splitAdjusted. Zwraca:
-//   bySymbol: Map symbol → kurs (null, gdy brakuje kursu któregoś zakupu)
+//   bySymbol: Map symbol → kurs (null, gdy brakuje kursu któregoś zakupu albo
+//             spółkę kupowano w różnych walutach)
+//   byLot:    Map „symbol|waluta” → kurs zakupów w tej walucie
 //   atSell:   Map transakcja SELL → kurs kosztu sprzedanych akcji (albo null)
 export function replayFx(transactions, hist) {
   const bySym = new Map();
@@ -44,11 +46,11 @@ export function replayFx(transactions, hist) {
     const type = normalizeType(t.type);
     if ((type !== 'BUY' && type !== 'SELL') || !(t.qty > 0) || t.fromClosedPosition) continue;
     // Portfele osobno: sprzedaż w jednym nie zmienia kosztu w drugim.
-    const key = `${t._portfolioId ?? ''}|${t.symbol}`;
+    const key = `${t._portfolioId ?? ''}|${t.symbol}|${t.currency || 'PLN'}`;
     if (!bySym.has(key)) bySym.set(key, []);
     bySym.get(key).push({ t, type });
   }
-  const sums = new Map();   // symbol → { native, pln, known } ze wszystkich portfeli
+  const sums = new Map();   // symbol|waluta → { native, pln, known } ze wszystkich portfeli
   const atSell = new Map();
   for (const list of bySym.values()) {
     list.sort((a, b) => (a.t.date || '').localeCompare(b.t.date || '') || (a.type === 'BUY' ? 0 : 1) - (b.type === 'BUY' ? 0 : 1));
@@ -70,12 +72,21 @@ export function replayFx(transactions, hist) {
         if (qty <= 1e-9) { qty = 0; native = 0; pln = 0; known = true; }
       }
     }
-    const sym = list[0].t.symbol, s = sums.get(sym) ?? { native: 0, pln: 0, known: true };
-    sums.set(sym, { native: s.native + native, pln: s.pln + pln, known: s.known && known });
+    const lot = `${list[0].t.symbol}|${list[0].t.currency || 'PLN'}`, s = sums.get(lot) ?? { native: 0, pln: 0, known: true };
+    sums.set(lot, { native: s.native + native, pln: s.pln + pln, known: s.known && known });
   }
-  const bySymbol = new Map([...sums].map(([sym, s]) => [sym, s.known && s.native > 0 ? s.pln / s.native : null]));
-  return { bySymbol, atSell };
+  const byLot = new Map([...sums].map(([lot, s]) => [lot, s.known && s.native > 0 ? s.pln / s.native : null]));
+  const bySymbol = new Map();
+  for (const [lot, s] of sums) if (s.native > 0) {
+    const sym = lot.slice(0, lot.lastIndexOf('|'));
+    bySymbol.set(sym, bySymbol.has(sym) ? null : byLot.get(lot));
+  }
+  return { bySymbol, byLot, atSell };
 }
+
+// Kurs z dnia transakcji, a bez niego dzisiejszy — jedna reguła dla dywidend
+// i prowizji na wszystkich stronach.
+export const rateOfTx = (tx, hist, fxRates = {}) => rateOn(hist, tx.currency, tx.date) ?? fxRates[tx.currency || 'PLN'] ?? 1;
 
 // Przepływ transakcji w PLN po kursie z jej dnia (bez kursu — dzisiejszym):
 // zakup ujemny z prowizją, sprzedaż po prowizji, dywidenda po podatku.

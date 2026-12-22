@@ -39,7 +39,7 @@ import { todayCapital } from '../utils/capital.js';
 import { valueHistory, rowsInRange } from '../utils/valueHistory.js';
 import { normalizeType, divNet } from '../utils/transactions.js';
 import { computeRealizedTrades } from '../utils/realizedPL.js';
-import { cashflowPLN } from '../utils/fxHistory.js';
+import { cashflowPLN, rateOfTx } from '../utils/fxHistory.js';
 import { baseSymbol, incompleteHistory } from '../utils/ledger.js';
 import { isTradingDay } from '../utils/marketCalendar.js';
 import { driftAlerts, loadTargets, loadDriftThreshold } from '../utils/rebalance.js';
@@ -242,14 +242,14 @@ export default function Dashboard() {
     // Kwoty po podatku pobranym u źródła — tyle wpłynęło na rachunek.
     const dividendsPLN = transactions
       .filter(t => normalizeType(t.type) === 'DIV')
-      .reduce((sum, d) => sum + divNet({ ...d, qty: d.qty || 1, price: d.price || 0 }) * toPlnRate(d.currency, fxRates), 0);
+      .reduce((sum, d) => sum + divNet({ ...d, qty: d.qty || 1, price: d.price || 0 }) * rateOfTx(d, histFx, fxRates), 0);
 
     const yearAgo = new Date();
     yearAgo.setFullYear(yearAgo.getFullYear() - 1);
     const yearCutStr = yearAgo.toISOString().slice(0, 10);
     const annualDivPLN = transactions
       .filter(t => normalizeType(t.type) === 'DIV' && t.date >= yearCutStr)
-      .reduce((sum, d) => sum + divNet({ ...d, qty: d.qty || 1, price: d.price || 0 }) * toPlnRate(d.currency, fxRates), 0);
+      .reduce((sum, d) => sum + divNet({ ...d, qty: d.qty || 1, price: d.price || 0 }) * rateOfTx(d, histFx, fxRates), 0);
 
     const jan1 = `${new Date().getFullYear()}-01-01`;
     const ytdRealizedPLN = transactions

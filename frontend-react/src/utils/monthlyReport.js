@@ -2,6 +2,7 @@
 // i transakcji. Wynik bez wpłat i wypłat: zmiana wartości minus zmiana
 // kapitału własnego (snapshot.capital), procent metodą Dietza — tak samo
 // jak podsumowanie tygodnia na serwerze.
+import { rateOfTx } from './fxHistory.js';
 import { computeRealizedTrades } from './realizedPL.js';
 import { normalizeType, divNet, txFee } from './transactions.js';
 
@@ -84,13 +85,13 @@ export function monthlyReport({ snapshots = [], transactions = [], fxRates = {},
   const base = startSnap.total - (startSnap.fixed ?? 0) + weighted;
 
   const inMonth = t => t.date && t.date.slice(0, 10) >= start && t.date.slice(0, 10) <= end;
-  const rate = cur => fxRates[cur] ?? 1;
+  const rate = tx => rateOfTx(tx, hist, fxRates);
   let dividends = 0, fees = 0, buys = 0, sells = 0;
   for (const t of transactions.filter(inMonth)) {
     const type = normalizeType(t.type);
-    if (type === 'DIV') dividends += divNet({ ...t, qty: t.qty || 1, price: t.price || 0 }) * rate(t.currency);
-    if (type === 'BUY') { buys++; fees += txFee(t) * rate(t.currency); }
-    if (type === 'SELL') { sells++; fees += txFee(t) * rate(t.currency); }
+    if (type === 'DIV') dividends += divNet({ ...t, qty: t.qty || 1, price: t.price || 0 }) * rate(t);
+    if (type === 'BUY') { buys++; fees += txFee(t) * rate(t); }
+    if (type === 'SELL') { sells++; fees += txFee(t) * rate(t); }
   }
   const realized = computeRealizedTrades(transactions, fxRates, hist)
     .filter(tr => tr.date >= start && tr.date <= end)

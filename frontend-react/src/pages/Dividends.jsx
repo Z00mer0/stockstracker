@@ -11,6 +11,7 @@ import AddDividendModal from '../components/AddDividendModal';
 import DividendForecastCard from '../components/DividendForecastCard.jsx';
 import { forecastDividends, withRecordedDividends } from '../utils/dividendForecast.js';
 import useDividendEvents from '../hooks/useDividendEvents';
+import { rateOfTx } from '../utils/fxHistory.js';
 import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
 import { lsSet } from '../utils/safeStorage.js';
 import { normalizeType } from '../utils/transactions.js';
@@ -77,7 +78,7 @@ export default function Dividends() {
   // Pozycje z ceną rynkową. Surowe pozycje z useApp nie mają pola price, więc
   // `pos.price ?? pos.avgPrice` zawsze brało cenę zakupu — stopa dywidendy
   // i yield w DRIP wychodziły od kosztu, choć opis mówi o wartości portfela.
-  const { enrichPosition } = usePortfolioMetrics(portfolio, transactions, fxRates);
+  const { enrichPosition, histFx } = usePortfolioMetrics(portfolio, transactions, fxRates);
   const positions = useMemo(
     () => portfolio.map(pos => enrichPosition(pos)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -189,7 +190,9 @@ export default function Dividends() {
     setModalOpen(true);
   }
 
-  const grossPLN = d => (d.price || 0) * (d.qty || 1) * (fxRates[d.currency] ?? 1);
+  // Po kursie z dnia wypłaty — jak w „Skąd wynik”; dawniej po dzisiejszym, więc
+  // stare wypłaty zmieniały się razem z kursem dolara.
+  const grossPLN = d => (d.price || 0) * (d.qty || 1) * rateOfTx(d, histFx, fxRates);
   const netPLN = d => grossPLN(d) * (1 - dividendTaxRate(d, accountType));
   const dispPLN = d => (isNet ? netPLN(d) : grossPLN(d));
 
@@ -197,19 +200,19 @@ export default function Dividends() {
   const divYears = useMemo(
     () => dividendsByYear(dividends, dispPLN),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [dividends, fxRates, isNet, w8ben],
+    [dividends, fxRates, histFx, isNet, w8ben],
   );
 
   const annualDivPLN = useMemo(() =>
     dividends.filter(d => d.date >= yearCutoff).reduce((s, d) => s + dispPLN(d), 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [dividends, fxRates, isNet, w8ben, yearCutoff]
+    [dividends, fxRates, histFx, isNet, w8ben, yearCutoff]
   );
 
   const totalPLN = useMemo(() =>
     dividends.reduce((s, d) => s + dispPLN(d), 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [dividends, fxRates, isNet, w8ben]
+    [dividends, fxRates, histFx, isNet, w8ben]
   );
 
   const forecast = useMemo(() => forecastDividends({
@@ -274,7 +277,7 @@ export default function Dividends() {
     });
     return Object.values(map).sort((a, b) => b.totalPLN - a.totalPLN);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dividends, fxRates, isNet, w8ben]);
+  }, [dividends, fxRates, histFx, isNet, w8ben]);
 
   const timeline = useMemo(() => {
     const byMonth = {};
@@ -287,7 +290,7 @@ export default function Dividends() {
     });
     return Object.values(byMonth).sort((a, b) => b.ym.localeCompare(a.ym));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dividends, fxRates, isNet, w8ben]);
+  }, [dividends, fxRates, histFx, isNet, w8ben]);
 
   function openAdd() { setEditTarget(null); setModalOpen(true); }
   function openEdit(div) { setEditTarget(div); setModalOpen(true); }

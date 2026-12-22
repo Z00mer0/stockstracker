@@ -49,7 +49,31 @@ def test_niepelna_historia():
     assert server._incomplete_history(txs, [{'symbol': 'A', 'qty': 15}, {'symbol': 'C', 'qty': 4}, {'symbol': 'D', 'qty': 1}]) == {'B', 'C', 'D'}
 
 
+def test_kursy_z_dni():
+    # Dolar po 3 zł przy zakupie, dziś po 4: w złotych +33% z samej waluty, w portfelu dolarowym 0%.
+    class Cur:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def cursor(self): return self
+        def execute(self, *a): pass
+        def fetchall(self): return [('USD', '2025-01-02', 3.0), ('USD', '2025-03-03', 3.5)]
+    server.DATABASE_URL, server._conn = 'x', Cur
+    txs = [{'type': 'BUY', 'symbol': 'AAPL', 'qty': 1, 'price': 100, 'currency': 'USD', 'date': '2025-01-02'},
+           {'type': 'SPLIT', 'symbol': 'AAPL', 'ratio': 2, 'date': '2025-02-01'},
+           {'type': 'SELL', 'symbol': 'AAPL', 'qty': 1, 'price': 60, 'currency': 'USD', 'date': '2025-02-10'},
+           {'type': 'BUY', 'symbol': 'AAPL', 'qty': 1, 'price': 50, 'currency': 'USD', 'date': '2025-03-03'},
+           {'type': 'BUY', 'symbol': 'PKO.WA', 'qty': 1, 'price': 30, 'currency': 'PLN', 'date': '2025-01-02'}]
+    pln = server._rates_by_day(txs, 'PLN', FX)
+    assert server._purchase_rates(txs, pln)[('AAPL', 'USD')] == 3.25
+    usd = server._rates_by_day(txs, 'USD', FX)
+    got = server._purchase_rates(txs, usd)
+    assert got[('AAPL', 'USD')] == 4.0 and abs(got[('PKO.WA', 'PLN')] - 4 / 3) < 1e-9
+    assert server._share_cashflows(txs[:1], FX, pln) == [(-300.0, '2025-01-02')]
+    assert pln('EUR', '2025-01-02') == 1.0 and pln('USD', '2024-01-01') == 4.0      # brak kursu → dzisiejszy
+
+
 if __name__ == '__main__':
+    test_kursy_z_dni()
     test_typy_i_waluty()
     test_niepelna_historia()
     test_xirr_dokladnie_10_procent()
