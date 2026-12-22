@@ -1936,6 +1936,8 @@ export default {
   // ── Company reports (ESPI/EBI) ────────────────────────────────
   nav_espi:                   'ESPI reports',
   page_sub_espi:              'Reports of the Warsaw-listed companies you hold, with an AI summary',
+  rep_yesterday:              'yesterday',
+  rep_more:                   'and {n} more',
   rep_scope:                  'Which companies',
   rep_mine:                   'My companies',
   rep_watched:                'Watched',
@@ -2402,6 +2404,7 @@ export default {
   report_open: 'Periodic reports',
   pa_scope_desc: 'Amounts in the weekly summary and periodic reports:',
   pa_monthly_desc: 'Periodic reports — on the 1st for the month, plus after each quarter and year: result, deposits, dividends and a link to the full report',
+  pa_espi_desc: 'New ESPI reports of your Warsaw-listed companies, with a summary (overnight ones arrive at 7 am)',
   pa_analyst_desc: 'Analyst rating changes — upgrades, downgrades and price target changes for your stocks (e.g. “Morgan Stanley upgrades: Equal-Weight → Overweight, target 210 → 240”)',
   pa_tax_reminder_desc: 'Tax optimization reminder — in December, when you sold shares this year and hold positions at a loss',
   goals_title: 'Goals',

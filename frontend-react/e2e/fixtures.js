@@ -44,6 +44,7 @@ export const KEYSTATS = {
 };
 
 export async function mockMarket(context) {
+  await context.route(/\/api\/reports(\?|$)/, route => json(route, { items: [], missing: [], pending: false }));
   await context.route(/\/api\/(quotes|fx|chart|market|search|bench-pl|cpi-pl|nbp-ref|crypto-price|splits|keepalive|finnhub-batch|proxy|financials\/keystats|wig20-quote)(\?|$)/, route => {
     const u = new URL(route.request().url());
     const p = u.pathname;

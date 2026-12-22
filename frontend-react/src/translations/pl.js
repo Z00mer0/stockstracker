@@ -1936,6 +1936,8 @@ export default {
   // ── Raporty spółek (ESPI/EBI) ─────────────────────────────────
   nav_espi:                   'Komunikaty ESPI',
   page_sub_espi:              'Raporty spółek z GPW w Twoim portfelu, ze streszczeniem AI',
+  rep_yesterday:              'wczoraj',
+  rep_more:                   'i jeszcze {n}',
   rep_scope:                  'Które spółki',
   rep_mine:                   'Moje spółki',
   rep_watched:                'Obserwowane',
@@ -2402,6 +2404,7 @@ export default {
   report_open: 'Raporty okresowe',
   pa_scope_desc: 'Kwoty w podsumowaniu tygodnia i raportach okresowych:',
   pa_monthly_desc: 'Raporty okresowe — 1. dnia miesiąca za miesiąc, po kwartale i po roku: wynik, wpłaty, dywidendy i link do pełnego raportu',
+  pa_espi_desc: 'Nowe komunikaty ESPI Twoich spółek z GPW, ze streszczeniem (nocne przychodzą o 7 rano)',
   pa_analyst_desc: 'Zmiany rekomendacji analityków — podniesienie lub obniżenie oceny i ceny docelowej Twoich spółek (np. „Morgan Stanley podnosi: Equal-Weight → Overweight, cena docelowa 210 → 240”)',
   pa_tax_reminder_desc: 'Przypomnienie o optymalizacji podatku — w grudniu, gdy w tym roku sprzedawano akcje i masz pozycje na minusie',
   goals_title: 'Cele',

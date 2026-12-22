@@ -1,5 +1,10 @@
 """Raporty ESPI/EBI z gpw.pl (gpw_reports.py): układ stron i liczby z prawdziwych raportów z grudnia 2026."""
-import gpw_reports as g
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import gpw_reports as g                          # noqa: E402
+import server                                     # noqa: E402
 
 item = lambda rid, date, kind, num, name, isin, title: (f'<li style="padding: 15px 0;">\n <span class="date">{date} | {kind} | ESPI | {num}</span>\n<strong class="name">'
     f'<a href="komunikat?geru_id={rid}&amp;title=x">\n   {name} ({isin})\n </a></strong><span class="loss"><small>Zmiana</small> 1%</span><p>\n  {title} </p><a href="komunikat?geru_id={rid}">więcej &gt;</a></li>')
@@ -12,7 +17,7 @@ assert g.isins('<td class="left col3" >PLOPTTC00011</td><td class="left col4" >C
 
 for title, want in (('Projekty uchwał na Walne Zgromadzenie w sprawie dywidendy', 'meeting'), ('Podjęcie decyzji dot. zaliczki na poczet dywidendy', 'dividend'),
                     ('Informacja o transakcjach osoby pełniącej obowiązki zarządcze', 'holders'), ('Podsumowanie subskrypcji akcji serii E', 'capital'),
-                    ('Skup akcji własnych', 'capital'), ('Wstępne wyniki produkcyjne i sprzedażowe', 'results'), ('Zgoda Zarządu na zawarcie umowy kredytu', 'contracts'),
+                    ('Skup akcji własnych', 'capital'), ('Wstępne wyniki produkcyjne i sprzedażowe', 'results'), ('Zgoda Zarządu na zawarcie umowy kredytu', 'contracts'), ('Informacja o zawarciu istotnej umowy sprzedaży', 'contracts'),
                     ('Rezygnacja członka Rady Nadzorczej', 'board'), ('Rejestracja zmiany Statutu', 'other')):
     assert g.category(title) == want, (title, g.category(title))
 assert g.category('', 'annual') == 'results'
@@ -41,6 +46,9 @@ assert 'Przychód razem: 898,7 mln zł (poprzednio 681,6 mln zł, zmiana 31,9%)'
 
 # Streszczenie z liczbą, której nie ma w raporcie, odpada.
 assert g.numbers_ok('Przychody wzrosły o 31,9% do 898,7 mln zł.', src) and not g.numbers_ok('Przychody wzrosły o 35% do 898,7 mln zł.', src)
+usd = 'Umowa z 11.12.2026 na kwotę 450.000.000 USD, transze od 10 mln USD, wartość 14 141 840,00 PLN'
+assert g.numbers_ok('11 grudnia 2026 r. umowa na 450 mln USD, transze od 10 mln; 14,1 mln zł.', usd) and g.numbers_ok('450 000 000 USD', usd)
+assert not g.numbers_ok('Umowa na 45 mln USD', usd) and not g.numbers_ok('Umowa na 14,2 mln zł', usd)
 
 # KGHM i LPP: w nagłówku „w tys.”, kwoty w milionach; 11 bit: złote. Zdradza to wartość księgowa z GPW.
 assert g.book_value('<td>Liczba wyemitowanych akcji</td><td>2 417 199</td><td>Wartość księgowa (mln&nbsp;zł)</td><td>41 589,20</td><td>C/WK</td>') == 41_589.2e6
@@ -82,4 +90,12 @@ assert rev['period'] == 'quarter' and rev['figures'] == [{'label': 'Przychody ze
 
 rb = g.detail(page('RB-W', [('RAPORT BIEŻĄCY', tr('Temat') + tr('Wstępne wyniki') + tr('Podstawa prawna') + tr('Art. 17 MAR') + tr('Treść raportu:') + tr('Zarząd przekazuje wyniki.') + tr('Załączniki') + tr('Plik', 'Opis'))]))
 assert rb == {'period': None, 'consolidated': None, 'span': None, 'title': 'Wstępne wyniki', 'text': 'Zarząd przekazuje wyniki.', 'figures': [], 'files': []}, rb
+# Powiadomienia: do trzech osobno (ze streszczeniem), więcej razem
+rep = lambda i, sym, **k: {'id': i, 'symbol': sym, 'company': sym[:3], 'title': '', 'period': None, 'consolidated': None, 'summary': None, **k}
+one = server._report_pushes([rep(1, 'SNT.WA', period='annual', consolidated=True, summary='Zysk wzrósł.'), rep(2, 'KGH.WA', title='Budżet na 2027')])
+assert one == [([1], '📄 SNT: Raport roczny grupy', 'Zysk wzrósł.'), ([2], '📄 KGH: Budżet na 2027', 'KGH: nowy raport. Szczegóły w aplikacji.')], one
+many = server._report_pushes([rep(i, s) for i, s in enumerate(('SNT.WA', 'SNT.WA', 'KGH.WA', 'PKO.WA'))])
+assert many == [([0, 1, 2, 3], '📄 Nowe komunikaty ESPI: 4', 'SNT, KGH, PKO')], many
+assert server._report_pushes([]) == []
+
 print('raporty GPW: OK')

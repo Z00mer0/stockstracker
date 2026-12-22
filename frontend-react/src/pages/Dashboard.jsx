@@ -17,6 +17,7 @@ import { addOutside } from '../utils/outsideAssets.js';
 import { pendingInterest } from '../utils/bondCash.js';
 import { valueBond } from '../services/bondService.js';
 import BondTodos from './dashboard/BondTodos.jsx';
+import EspiCard from './dashboard/EspiCard.jsx';
 import OutsideCard from './dashboard/OutsideCard.jsx';
 import IndexCard from './dashboard/IndexCard.jsx';
 import DrawdownCard from './portfolio/DrawdownCard.jsx';
@@ -523,6 +524,8 @@ export default function Dashboard() {
           {drift.map(d => `${d.symbol} ${d.dev > 0 ? '+' : '−'}${formatNumber(Math.abs(d.dev), 1)} ${t('pp_short')}`).join(' · ')} — {t('drift_hint')}
         </Callout>
       )}
+
+      <EspiCard positions={allPositions} />
     </>
   );
   const goals = <GoalsCard value={kpi.totalValue} monthlyDividends={kpi.annualDivPLN / 12} dispFx={dispFx} currLabel={currLabel} />;

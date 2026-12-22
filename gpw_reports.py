@@ -39,8 +39,8 @@ _CATEGORIES = (
     ('dividend',  r'dywidend'),
     ('holders',   r'art\. ?19|obowiązki zarządcze|transakcj\w* (?:osob|osób|na akcjach)|znaczn\w* pakiet|stan\w* posiadania|(?:zmian|zmniejszen|zwiększen|przekroczen)\w* .*(?:udział|głos)'),
     ('capital',   r'skup|akcji własnych|akcje własne|emisj|subskrypc|prospekt|obligacj|podział\w* akcji|scaleni\w* akcji|kapitał\w* zakładow|dopuszczeni|wprowadzeni\w* .*akcji'),
-    ('results',   r'wynik|szacunk|szacunkow|raport\w* okresow|przychod|sprzedaż|prognoz|budżet'),
     ('contracts', r'umow|umów|kontrakt|zamówie|przetarg|ofert|kredyt|pożycz|porozumie|gwaranc|list\w* intencyjn'),
+    ('results',   r'wynik|szacunk|szacunkow|raport\w* okresow|przychod|sprzedaż|prognoz|budżet'),
     ('board',     r'powołan|odwołan|rezygnac|prezes|prokur|członk\w* (?:zarządu|rady)|skład\w* (?:zarządu|rady)'),
 )
 
@@ -197,12 +197,21 @@ def ai_source(company, title, d):
         ch = f', zmiana {_pl((f["now"] / f["prev"] - 1) * 100, 1)}%' if f['prev'] > 0 and f['now'] > 0 else ''
         lines.append(f'{f["label"]}: {fmt(f["now"])} (poprzednio {fmt(f["prev"])}{ch})')
     if d['text']:
-        lines.append('Treść: ' + d['text'][:5000])
+        lines.append('Treść: ' + d['text'][:3500])
     return '\n'.join(lines)
 
 
+_UNITS = {'tys': 1e3, 'mln': 1e6, 'mld': 1e9}
+
+
+def _values(text):
+    """Liczby z tekstu → [(liczba, miejsca po przecinku, mnożnik)]: „450.000.000”, „14 141 840,00”, „898,7 mln”."""
+    text = re.sub(r'\b(\d{1,2})\.(\d{2})\.(\d{4})\b', r'\1 / \2 / \3', text)     # daty
+    return [(float(re.sub(r'\D', '', m[1]) + '.' + (m[2] or m[3] or '0')), len(m[2] or m[3] or ''), _UNITS.get(m[4], 1))
+            for m in re.finditer(r'(\d{1,3}(?:[ \xa0\u202f.]\d{3})+(?!\d)|\d+)(?:,(\d+)|\.(\d{1,2})(?!\d))?(?:\s*(tys|mln|mld))?', text)]
+
+
 def numbers_ok(summary, source):
-    """Czy każda liczba ze streszczenia jest w raporcie (żadnej wymyślonej)."""
-    nums = lambda s: {n.replace(' ', '').replace('\xa0', '').replace('.', ',') for n in re.findall(r'\d+(?:[ \xa0.]\d{3})*(?:[.,]\d+)?', s)}
-    have = nums(source)
-    return all(n in have or n.rstrip('0').rstrip(',') in {h.rstrip('0').rstrip(',') for h in have} for n in nums(summary))
+    """Czy każda liczba ze streszczenia jest w raporcie (żadnej wymyślonej). „450 mln” to to samo co „450.000.000”."""
+    have = [v * k for v, _, k in _values(source)]
+    return all(any(abs(round(h / k, dec) - v) < 1e-6 for h in have) for v, dec, k in _values(summary))
