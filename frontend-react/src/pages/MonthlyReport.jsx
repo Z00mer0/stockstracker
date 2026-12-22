@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, CalendarRange, TrendingUp, TrendingDown, Wallet, Coins, ArrowLeftRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CalendarRange, TrendingUp, TrendingDown, Wallet, Coins, ArrowLeftRight, FileText } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useLanguage, useT } from '../context/LanguageContext';
@@ -17,6 +17,8 @@ import { Button, Card, EmptyState, IconButton, PageHeader, Stat } from '../compo
 import { cx } from '../components/ui/cx.js';
 import { localDate, localMonth } from '../utils/localDate.js';
 
+const PdfReportModal = lazy(() => import('../components/PdfReportModal'));
+
 // Raport za miesiąc, kwartał albo rok: wynik bez wpłat, aktywność, najlepsze
 // i najsłabsze spółki okresu i portfel na tle WIG20 i S&P 500. Otwierany też
 // z pusha wysyłanego po zakończeniu okresu (?m=RRRR-MM, RRRR-Qn albo RRRR).
@@ -29,7 +31,7 @@ export default function MonthlyReport() {
   const navigate = useNavigate();
   const { search } = useLocation();
   const { snapshots, transactions, fxRates, portfolio, displayCurrency, loading } = useApp();
-  const { histFx } = usePortfolioMetrics(portfolio, transactions, fxRates);
+  const { enrichPosition, histFx } = usePortfolioMetrics(portfolio, transactions, fxRates);
   const param = new URLSearchParams(search).get('m');
   const month = isPeriod(param) ? param : shiftMonth(thisMonth(), -1);
   const kind = periodKind(month);
@@ -50,6 +52,7 @@ export default function MonthlyReport() {
   }, [portfolio, transactions, start, end]);
   const [movers, setMovers] = useState(null);
   const [bench, setBench] = useState({});
+  const [pdfOpen, setPdfOpen] = useState(false);
   useEffect(() => {
     let cancelled = false;
     setMovers(null); setBench({});
@@ -95,11 +98,13 @@ export default function MonthlyReport() {
     </div>
   );
 
+  const range = report ? `${new Date(`${report.startDate}T12:00:00`).toLocaleDateString(locale)} → ${new Date(`${report.endDate}T12:00:00`).toLocaleDateString(locale)}${report.partial ? ` · ${t('report_partial')}` : ''}` : undefined;
+
   if (loading && !report) return <PageSkeleton />;
 
   return (
     <div className="space-y-4">
-      <PageHeader title={`${t(kind === 'month' ? 'report_title' : `report_title_${kind}`)} — ${label}`} subtitle={report ? `${new Date(`${report.startDate}T12:00:00`).toLocaleDateString(locale)} → ${new Date(`${report.endDate}T12:00:00`).toLocaleDateString(locale)}${report.partial ? ` · ${t('report_partial')}` : ''}` : undefined} actions={nav} />
+      <PageHeader title={`${t(kind === 'month' ? 'report_title' : `report_title_${kind}`)} — ${label}`} subtitle={range} actions={nav} />
       {!report ? (
         <EmptyState icon={CalendarRange} title={t('report_empty')} description={t('report_empty_hint')} className="py-16" />
       ) : (
@@ -146,9 +151,18 @@ export default function MonthlyReport() {
               {t('report_activity_line').replace('{buys}', report.buys).replace('{sells}', report.sells).replace('{fees}', money(report.fees))}
             </p>
           </Card>
-          <div className="flex justify-end">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button variant="ghost" onClick={() => navigate('/history')}>{t('report_to_history')}</Button>
+            <Button icon={FileText} onClick={() => setPdfOpen(true)}>{t('pdf_title')}</Button>
           </div>
+          {pdfOpen && (
+            <Suspense fallback={null}>
+              <PdfReportModal
+                report={report} bench={bench} period={month} periodLabel={label} range={range}
+                positions={portfolio.map(p => enrichPosition(p))} onClose={() => setPdfOpen(false)}
+              />
+            </Suspense>
+          )}
         </>
       )}
     </div>

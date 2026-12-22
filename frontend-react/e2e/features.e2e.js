@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 // Pozostałe funkcje: Dashboard (wartości), okno spółki, watchlista i alerty,
 // lokata, Analiza, Historia, język, motyw, ukrywanie wartości.
 import { test, expect, seedPortfolio, serverData, openApp, closeOverlays, rowMenu, day } from './fixtures.js';
@@ -664,4 +665,30 @@ test('ryzyko straty, test kryzysowy i własny scenariusz', async ({ page, contex
   await stress.getByRole('button', { name: 'Sprawdź na dawnych kryzysach' }).click();
   // notowania testowe obejmują tylko ostatni rok — uczciwy komunikat zamiast zmyślonych liczb
   await expect(stress).toContainText('Nie udało się pobrać dawnych notowań');
+});
+
+test('raport PDF z logo: pobiera prawdziwy plik i pamięta ustawienia', async ({ page, context, user }) => {
+  const snapshots = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [day(-40 + i), 10000 + i * 20]));
+  const p = await seedPortfolio(context.request, {
+    holdings: [{ symbol: 'PKO.WA', qty: 100, avgPrice: 50, currency: 'PLN' }], snapshots,
+    extra: { bonds: [{ id: 'o1', type: 'EDO', name: 'EDO0136', purchaseDate: '2026-01-10', count: 10, firstYearRate: 5.6, margin: 2 }] },
+    transactions: [{ id: 'b1', type: 'BUY', symbol: 'PKO.WA', qty: 100, price: 50, currency: 'PLN', date: day(-20) }],
+  });
+  await openApp(page, user, { portfolioId: p.id, path: `/report?m=${day(-1).slice(0, 4)}` });
+  await page.getByRole('button', { name: 'Raport PDF' }).click();
+  const modal = page.getByRole('dialog');
+  await modal.getByLabel('Tytuł').fill('Zażółć gęślą jaźń');
+  const logo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  await modal.locator('input[type=file]').setInputFiles({ name: 'logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') });
+  await expect(modal.getByRole('alert')).toContainText('PNG lub JPG');
+  await modal.locator('input[type=file]').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: logo });
+  await expect(modal.getByRole('img', { name: 'Logo' })).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent('download'), modal.getByRole('button', { name: 'Pobierz PDF' }).click()]);
+  expect(download.suggestedFilename()).toMatch(/^raport-\d{4}\.pdf$/);
+  const file = readFileSync(await download.path());
+  expect(file.subarray(0, 5).toString()).toBe('%PDF-');
+  expect(file.length).toBeGreaterThan(10_000);
+  await expect(modal).toBeHidden();
+  await page.getByRole('button', { name: 'Raport PDF' }).click();
+  await expect(page.getByRole('dialog').getByLabel('Tytuł')).toHaveValue('Zażółć gęślą jaźń');
 });

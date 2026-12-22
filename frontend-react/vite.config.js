@@ -47,6 +47,8 @@ export default defineConfig(({ mode }) => {
           // przy pierwszym wejściu na daną trasę.
           globIgnores: [
             'assets/pdf-*.js',
+            'assets/pdfmake-*.js',
+            'assets/vfs_fonts-*.js',
             'assets/ScenarioLab-*.js',
             'assets/CategoricalChart-*.js',
           ],
