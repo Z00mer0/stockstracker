@@ -49,3 +49,27 @@ jobs:
           path: ${{ env.BACKUP_FILE }}
           retention-days: 30
           if-no-files-found: error
+
+      # Kopia, której nie da się odtworzyć, to nie kopia. Odszyfrowany zaszyfrowany
+      # plik trafia do pustej bazy na tej maszynie. Log jest publiczny, więc bez
+      # liczb i bez treści błędów pg_restore (potrafią cytować wiersze).
+      - name: Próba odtworzenia
+        if: env.BACKUP_FILE != ''
+        env:
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          docker run -d --name proba -e POSTGRES_PASSWORD=proba postgres:18 > /dev/null
+          for i in $(seq 30); do docker exec proba pg_isready -q -h 127.0.0.1 -U postgres && break; sleep 1; done
+          if ! gpg --batch --quiet --pinentry-mode loopback --passphrase "$PASSPHRASE" --decrypt "$BACKUP_FILE" 2> /dev/null \
+              | docker exec -i proba pg_restore -U postgres -d postgres --no-owner --no-privileges 2> bledy.txt; then
+            echo "::error::KOPII NIE DA SIĘ ODTWORZYĆ — błędów pg_restore: $(grep -c 'error:' bledy.txt)"
+            exit 1
+          fi
+          check() {
+            [ "$(docker exec proba psql -U postgres -Atc "$2" 2> /dev/null)" = t ] || { echo "::error::Odtworzona kopia: $1"; exit 1; }
+          }
+          for t in users portfolio_list portfolio_holdings portfolio_transactions portfolio_snapshots; do
+            check "brak tabeli $t albo jest pusta" "SELECT EXISTS (SELECT 1 FROM $t)"
+          done
+          check "ostatni zapis wartości portfeli starszy niż 3 dni" "SELECT max(date) > current_date - 4 FROM portfolio_snapshots"
+          echo "OK: kopia odszyfrowana i odtworzona, tabele pełne, dane świeże"

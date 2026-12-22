@@ -17,6 +17,9 @@ Dopóki sekretów nie ma, nocny bieg kończy się na czerwono (błąd „KOPIA N
 
 Potem **Actions → db-backup → Run workflow**, żeby sprawdzić od razu (zielony bieg i artefakt `db-backup-…`).
 
+Po zapisaniu kopii ten sam bieg próbuje ją odtworzyć w pustej bazie na maszynie GitHuba
+(krok „Próba odtworzenia”). Czerwony krok: kopia jest, ale nie da się z niej skorzystać.
+
 ## Odtworzenie
 
 1. Actions → ostatni zielony bieg `db-backup` → pobierz artefakt i rozpakuj (`myfund-RRRR-MM-DD.dump.gpg`).
