@@ -10,6 +10,7 @@ import Sidebar from './Sidebar';
 import Header from './Header';
 import BottomNav from './BottomNav';
 import OfflineBanner from './OfflineBanner.jsx';
+import SectionNav from './SectionNav.jsx';
 import WakingBanner from './WakingBanner.jsx';
 import useViewportReset from '../../hooks/useViewportReset.js';
 import NewPortfolioModal from '../NewPortfolioModal.jsx';
@@ -189,6 +190,7 @@ export default function Layout() {
                 nawet podświetlenie w dolnym pasku. Nowa granica pokazuje
                 szkielet od razu (po 180 ms, patrz RouteFallback). */}
             <Suspense key={location.pathname} fallback={<RouteFallback />}>
+              <SectionNav />
               {heading && <PageHeader title={t(heading[0])} subtitle={t(heading[1])} />}
               <Outlet />
             </Suspense>

@@ -64,7 +64,10 @@ test.describe('telefon', () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), `przewijanie w bok na ${path}`).toBe(false);
     }
     await page.locator('nav.fixed').getByRole('button', { name: 'Więcej' }).click();
-    await page.getByRole('link', { name: 'Kalendarz', exact: true }).click();
+    // Pokrewne strony to jedna pozycja w menu, przełączane zakładkami nad treścią
+    await page.locator('aside').getByRole('link', { name: 'Rynek', exact: true }).click();
+    await expect(page).toHaveURL(/\/market/);
+    await page.locator('main').getByRole('navigation', { name: 'Rynek' }).getByRole('link', { name: 'Kalendarz', exact: true }).click();
     await expect(page).toHaveURL(/\/calendar/);
   });
 
@@ -95,6 +98,25 @@ test.describe('telefon', () => {
     await page.locator('header').getByRole('button', { name: /Portfele: Główny/ }).click();
     await page.getByRole('menuitemcheckbox', { name: /Drugi/ }).click();
     await expect(main.getByRole('button', { name: /Majątek łącznie/ })).toContainText(/550\szł/);
+  });
+
+  test('transakcje i historia: zwarte listy', async ({ page, context, user }) => {
+    const p = await seedFull(context.request);
+    await openApp(page, user, { portfolioId: p.id, path: '/transactions' });
+    const row = page.locator('main li', { hasText: 'PKO' }).first();
+    await expect(row).toBeVisible();
+    expect((await row.boundingBox()).height).toBeLessThan(100);
+    await row.getByRole('button', { name: /^Działania/ }).click();
+    await page.getByRole('menuitem', { name: 'Usuń' }).click();
+    await expect(page.getByRole('alertdialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await page.goto('/history');
+    const month = page.locator('main button[aria-expanded]', { hasText: String(new Date().getFullYear()) }).first();
+    await month.click();
+    await expect(page.locator('main li li').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Dni', exact: true }).click();
+    await expect(page.locator('main li li')).toHaveCount(0);
   });
 
   test('dolny pasek przylega do dołu ekranu, dokument się nie przewija', async ({ page, context, user }) => {

@@ -75,7 +75,7 @@ export default function RollingReturnsChart({ data }) {
   if (data.length < 10) {
     return (
       <p style={{ fontSize: 12, color: 'var(--text-faint)', textAlign: 'center', padding: '32px 0' }}>
-        Niewystarczająca historia — dodaj więcej snapshots (min. 10)
+        {t('rolling_too_short')}
       </p>
     );
   }

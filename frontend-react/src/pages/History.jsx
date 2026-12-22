@@ -1,6 +1,5 @@
 import { useMemo, useState, useEffect } from 'react';
-import { Wallet, TrendingUp, TrendingDown, Gauge, Trophy, Download, ChartLine, Info, CalendarRange } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Wallet, TrendingUp, TrendingDown, Gauge, Trophy, Download, ChartLine, Info } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useLanguage, useT } from '../context/LanguageContext';
@@ -15,6 +14,8 @@ import { PageSkeleton } from '../components/RouteFallback';
 import { Button, Callout, Card, EmptyState, SegmentedControl, Select, Spinner, Stat, Table } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
 import { fxForSnapshot } from '../utils/investedAtDate.js';
+import MonthList from './history/MonthList.jsx';
+import { monthRows } from '../utils/monthRows.js';
 import { snapshotRows } from '../utils/capital.js';
 import { historyStats } from '../utils/historyStats.js';
 import { formatPercent } from '../utils/format.js';
@@ -103,7 +104,6 @@ const USD_BENCHMARKS = new Set(['^GSPC', '^IXIC', 'URTH']);
 
 export default function History() {
   const { snapshots, loading, displayCurrency, fxRates, transactions, cash, activePortfolioId } = useApp();
-  const navigate = useNavigate();
   // Snapshoty rosnąco — potrzebne, żeby dla wpisu bez zapisanych kursów sięgnąć
   // po kursy najbliższego wcześniejszego snapshotu zamiast po dzisiejsze.
   const snapshotsAsc = useMemo(
@@ -139,6 +139,7 @@ export default function History() {
   ];
 
   const [period, setPeriod] = useState('MAX');
+  const [listBy, setListBy] = useState('months');
   // Wybór benchmarku zapamiętany osobno dla każdego portfela.
   const benchStoreKey = `myfund_benchmark:${activePortfolioId}`;
   const readBench = k => {
@@ -345,7 +346,7 @@ export default function History() {
       ),
     },
     {
-      key: 'pl', header: 'P&L', align: 'right', sortable: true, firstDir: 'desc',
+      key: 'pl', header: t('col_pl'), align: 'right', sortable: true, firstDir: 'desc',
       render: r => (r.pl == null ? <span className="text-faint">—</span> : (
         <span className={cx('font-medium', upDown(r.pl), blur)}>
           {signed(r.pl)}
@@ -374,7 +375,6 @@ export default function History() {
         />
         {/* flex-wrap: na telefonie wybór benchmarku wychodził poza ekran (408 px przy 390). */}
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Button size="sm" variant="ghost" icon={CalendarRange} onClick={() => navigate('/report')}>{t('report_open')}</Button>
           <label htmlFor="history-bench" className="text-small text-dim">{t('benchmark_label')}</label>
           <Select
             id="history-bench"
@@ -410,7 +410,7 @@ export default function History() {
         />
         <Stat
           icon={Gauge}
-          label="CAGR"
+          label={t('cagr_label')}
           value={cagr != null ? formatPercent(cagr, { locale, decimals: 1 }) : '—'}
           hint={cagr == null ? (
             <>
@@ -422,7 +422,7 @@ export default function History() {
         <Stat
           blur={isPrivate}
           icon={Trophy}
-          label="ATH"
+          label={t('ath_label')}
           value={fmtMoney(toDispAt(ath?.total, ath), currLabel, locale)}
           hint={ath?.date ? fmtDate(ath.date) : null}
         />
@@ -488,9 +488,22 @@ export default function History() {
       </Card>
 
       <Card
-        title={`${period === 'MAX' ? t('all_snapshots') : `${t('snapshots_last')} ${PERIODS.find(p => p.key === period)?.label}`} · ${filtered.length}`}
-        actions={<Button size="sm" icon={Download} onClick={handleExportHistory}>{t('tx_export_csv')}</Button>}
+        title={t('hist_list_title')}
+        actions={(
+          <div className="flex flex-wrap items-center gap-2">
+            <SegmentedControl
+              aria-label={t('hist_list_title')}
+              options={[{ value: 'months', label: t('hist_by_month') }, { value: 'days', label: t('hist_by_day') }]}
+              value={listBy}
+              onChange={setListBy}
+            />
+            <Button size="sm" icon={Download} onClick={handleExportHistory}>CSV</Button>
+          </div>
+        )}
       >
+        {listBy === 'months' ? (
+          <MonthList months={monthRows(tableRows, allSeries)} money={v => `${fmt(v, 0, locale)} ${currLabel}`} signed={signed} blur={blur} />
+        ) : (
         <Table
           columns={columns}
           rows={tableRows}
@@ -498,6 +511,7 @@ export default function History() {
           defaultSort={{ key: 'date', dir: 'desc' }}
           pageSize={50}
         />
+        )}
       </Card>
     </div>
   );

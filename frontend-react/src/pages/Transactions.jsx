@@ -1,12 +1,13 @@
 // src/pages/Transactions.jsx
 import { useMemo, useState } from 'react';
-import { ShoppingCart, HandCoins, Coins, Wallet, Download, Upload, Plus, ArrowLeftRight, Info, Trash2, TriangleAlert, Tag } from 'lucide-react';
+import { ShoppingCart, HandCoins, Coins, Wallet, Download, Upload, Plus, ArrowLeftRight, Info, Trash2, TriangleAlert, Tag, Ellipsis } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import TickerLogo from '../components/shared/TickerLogo';
 import { PageSkeleton } from '../components/RouteFallback';
-import { Badge, Button, Callout, Card, EmptyState, IconButton, Stat, Table, Tabs, TabPanel } from '../components/ui';
+import { Badge, Button, Callout, Card, EmptyState, IconButton, Stat, Table, Tabs, TabPanel, Menu } from '../components/ui';
+import { cx } from '../components/ui/cx.js';
 import ConfirmModal from '../components/ConfirmModal';
 import { useToast } from '../context/ToastContext';
 import { normalizeType, txAmount, last30Totals } from '../utils/transactions.js';
@@ -142,6 +143,47 @@ export default function Transactions() {
     }] : []),
   ];
 
+  // Telefon: transakcja w dwóch wierszach (wcześniej ~145 px z pustą „Notatką”).
+  const mobileRow = tx => {
+    const k = normalizeType(tx.type);
+    const cur = CUR_SYMBOLS[tx.currency] ?? tx.currency ?? '';
+    const detail = tx.ratio > 0 ? `×${fmtQty(tx.ratio)}` : tx.symbol && tx.qty != null && tx.price != null ? `${fmtQty(tx.qty)} × ${fmt(tx.price, 2, locale)} ${cur}` : null;
+    return (
+      <div className="flex items-center gap-3">
+        {tx.symbol ? <TickerLogo symbol={tx.symbol} size={36} /> : <span className="ticker-logo" aria-hidden><Wallet size={15} /></span>}
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="truncate text-[15px] font-semibold text-fg">{tx.symbol || t('type_cash')}</span>
+            <Badge tone={TYPE_TONE[k] ?? 'neutral'}>{TYPE_LABEL[k] ? t(TYPE_LABEL[k]) : k}</Badge>
+          </div>
+          <div className="text-small text-dim">{fmtDate(tx.date, locale)}</div>
+          {(tx.note || tx.labels?.length > 0 || (isAggregateView(activePortfolioId) && tx._portfolioName)) && (
+            <div className="mt-0.5 flex flex-wrap items-center gap-1 text-tiny text-faint">
+              {isAggregateView(activePortfolioId) && tx._portfolioName && <Badge>{tx._portfolioName}</Badge>}
+              {(tx.labels ?? []).map(l => <Badge key={l} tone="info">{l}</Badge>)}
+              {tx.note}
+            </div>
+          )}
+        </div>
+        <span className={cx('shrink-0 text-right tabular-nums', blur)}>
+          <span className="block text-[15px] font-semibold text-fg">{fmt(txAmount(tx), 2, locale)} {cur}</span>
+          {detail && <span className="block text-small text-dim">{detail}</span>}
+        </span>
+        {canWrite && tx.id && (
+          <Menu
+            align="right"
+            label={t('tx_actions')}
+            items={[
+              { label: t('lbl_edit_title'), icon: Tag, onSelect: () => setLabelTarget(tx) },
+              { label: t('delete'), icon: Trash2, danger: true, onSelect: () => setConfirmDel(tx) },
+            ]}
+            trigger={<IconButton icon={Ellipsis} size="sm" label={`${t('tx_actions')}: ${tx.symbol || t('type_cash')} ${fmtDate(tx.date, locale)}`} className="-mr-2" />}
+          />
+        )}
+      </div>
+    );
+  };
+
   const fmtQty = n => fmt(n, n % 1 === 0 ? 0 : 4, locale);
   // Brakujący zakup albo sprzedaż — tylko do historii, pozycja bez zmian.
   const fillHistory = m => setShowAdd({
@@ -230,6 +272,7 @@ export default function Transactions() {
           rowKey={tx => tx.id ?? `${tx.date}|${tx.type}|${tx.symbol}|${tx.qty}|${tx.price}`}
           defaultSort={{ key: 'date', dir: 'desc' }}
           pageSize={50}
+          mobileRow={mobileRow}
           empty={empty}
         />
         </TabPanel>

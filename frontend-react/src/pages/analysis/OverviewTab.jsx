@@ -59,7 +59,7 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
       render: p => <span className="flex items-center gap-2"><TickerLogo symbol={p.symbol} /><span className="font-semibold text-fg">{p.symbol}</span></span>,
     },
     {
-      key: 'plPLN', header: 'P&L', align: 'right', sortable: true, firstDir: 'desc',
+      key: 'plPLN', header: t('col_pl'), align: 'right', sortable: true, firstDir: 'desc',
       render: p => <span className={cx((p.plPLN ?? 0) >= 0 ? 'text-up' : 'text-down', blur)}>{sign(p.plPLN ?? 0)}{fmt((p.plPLN ?? 0) / dispFx)} {currLabel}</span>,
     },
     {
