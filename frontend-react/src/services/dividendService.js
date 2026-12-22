@@ -1,4 +1,5 @@
 import { isBelkaFree } from '../utils/accounts.js';
+import { yahooSymbol } from '../utils/crypto.js';
 import { lsSet } from '../utils/safeStorage.js';
 const CACHE_PREFIX = 'st_div_cache_';
 const CACHE_TTL = 24 * 60 * 60 * 1000;
@@ -69,7 +70,7 @@ export async function fetchDividendHistory(symbol) {
     if (c?.ts && Date.now() - c.ts < CACHE_TTL) return c.data;
   } catch {}
   try {
-    const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=10y&events=div`;
+    const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(symbol))}?interval=1d&range=10y&events=div`;
     const r = await fetch(`/api/proxy?url=${encodeURIComponent(url)}`, { signal: AbortSignal.timeout(10000), });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const json = await r.json();

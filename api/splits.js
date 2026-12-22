@@ -1,4 +1,5 @@
 import { rateLimited } from './_rateLimit.js';
+import { yahooSymbol } from './_crypto.js';
 export default async function handler(req, res) {
   if (rateLimited(req, res)) return;
   const symbols = (req.query.symbols || '')
@@ -8,7 +9,7 @@ export default async function handler(req, res) {
   const result = {};
   await Promise.all(symbols.map(async (sym) => {
     try {
-      const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?events=splits&interval=1d&range=5y`;
+      const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(sym))}?events=splits&interval=1d&range=5y`;
       const resp = await fetch(url, {
         headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0' },
         signal: AbortSignal.timeout(8000),

@@ -1,6 +1,7 @@
 import { rateLimited } from './_rateLimit.js';
 import { fetchStooq, isFundSymbol, isStooqDirect } from './_stooq.js';
 import { cachedQuote } from './_quoteCache.js';
+import { yahooSymbol } from './_crypto.js';
 // Vercel serverless function — fetches stock quotes server-side (different IP than Render)
 // No auth required — stock prices are public data
 //
@@ -26,7 +27,7 @@ async function fetchOne(sym) {
     return f ? { stooq: true, price: f.price, date: f.date, time: f.time } : { notFound: true, error: 'fund not found' };
   }
   try {
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=1d`;
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(sym))}?interval=1d&range=1d`;
     const r = await fetch(url, {
       headers: { 'User-Agent': UA, 'Accept': 'application/json' },
       signal: AbortSignal.timeout(8000),
@@ -62,7 +63,7 @@ async function fetchOne(sym) {
     try {
       const gpw = await stooqP;
       if (gpw) return { stooq: true, price: gpw.price, date: gpw.date, time: gpw.time };
-      if (!sym.endsWith('.WA')) {
+      if (!sym.endsWith('.WA') && yahooSymbol(sym) === sym) {
         const url = `https://stooq.com/q/l/?s=${sym.toLowerCase()}.us&f=sd2ohlcv&h&e=csv`;
         const r = await fetch(url, {
           headers: { 'User-Agent': UA, 'Referer': 'https://stooq.com/' },

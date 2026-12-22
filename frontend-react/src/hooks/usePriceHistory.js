@@ -1,6 +1,7 @@
 // src/hooks/usePriceHistory.js
 import { useState, useEffect, useRef } from 'react';
 import { lsSet } from '../utils/safeStorage.js';
+import { yahooSymbol } from '../utils/crypto.js';
 import { CHART_PERIODS, displayStart } from '../utils/chartPeriods.js';
 
 // 1D/1W refresh frequently during session; longer periods can cache longer
@@ -64,7 +65,7 @@ export function usePriceHistory(symbol, period) {
     const { range, interval } = mapping;
     const cacheTtl  = CACHE_TTL_BY_PERIOD[period] ?? DEFAULT_CACHE_TTL;
     const refreshMs = REFRESH_INTERVAL_BY_PERIOD[period] ?? null;
-    const key       = `chart2_${symbol}_${period}`;
+    const key       = `chart3_${symbol}_${period}`;
     const apply = data => { setCandles(data); setStart(displayStart(data, period)); };
     let cancelled   = false;
 
@@ -75,7 +76,7 @@ export function usePriceHistory(symbol, period) {
       if (!silent) { setLoading(true); setError(null); setCandles([]); }
       // Przez /api/proxy serwera — tak jak wykres w oknie spółki; działa tak
       // samo lokalnie i na produkcji.
-      const yahoo = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${interval}&range=${range}`;
+      const yahoo = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(symbol))}?interval=${interval}&range=${range}`;
       fetch(`/api/proxy?url=${encodeURIComponent(yahoo)}`, { signal: AbortSignal.timeout(15000) })
         .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
         .then(json => {

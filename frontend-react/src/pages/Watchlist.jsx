@@ -18,14 +18,17 @@ import {
   addAlertToItems, removeAlertFromItems,
 } from '../services/watchlistService';
 import { formatNumber } from '../utils/format.js';
+import { yahooSymbol } from '../utils/crypto.js';
 
 async function fetchLivePrice(sym) {
   try {
-    const q = await fetch(`/api/finnhub/v1/quote?symbol=${sym}`, { signal: AbortSignal.timeout(8000) }).then(r => r.json());
+    // Krypto tylko z Yahoo — pod samym „BTC” Finnhub ma fundusz giełdowy.
+    const q = yahooSymbol(sym) !== sym ? null
+      : await fetch(`/api/finnhub/v1/quote?symbol=${sym}`, { signal: AbortSignal.timeout(8000) }).then(r => r.json());
     if (q?.c > 0) return { price: q.c, dailyChg: q.dp ?? null };
   } catch { /* dalej Yahoo */ }
   try {
-    const yfUrl = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=2d`;
+    const yfUrl = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(sym))}?interval=1d&range=2d`;
     const json = await fetch(`/api/proxy?url=${encodeURIComponent(yfUrl)}`, { signal: AbortSignal.timeout(8000) }).then(r => r.json());
     const meta = json?.chart?.result?.[0]?.meta;
     if (meta?.regularMarketPrice) {

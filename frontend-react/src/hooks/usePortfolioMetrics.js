@@ -9,7 +9,7 @@ import { useHistoricalFx } from './useHistoricalFx.js';
 import { replayFx, cashflowPLN } from '../utils/fxHistory.js';
 import { splitAdjusted } from '../utils/splits.js';
 import { normalizeType } from '../utils/transactions.js';
-import { CRYPTO_SYMBOLS } from '../utils/crypto.js';
+import { cryptoQuoteCurrency, isCryptoSymbol } from '../utils/crypto.js';
 import { comparePrice } from '../utils/priceCheck.js';
 import { localDate } from '../utils/localDate.js';
 import { fxDecompose } from './useFxBreakdown.js';
@@ -152,7 +152,15 @@ async function fetchFinnhubBatch(symbols) {
 }
 
 // ── CoinGecko crypto prices ───────────────────────────────────────────────────
+// Kurs w dolarach; bez odpowiedzi CoinGecko — para z Yahoo (BTC-USD).
 async function fetchCryptoPrice(symbol) {
+  const cg = await fetchCoinGecko(symbol);
+  if (cg || !isCryptoSymbol(symbol)) return cg; // własny token: pod tym symbolem Yahoo może mieć spółkę
+  const q = (await fetchYahooBatch([symbol]))[symbol];
+  return q?.price ? { ...q, sector: 'Cryptocurrency' } : null;
+}
+
+async function fetchCoinGecko(symbol) {
   try {
     const res = await fetch(`/api/crypto-price?symbols=${encodeURIComponent(symbol)}`, {
       signal: AbortSignal.timeout(10000),
@@ -160,9 +168,10 @@ async function fetchCryptoPrice(symbol) {
     if (!res.ok) return null;
     const data = await res.json();
     const entry = data[symbol.toUpperCase()];
-    if (!entry) return null;
+    if (!(entry?.usd > 0)) return null;
     return {
-      price:    entry.usd ?? null,
+      price:    entry.usd,
+      quoteCcy: 'USD',
       dailyChg: entry.change24h ?? null,
       pe: null, peFwd: null, pb: null, sector: 'Cryptocurrency',
     };
@@ -371,7 +380,7 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
     } catch {}
 
     const allSymbols = [...new Set(portfolio.map(p => p.symbol))];
-    const cryptoSet = new Set(portfolio.filter(p => p.assetType === 'crypto' || CRYPTO_SYMBOLS.has(p.symbol)).map(p => p.symbol));
+    const cryptoSet = new Set(portfolio.filter(p => p.assetType === 'crypto' || isCryptoSymbol(p.symbol)).map(p => p.symbol));
     const regularSymbols = allSymbols.filter(s => !cryptoSet.has(s));
     const cryptoSymbols  = allSymbols.filter(s => cryptoSet.has(s));
     setMetricsLoading(true);
@@ -409,8 +418,14 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
   function enrichPosition(pos) {
     const fx = fxRates[pos.currency] ?? 1;
     const m  = marketData[pos.symbol] ?? {};
+    const isCrypto = m.sector === 'Cryptocurrency' || pos.assetType === 'crypto' || isCryptoSymbol(pos.symbol);
 
-    const currentPrice = m.price ?? null;
+    // Krypto notowane jest w dolarach, a pozycja bywa zapisana w złotych albo
+    // w euro — bez przeliczenia 1 BTC za 90 000 $ liczył się jak 90 000 zł.
+    const priceCcy = isCrypto ? cryptoQuoteCurrency(pos.symbol) ?? 'USD' : pos.currency;
+    const currentPrice = m.price == null ? null
+      : priceCcy === (pos.currency || 'PLN') ? m.price
+      : m.price * (fxRates[priceCcy] ?? 1) / fx;
     const notFound = m.notFound ?? false;
     // Koszt po średnim kursie zakupu (z historii transakcji), więc wynik
     // w PLN zawiera zysk albo stratę na walucie. Pozycja bez historii albo
@@ -467,26 +482,25 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
     // przynajmniej nie w weekend.
     const dow = new Date().getDay(); // 0=Sun, 6=Sat
     const isWeekend = dow === 0 || dow === 6;
-    const isCrypto  = m.sector === 'Cryptocurrency';
     const tz = m.tz || (pos.symbol.endsWith('.WA') ? 'Europe/Warsaw' : 'America/New_York');
     const staleChg = !isCrypto && (m.marketTime ? !isTodaysSession(m.marketTime, tz) : isWeekend);
 
     return {
       ...pos,
-      price:       m.price       ?? null,
+      price:       currentPrice,
       dailyChg:    staleChg ? null : (m.dailyChg ?? null),
       pe:          m.pe          ?? null,
       peFwd:       m.peFwd       ?? null,
       pb:          m.pb          ?? null,
       // Profil spółki z serwera; wpisana na stałe lista tylko, gdy go nie ma.
-      sector:      isCrypto ? m.sector : (profiles[pos.symbol]?.sector || m.sector || null),
+      sector:      isCrypto ? 'Cryptocurrency' : (profiles[pos.symbol]?.sector || m.sector || null),
       industry:    profiles[pos.symbol]?.industry || null,
       earningsTs:  m.earningsTs  ?? null,
       notFound,
       // Ostatnie notowanie sprzed ponad 10 dni (zawieszenie, wycofanie, zmiana tickera).
       staleSince: !isCrypto && isQuoteStale(m.marketTime) ? m.marketTime : null,
       // Yahoo notuje w innej walucie niż zapisana pozycja (np. ETF z Londynu w USD).
-      ccyMismatch: currencyMismatch(m.quoteCcy, pos.currency),
+      ccyMismatch: isCrypto ? null : currencyMismatch(m.quoteCcy, pos.currency),
       // Źródło kursu i kontrola drugim źródłem (GPW: stooq) — utils/priceCheck.js.
       priceSource: m.source ?? null,
       marketTime:  m.marketTime ?? null,
