@@ -11,7 +11,7 @@ import { EmptyState, Tabs, TabPanel } from '../components/ui';
 import { computeRealizedTrades } from '../utils/realizedPL';
 import { lsSet } from '../utils/safeStorage.js';
 import OverviewTab from './analysis/OverviewTab.jsx';
-import AllocationTab from './analysis/AllocationTab.jsx';
+import AllocationTab, { AssetClassesCard } from './analysis/AllocationTab.jsx';
 import RiskTab from './analysis/RiskTab.jsx';
 import TaxTab from './analysis/TaxTab.jsx';
 import FireTab from './analysis/FireTab.jsx';
@@ -31,7 +31,7 @@ function loadTab() {
 }
 
 export default function Analysis() {
-  const { portfolio, transactions, fxRates, loading, activePortfolio } = useApp();
+  const { portfolio, transactions, bonds, otherAssets, fxRates, loading, activePortfolio } = useApp();
   const t = useT();
   const [tab, setTab] = useState(loadTab);
   const { enrichPosition, histFx } = usePortfolioMetrics(portfolio, transactions, fxRates);
@@ -54,6 +54,8 @@ export default function Analysis() {
   const taxable = !isBelkaFree(accountType);
 
   if (loading && !portfolio.length) return <PageSkeleton />;
+  // Same obligacje, PPK albo lokaty: bez zakładek o akcjach, ale podział majątku jest.
+  if (!portfolio.length && (bonds.length || otherAssets.length)) return <AssetClassesCard min={1} />;
   if (!portfolio.length) return <EmptyState icon={ChartPie} title={t('no_portfolio_data')} className="py-16" />;
 
   const tabs = [

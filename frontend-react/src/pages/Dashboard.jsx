@@ -12,7 +12,9 @@ import Sparkline from '../components/shared/Sparkline';
 import TickerLogo from '../components/shared/TickerLogo';
 import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
 import useDividendEvents from '../hooks/useDividendEvents';
-import useBondsValue from '../hooks/useBondsValue';
+import { useBondIndexes } from '../hooks/useBonds';
+import { outsideAt, outsideDates, outsideRows } from '../utils/outsideAssets.js';
+import OutsideCard from './dashboard/OutsideCard.jsx';
 import useMissingDividends from '../hooks/useMissingDividends';
 import GoalsCard from '../components/GoalsCard';
 import ShareModal from '../components/ShareModal';
@@ -132,7 +134,13 @@ export default function Dashboard() {
   const [savingCash, setSavingCash] = useState(false);
   const [wlMode, setWlMode] = useState('pct');
   const { enrichPosition, histFx } = usePortfolioMetrics(portfolio, transactions, fxRates);
-  const bondsValue = useBondsValue(bonds);
+  // Obligacje, PPK, lokaty… — poza dziennymi zapisami, które obejmują akcje i gotówkę.
+  const bondIndexes = useBondIndexes(bonds);
+  const outside = useMemo(() => {
+    const input = { bonds, otherAssets, indexes: bondIndexes, fxRates };
+    const rows = outsideRows(input);
+    return { input, rows, value: rows.reduce((s, r) => s + r.valuePLN, 0) };
+  }, [bonds, otherAssets, bondIndexes, fxRates]);
   // Do uzupełnienia: niezastosowane splity i dywidendy bez zapisu — bez tego
   // widać je tylko po wejściu na Portfel albo Dywidendy.
   const { alerts: splitAlerts } = useSplitDetector(portfolio, transactions);
@@ -216,13 +224,10 @@ export default function Dashboard() {
     const sparkValues = sorted.slice(-60).map(s => s.total ?? 0);
 
     const cashValue        = Object.entries(cash).reduce((s, [cur, amt]) => s + (amt || 0) * (fxRates[cur] ?? 1), 0);
-    const otherAssetsValue = otherAssets.reduce((s, a) => s + (a.value || 0) * (fxRates[a.currency] ?? 1), 0);
 
     // Ta sama funkcja co w Portfolio — patrz utils/portfolioValue.js.
-    // Obligacje skarbowe liczą się do majątku jak inne aktywa (nie do
-    // dziennych snapshotów Historii — te obejmują akcje i gotówkę).
     const { totalValue, positionsValue, pricesLoaded, staleTotal, partialPrices } =
-      computePortfolioValue(allPositions, snapshots, cashValue + otherAssetsValue + bondsValue);
+      computePortfolioValue(allPositions, snapshots, cashValue + outside.value);
 
     // Unrealized P&L / ROI: sumuje po pozycjach z ceną (bez ceny → 0).
     // Koszt jak w pozycjach (po kursie zakupu) — inaczej % zysku dzielił
@@ -241,7 +246,7 @@ export default function Dashboard() {
       ytdRealizedPLN,
       sparkValues, pricesLoaded, staleTotal, partialPrices,
     };
-  }, [allPositions, snapshots, transactions, fxRates, cash, otherAssets, bondsValue, histFx]);
+  }, [allPositions, snapshots, transactions, fxRates, cash, outside.value, histFx]);
 
   // ── Portfolio IRR — od pełnego roku historii ─────────────────────────────
   const { portfolioIrr } = useMemo(() => {
@@ -333,17 +338,27 @@ export default function Dashboard() {
     const today = localDate();
     let sorted = [...snapshots].sort((a, b) => a.date.localeCompare(b.date));
     // Always inject today's live value so current period has an endpoint
+    // (akcje i gotówka, jak w zapisach — reszta majątku dochodzi niżej)
+    const listed = kpi.staleTotal ? kpi.totalValue : kpi.totalValue - outside.value;
     if (kpi.totalValue > 0 && (sorted.length === 0 || sorted[sorted.length - 1].date !== today)) {
       // fx dnia dołączony — chart używa per-pkt fx, więc live endpoint
       // musi być rysowany po dzisiejszym kursie (spójnie z resztą punktów).
       const { capital } = todayCapital({ snapshots, holdings: portfolio, cash, transactions, fxRates, today });
-      sorted = [...sorted, { date: today, total: kpi.totalValue, invested: invested ?? null, capital, fx: { ...fxRates } }];
+      sorted = [...sorted, { date: today, total: listed, invested: invested ?? null, capital, fx: { ...fxRates } }];
     }
     // Linia przerywana to kapitał własny (wpłaty), nie koszt pozycji: wartość
     // obejmuje gotówkę, więc przy koszcie różnica między liniami była
     // „zyskiem + gotówką". Dni bez zapisanego kapitału — szacunek.
     sorted = withCapital(sorted, { transactions, fxRates, cashPLN: kpi.cashValue })
       .map(s => ({ ...s, invested: s.capital }));
+    // Portfel bez akcji nie ma zapisów — obligacje i lokaty wyceniamy wstecz.
+    if (!portfolio.length && sorted.length < 2) {
+      sorted = [...outsideDates(outside.input, today).map(date => ({ date, total: listed, invested: listed })), ...sorted.map(s => ({ ...s, invested: s.total }))];
+    }
+    sorted = sorted.map(s => {
+      const o = outsideAt(outside.input, s.date);
+      return { ...s, total: s.total + o.value, invested: s.invested == null ? null : s.invested + o.capital };
+    });
     if (tf === 'MAX') return sorted;
     const days = { '1T': 7, '1M': 30, '3M': 90, '6M': 180, '1R': 365 }[tf] || 30;
     const cutoff = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
@@ -354,7 +369,7 @@ export default function Dashboard() {
       if (before.length > 0) return [before[before.length - 1], ...inRange];
     }
     return inRange;
-  }, [snapshots, tf, kpi.totalValue, kpi.cashValue, invested, fxRates, portfolio, cash, transactions]);
+  }, [snapshots, tf, kpi.totalValue, kpi.staleTotal, kpi.cashValue, outside, invested, fxRates, portfolio, cash, transactions]);
 
   const blur = isPrivate;
 
@@ -496,6 +511,7 @@ export default function Dashboard() {
     </>
   );
   const goals = <GoalsCard value={kpi.totalValue} monthlyDividends={kpi.annualDivPLN / 12} dispFx={dispFx} currLabel={currLabel} />;
+  const outsideCard = <OutsideCard rows={outside.rows} dispFx={dispFx} currLabel={currLabel} blur={blur} />;
   const editCash = () => { setCashEdit({ ...cash }); setShowCashModal(true); };
 
   return (
@@ -507,7 +523,7 @@ export default function Dashboard() {
           positions={allPositions} history={snapshotsFiltered} tf={tf} setTf={setTf} tfOptions={TF_OPTIONS}
           blur={blur} dispFx={dispFx} currLabel={currLabel} displayCurrency={displayCurrency}
           onOpenStock={setSelectedStock} onEditCash={editCash} onShare={() => setShowShare(true)}
-          alerts={alerts} goals={goals}
+          alerts={alerts} goals={goals} outside={outsideCard}
         />
       ) : (
       <>
@@ -631,6 +647,8 @@ export default function Dashboard() {
         </Card>
       </div>
 
+      {outsideCard}
+
       {goals}
 
       {/* Spółki jako kafelki z logo; kropka = kierunek zmiany dnia */}
@@ -715,7 +733,7 @@ export default function Dashboard() {
 
       {showShare && <ShareModal onClose={() => setShowShare(false)} />}
 
-      {!portfolio.length && !loading && (
+      {!portfolio.length && !outside.rows.length && !loading && (
         <EmptyState
           icon={Briefcase}
           title={t('no_portfolio_data')}
