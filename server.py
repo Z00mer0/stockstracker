@@ -4178,6 +4178,30 @@ def _earnings_for_held(events, held):
     return [e for e in events if e['symbol'] in us]
 
 
+# Ile miesięcy trwa obligacja skarbowa — jak BOND_TYPES w bondService.js.
+BOND_MONTHS = {'OTS': 3, 'ROR': 12, 'DOR': 24, 'TOS': 36, 'COI': 48, 'EDO': 120, 'ROS': 72, 'ROD': 144}
+
+
+def _bond_maturity(bond):
+    """Data wykupu 'RRRR-MM-DD' albo None. Korporacyjna ma ją wpisaną, skarbowa:
+    data zakupu + czas trwania, najdalej ostatni dzień miesiąca (31.01 + 3 → 30.04)."""
+    try:
+        if bond.get('type') == 'CORP':
+            return datetime.date.fromisoformat(bond['maturityDate']).isoformat()
+        buy = datetime.date.fromisoformat(bond['purchaseDate'])
+        m = buy.month - 1 + BOND_MONTHS[bond['type']]
+        year, month = buy.year + m // 12, m % 12 + 1
+        last = (datetime.date(year + month // 12, month % 12 + 1, 1) - datetime.timedelta(days=1)).day
+        return datetime.date(year, month, min(buy.day, last)).isoformat()
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+
+
+def _bonds_maturing(bonds, date):
+    """Nazwy obligacji z wykupem w tym dniu, bez powtórek (ta sama seria w dwóch portfelach)."""
+    return list(dict.fromkeys(str(b.get('name') or b.get('type')) for b in bonds if _bond_maturity(b) == date))
+
+
 def _concentrated(values, cash_pln, pct):
     """Pozycje, których udział w portfelu (akcje + gotówka) wynosi co
     najmniej `pct` %. values: {symbol: wartość PLN}. [(symbol, udział %)]."""
@@ -4807,7 +4831,7 @@ def _market_push_due(market, now=None):
 
 
 def _run_push_checks():
-    stats = {'users': 0, 'priceAlerts': 0, 'dividends': 0, 'ike': 0, 'portfolio': 0, 'usSummary': 0, 'bigMove': 0, 'weekly': 0, 'market': 0, 'earnings': 0, 'concentration': 0, 'monthly': 0}
+    stats = {'users': 0, 'priceAlerts': 0, 'dividends': 0, 'ike': 0, 'portfolio': 0, 'usSummary': 0, 'bigMove': 0, 'weekly': 0, 'market': 0, 'earnings': 0, 'concentration': 0, 'monthly': 0, 'bonds': 0}
     with _conn() as c, c.cursor() as cur:
         cur.execute("SELECT DISTINCT username FROM push_subscriptions")
         users = [r[0] for r in cur.fetchall()]
@@ -5283,6 +5307,24 @@ def _run_push_checks():
                     stats['dividends'] += 1
         except Exception as e:
             log.warning(f'[push] dividends {username}: {e}')
+
+        # 2a. Wykup obligacji jutro
+        try:
+            with _conn() as c, c.cursor() as cur:
+                cur.execute("""SELECT b.bonds_json FROM portfolio_bonds b
+                               JOIN portfolio_list p ON b.portfolio_id = p.id
+                               WHERE p.user_id=%s""", (username,))
+                bonds = [b for r in cur.fetchall() for b in json.loads(r[0] or '[]')]
+            tomorrow = (today + datetime.timedelta(days=1)).isoformat()
+            names = _bonds_maturing(bonds, tomorrow)
+            key = f'bond:{tomorrow}'
+            if names and not _already_sent(username, key):
+                _send_push(username, '🏛️ Jutro wykup obligacji',
+                           f"{', '.join(names)}: pieniądze z odsetkami wrócą na Twoje konto. Zobacz kwotę w Kalendarzu.", '/calendar')
+                _mark_sent(username, key)
+                stats['bonds'] += 1
+        except Exception as e:
+            log.warning(f'[push] bonds {username}: {e}')
 
         # 2b. Wyniki kwartalne jutro (opt-in) — posiadane spółki z USA
         try:

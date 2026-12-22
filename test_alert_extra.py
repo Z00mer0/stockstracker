@@ -1,4 +1,4 @@
-"""Nowe powiadomienia: wyniki kwartalne jutro i koncentracja portfela;
+"""Nowe powiadomienia: wyniki kwartalne jutro, koncentracja portfela, wykup obligacji;
 notowania z Londynu w pensach."""
 import sys
 from pathlib import Path
@@ -23,6 +23,26 @@ def test_koncentracja():
     # jedna pozycja w portfelu to zawsze 100% — bez alarmu
     assert server._concentrated({'NVDA': 5000.0}, 0.0, 25) == []
     assert server._concentrated({}, 0.0, 25) == []
+
+
+def test_wykup_obligacji():
+    m = server._bond_maturity
+    assert m({'type': 'EDO', 'purchaseDate': '2016-12-23'}) == '2026-12-23'
+    assert m({'type': 'OTS', 'purchaseDate': '2026-11-30'}) == '2027-02-28'
+    assert m({'type': 'ROR', 'purchaseDate': '2025-12-31'}) == '2026-12-31'
+    assert m({'type': 'CORP', 'purchaseDate': '2025-01-01', 'maturityDate': '2026-12-23'}) == '2026-12-23'
+    # zepsute albo niepełne wpisy pomijamy, nie wywracają powiadomień
+    for bad in ({}, {'type': 'EDO'}, {'type': 'XYZ', 'purchaseDate': '2020-01-01'}, {'type': 'CORP', 'maturityDate': ''}, None):
+        assert m(bad) is None
+    bonds = [{'type': 'EDO', 'name': 'EDO1226', 'purchaseDate': '2016-12-23'}, {'type': 'EDO', 'name': 'EDO1226', 'purchaseDate': '2016-12-23'},
+             {'type': 'COI', 'name': 'COI1226', 'purchaseDate': '2022-12-24'}]
+    assert server._bonds_maturing(bonds, '2026-12-23') == ['EDO1226']
+
+
+def test_te_same_okresy_co_w_aplikacji():
+    import re
+    js = (Path(__file__).parent / 'frontend-react/src/services/bondService.js').read_text()
+    assert {k: int(v) for k, v in re.findall(r'^  ([A-Z]{3}): \{ months: (\d+)', js, re.M)} == server.BOND_MONTHS
 
 
 def test_pensy_z_londynu_w_funtach():
