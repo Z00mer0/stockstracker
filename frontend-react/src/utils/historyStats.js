@@ -36,6 +36,15 @@ export function twrSeries(rows) {
   return out;
 }
 
+// Obsunięcie dzień po dniu: dd ≤ 0 (% poniżej dotychczasowego szczytu), peak — dzień szczytu.
+export function drawdownSeries(series) {
+  let top = null;
+  return series.map(p => {
+    if (!top || p.index > top.index) top = p;
+    return { date: p.date, dd: top.index > 0 ? (p.index / top.index - 1) * 100 : 0, peak: top.date };
+  });
+}
+
 export function maxDrawdown(series) {
   let peak = -Infinity, peakDate = null;
   let best = null;

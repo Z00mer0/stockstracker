@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { historyStats, twrSeries, mwrPct } from './historyStats.js';
+import { drawdownSeries, historyStats, maxDrawdown, twrSeries, mwrPct } from './historyStats.js';
 
 const row = (date, total, capital) => ({ date, total, capital });
 
@@ -84,4 +84,13 @@ describe('mwrPct (zmodyfikowany Dietz)', () => {
   it('za mało danych → null', () => {
     expect(mwrPct([{ date: '2026-01-01', total: 1000, capital: 1000 }])).toBe(null);
   });
+});
+
+it('drawdownSeries: spadek od dotychczasowego szczytu, dno jak w maxDrawdown', () => {
+  const s = [['2026-01-01', 1], ['2026-01-02', 1.25], ['2026-01-03', 1], ['2026-01-04', 1.1], ['2026-01-05', 1.3]].map(([date, index]) => ({ date, index }));
+  const dd = drawdownSeries(s);
+  expect(dd.map(p => Math.round(p.dd * 10) / 10)).toEqual([0, 0, -20, -12, 0]);
+  expect(dd[3].peak).toBe('2026-01-02');
+  expect(maxDrawdown(s).pct).toBeCloseTo(-Math.min(...dd.map(p => p.dd)), 9);
+  expect(drawdownSeries([])).toEqual([]);
 });
