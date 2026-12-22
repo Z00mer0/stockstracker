@@ -617,3 +617,30 @@ test('podsumowanie roku: zero zyskownych sprzedaży — „Dawca płynności”'
   for (let i = 0; i < 10 && !(await story.getByText('Twój status inwestorski:').isVisible()); i++) await next();
   await expect(story.getByText('Dawca płynności')).toBeVisible();
 });
+
+test('konto OKI: podatek od wartości (zagraniczne od pierwszej złotówki), bez PIT-38', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {
+    name: 'Moje OKI', accountType: 'OKI',
+    // 6200 zł (PKO) i 7200 zł (AAPL 10 × 200 × 3,6) → 46% aktywów złotowych
+    holdings: [{ symbol: 'PKO.WA', qty: 100, avgPrice: 50, currency: 'PLN' }, { symbol: 'AAPL', qty: 10, avgPrice: 150, currency: 'USD' }],
+    snapshots: { '2026-12-31': 200000, '2027-02-01': 200000 },
+  });
+  await page.clock.setFixedTime(new Date('2027-03-01T12:00:00'));
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const card = page.locator('.card', { hasText: 'OKI — podatek od wartości 2027' });
+  await expect(card).toContainText(/200\s000\szł/);
+  await expect(card).toContainText('46%');
+  // 200 000 × (1 − 6200/13400) × 0,85% ≈ 913 zł; złotowe 92,5 tys. mieszczą się w limicie
+  await expect(card).toContainText(/≈\s913\szł/);
+  await page.goto('/analysis?tab=tax');
+  await expect(page.locator('main')).toContainText('To konto OKI');
+});
+
+test('kalkulator OKI: akcje zagraniczne bez zwolnienia', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'AAPL', qty: 10, avgPrice: 150, currency: 'USD' }] });
+  await openApp(page, user, { portfolioId: p.id, path: '/oki' });
+  const main = page.locator('main');
+  await expect(main).toContainText(/Aktywa złotowe w portfelu\s*0%/i);
+  // 100 000 zł, 10% rocznie → średnia ok. 104,9 tys. × 0,85% ≈ 892 zł
+  await expect(main).toContainText(/Podatek od wartości aktywów\s*-89\d\szł/);
+});

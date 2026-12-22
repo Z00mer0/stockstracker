@@ -2,7 +2,7 @@
 //
 // Zasady, ktore tu koduje:
 //   * limit wolny od podatku = 100 000 zl (calosc konta, wliczajac czesc
-//     oszczednosciowa),
+//     oszczednosciowa) — tylko dla aktywow kwalifikowanych, zob. okiAccount.js,
 //   * podatek roczny = 0.85% * max(0, srednia_wartosc_aktywow - limit),
 //   * "srednia wartosc aktywow" liczona z probek w ciagu roku (miesiecznych),
 //     zeby uwzglednic wzrost portfela, a nie tylko punkt startowy i koncowy —
@@ -58,6 +58,9 @@ export function simulateOki({
   limit = OKI_LIMIT,
   okiRate = OKI_RATE,
   belkaRate = BELKA_RATE,
+  // Udzial aktywow kwalifikowanych (0-1). Zwolnienie do 100 tys. obejmuje tylko
+  // je; akcje z USA czy ETF na S&P 500 sa opodatkowane od pierwszej zlotowki.
+  qualifiedShare = 1,
 }) {
   const r = (Number(annualReturnPct) || 0) / 100;
   const y = Math.max(1, Math.floor(years));
@@ -72,7 +75,7 @@ export function simulateOki({
     // OKI: srednia liczona od wartosci po wczorajszym podatku, tak jak
     // stan konta widziany przez podatnika. Podatek scieta pod koniec roku.
     const okiMean = meanValueOverYear(okiValue, r, samplesPerYear);
-    const okiTax = okiTaxForYear(okiMean, limit, okiRate);
+    const okiTax = okiTaxForYear(okiMean * qualifiedShare, limit, okiRate) + okiMean * (1 - qualifiedShare) * okiRate;
     const okiEnd = okiValue * (1 + r) - okiTax;
 
     // Zwykle konto: gdy aktywnie zarzadzamy, co roku realizujemy zysk i

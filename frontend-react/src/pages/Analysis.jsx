@@ -15,6 +15,7 @@ import AllocationTab from './analysis/AllocationTab.jsx';
 import RiskTab from './analysis/RiskTab.jsx';
 import TaxTab from './analysis/TaxTab.jsx';
 import FireTab from './analysis/FireTab.jsx';
+import { isBelkaFree } from '../utils/accounts.js';
 
 const TAB_KEY = 'myfund_analysis_tab';
 const TABS = ['overview', 'allocation', 'risk', 'tax', 'fire'];
@@ -50,7 +51,7 @@ export default function Analysis() {
       .reduce((s, tr) => s + tr.plPLN, 0);
   }, [transactions, fxRates, histFx]);
   const accountType = activePortfolio?.accountType;
-  const taxable = accountType !== 'IKE' && accountType !== 'IKZE';
+  const taxable = !isBelkaFree(accountType);
 
   if (loading && !portfolio.length) return <PageSkeleton />;
   if (!portfolio.length) return <EmptyState icon={ChartPie} title={t('no_portfolio_data')} className="py-16" />;

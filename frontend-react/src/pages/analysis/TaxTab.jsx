@@ -16,13 +16,14 @@ import { lossesFromHistory, optimizerPlan, withLots } from '../../utils/taxOptim
 import { isCryptoSymbol } from '../../utils/crypto.js';
 import { localDate } from '../../utils/localDate.js';
 import PriorLossesCard from './PriorLossesCard.jsx';
+import { isBelkaFree } from '../../utils/accounts.js';
+import OkiAccountCard from '../../components/OkiAccountCard.jsx';
 
 // Optymalizator podatku od zysków kapitałowych (PIT-38, akcje): zaznaczasz
 // pozycje do sprzedaży (całe, część FIFO albo wskazane zakupy) i widzisz
 // podatek roku po takiej sprzedaży, razem ze stratami z lat ubiegłych.
 // Wynik pozycji tak jak w PIT-38: koszt po kursach NBP z dnia przed zakupem,
 // przychód po ostatnim kursie NBP (utils/taxOptimizer.js).
-const TAX_FREE = new Set(['IKE', 'IKZE']);
 const isFund = sym => /^\d+\.N$/i.test(String(sym ?? ''));
 
 export default function TaxTab({ enriched, accountType }) {
@@ -39,7 +40,7 @@ export default function TaxTab({ enriched, accountType }) {
 
   // Pozycje opodatkowane w PIT-38: bez IKE/IKZE, kryptowalut (osobna część)
   // i funduszy TFI (podatek pobiera fundusz).
-  const taxFreeIds = useMemo(() => new Set(portfolios.filter(p => TAX_FREE.has(p.accountType)).map(p => p.id)), [portfolios]);
+  const taxFreeIds = useMemo(() => new Set(portfolios.filter(p => isBelkaFree(p.accountType)).map(p => p.id)), [portfolios]);
   // W widoku zbiorczym `enriched` łączy tę samą spółkę z kilku portfeli —
   // podatek liczymy osobno dla każdego rachunku (pozycje z holdingsByPortfolio,
   // cena z połączonej pozycji).
@@ -105,8 +106,13 @@ export default function TaxTab({ enriched, accountType }) {
     .toLocaleDateString(locale, { day: 'numeric', month: 'short', ...(withYear && { year: 'numeric' }) });
   const blur = isPrivate ? 'privacy-blur' : undefined;
 
-  if (accountType === 'IKE' || accountType === 'IKZE') {
-    return <EmptyState icon={PartyPopper} title={t('tax_opt_title')} description={t('tax_opt_ike_note').replace('{type}', accountType)} />;
+  if (isBelkaFree(accountType)) {
+    return (
+      <div className="space-y-4">
+        <OkiAccountCard positions={enriched} />
+        <EmptyState icon={PartyPopper} title={t('tax_opt_title')} description={t('tax_opt_ike_note').replace('{type}', accountType)} />
+      </div>
+    );
   }
 
   const toggle = key => setSelection(s => {
