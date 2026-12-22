@@ -486,6 +486,40 @@
    ],
    "day": "2026-12-22",
    "value": 6980.0
+  },
+  {
+   "name": "wykupiona i jeszcze nie",
+   "bonds": [
+    {
+     "id": "EDO",
+     "type": "EDO",
+     "name": "EDO",
+     "purchaseDate": "2024-03-31",
+     "count": 10,
+     "firstYearRate": 5.5,
+     "margin": 1.5,
+     "closed": {
+      "date": "2026-12-22",
+      "amount": 1100
+     }
+    },
+    {
+     "id": "b2",
+     "type": "EDO",
+     "name": "EDO",
+     "purchaseDate": "2024-03-31",
+     "count": 10,
+     "firstYearRate": 5.5,
+     "margin": 1.5,
+     "closed": {
+      "date": "2026-12-23",
+      "amount": 1100
+     }
+    }
+   ],
+   "assets": [],
+   "day": "2026-12-22",
+   "value": 1144.29
   }
  ]
 }

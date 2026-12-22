@@ -3,7 +3,7 @@
 // z liczbą nad nim. Tu liczymy brakującą część: dziś i na dowolny dawny dzień.
 //   otherAssets — z kontekstu aplikacji (lokaty i kontrakty już wycenione),
 //   indexes — z fetchBondIndexes; null, dopóki się wczytują (bez obligacji).
-import { BOND_TAX, valueBond } from '../services/bondService.js';
+import { BOND_TAX, isClosed, valueBond } from '../services/bondService.js';
 import { depositValue } from './deposits.js';
 import { pensionStats } from './pension.js';
 
@@ -26,8 +26,8 @@ export function outsideRows({ bonds = [], otherAssets = [], indexes, fxRates = {
 /**
  * Wartość i wpłacony kapitał tej części majątku w dniu `date` (RRRR-MM-DD), w PLN.
  * Obligacje i lokaty liczone na ten dzień, od daty zakupu. Wypłacone odsetki
- * wychodzą z obligacji na konto jak wypłata: pomniejszają kapitał, więc nie
- * wyglądają na stratę. Reszta (PPK, nieruchomości…) nie ma historii: `fixed` —
+ * i kwota wykupu wychodzą z obligacji na konto jak wypłata: pomniejszają
+ * kapitał, więc nie wyglądają na stratę. Reszta (PPK, nieruchomości…) nie ma historii: `fixed` —
  * dzisiejsza wartość przez cały czas, po obu stronach, żeby nie udawała zysku.
  */
 export function outsideAt({ bonds = [], otherAssets = [], indexes, fxRates = {} }, date) {
@@ -37,7 +37,7 @@ export function outsideAt({ bonds = [], otherAssets = [], indexes, fxRates = {} 
     for (const b of bonds) {
       if (!(b.purchaseDate <= date)) continue;
       const v = valueBond(b, indexes, day);
-      value += v.totalValue; capital += bondCost(b, v) - v.paidInterestTotal * (b.taxFree ? 1 : 1 - BOND_TAX);
+      value += v.totalValue; capital += bondCost(b, v) - v.paidInterestTotal * (b.taxFree ? 1 : 1 - BOND_TAX) - (isClosed(b, day) ? b.closed.amount : 0);
     }
   }
   for (const a of otherAssets) {

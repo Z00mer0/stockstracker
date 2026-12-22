@@ -27,7 +27,7 @@ export default function PortfolioReview() {
     if (bonds.length) {
       try {
         const indexes = await fetchBondIndexes(bonds);
-        bondItems = bonds.map(b => { const v = valueBond(b, indexes); return { type: b.type, valuePLN: Math.round(v.totalValue), maturity: v.maturityDate }; });
+        bondItems = bonds.map(b => { const v = valueBond(b, indexes); return { type: b.type, valuePLN: Math.round(v.totalValue), maturity: v.maturityDate }; }).filter(b => b.valuePLN > 0);
       } catch {
         bondItems = bonds.map(b => ({ type: b.type, valuePLN: (Number(b.count) || 0) * (b.nominal || 100) }));
       }

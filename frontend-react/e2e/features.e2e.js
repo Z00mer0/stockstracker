@@ -856,3 +856,42 @@ test('Historia i Raporty: cały majątek albo same akcje i gotówka', async ({ p
   await main.getByRole('radio', { name: 'Cały majątek' }).or(main.getByRole('button', { name: 'Cały majątek' })).first().click();
   await expect(main).toContainText(/Wartość na koniec\s*511\s\d{3} zł/);
 });
+
+test('obligacje: odsetki do gotówki ze Startu, wykup części i cofnięcie, historia zostaje', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {
+    cash: { PLN: 100 },
+    extra: { bonds: [
+      { id: 'r1', type: 'CORP', name: 'KRU', purchaseDate: day(-200), maturityDate: day(355), count: 10, nominal: 1000, firstYearRate: 8, couponsPerYear: 1, buyPrice: 100, price: 100 },
+      { id: 'r2', type: 'TOS', name: 'TOS', purchaseDate: day(-300), count: 10, firstYearRate: 5 },
+    ] },
+  });
+  await openApp(page, user, { portfolioId: p.id, path: '/' });
+  // Kupon KRU sprzed ok. 10 dni: 10 × 80 zł − 19% = 648 zł
+  const todo = page.locator('main').getByText('Odsetki z obligacji do dopisania:').locator('..');
+  await expect(todo).toContainText('KRU 648,00 zł');
+  await page.getByRole('button', { name: 'Dopisz do gotówki' }).click();
+  await expect(page.getByText('Odsetki z obligacji do dopisania:')).toHaveCount(0);
+  await expect.poll(async () => (await serverData(context.request, p.id)).cash.PLN).toBeCloseTo(748, 2);
+
+  await page.goto('/portfolio');
+  await page.getByRole('button', { name: 'Wykup: TOS' }).click();
+  const dlg = page.getByRole('dialog');
+  const full = Number(await dlg.getByLabel('Kwota na konto').inputValue());
+  expect(full).toBeGreaterThan(1000);
+  await dlg.getByLabel('Ilość').fill('4');
+  expect(Number(await dlg.getByLabel('Kwota na konto').inputValue())).toBeCloseTo(full * 0.4, 1);
+  await dlg.getByLabel('Kwota na konto').fill('420');
+  await dlg.getByRole('button', { name: 'Wykup', exact: true }).click();
+  await expect(dlg).toBeHidden();
+  let d = await serverData(context.request, p.id);
+  expect(d.cash.PLN).toBeCloseTo(1168, 2);
+  expect(d.bonds.filter(b => b.name === 'TOS').map(b => [b.count, b.closed?.amount ?? null])).toEqual([[6, null], [4, 420]]);
+  expect(d.transactions.map(x => x.kind)).toEqual(['interest', 'bond_redeem']);
+  await page.getByText('Wykupione: 1').click();
+  await page.getByRole('button', { name: 'Cofnij wykup: TOS' }).click();
+  await expect(page.getByText(/^Wykupione/)).toHaveCount(0);
+  await expect.poll(async () => (await serverData(context.request, p.id)).cash.PLN).toBeCloseTo(748, 2);
+  d = await serverData(context.request, p.id);
+  expect(d.transactions).toHaveLength(1);
+  expect(d.bonds.every(b => !b.closed)).toBe(true);
+});

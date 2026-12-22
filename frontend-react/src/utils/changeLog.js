@@ -18,7 +18,7 @@ export function describeItem({ kind, item }, t, locale) {
   return [item.name, item.value != null && `${num(item.value, locale)} ${item.currency ?? ''}`.trim()].filter(Boolean).join(' · ');
 }
 
-const FIELD_KEY = { qty: 'col_qty', price: 'price_label', date: 'col_date', type: 'col_type', symbol: 'col_symbol', currency: 'col_currency', note: 'col_note', avgPrice: 'chg_f_avg', fee: 'chg_f_fee', tax: 'chg_f_tax', count: 'col_qty', value: 'col_value', amount: 'col_value', name: 'col_name' };
+const FIELD_KEY = { qty: 'col_qty', price: 'price_label', date: 'col_date', type: 'col_type', symbol: 'col_symbol', currency: 'col_currency', note: 'col_note', avgPrice: 'chg_f_avg', fee: 'chg_f_fee', tax: 'chg_f_tax', count: 'col_qty', value: 'col_value', amount: 'col_value', name: 'col_name', closedOn: 'rdm_date' };
 
 // Co było przed zmianą: „Cena: 50 → 55”.
 export function describeEdit({ item, was }, t, locale) {

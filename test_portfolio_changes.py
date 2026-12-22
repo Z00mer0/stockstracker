@@ -28,6 +28,10 @@ check(diff(old, {**old, 'transactions': []})['items'][0]['op'] == 'remove', 'usu
 r = diff(old, {**old, 'portfolio': {'holdings': []}, 'cash': {'PLN': 150}})
 check([(i['kind'], i['op']) for i in r['items']] == [('holding', 'remove'), ('cash', 'edit')], f'ręczna zmiana pozycji i gotówki: {r}')
 
+b = {'id': 'x', 'name': 'EDO', 'type': 'EDO', 'count': 5}
+r = diff({'bonds': [b]}, {'bonds': [{**b, 'closed': {'date': '2026-05-05', 'amount': 600}}]})
+check(r['items'][0]['op'] == 'edit' and r['items'][0]['item']['closedOn'] == '2026-05-05' and r['items'][0]['was'] == {'closedOn': None}, f'wykup: {r}')
+
 r = diff({}, {'transactions': [{**tx, 'id': str(i)} for i in range(100)]})
 check(len(r['items']) == 30 and r['more'] == 70, 'duży import przycięty')
 check(diff({'transactions': [None, {'type': 'BUY'}]}, {'cash': {'PLN': None}}) is None, 'zepsute wiersze nie wywracają zapisu')
