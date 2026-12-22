@@ -765,3 +765,19 @@ test('kalendarz pokazuje odsetki i wykup obligacji', async ({ page, context, use
   // 5 × (1000 + 40 × 0,81) = 5162 zł w dniu wykupu
   await expect(page.locator('main')).toContainText(/KRU0628\s*wykup z odsetkami \(po podatku\)\s*≈ 5\s162,00 PLN/);
 });
+
+test('Alokacja: cały majątek z obligacjami, gotówką i PPK', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {
+    holdings: [{ symbol: 'PKO.WA', qty: 100, avgPrice: 50, currency: 'PLN' }], cash: { PLN: 800 },   // 6200 zł akcji
+    extra: {
+      bonds: [{ id: 'w1', type: 'TOS', name: 'TOS1229', purchaseDate: day(0), count: 20, firstYearRate: 4.4 }],   // 2000 zł
+      otherAssets: [{ id: 'w2', name: 'PPK', category: 'ppk', value: 1000, currency: 'PLN', note: '', updatedAt: day(0) }],
+    },
+  });
+  await openApp(page, user, { portfolioId: p.id, path: '/analysis?tab=allocation' });
+  const card = page.locator('.card', { hasText: 'Cały majątek' });
+  await expect(card).toContainText(/Akcje i ETF-y\s*6\s200 zł\s*62,0%/);
+  await expect(card).toContainText(/Obligacje skarbowe\s*2\s000 zł\s*20,0%/);
+  await expect(card).toContainText(/PPK i PPE\s*1\s000 zł\s*10,0%/);
+  await expect(card).toContainText(/Gotówka\s*800 zł\s*8,0%/);
+});

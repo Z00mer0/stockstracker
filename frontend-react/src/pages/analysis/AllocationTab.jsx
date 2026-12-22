@@ -10,6 +10,8 @@ import { lsSet } from '../../utils/safeStorage.js';
 import { rebalanceOrders, allocateNewMoney, REBAL_KEY, DRIFT_KEY, loadTargets, loadDriftThreshold } from '../../utils/rebalance.js';
 import { lookThrough, sectorLookThrough } from '../../utils/lookThrough.js';
 import { sectorLabel } from '../../utils/sectors.js';
+import { useValuedBonds } from '../../hooks/useBondsValue.js';
+import { assetClasses } from '../../utils/assetClasses.js';
 import { useEtfHoldings } from '../../hooks/useSymbolProfiles.js';
 import { industryLabel } from '../../utils/industries.js';
 
@@ -26,6 +28,39 @@ function useDisplay() {
   const currLabel = displayCurrency === 'PLN' ? 'zł' : displayCurrency;
   const fmt = (n, d = 0) => (n == null || isNaN(n) ? '—' : n.toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d }));
   return { fmt, money: (pln, d = 0) => `${fmt(pln == null ? null : pln / dispFx, d)} ${currLabel}` };
+}
+
+// Cały majątek: akcje obok obligacji, gotówki, PPK, lokat i nieruchomości.
+// Reszta zakładki dotyczy samych pozycji giełdowych.
+function AssetClassesCard({ positions }) {
+  const t = useT();
+  const { isPrivate } = usePrivacy();
+  const { fmt, money } = useDisplay();
+  const { bonds, cash, otherAssets, fxRates } = useApp();
+  const valued = useValuedBonds(bonds);
+  const { rows, total } = useMemo(
+    () => assetClasses({ positions, bonds: valued, cash, otherAssets, fxRates }),
+    [positions, valued, cash, otherAssets, fxRates],
+  );
+  if (rows.length < 2) return null;
+  const blur = isPrivate ? 'privacy-blur' : undefined;
+  return (
+    <Card title={t('ac_title')} actions={<span className={cx('text-ui font-semibold tabular-nums text-fg', blur)}>{money(total)}</span>}>
+      <div className="grid gap-2.5 px-4 pb-4 pt-3">
+        {rows.map((r, i) => (
+          <div key={r.key}>
+            <div className="mb-1 flex items-center justify-between gap-3 text-ui">
+              <span className="min-w-0 truncate text-fg">{t(r.key)}</span>
+              <span className="shrink-0 tabular-nums text-dim"><span className={blur}>{money(r.valuePLN)}</span><span className="ml-3 inline-block w-14 text-right font-semibold text-fg">{fmt(r.pct, 1)}%</span></span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-panel-2" aria-hidden>
+              <div className="h-full rounded-full" style={{ width: `${r.pct}%`, background: SECTOR_COLORS[i % SECTOR_COLORS.length] }} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
 }
 
 function SectorCard({ positions: raw, total, etfs }) {
@@ -383,6 +418,7 @@ export default function AllocationTab({ enriched, totalValue }) {
   const etfs = useEtfHoldings(positions);
   return (
     <div className="space-y-4">
+      <AssetClassesCard positions={enriched} />
       {positions.length > 0 && <SectorCard positions={positions} total={total} etfs={etfs} />}
       <div className="grid gap-4 lg:grid-cols-2">
         <ConcentrationCard enriched={enriched} total={totalValue} />
