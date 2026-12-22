@@ -4031,9 +4031,9 @@ def _holding_values(username, price_cache, rates):
     return values, cash_pln
 
 
-IKE_LIMITS = {  # roczne limity wpłat w PLN (jak w IkeLimitCard.jsx)
-    'IKE':  {2024: 23472,   2025: 26019,   2026: 28260},
-    'IKZE': {2024: 9388.80, 2025: 10407.60, 2026: 11304},
+IKE_LIMITS = {  # roczne limity wpłat w PLN (jak w utils/accounts.js)
+    'IKE':  {2024: 23472,   2025: 26019,   2026: 28260, 2027: 30099},
+    'IKZE': {2024: 9388.80, 2025: 10407.60, 2026: 11304, 2027: 12039.60},
 }
 
 ALERT_REPEAT_COOLDOWN_H = 24  # minimalny odstęp między pushami alertu cyklicznego
@@ -5029,13 +5029,13 @@ def _run_push_checks():
                     sold = losing = False
                     if on:
                         cur.execute("""SELECT 1 FROM portfolio_transactions t JOIN portfolio_list p ON p.id = t.portfolio_id
-                                       WHERE p.user_id=%s AND COALESCE(p.account_type, '') NOT IN ('IKE', 'IKZE')
+                                       WHERE p.user_id=%s AND COALESCE(p.account_type, '') NOT IN ('IKE', 'IKZE', 'OKI')
                                          AND UPPER(t.type)='SELL' AND EXTRACT(YEAR FROM t.date)=%s LIMIT 1""",
                                     (username, now_w.year))
                         sold = cur.fetchone() is not None
                     if sold:
                         cur.execute("""SELECT h.symbol, h.avg_price FROM portfolio_holdings h JOIN portfolio_list p ON p.id = h.portfolio_id
-                                       WHERE p.user_id=%s AND h.qty > 0 AND COALESCE(p.account_type, '') NOT IN ('IKE', 'IKZE')""",
+                                       WHERE p.user_id=%s AND h.qty > 0 AND COALESCE(p.account_type, '') NOT IN ('IKE', 'IKZE', 'OKI')""",
                                     (username,))
                         held = cur.fetchall()
                 if sold:
@@ -7674,7 +7674,7 @@ async function doRecover() {
                 self.send_json(400, {'error': 'name required'}); return
             if currency not in ('PLN', 'USD', 'EUR', 'GBP'):
                 self.send_json(400, {'error': 'unsupported currency'}); return
-            if account_type not in ('', 'IKE', 'IKZE'):
+            if account_type not in ('', 'IKE', 'IKZE', 'OKI'):
                 self.send_json(400, {'error': 'unsupported account type'}); return
             pid = secrets.token_hex(12)
             try:
@@ -7839,7 +7839,7 @@ async function doRecover() {
                         self.send_json(400, {'error': 'name required'}); return
                     if currency not in ('PLN', 'USD', 'EUR', 'GBP'):
                         self.send_json(400, {'error': 'unsupported currency'}); return
-                    if account_type not in ('', 'IKE', 'IKZE'):
+                    if account_type not in ('', 'IKE', 'IKZE', 'OKI'):
                         self.send_json(400, {'error': 'unsupported account type'}); return
                     update_portfolio(pid, username, name, currency, account_type)
                     self.send_json(200, {'id': pid, 'name': name, 'currency': currency, 'accountType': account_type})

@@ -6,7 +6,7 @@ import { useApp } from '../../context/AppContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { api } from '../../hooks/useApi';
 import { Button, Card, Field, Input, Modal, SegmentedControl, Select, useToast } from '../../components/ui';
-import { ACCOUNT_TYPES } from '../../components/NewPortfolioModal.jsx';
+import { ACCOUNT_TYPES } from '../../utils/accounts.js';
 import { Row, Note, download } from './common.jsx';
 import ConfirmModal from '../../components/ConfirmModal';
 import { buildBackup, parseBackup } from '../../utils/backup.js';

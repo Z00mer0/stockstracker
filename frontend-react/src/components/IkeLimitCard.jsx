@@ -1,13 +1,6 @@
 import { useApp } from '../context/AppContext';
 import { useT, useLanguage } from '../context/LanguageContext';
-
-// Roczne limity wpłat (PLN) — ogłaszane co rok na bazie prognozowanego
-// przeciętnego wynagrodzenia (IKE 3×, IKZE 1,2×, IKZE dla działalności 1,8×).
-const LIMITS = {
-  IKE:       { 2024: 23472,    2025: 26019,    2026: 28260 },
-  IKZE:      { 2024: 9388.80,  2025: 10407.60, 2026: 11304 },
-  IKZE_SELF: { 2024: 14083.20, 2025: 15611.40, 2026: 16956 },
-};
+import { CONTRIBUTION_LIMITS } from '../utils/accounts.js';
 
 export default function IkeLimitCard() {
   const { activePortfolio, transactions, fxRates } = useApp();
@@ -18,8 +11,8 @@ export default function IkeLimitCard() {
   if (type !== 'IKE' && type !== 'IKZE') return null;
 
   const year = new Date().getFullYear();
-  const limit = LIMITS[type]?.[year];
-  const selfLimit = type === 'IKZE' ? LIMITS.IKZE_SELF?.[year] : null;
+  const limit = CONTRIBUTION_LIMITS[type]?.[year];
+  const selfLimit = type === 'IKZE' ? CONTRIBUTION_LIMITS.IKZE_SELF?.[year] : null;
 
   const deposits = transactions
     .filter(tx => tx.type === 'CASH' && !tx.kind && (tx.price ?? 0) > 0 && String(tx.date ?? '').startsWith(String(year)))

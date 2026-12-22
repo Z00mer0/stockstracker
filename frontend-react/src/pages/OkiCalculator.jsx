@@ -4,6 +4,8 @@ import { TriangleAlert, Info } from 'lucide-react';
 import { axisProps, gridProps, legendProps, tooltipProps } from '../components/charts/theme.js';
 import { Callout, Card, Field, Input } from '../components/ui';
 import { useLanguage, useT } from '../context/LanguageContext';
+import { useApp } from '../context/AppContext';
+import { qualifiedShare } from '../utils/okiAccount.js';
 import { simulateOki, OKI_LIMIT } from '../utils/okiCalc.js';
 
 function fmtMoney(v, locale) {
@@ -26,13 +28,19 @@ export default function OkiCalculator() {
   const [annualReturn, setAnnualReturn] = useState(10);
   const [years, setYears] = useState(20);
   const [activelyManaged, setActivelyManaged] = useState(true);
+  // Domyślnie udział z obecnego portfela (po koszcie), bez pozycji — 100%.
+  const { portfolio, fxRates } = useApp();
+  const [picked, setPicked] = useState(null);
+  const own = qualifiedShare(portfolio.map(p => ({ symbol: p.symbol, currency: p.currency, valuePLN: p.qty * p.avgPrice * (fxRates[p.currency] ?? 1) })));
+  const qualifiedPct = picked ?? Math.round((own ?? 1) * 20) * 5;
 
   const result = useMemo(() => simulateOki({
     initialValue: Math.max(0, Number(initialValue) || 0),
     annualReturnPct: Number(annualReturn) || 0,
     years: Math.max(1, Math.min(50, Number(years) || 1)),
     activelyManaged,
-  }), [initialValue, annualReturn, years, activelyManaged]);
+    qualifiedShare: qualifiedPct / 100,
+  }), [initialValue, annualReturn, years, activelyManaged, qualifiedPct]);
 
   // Zysk netto (ponad wpłatę) w obu wariantach, rok po roku.
   const chartData = result.rows.map(r => ({
@@ -60,6 +68,12 @@ export default function OkiCalculator() {
               value={Math.min(initialValue, 1_000_000)} onChange={e => setInitialValue(parseInt(e.target.value, 10))} />
             <p className="text-tiny text-faint">{t('oki_limit_hint').replace('{limit}', fmtMoney(OKI_LIMIT, locale))}</p>
           </div>
+
+          <label className="grid gap-2">
+            <span className="flex justify-between text-label font-semibold uppercase text-dim">{t('oki_qualified')}<span className="text-small normal-case text-accent-text">{qualifiedPct}%</span></span>
+            <input type="range" min="0" max="100" step="5" className="w-full accent-[var(--accent)]" value={qualifiedPct} onChange={e => setPicked(parseInt(e.target.value, 10))} />
+            <span className="text-tiny text-faint">{t('oki_qualified_hint')}</span>
+          </label>
 
           <label className="grid gap-2">
             <span className="flex justify-between text-label font-semibold uppercase text-dim">{t('oki_annual_return')}<span className="text-small normal-case text-accent-text">{pct(annualReturn)}</span></span>

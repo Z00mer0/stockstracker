@@ -1,3 +1,4 @@
+import { isBelkaFree } from '../utils/accounts.js';
 import { lsSet } from '../utils/safeStorage.js';
 const CACHE_PREFIX = 'st_div_cache_';
 const CACHE_TTL = 24 * 60 * 60 * 1000;
@@ -40,13 +41,13 @@ export function withholdingRate(symbol, currency) {
 export function getTaxRate(symbol, currency, accountType) {
   if (symbol?.includes('.WA') || currency === 'PLN') {
     // IKE/IKZE: dywidendy z GPW bez podatku Belki; zagraniczny WHT u źródła obowiązuje nadal
-    return accountType === 'IKE' || accountType === 'IKZE' ? 0 : 0.19;
+    return isBelkaFree(accountType) ? 0 : 0.19;
   }
   // Zagranica: podatek u źródła wg kraju spółki. Na zwykłym rachunku do 19%
   // dopłaca się w Polsce, więc łącznie nigdy mniej niż 19%. Na IKE/IKZE
   // zostaje tylko potrącenie u źródła.
   const wht = withholdingRate(symbol, currency);
-  return accountType === 'IKE' || accountType === 'IKZE' ? wht : Math.max(wht, 0.19);
+  return isBelkaFree(accountType) ? wht : Math.max(wht, 0.19);
 }
 
 // Stawka dla zapisanej dywidendy: podatek faktycznie pobrany (tx.tax)
@@ -57,7 +58,7 @@ export function dividendTaxRate(tx, accountType) {
   if (tx.tax == null || tx.tax === '' || !(gross > 0)) return getTaxRate(tx.symbol, tx.currency, accountType);
   const withheld = Math.min(1, Math.max(0, Number(tx.tax) / gross));
   const foreign = tx.symbol ? !tx.symbol.includes('.WA') : tx.currency !== 'PLN';
-  const taxFree = accountType === 'IKE' || accountType === 'IKZE';
+  const taxFree = isBelkaFree(accountType);
   return foreign && !taxFree ? Math.max(withheld, 0.19) : withheld;
 }
 

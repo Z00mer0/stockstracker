@@ -20,6 +20,7 @@ import StockDetailModal from '../components/StockDetailModal';
 import AlertModal from '../components/AlertModal';
 import ConfirmModal from '../components/ConfirmModal';
 import IkeLimitCard from '../components/IkeLimitCard';
+import OkiAccountCard from '../components/OkiAccountCard';
 import { PageSkeleton } from '../components/RouteFallback';
 import { Button, Callout, EmptyState } from '../components/ui';
 import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
@@ -410,6 +411,7 @@ export default function Portfolio() {
   return (
     <div className="space-y-4 overflow-x-hidden">
       <IkeLimitCard />
+      <OkiAccountCard positions={enriched} />
       {splitAlerts.map(alert => (
         <Callout
           key={alert.key}

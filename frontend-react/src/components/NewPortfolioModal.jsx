@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useT } from '../context/LanguageContext';
 import { Button, Field, Input, Modal, SegmentedControl } from './ui';
+import { ACCOUNT_TYPES } from '../utils/accounts.js';
 import { BASE_CURRENCY_KEY } from './SetupWizard.jsx';
 
 const CURRENCIES = ['PLN', 'USD', 'EUR', 'GBP'];
-export const ACCOUNT_TYPES = ['', 'IKE', 'IKZE'];
 
 export default function NewPortfolioModal({ onClose }) {
   const { createPortfolio } = useApp();
