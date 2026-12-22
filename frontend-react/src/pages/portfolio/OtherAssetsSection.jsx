@@ -8,6 +8,7 @@ import ConfirmModal from '../../components/ConfirmModal';
 import { Button, Card, Field, IconButton, Input, Modal, Select, Table } from '../../components/ui';
 import { defaultMultiplier, futureValue } from '../../utils/futures.js';
 import { pensionStats } from '../../utils/pension.js';
+import { historyOf, recordValue } from '../../utils/assetHistory.js';
 import { localDate } from '../../utils/localDate.js';
 
 // Nieruchomości, lokaty, złoto, pojazdy — wyceniane ręcznie.
@@ -28,6 +29,7 @@ const CURRENCIES = ['PLN', 'USD', 'EUR', 'GBP'];
 
 function OtherAssetModal({ initial, onSave, onClose }) {
   const t = useT();
+  const { locale } = useLanguage();
   const categories = getAssetCategories(t);
   const [name, setName] = useState(initial?.name ?? '');
   const [category, setCategory] = useState(initial?.category ?? 'other');
@@ -48,6 +50,10 @@ function OtherAssetModal({ initial, onSave, onClose }) {
   const [endDate, setEndDate] = useState(dep?.endDate ?? '');
   const [belka, setBelka] = useState(dep?.belka !== false);
   const isDeposit = category === 'savings' && mode !== 'manual';
+  // Wartości wpisane wcześniej; lokaty i kontrakty wyceniają się same.
+  const manual = !isDeposit && !isFuture;
+  const [history, setHistory] = useState(() => (initial && !dep && !fut ? historyOf(initial) : []));
+  const [valueDate, setValueDate] = useState(localDate());
   const [currency, setCurrency] = useState(initial?.currency ?? 'PLN');
   const [note, setNote] = useState(initial?.note ?? '');
   const [saving, setSaving] = useState(false);
@@ -71,10 +77,13 @@ function OtherAssetModal({ initial, onSave, onClose }) {
       if (!code.trim() || !(c > 0) || !(e > 0)) { setError(t('fut_err')); return; }
       future = { code: code.trim().toUpperCase(), side, contracts: c, multiplier: m, entryPrice: e };
     }
+    if (manual && !(valueDate && valueDate <= localDate())) { setError(t('ah_err_date')); return; }
+    const sums = pensionKeys ? Object.fromEntries(pensionKeys.map(k => [k, parseFloat(pension[k]) || 0])) : undefined;
     setSaving(true);
     try {
       await onSave({ name: name.trim(), category, value: v, currency, note: note.trim(), deposit, future,
-        pension: pensionKeys ? Object.fromEntries(pensionKeys.map(k => [k, parseFloat(pension[k]) || 0])) : undefined });
+        pension: sums, history: undefined,
+        ...(manual ? recordValue({ ...initial, history }, { value: v, pension: sums, date: valueDate }) : {}) });
       onClose();
     } catch (e) {
       setError(e.message || t('save_error'));
@@ -130,6 +139,26 @@ function OtherAssetModal({ initial, onSave, onClose }) {
             ))}
             <p className="text-small text-faint sm:col-span-2">{t(`${category}_hint`)}</p>
           </div>
+        )}
+        {manual && (
+          <Field label={t('ah_date')} hint={t(initial ? 'ah_hint_edit' : 'ah_hint')}>
+            <Input type="date" max={localDate()} value={valueDate} onChange={e => setValueDate(e.target.value)} />
+          </Field>
+        )}
+        {manual && history.length > 1 && (
+          <details className="rounded-card-sm border border-line px-3 py-2">
+            <summary className="cursor-pointer text-small font-semibold text-fg">{t('ah_list').replace('{n}', history.length)}</summary>
+            <ul className="mt-2 max-h-48 divide-y divide-line overflow-y-auto">
+              {[...history].reverse().map((h, i) => (
+                <li key={h.date} className="flex items-center gap-3 py-1 text-ui">
+                  <span className="flex-1 text-dim">{formatDate(h.date, locale)}</span>
+                  <span className="tabular-nums text-fg">{h.value.toLocaleString(locale)} {currency}</span>
+                  {/* Ostatni wpis to obecna wartość — zmienia się ją polem wyżej. */}
+                  {i > 0 ? <IconButton icon={Trash2} size="sm" label={`${t('delete_btn')}: ${formatDate(h.date, locale)}`} onClick={() => setHistory(prev => prev.filter(x => x.date !== h.date))} /> : <span className="w-8" />}
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
         {isFuture && (
           <div className="grid gap-4 sm:grid-cols-2">

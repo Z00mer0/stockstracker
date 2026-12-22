@@ -988,7 +988,7 @@ export function AppProvider({ children }) {
     await api.post('/api/portfolios/save-snapshots', snapshotsMap);
   }
 
-  async function addOtherAsset({ name, category, value: val, currency, note, deposit, future, pension }) {
+  async function addOtherAsset({ name, category, value: val, currency, note, deposit, future, pension, history }) {
     if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
@@ -1000,6 +1000,7 @@ export function AppProvider({ children }) {
       ...(deposit ? { deposit } : {}),
       ...(future ? { future } : {}),
       ...(pension ? { pension } : {}),
+      ...(history ? { history } : {}),
       updatedAt: localDate(),
     };
     const updated = { ...rd, otherAssets: [...assets, newAsset] };

@@ -4,6 +4,7 @@
 //   otherAssets — z kontekstu aplikacji (lokaty i kontrakty już wycenione),
 //   indexes — z fetchBondIndexes; null, dopóki się wczytują (bez obligacji).
 import { BOND_TAX, isClosed, valueBond } from '../services/bondService.js';
+import { assetAt } from './assetHistory.js';
 import { depositValue } from './deposits.js';
 import { pensionStats } from './pension.js';
 
@@ -17,7 +18,8 @@ export function outsideRows({ bonds = [], otherAssets = [], indexes, fxRates = {
   });
   for (const a of otherAssets) {
     const fx = fxRates[a.currency] ?? 1;
-    const gain = a.deposit ? a.interest : a.future ? a.pl : a.pension ? pensionStats(a)?.gain : null;
+    const known = assetAt(a, '9999-12-31');
+    const gain = a.deposit ? a.interest : a.future ? a.pl : a.pension ? pensionStats(a)?.gain : !known.fixed && known.value !== known.capital ? known.value - known.capital : null;
     rows.push({ id: `o-${a.id}`, name: a.name, kind: `asset_cat_${a.category}`, valuePLN: (a.value || 0) * fx, gainPLN: gain == null ? null : gain * fx });
   }
   return rows.filter(r => r.valuePLN > 0).sort((x, y) => y.valuePLN - x.valuePLN);
@@ -27,8 +29,9 @@ export function outsideRows({ bonds = [], otherAssets = [], indexes, fxRates = {
  * Wartość i wpłacony kapitał tej części majątku w dniu `date` (RRRR-MM-DD), w PLN.
  * Obligacje i lokaty liczone na ten dzień, od daty zakupu. Wypłacone odsetki
  * i kwota wykupu wychodzą z obligacji na konto jak wypłata: pomniejszają
- * kapitał, więc nie wyglądają na stratę. Reszta (PPK, nieruchomości…) nie ma historii: `fixed` —
- * dzisiejsza wartość przez cały czas, po obu stronach, żeby nie udawała zysku.
+ * kapitał, więc nie wyglądają na stratę. Reszta (PPK, nieruchomości…) według zapisanych wartości
+ * (utils/assetHistory.js), a gdzie ich brak — `fixed`: stała wartość po obu
+ * stronach, żeby nie udawała zysku.
  */
 export function outsideAt({ bonds = [], otherAssets = [], indexes, fxRates = {} }, date) {
   let value = 0, capital = 0, fixed = 0;
@@ -46,7 +49,11 @@ export function outsideAt({ bonds = [], otherAssets = [], indexes, fxRates = {} 
       if (!(a.deposit.startDate <= date)) continue;
       value += depositValue(a.principal, a.deposit, date).value * fx;
       capital += (Number(a.principal) || 0) * fx;
-    } else fixed += (a.value || 0) * fx;
+    } else {
+      const v = assetAt(a, date);
+      if (v.fixed) fixed += v.value * fx;
+      else { value += v.value * fx; capital += v.capital * fx; }
+    }
   }
   return { value: value + fixed, capital: capital + fixed, fixed };
 }
