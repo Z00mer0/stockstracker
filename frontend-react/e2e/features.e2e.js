@@ -876,6 +876,33 @@ test('Historia i Raporty: cały majątek albo same akcje i gotówka', async ({ p
   await expect(main).toContainText(/Wartość na koniec\s*511\s\d{3} zł/);
 });
 
+test('raport z powiadomienia: wszystkie portfele i ten sam zakres, zapisany wybór bez zmian', async ({ page, context, user }) => {
+  const dates = Array.from({ length: 60 }, (_, i) => day(-60 + i));
+  const flat = v => Object.fromEntries(dates.map(d => [d, v]));
+  const seed = (name, id, v) => seedPortfolio(context.request, {
+    name, holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }], snapshots: flat(v),
+    extra: { snapshotsCapital: flat(v), snapshotsInvested: flat(500),
+      bonds: [{ id, type: 'TOS', name: 'TOS', purchaseDate: day(-400), count: 100, firstYearRate: 0 }] },         // 10 000 zł, bez odsetek
+  });
+  const p = await seed('Pierwszy', 'n1', 1000);
+  await openApp(page, user, { portfolioId: p.id, path: '/history' });
+  const main = page.locator('main');
+  const month = day(-31).slice(0, 7);
+  const chosen = name => main.getByRole('radio', { name, checked: true }).or(main.getByRole('button', { name, pressed: true }));
+  // Jeden portfel: zostaje otwarty (widok wszystkich jest tylko do odczytu).
+  await page.goto(`/report?m=${month}&scope=listed`);
+  await expect(main).toContainText(/Wartość na koniec\s*1\s000 zł/);
+  expect(await page.evaluate(() => localStorage.getItem('myfund_active_portfolio'))).toBe(p.id);
+  await seed('Drugi', 'n2', 2000);
+  await page.goto(`/report?m=${month}&scope=listed`);
+  await expect(main).toContainText(/Wartość na koniec\s*3\s000 zł/);
+  await expect(page).toHaveURL(new RegExp(`/report\\?m=${month}$`));
+  await page.goto('/history');                                          // bez linku: zapisany wybór, czyli cały majątek
+  await expect(chosen('Cały majątek')).toBeVisible();
+  await page.goto(`/report?m=${month}&scope=all`);
+  await expect(main).toContainText(/Wartość na koniec\s*23\s000 zł/);
+});
+
 test('obligacje: odsetki do gotówki ze Startu, wykup części i cofnięcie, historia zostaje', async ({ page, context, user }) => {
   const p = await seedPortfolio(context.request, {
     cash: { PLN: 100 },
