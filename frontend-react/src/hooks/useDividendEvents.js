@@ -35,13 +35,14 @@ function toCalendarEvent(div) {
   };
 }
 
-// Pobierz nadchodzące dywidendy z backendu (Finnhub dla US, YF dla GPW)
+// Ogłoszone dywidendy z serwera (GPW i USA)
 async function fetchAutoUpcoming(symbols) {
   if (!symbols.length) return [];
   try {
     const res = await fetch(
-      `/api/dividends/upcoming?symbols=${symbols.join(',')}`,
-      { signal: AbortSignal.timeout(12000), }
+      `/api/dividends/upcoming?symbols=${encodeURIComponent(symbols.join(','))}`,
+      // Pierwsze pytanie dnia o duży portfel trwa kilkanaście sekund.
+      { signal: AbortSignal.timeout(45000), }
     );
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
@@ -50,6 +51,7 @@ async function fetchAutoUpcoming(symbols) {
       type:     'DIV',
       symbol:   d.symbol,
       amount:   d.amount,
+      amountApprox: d.amountApprox,
       currency: d.currency ?? 'USD',
       payDate:  d.payDate,
       isManual: false,
@@ -61,7 +63,7 @@ async function fetchAutoUpcoming(symbols) {
 }
 
 /**
- * Hook łączący ręczne dywidendy (localStorage) z automatycznymi (Finnhub US).
+ * Hook łączący ręczne dywidendy (localStorage) z ogłoszonymi przez spółki.
  * @param {string[]} portfolioSymbols - wszystkie symbole z portfela
  * @returns {{ manualDividends, autoEvents, allCalendarEvents, loading,
  *             addDividend, editDividend, deleteDividend }}
@@ -113,7 +115,7 @@ export default function useDividendEvents(portfolioSymbols = []) {
     });
   }, []);
 
-  // Wszystkie zdarzenia kalendarza: ręczne (exDate) + auto US
+  // Wszystkie zdarzenia kalendarza: ręczne (exDate) i ogłoszone
   const allCalendarEvents = [
     ...manualDividends.map(toCalendarEvent),
     ...autoEvents,

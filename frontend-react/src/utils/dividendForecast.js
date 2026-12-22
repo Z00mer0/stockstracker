@@ -3,7 +3,8 @@
 // Założenie: spółka wypłaci to samo co w ostatnich 12 miesiącach, w tych
 // samych terminach — każda wypłata z historii przesunięta o rok. Ogłoszone
 // dywidendy (kalendarz, wpisy ręczne) zastępują najbliższą przewidywaną
-// (±60 dni) albo dochodzą jako nowe. Ilość akcji — dzisiejsza. Miesiąc wg daty
+// (±60 dni) albo dochodzą jako nowe. Wypłata, która w tym roku już była (inny
+// dzień niż rok temu), nie jest przewidywana drugi raz. Ilość akcji — dzisiejsza. Miesiąc wg daty
 // wypłaty, jeśli ją znamy, w przeciwnym razie wg dnia dywidendy (odcięcia).
 //
 //   positions: [{ symbol, qty, currency }]
@@ -38,9 +39,13 @@ export function forecastDividends({ positions = [], history = {}, announced = []
   for (const pos of positions) {
     if (!(pos.qty > 0)) continue;
     const cur = pos.currency || 'PLN';
-    const planned = (history[pos.symbol] ?? [])
+    let planned = (history[pos.symbol] ?? [])
       .filter(h => h.date > yearAgo && h.date <= today && h.amount > 0)
       .map(h => ({ date: shiftYear(h.date), amount: h.amount, announced: false }));
+    // Okno „to ta sama wypłata”: 60 dni przy rocznej, mniej przy częstszych.
+    const near = Math.min(MATCH_DAYS, 182 / Math.max(planned.length, 1));
+    const past = (history[pos.symbol] ?? []).filter(h => h.date <= today);
+    planned = planned.filter(p => !past.some(h => h.date > yearAgo && h.date < p.date && daysBetween(h.date, p.date) <= near));
     for (const a of announced) {
       if (a.symbol !== pos.symbol || !(a.amount > 0) || !(a.date > today)) continue;
       let best = -1;

@@ -1,9 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { authHeader } from '../utils/auth.js';
 import { lsSet } from '../utils/safeStorage.js';
 import { localDate } from '../utils/localDate.js';
 
-const CACHE_TTL_MS  = 6 * 60 * 60 * 1000;  // 6h dla makro
+const CACHE_TTL_MS  = 6 * 60 * 60 * 1000;  // 6 h
 
 // Gdy Finnhub nie odpowie. 2027 z oficjalnych kalendarzy (22.12.2026): BLS, Fed (po zmianie
 // z 12.11.2026: bez grudnia, październik bez decyzji), EBC i NBP (sierpień bez decyzji).
@@ -145,77 +145,49 @@ async function fetchMacroEvents() {
   }
 }
 
-// ── Finnhub: earnings spółek ─────────────────────────────────────────────────
-async function fetchEarningsEvents(symbols) {
-  if (!symbols.length) return [];
-  const cacheKey = `cal_earn_fh_${symbols.join(',')}`;
+// ── Daty wyników spółek z portfela (GPW i USA) ───────────────────────────────
+// noDate — spółki bez podanej daty, failed — źródło nie odpowiedziało.
+const NO_EARNINGS = { events: [], noDate: [], failed: [] };
+async function fetchEarnings(symbols) {
+  if (!symbols.length) return NO_EARNINGS;
+  const cacheKey = `cal_earn_v2_${[...symbols].sort().join(',')}`;
   const cached = fromCache(cacheKey, CACHE_TTL_MS);
   if (cached) return cached;
-
-  const from = localDate();
-  const to   = new Date(Date.now() + 180 * 86400000).toISOString().slice(0, 10);
-  // Finnhub używa tickerów bez .WA itp. — strip giełdy
-  const bareToFull = new Map(symbols.map(s => [s.split('.')[0].toUpperCase(), s]));
-
   try {
-    const res = await fetch(
-      `/api/finnhub/v1/calendar/earnings?from=${from}&to=${to}`,
-      { signal: AbortSignal.timeout(10000), headers: authHeader() }
-    );
+    const res = await fetch(`/api/calendar/earnings?symbols=${encodeURIComponent(symbols.join(','))}`, { signal: AbortSignal.timeout(45000), headers: authHeader() });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-
-    // Dla każdej spółki weź tylko najbliższą datę wyników
-    const nearest = new Map();
-    for (const e of (data.earningsCalendar || [])) {
-      const full = bareToFull.get(e.symbol?.toUpperCase());
-      if (!full) continue;
-      if (!nearest.has(full) || e.date < nearest.get(full).date) nearest.set(full, e);
-    }
-
-    const events = [];
-    for (const [sym, e] of nearest) {
-      events.push({ date: e.date, type: 'EARN', symbol: sym });
-    }
-    toCache(cacheKey, events);
-    return events;
+    const out = { events: data.events.map(e => ({ ...e, type: 'EARN' })), noDate: data.noDate, failed: data.failed };
+    if (!out.failed.length) toCache(cacheKey, out);
+    return out;
   } catch (err) {
-    console.warn('[cal] Finnhub earnings:', err.message);
-    return null;   // awaria — kalendarz pokaże komunikat zamiast cichej pustki
+    console.warn('[cal] earnings:', err.message);
+    return { ...NO_EARNINGS, failed: symbols };
   }
 }
 
 // ── Główny hook ───────────────────────────────────────────────────────────────
 export default function useCalendarData(symbols) {
-  const [events, setEvents] = useState([]);
+  const [macro, setMacro] = useState([]);
+  const [earnings, setEarnings] = useState(NO_EARNINGS);
   const [loading, setLoading] = useState(false);
-  const [earningsFailed, setEarningsFailed] = useState(false);
-
-  const symbolKey = symbols.join(',');
 
   useEffect(() => {
     let cancelled = false;
-
-    async function fetchAll() {
-      setLoading(true);
-
-      // Fetch macro and earnings in parallel
-      const [macroEvents, earnEvents] = await Promise.all([
-        fetchMacroEvents(),
-        symbols.length ? fetchEarningsEvents(symbols) : Promise.resolve([]),
-      ]);
-
-      if (!cancelled) {
-        setEvents([...macroEvents, ...(earnEvents ?? [])].sort((a, b) => a.date.localeCompare(b.date)));
-        setEarningsFailed(earnEvents === null);
-        setLoading(false);
-      }
-    }
-
-    fetchAll();
+    fetchMacroEvents().then(list => { if (!cancelled) setMacro(list); });
     return () => { cancelled = true; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const symbolKey = symbols.join(',');
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    fetchEarnings(symbolKey ? symbolKey.split(',') : []).then(r => {
+      if (!cancelled) { setEarnings(r); setLoading(false); }
+    });
+    return () => { cancelled = true; };
   }, [symbolKey]);
 
-  return { events, loading, earningsFailed };
+  const events = useMemo(() => [...macro, ...earnings.events], [macro, earnings]);
+  return { events, loading, noDate: earnings.noDate, failed: earnings.failed };
 }

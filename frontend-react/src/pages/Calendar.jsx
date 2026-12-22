@@ -6,6 +6,9 @@ import { usePrivacy } from '../context/PrivacyContext';
 import { useToast } from '../context/ToastContext';
 import useCalendarData from '../hooks/useCalendarData';
 import useDividendEvents from '../hooks/useDividendEvents';
+import { useDividendHistory } from '../hooks/useMissingDividends';
+import { dividendCalendar } from '../utils/dividendCalendar.js';
+import { localDate } from '../utils/localDate.js';
 import { bondPayments, fetchBondIndexes } from '../services/bondService.js';
 import { PageSkeleton } from '../components/RouteFallback';
 import { Button, Card, EmptyState, IconButton, Select, Skeleton, Spinner } from '../components/ui';
@@ -50,11 +53,17 @@ export default function Calendar() {
   const { showToast } = useToast();
   const DAY_NAMES  = t('day_names');
   const MONTH_NAMES = t('months');
-  const { portfolio, bonds, loading: appLoading } = useApp();
+  const { portfolio, transactions, bonds, loading: appLoading } = useApp();
   const { isPrivate } = usePrivacy();
   const symbols = useMemo(() => [...new Set(portfolio.map(p => p.symbol))], [portfolio]);
-  const { events: calEvents, loading: calLoading, earningsFailed } = useCalendarData(symbols);
-  const { allCalendarEvents: divEvents, manualDividends, loading: divLoading, deleteDividend, addDividend } = useDividendEvents(symbols);
+  const { events: calEvents, loading: calLoading, noDate, failed } = useCalendarData(symbols);
+  const divHistory = useDividendHistory(portfolio);
+  const { allCalendarEvents: announced, manualDividends, loading: divLoading, deleteDividend, addDividend } = useDividendEvents(symbols);
+
+  const divEvents = useMemo(
+    () => dividendCalendar({ announced, portfolio, transactions, history: divHistory, today: localDate() }),
+    [announced, portfolio, transactions, divHistory],
+  );
 
   const [bondEvents, setBondEvents] = useState([]);
   useEffect(() => {
@@ -242,8 +251,10 @@ export default function Calendar() {
             ))}
           </div>
         ) : null}
-        {!calLoading && earningsFailed && (
-          <p role="status" className="border-b border-line bg-warn-soft px-4 py-2 text-small text-warn">{t('cal_earnings_unavailable')}</p>
+        {!calLoading && failed.length > 0 && (
+          <p role="status" className="border-b border-line bg-warn-soft px-4 py-2 text-small text-warn">
+            {failed.length < symbols.length ? t('cal_earnings_failed').replace('{list}', failed.join(', ')) : t('cal_earnings_unavailable')}
+          </p>
         )}
         {loading && listEvents.length === 0 ? null : groupedList.length === 0 ? (
           <EmptyState icon={CalendarDays} title={t('no_events')} description={!symbols.length ? t('add_to_portfolio_hint') : undefined} />
@@ -258,7 +269,7 @@ export default function Calendar() {
                   {ev.type === 'EARN' ? (
                     <>
                       <BarChart3 size={18} aria-hidden className="mt-0.5 shrink-0 text-info" />
-                      <div className="text-ui"><span className="font-semibold text-fg">{ev.symbol}</span><span className="ml-2 text-small text-dim">{t('financial_results')}</span></div>
+                      <div className="text-ui"><span className="font-semibold text-fg">{ev.symbol}</span><span className="ml-2 text-small text-dim">{t('financial_results')}</span>{ev.estimated && <span className="ml-2 text-small text-faint">{t('cal_estimated')}</span>}</div>
                     </>
                   ) : ev.type === 'BOND' ? (
                     <>
@@ -274,12 +285,12 @@ export default function Calendar() {
                       <Coins size={18} aria-hidden className="mt-0.5 shrink-0 text-warn" />
                       <div className="min-w-0 flex-1 text-ui">
                         <span className="font-semibold text-fg">{ev.symbol}</span>
-                        <span className="ml-2 text-small text-dim">{t('ex_dividend')}</span>
-                        {ev.amount != null && <span className="ml-2 text-small font-medium text-warn">{formatNumber(Number(ev.amount), 2)} {ev.currency ?? ''}</span>}
+                        <span className="ml-2 text-small text-dim">{t(ev.kind === 'pay' ? 'cal_div_pay' : 'ex_dividend')}</span>
+                        {ev.amount != null && <span className="ml-2 text-small font-medium text-warn">{(ev.amountApprox || ev.projected) && '≈ '}{formatNumber(Number(ev.amount), 2)} {ev.currency ?? ''}</span>}
                         {ev.projected && <span className="ml-2 text-small text-faint">{t('forecast_approx')}</span>}
                         {ev.isManual && <span className="ml-2 text-small text-faint">{t('manual_source')}</span>}
                       </div>
-                      {ev.isManual && <IconButton size="sm" icon={Trash2} label={`${t('delete_btn')} — ${ev.symbol}`} onClick={() => removeDividend(ev)} className="hover:text-down" />}
+                      {ev.isManual && ev.kind !== 'pay' && <IconButton size="sm" icon={Trash2} label={`${t('delete_btn')} — ${ev.symbol}`} onClick={() => removeDividend(ev)} className="hover:text-down" />}
                     </>
                   ) : (
                     <>
@@ -300,6 +311,9 @@ export default function Calendar() {
               ))}
             </section>
           ))
+        )}
+        {!calLoading && noDate.length > 0 && (
+          <p className="border-t border-line px-4 py-2.5 text-small text-faint">{t('cal_no_date').replace('{list}', noDate.join(', '))}</p>
         )}
       </Card>
     </div>

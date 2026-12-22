@@ -7,7 +7,8 @@ import { findMissingDividends } from '../utils/missingDividends.js';
 // wypłat jest w pamięci przeglądarki 24 h, więc Dashboard nie dokłada zapytań.
 const DISMISSED_KEY = 'myfund_div_missing_dismissed';
 
-export default function useMissingDividends(portfolio = [], transactions = []) {
+// Historia wypłat posiadanych spółek: { SYM: [{ date, amount }] }.
+export function useDividendHistory(portfolio = []) {
   const [history, setHistory] = useState({});
   const symbolsKey = [...new Set(portfolio.filter(p => p.qty > 0).map(p => p.symbol))].sort().join(',');
   useEffect(() => {
@@ -18,6 +19,11 @@ export default function useMissingDividends(portfolio = [], transactions = []) {
       .then(entries => { if (!cancelled) setHistory(Object.fromEntries(entries)); });
     return () => { cancelled = true; };
   }, [symbolsKey]);
+  return history;
+}
+
+export default function useMissingDividends(portfolio = [], transactions = []) {
+  const history = useDividendHistory(portfolio);
   return useMemo(() => {
     let dismissed = new Set();
     try { dismissed = new Set(JSON.parse(localStorage.getItem(DISMISSED_KEY) || '[]')); } catch { /* brak */ }

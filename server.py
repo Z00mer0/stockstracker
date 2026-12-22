@@ -4216,67 +4216,101 @@ def _mark_sent(username, key):
                     (username, key))
 
 
-def _upcoming_dividends(symbols):
-    """Nadchodzące dywidendy dla listy symboli — logika z /api/dividends/upcoming."""
+# ── Kalendarz spółek: wyniki i dywidendy ─────────────────────────────────────
+# Yahoo calendarEvents: jedno zapytanie na spółkę, GPW i USA tak samo. Wcześniej
+# wyniki szły z listy wszystkich spółek z USA (Finnhub ucina ją na 1500 pozycjach,
+# a „ALE” z niej to nie Allegro), dywidendy GPW bez sesji Yahoo (401), a dywidendy
+# USA z płatnego punktu Finnhuba — po jednej spółce, dłużej, niż czekała aplikacja.
+_COMPANY_CAL = _BoundedCache(1024)       # symbol → (ważne do, wpis)
+_COMPANY_CAL_LOCK = __import__('threading').Lock()
+_MAX_CAL_SYMBOLS = 150                   # cały portfel, nie pierwsze 30 spółek
+_COMPANY_CAL_WAIT = 22                   # s; reszta dociąga się w tle na następne wejście
+_NO_COMPANY = re.compile(r'^STOOQ:|^\d+\.N$|-(USD|EUR|PLN|USDT)$|=|^\^')   # fundusze, kontrakty, krypto, waluty, indeksy
+
+
+def _iso_utc(ts):
+    return datetime.datetime.fromtimestamp(ts, tz=datetime.timezone.utc).date().isoformat() if ts else None
+
+
+def _company_calendar_entry(result, today):
+    """Odpowiedź quoteSummary → {'earnings', 'estimated', 'exDate', 'payDate',
+    'amount', 'amountApprox', 'currency', 'equity'}. Daty przeszłe → None."""
+    raw = lambda d, k: (lambda v: v.get('raw') if isinstance(v, dict) else v)((d or {}).get(k))
+    result = result or {}
+    cal, stats, price = (result.get(k) or {} for k in ('calendarEvents', 'defaultKeyStatistics', 'price'))
+    earn = cal.get('earnings') or {}
+    days = sorted(_iso_utc(d.get('raw') if isinstance(d, dict) else d) for d in earn.get('earningsDate') or [] if d)
+    coming = [d for d in days if d >= today]
+    ex, pay = _iso_utc(raw(cal, 'exDividendDate')), _iso_utc(raw(cal, 'dividendDate'))
+    pay = pay if pay and pay >= today and (not ex or pay >= ex) else None
+    if ex and ex < today and not pay:
+        ex = None
+    currency = price.get('currency')
+    # Kwota ostatniej dywidendy; dokładna tylko, gdy dotyczy właśnie tego dnia odcięcia.
+    # Londyn podaje kwoty raz w funtach, raz w pensach — tam bez kwoty.
+    amount = raw(stats, 'lastDividendValue') if currency not in ('GBp', 'GBX') else None
+    return {'earnings': coming[0] if coming else None,
+            'estimated': bool(coming) and (bool(earn.get('isEarningsDateEstimate')) or len(set(days)) > 1),
+            'exDate': ex, 'payDate': pay,
+            'amount': amount if ex or pay else None,
+            'amountApprox': _iso_utc(raw(stats, 'lastDividendDate')) != ex,
+            'currency': currency, 'equity': price.get('quoteType') in (None, 'EQUITY')}
+
+
+def _fetch_company_calendar(symbol, yahoo=True):
+    """Wpis spółki albo None przy awarii źródeł. USA: wyniki w zapasie z Finnhuba."""
+    today = datetime.datetime.now(_WARSAW).date()
+    if yahoo:
+        try:
+            return _company_calendar_entry(_yf_quotesummary(symbol, 'calendarEvents,defaultKeyStatistics,price'), today.isoformat())
+        except urllib.error.HTTPError as e:
+            if e.code == 404:                    # Yahoo nie zna spółki — to nie awaria
+                return _company_calendar_entry(None, today.isoformat())
+            log.warning(f'[calendar] {symbol}: HTTP {e.code}')
+        except Exception as e:
+            log.warning(f'[calendar] {symbol}: {type(e).__name__}')
     token = os.environ.get('FINNHUB_TOKEN', '')
-    today = datetime.datetime.now().strftime('%Y-%m-%d')
-    results = []
+    if not token or '.' in symbol:
+        return None
+    try:
+        url = (f'https://finnhub.io/api/v1/calendar/earnings?symbol={urllib.parse.quote(symbol)}'
+               f'&from={today}&to={today + datetime.timedelta(days=120)}&token={token}')
+        with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': _YF_UA}), timeout=8) as r:
+            days = sorted(e['date'] for e in json.loads(r.read()).get('earningsCalendar') or [] if e.get('symbol') == symbol and e.get('date'))
+        return {**_company_calendar_entry(None, today.isoformat()), 'earnings': days[0] if days else None, 'partial': True}
+    except Exception as e:
+        log.warning(f'[calendar/finnhub] {symbol}: {type(e).__name__}')
+        return None
 
-    for symbol in symbols:
-        if '.' in symbol:
-            # GPW / non-US — use Yahoo Finance calendarEvents
-            try:
-                yf_url = (f'https://query1.finance.yahoo.com/v10/finance/quoteSummary/'
-                          f'{urllib.parse.quote(symbol)}'
-                          f'?modules=calendarEvents%2CdefaultKeyStatistics')
-                req = urllib.request.Request(yf_url, headers={'User-Agent': _YF_UA, 'Accept': 'application/json'})
-                with urllib.request.urlopen(req, timeout=8) as r:
-                    yf_data = json.loads(r.read())
-                res0 = (yf_data.get('quoteSummary', {}).get('result') or [{}])[0]
-                cal   = res0.get('calendarEvents', {})
-                stats = res0.get('defaultKeyStatistics', {})
-                ex_ts = cal.get('exDividendDate', {}).get('raw')
-                if not ex_ts:
-                    continue
-                ex_date = datetime.date.fromtimestamp(ex_ts).isoformat()
-                if ex_date < today:
-                    continue
-                pay_ts = cal.get('dividendDate', {}).get('raw')
-                pay_date = datetime.date.fromtimestamp(pay_ts).isoformat() if pay_ts else None
-                amount = (stats.get('trailingAnnualDividendRate') or {}).get('raw') \
-                      or (stats.get('dividendRate') or {}).get('raw')
-                results.append({
-                    'symbol':   symbol,
-                    'exDate':   ex_date,
-                    'payDate':  pay_date,
-                    'amount':   amount,
-                    'currency': 'PLN',
-                    'isManual': False,
-                })
-            except Exception as e:
-                log.warning(f'[dividends] {symbol}: {e}')
-        else:
-            # US stock — Finnhub
-            try:
-                url = f'https://finnhub.io/api/v1/stock/dividend2?symbol={symbol}&token={token}'
-                req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
-                with urllib.request.urlopen(req, timeout=6) as resp:
-                    data = json.loads(resp.read())
-                upcoming = [d for d in data.get('data', []) if (d.get('payDate') or '') >= today]
-                if upcoming:
-                    nxt = upcoming[0]
-                    results.append({
-                        'symbol':   symbol,
-                        'exDate':   nxt.get('exDate'),
-                        'payDate':  nxt.get('payDate'),
-                        'amount':   nxt.get('amount'),
-                        'currency': 'USD',
-                        'isManual': False,
-                    })
-            except Exception as e:
-                log.warning(f'[dividends] {symbol}: {e}')
 
-    return results
+def _company_calendar(symbols):
+    """{symbol: wpis | None (źródło nie odpowiedziało)}, pamiętane 12 godzin."""
+    symbols = [s for s in dict.fromkeys(symbols) if s and not _NO_COMPANY.search(s)]
+    fresh = lambda s: (_COMPANY_CAL.get(s) or (0,))[0] > time.time()
+    if not all(map(fresh, symbols)):
+        with _COMPANY_CAL_LOCK:                  # Kalendarz i dywidendy pytają naraz o te same spółki
+            missing = [s for s in symbols if not fresh(s)]
+            if missing:
+                import concurrent.futures as _cf
+                try:
+                    _get_yf_opener(); yahoo = True   # jedna sesja dla wszystkich; bez niej nie pytamy po kolei
+                except Exception as e:
+                    log.warning(f'[calendar] sesja Yahoo: {type(e).__name__}'); yahoo = False
+                def load(sym):
+                    entry = _fetch_company_calendar(sym, yahoo)
+                    if entry is not None:
+                        _COMPANY_CAL[sym] = (time.time() + (3600 if entry.get('partial') else 12 * 3600), entry)
+                pool = _cf.ThreadPoolExecutor(max_workers=6)
+                _cf.wait([pool.submit(load, s) for s in missing], timeout=_COMPANY_CAL_WAIT)
+                pool.shutdown(wait=False)
+    return {s: _COMPANY_CAL[s][1] if fresh(s) else None for s in symbols}
+
+
+def _upcoming_dividends(symbols):
+    """Ogłoszone dywidendy: dzień odcięcia albo wypłaty jeszcze przed nami."""
+    return [{'symbol': s, 'exDate': e['exDate'], 'payDate': e['payDate'], 'amount': e['amount'],
+             'amountApprox': e['amountApprox'], 'currency': e['currency'] or ('PLN' if s.endswith('.WA') else 'USD'), 'isManual': False}
+            for s, e in _company_calendar(symbols).items() if e and e['exDate']]
 
 
 _EARN_CACHE = {}   # dzień → [{symbol, hour}] z kalendarza wyników Finnhub
@@ -5475,9 +5509,9 @@ def _run_push_checks():
                     if _already_sent(username, key):
                         continue
                     amt = ev.get('amount')
-                    amt_txt = f" ({amt:g} {ev.get('currency', '')}/akcję)" if amt else ''
+                    amt_txt = f" ({'ok. ' if ev.get('amountApprox') else ''}{amt:g} {ev.get('currency', '')}/akcję)" if amt else ''
                     _send_push(username, f"💰 Dywidenda {ev['symbol']}",
-                               f'Jutro ostatni dzień z prawem do dywidendy{amt_txt}.', '/dividends')
+                               f'Jutro dzień odcięcia{amt_txt}. Akcje kupione jutro nie dają już prawa do tej dywidendy.', '/dividends')
                     _mark_sent(username, key)
                     stats['dividends'] += 1
         except Exception as e:
@@ -6989,10 +7023,22 @@ class Handler(SimpleHTTPRequestHandler):
             if not get_username(self):
                 self.send_json(401, {'error': 'unauthorized'}); return
             qs      = dict(urllib.parse.parse_qsl(self.path.split('?', 1)[1] if '?' in self.path else ''))
-            _sym_re = re.compile(r'^[A-Z0-9.]{1,12}$')
+            _sym_re = re.compile(r'^[A-Z0-9.\-]{1,15}$')
             symbols = [s.strip().upper() for s in qs.get('symbols', '').split(',') if s.strip()]
-            symbols = [s for s in symbols if _sym_re.match(s)][:_MAX_SYMBOLS]
+            symbols = [s for s in symbols if _sym_re.match(s)][:_MAX_CAL_SYMBOLS]
             self.send_json(200, _upcoming_dividends(symbols))
+
+        elif path == '/api/calendar/earnings':
+            if not get_username(self):
+                self.send_json(401, {'error': 'unauthorized'}); return
+            qs = dict(urllib.parse.parse_qsl(self.path.split('?', 1)[1] if '?' in self.path else ''))
+            symbols = [s for s in qs.get('symbols', '').upper().split(',') if re.fullmatch(r'[A-Z0-9.\-]{1,15}', s)][:_MAX_CAL_SYMBOLS]
+            found = _company_calendar(symbols)
+            self.send_json(200, {
+                'events': [{'symbol': s, 'date': e['earnings'], 'estimated': e['estimated']} for s, e in found.items() if e and e['earnings']],
+                'noDate': [s for s, e in found.items() if e and not e['earnings'] and e['equity']],
+                'failed': [s for s, e in found.items() if e is None],
+            })
 
         elif path == '/api/espi-digest':
             username = get_username(self)
