@@ -38,6 +38,8 @@
   --warn:          #fbbf24;
   --warn-soft:     rgba(251, 191, 36, 0.13);
   --info:          #7c9eff;
+  --bench-2:       #93c5fd;   /* linie indeksów obok --warn (S&P 500, NASDAQ) */
+  --bench-3:       #d946ef;
   --info-soft:     rgba(124, 158, 255, 0.13);
   --accent:        #5a5df0;
   --accent-fg:     #ffffff;   /* tekst na tle akcentu */
@@ -101,6 +103,8 @@
   --warn:          #a84a08;
   --warn-soft:     rgba(180, 83, 9, 0.10);
   --info:          #3d63dd;
+  --bench-2:       #3d63dd;
+  --bench-3:       #a21caf;
   --info-soft:     rgba(61, 99, 221, 0.10);
   --accent:        #4f46e5;
   --accent-text:   #4f46e5;

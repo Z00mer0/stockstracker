@@ -867,7 +867,7 @@ test('Portfel: wykres obsunięcia od szczytu, wpłata nie jest nowym szczytem', 
   await expect(card.locator('.recharts-area-curve')).toBeVisible();
 });
 
-test('Start i Portfel pod siebie: ukrycie, kolejność, zapis i powrót do domyślnych', async ({ page, context, user }) => {
+test('Start pod siebie: ukrycie, kolejność, zapis i powrót do domyślnych', async ({ page, context, user }) => {
   const p = await seedPortfolio(context.request, {
     cash: { PLN: 1000 },
     holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }, { symbol: 'AAPL', qty: 2, avgPrice: 150, currency: 'USD' }],
@@ -881,7 +881,13 @@ test('Start i Portfel pod siebie: ukrycie, kolejność, zapis i powrót do domy�
   await openApp(page, user, { portfolioId: p.id, path: '/' });
   await expect(title('Mapa portfela')).toBeVisible();
   expect(await above('Mapa portfela', 'Alokacja sektorowa')).toBe(true);
-  await expect(main.locator('.card', { hasText: 'Ty i WIG20' })).toContainText(/Portfel \+\d+,\d% · WIG20 \+\d+,\d%/);
+  const idx = main.locator('.card', { hasText: 'Ty na tle indeksów' });
+  await expect(idx).toContainText(/Portfel \+\d+,\d%/);
+  for (const name of [/^WIG20 [+-]\d+,\d%/, /^S&P 500 [+-]\d+,\d%/, /^NASDAQ [+-]\d+,\d%/]) await expect(idx.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
+  const lines = idx.locator('svg path[stroke-dasharray]');
+  await expect(lines).toHaveCount(3);
+  await idx.getByRole('button', { name: /^NASDAQ/ }).click();
+  await expect(lines).toHaveCount(2);
   await expect(title('Obsunięcie od szczytu')).toBeVisible();
   await page.getByRole('button', { name: 'Dostosuj', exact: true }).click();
   await dialog.getByRole('checkbox', { name: 'Mapa portfela' }).uncheck();
@@ -901,18 +907,25 @@ test('Start i Portfel pod siebie: ukrycie, kolejność, zapis i powrót do domy�
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   await page.getByRole('button', { name: 'Dostosuj Start' }).click();
-  await expect(title('Ty i WIG20')).toHaveCount(0);                       // na telefonie domyślnie ukryte
+  await expect(title('Ty na tle indeksów')).toHaveCount(0);                       // na telefonie domyślnie ukryte
   await dialog.getByRole('checkbox', { name: 'Alokacja sektorowa' }).uncheck();
-  await dialog.getByRole('checkbox', { name: 'Ty i WIG20' }).check();
+  await dialog.getByRole('checkbox', { name: 'Ty na tle indeksów' }).check();
   await dialog.getByRole('button', { name: 'Gotowe' }).click();
   await expect(title('Alokacja sektorowa')).toHaveCount(0);
-  await expect(title('Ty i WIG20')).toBeVisible();
+  await expect(title('Ty na tle indeksów')).toBeVisible();
   await expect(title('Twoje spółki')).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.reload();
   await expect(title('Alokacja sektorowa')).toBeVisible();
+});
 
-  await page.goto('/portfolio');
+test('Portfel pod siebie: ukryte karty i sekcje, reset układu', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }] });
+  const main = page.locator('main');
+  const title = text => main.locator('.card-title', { hasText: text });
+  const dialog = page.getByRole('dialog');
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  await expect(main.getByText('Skarbowe (wycena z inflacją')).toBeVisible();
   await page.getByRole('button', { name: 'Edytuj układ' }).click();
   await page.getByRole('button', { name: 'Karty', exact: true }).click();
   await dialog.getByRole('checkbox', { name: 'Skład portfela' }).uncheck();

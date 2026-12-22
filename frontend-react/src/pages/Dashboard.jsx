@@ -18,7 +18,7 @@ import { pendingInterest } from '../utils/bondCash.js';
 import { valueBond } from '../services/bondService.js';
 import BondTodos from './dashboard/BondTodos.jsx';
 import OutsideCard from './dashboard/OutsideCard.jsx';
-import Wig20Card from './dashboard/Wig20Card.jsx';
+import IndexCard from './dashboard/IndexCard.jsx';
 import DrawdownCard from './portfolio/DrawdownCard.jsx';
 import useMissingDividends from '../hooks/useMissingDividends';
 import GoalsCard from '../components/GoalsCard';
@@ -548,7 +548,7 @@ export default function Dashboard() {
   const goals = <GoalsCard value={kpi.totalValue} monthlyDividends={kpi.annualDivPLN / 12} dispFx={dispFx} currLabel={currLabel} />;
   const outsideCard = <OutsideCard rows={outside.rows} dispFx={dispFx} currLabel={currLabel} blur={blur} />;
   // Bez zapisów wartości nie ma czego rysować — nowy portfel nie dostaje dwóch pustych kart.
-  const wig20Card = snapshots.length >= 2 && <Wig20Card />;
+  const wig20Card = snapshots.length >= 2 && <IndexCard />;
   const drawdownCard = snapshots.length >= 2 && <div className="h-[380px] lg:h-full lg:min-h-[380px]"><DrawdownCard headClass="card-head" /></div>;
   const editCash = viewOnly ? undefined : () => { setCashEdit({ ...cash }); setShowCashModal(true); };
 
@@ -775,7 +775,7 @@ export default function Dashboard() {
           hint={t('cust_hint')}
           sections={sections}
           labels={{
-            kpi: t('cust_kpi'), day: t('cust_day'), chart: t('cust_chart'), movers: t('top_movers_today'), wig20: t('w20_title'), dd: t('dd_title'), outside: t('dash_outside'),
+            kpi: t('cust_kpi'), day: t('cust_day'), chart: t('cust_chart'), movers: t('top_movers_today'), wig20: t('idx_title'), dd: t('dd_title'), outside: t('dash_outside'),
             goals: t('goals_title'), logos: t('logo_grid_title'), heatmap: t('heatmap_title'), unreal: t('unreal_pl_title'),
             alloc: t('sector_alloc'), winners: t('winners_losers'), quick: t('cust_quick'), stocks: t('dash_your_stocks'), nextdiv: t('cust_next_div'),
           }}

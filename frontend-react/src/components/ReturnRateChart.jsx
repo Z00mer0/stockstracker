@@ -1,12 +1,15 @@
 import { dateAxisLabels } from '../utils/axisLabels.js';
+import { priceAt } from '../utils/benchmarkCompare.js';
 import { formatDate, formatNumber } from '../utils/format.js';
-import { useRef, useState, useEffect, useMemo } from 'react';
+import { Fragment, useRef, useState, useEffect, useMemo } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
 
 const M = { top: 10, right: 56, bottom: 28, left: 10 };
 const H = 220;
 
-export default function ReturnRateChart({ data, benchData = [], benchLabel = '' }) {
+// benches: [{ label, data: [{ date, price }] rosnąco, color?, dash? }]; legend={false},
+// gdy legendę rysuje karta.
+export default function ReturnRateChart({ data, benches = [], legend = true }) {
   const { locale } = useLanguage();
   const t = useT();
 
@@ -32,31 +35,21 @@ export default function ReturnRateChart({ data, benchData = [], benchLabel = '' 
     [data, baseline]
   );
 
-  const benchPct = useMemo(() => {
-    if (!benchData.length || !data.length) return [];
-    function priceAtDate(date) {
-      let last = null;
-      for (const pt of benchData) {
-        if (pt.date <= date) last = pt.price;
-        else break;
-      }
-      return last;
-    }
-    const firstBenchPrice = priceAtDate(data[0].date);
-    if (!firstBenchPrice) return [];
-    return data.map(s => {
-      const price = priceAtDate(s.date);
-      return price != null ? (price / firstBenchPrice - 1) * 100 : null;
+  // Linie porównawcze: [{ label, color, dash, pct: [%] }] — tylko te z danymi od początku okresu.
+  const lines = useMemo(() => {
+    if (!data.length) return [];
+    return benches.flatMap(b => {
+      const first = priceAt(b.data, data[0].date);
+      return first ? [{ ...b, pct: data.map(s => (priceAt(b.data, s.date) / first - 1) * 100) }] : [];
     });
-  }, [benchData, data]);
+  }, [benches, data]);
 
   if (!data || data.length < 2) return null;
 
   const chartW = svgWidth - M.right - M.left;
   const totalH = H + M.top + M.bottom;
 
-  const hasBench = benchPct.length === data.length && benchPct.some(v => v != null);
-  const allVals = [...portfolioPct, ...(hasBench ? benchPct.filter(v => v != null) : []), 0];
+  const allVals = [...portfolioPct, ...lines.flatMap(l => l.pct), 0];
   const rawMin = Math.min(...allVals);
   const rawMax = Math.max(...allVals);
   const pad = Math.max((rawMax - rawMin) * 0.08, 0.5);
@@ -79,7 +72,6 @@ export default function ReturnRateChart({ data, benchData = [], benchLabel = '' 
   };
 
   const portfolioPath = buildPath(portfolioPct);
-  const benchPath     = hasBench ? buildPath(benchPct) : null;
   const lastPct       = portfolioPct[portfolioPct.length - 1];
   const isUp          = lastPct >= 0;
   const lineColor     = isUp ? 'var(--up)' : 'var(--down)';
@@ -104,7 +96,6 @@ export default function ReturnRateChart({ data, benchData = [], benchLabel = '' 
       y:           e.clientY - rect.top,
       date:        data[idx].date,
       portfolioPct: portfolioPct[idx],
-      benchPct:    hasBench ? benchPct[idx] : null,
       idx,
     });
   }
@@ -144,9 +135,9 @@ export default function ReturnRateChart({ data, benchData = [], benchLabel = '' 
 
         <path d={areaPath} fill="url(#rr-area)" />
 
-        {hasBench && benchPath && (
-          <path d={benchPath} fill="none" stroke="var(--warn)" strokeWidth={1.5} strokeDasharray="4,2" opacity={0.8} />
-        )}
+        {lines.map(l => (
+          <path key={l.label} d={buildPath(l.pct)} fill="none" stroke={l.color ?? 'var(--warn)'} strokeWidth={1.75} strokeDasharray={l.dash ?? '4,2'} />
+        ))}
 
         <path d={portfolioPath} fill="none" stroke={lineColor} strokeWidth={2} strokeLinejoin="round" />
 
@@ -183,37 +174,37 @@ export default function ReturnRateChart({ data, benchData = [], benchLabel = '' 
             <span className={`text-right font-semibold ${(tooltip.portfolioPct ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
               {(tooltip.portfolioPct ?? 0) >= 0 ? '+' : ''}{formatNumber((tooltip.portfolioPct ?? 0), 2, locale)}%
             </span>
-            {hasBench && tooltip.benchPct != null && (
-              <>
-                <span>{benchLabel || 'Benchmark'}</span>
-                <span className={`text-right ${tooltip.benchPct >= 0 ? 'text-amber-400' : 'text-rose-300'}`}>
-                  {tooltip.benchPct >= 0 ? '+' : ''}{formatNumber(tooltip.benchPct, 2, locale)}%
+            {lines.map(l => (
+              <Fragment key={l.label}>
+                <span>{l.label}</span>
+                <span className="text-right text-slate-200">
+                  {l.pct[tooltip.idx] >= 0 ? '+' : ''}{formatNumber(l.pct[tooltip.idx], 2, locale)}%
                 </span>
-              </>
-            )}
+              </Fragment>
+            ))}
           </div>
         </div>
       )}
 
-      <div className="flex gap-5 mt-3 text-small text-slate-500">
+      {legend && <div className="flex gap-5 mt-3 text-small text-slate-500">
         <div className="flex items-center gap-1.5">
           <svg width="16" height="4"><line x1="0" y1="2" x2="16" y2="2" stroke={lineColor} strokeWidth="2" /></svg>
           Portfel
         </div>
-        {hasBench && benchLabel && (
-          <div className="flex items-center gap-1.5">
+        {lines.map(l => (
+          <div key={l.label} className="flex items-center gap-1.5">
             <svg width="16" height="4">
-              <line x1="0" y1="2" x2="16" y2="2" stroke="var(--warn)" strokeWidth="1.5" strokeDasharray="4,2" />
+              <line x1="0" y1="2" x2="16" y2="2" stroke={l.color ?? 'var(--warn)'} strokeWidth="1.5" strokeDasharray={l.dash ?? '4,2'} />
             </svg>
-            {benchLabel}
+            {l.label}
           </div>
-        )}
-      </div>
-      {benchLabel && !hasBench && (
-        <p style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 6 }}>
-          {t('bench_no_data').replace('{name}', benchLabel)}
+        ))}
+      </div>}
+      {legend && benches.filter(b => !lines.some(l => l.label === b.label)).map(b => (
+        <p key={b.label} style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 6 }}>
+          {t('bench_no_data').replace('{name}', b.label)}
         </p>
-      )}
+      ))}
     </div>
   );
 }

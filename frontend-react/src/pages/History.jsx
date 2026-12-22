@@ -215,6 +215,8 @@ export default function History() {
     const fxSeries = sorted.filter(s => s.fx?.USD > 0).map(s => ({ date: s.date, rate: s.fx.USD }));
     return benchInPLN(benchData, fxSeries.length ? fxSeries : [{ date: '1970-01-01', rate: fxRates.USD ?? 1 }]);
   }, [benchData, usdIndex, benchInPln, sorted, fxRates]);
+  const benchLabel = BENCHMARKS.find(b => b.key === benchmark)?.label;
+  const benchLines = useMemo(() => (benchmark ? [{ label: benchLabel, data: benchView }] : []), [benchmark, benchLabel, benchView]);
   const benchCmp = useMemo(
     () => (benchmark && benchView.length ? compareWithBenchmark(stats.series, benchView) : null),
     [benchmark, benchView, stats.series]
@@ -468,10 +470,7 @@ export default function History() {
           {/* Indeks TWR zamiast wartość / pierwsza wartość — wpłaty nie są zwrotem. */}
           <ReturnRateChart
             data={stats.series.map(p => ({ date: p.date, total: p.index }))}
-            benchData={benchView}
-            // Bez wybranego indeksu nie ma etykiety — wcześniej „Brak” (nazwa opcji)
-            // dawało komunikat „Brak danych dla Brak w wybranym okresie”.
-            benchLabel={benchmark ? BENCHMARKS.find(b => b.key === benchmark)?.label : undefined}
+            benches={benchLines}
           />
           <p className="mt-2 text-small text-faint">
             {twrPct != null && mwrPct != null
