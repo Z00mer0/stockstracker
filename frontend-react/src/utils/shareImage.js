@@ -16,7 +16,7 @@ export function drawShareImage(canvas, data, { title, labels, locale = 'pl-PL', 
   // Nagłówek
   g.fillStyle = C.accent; g.beginPath(); g.roundRect(72, 72, 64, 64, 16); g.fill();
   g.fillStyle = '#fff'; g.font = font(800, 34); g.fillText('↗', 88, 116);
-  g.fillStyle = C.fg; g.font = font(800, 40); g.fillText('myfund.', 156, 116);
+  g.fillStyle = C.fg; g.font = font(800, 40); g.fillText('Zyskomierz.', 156, 116);
   g.fillStyle = C.faint; g.font = font(500, 28); g.textAlign = 'right';
   g.fillText(date.toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' }), W - 72, 116);
   g.textAlign = 'left';

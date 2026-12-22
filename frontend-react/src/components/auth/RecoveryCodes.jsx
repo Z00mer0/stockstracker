@@ -12,12 +12,12 @@ export default function RecoveryCodes({ codes, onContinue }) {
 
   function download() {
     const blob = new Blob(
-      [`myfund — ${t('rc_title')}\n\n${codes.join('\n')}\n`],
+      [`Zyskomierz — ${t('rc_title')}\n\n${codes.join('\n')}\n`],
       { type: 'text/plain' },
     );
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'myfund-recovery-codes.txt';
+    a.download = 'zyskomierz-recovery-codes.txt';
     a.click();
     URL.revokeObjectURL(a.href);
   }

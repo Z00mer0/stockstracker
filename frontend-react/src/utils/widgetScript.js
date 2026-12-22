@@ -5,9 +5,9 @@
 // w edycji widgetu (nazwa portfela), a bez niego — wybrany przy tworzeniu
 // skryptu albo wszystkie. Gdy serwer śpi albo nie ma sieci — ostatnie dane.
 export function widgetScript({ apiBase, token, appUrl, portfolio = '' }) {
-  return `// myfund — widget portfela (Scriptable)
+  return `// Zyskomierz — widget portfela (Scriptable)
 // Klucz tylko do odczytu: Ustawienia → Konto → Widget na iPhone'a.
-// Nowy klucz albo wyłączenie widgetu w myfund unieważnia ten skrypt.
+// Nowy klucz albo wyłączenie widgetu w Zyskomierzu unieważnia ten skrypt.
 // Inny portfel w jednym z widgetów: Edytuj widżet → Parameter → nazwa portfela.
 const API = ${JSON.stringify(`${apiBase}/api/widget`)};
 const TOKEN = ${JSON.stringify(token)};
@@ -40,7 +40,7 @@ async function load() {
     r.timeoutInterval = 25;
     const d = await r.loadJSON();
     const code = r.response && r.response.statusCode;
-    if (code === 401) throw new Error('Klucz nieważny — utwórz nowy w myfund');
+    if (code === 401) throw new Error('Klucz nieważny — utwórz nowy w Zyskomierzu');
     if (code === 404) throw new Error(\`\${(d && d.error) || 'Nie ma takiego portfela'} — sprawdź Parameter\`);
     if (code !== 200) throw new Error((d && d.error) || \`HTTP \${code}\`);
     fm.writeString(CACHE, JSON.stringify(d));
@@ -100,7 +100,7 @@ function moverLine(stack, m, size, width) {
 }
 
 function header(stack, d, size) {
-  text(stack, d.portfolio ? \`myfund · \${d.portfolio.name}\` : 'myfund', size, C.accent, 'semibold');
+  text(stack, d.portfolio ? \`Zyskomierz · \${d.portfolio.name}\` : 'Zyskomierz', size, C.accent, 'semibold');
 }
 
 function build({ d, cached, error }) {
@@ -112,8 +112,8 @@ function build({ d, cached, error }) {
   if (!lock) { w.backgroundColor = C.bg; w.setPadding(14, 14, 12, 14); }
 
   if (error || !d) {
-    if (fam === 'accessoryInline') { text(w, 'myfund: brak danych', 12, C.fg); return w; }
-    text(w, 'myfund', lock ? 11 : 13, lock ? C.fg : C.accent, 'semibold');
+    if (fam === 'accessoryInline') { text(w, 'Zyskomierz: brak danych', 12, C.fg); return w; }
+    text(w, 'Zyskomierz', lock ? 11 : 13, lock ? C.fg : C.accent, 'semibold');
     const t = text(w, error || 'Brak danych', lock ? 11 : 12, lock ? C.fg : C.dim);
     t.lineLimit = 3;
     return w;
@@ -135,7 +135,7 @@ function build({ d, cached, error }) {
     return w;
   }
   if (fam === 'accessoryRectangular') {
-    text(w, d.portfolio ? d.portfolio.name : 'myfund', 11, C.fg, 'semibold');
+    text(w, d.portfolio ? d.portfolio.name : 'Zyskomierz', 11, C.fg, 'semibold');
     text(w, pln(d.value), 15, C.fg, 'bold');
     text(w, \`\${pct(d.dayChangePct)} \${spln(d.dayChange)}\`.trim(), 11, C.fg);
     return w;

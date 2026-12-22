@@ -89,7 +89,7 @@ export const test = base.extend({
     page.on('pageerror', e => errors.push(e.message));
     // Kreator powitalny nowego konta pojawia się z opóźnieniem (po wczytaniu
     // danych) — gdy zasłoni klikany element, pomijamy go. Inne okna zostają.
-    const wizard = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: /Witaj w MyFund|Welcome to MyFund/ }) });
+    const wizard = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: /Witaj w Zyskomierzu|Welcome to Zyskomierz/ }) });
     wizardHandler.set(page, wizard);
     await page.addLocatorHandler(wizard, async d => { await d.getByRole('button', { name: /^(Pomiń|Skip)$/ }).click(); });
     await use(page);

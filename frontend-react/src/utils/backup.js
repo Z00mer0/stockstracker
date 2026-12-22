@@ -25,7 +25,7 @@ function cleanData(data) {
 // portfolios: lista z /api/portfolios; dataById: { id: dane portfela }.
 export function buildBackup(portfolios, dataById, now = new Date()) {
   return {
-    app: 'MyFund / StocksTracker',
+    app: 'Zyskomierz',
     version: BACKUP_VERSION,
     exported_at: now.toISOString(),
     portfolios: portfolios.map(p => ({

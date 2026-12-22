@@ -5584,7 +5584,7 @@ class Handler(SimpleHTTPRequestHandler):
                         existing = [r[0] for r in cur.fetchall()]
                     entry = load_users().get(username) or {}
                     opts = generate_registration_options(
-                        rp_id=rp_id, rp_name='myfund',
+                        rp_id=rp_id, rp_name='Zyskomierz',
                         user_id=username.encode(), user_name=username,
                         user_display_name=entry.get('display_name') or username,
                         exclude_credentials=[PublicKeyCredentialDescriptor(id=base64url_to_bytes(x)) for x in existing],
@@ -7807,8 +7807,8 @@ async function doRecover() {
                     secret = new_totp_secret()
                     with _TOTP_LOCK:
                         _TOTP_PENDING[username] = (secret, time.time())
-                    uri = ('otpauth://totp/' + urllib.parse.quote(f'myfund:{username}')
-                           + f'?secret={secret}&issuer=myfund&digits=6&period={_TOTP_STEP}')
+                    uri = ('otpauth://totp/' + urllib.parse.quote(f'Zyskomierz:{username}')
+                           + f'?secret={secret}&issuer=Zyskomierz&digits=6&period={_TOTP_STEP}')
                     self.send_json(200, {'ok': True, 'secret': secret, 'uri': uri})
                 elif path == '/api/2fa/enable':
                     with _TOTP_LOCK:
@@ -8796,7 +8796,7 @@ async function doRecover() {
             if not username:
                 self.send_json(401, {'error': 'unauthorized'}); return
             try:
-                sent = _send_push(username, 'MyFund 🔔', 'Powiadomienia działają!', '/watchlist')
+                sent = _send_push(username, 'Zyskomierz 🔔', 'Powiadomienia działają!', '/watchlist')
                 self.send_json(200, {'sent': sent})
             except Exception as e:
                 log.warning(f'[push] test: {e}')

@@ -238,7 +238,7 @@ test('kreator powitalny nowego konta da się pominąć i nie wraca', async ({ pa
   // Bez openApp — ten zamyka nakładki, a tu kreator ma być widoczny.
   await page.addInitScript(name => { localStorage.setItem('myfund_authed', '1'); localStorage.setItem('myfund_display_name', name); }, user.username);
   await page.goto('/');
-  const wizard = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Witaj w MyFund!' }) });
+  const wizard = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Witaj w Zyskomierzu!' }) });
   await expect(wizard).toBeVisible();
   await wizard.getByRole('button', { name: 'Pomiń' }).click();
   await expect(wizard).toBeHidden();

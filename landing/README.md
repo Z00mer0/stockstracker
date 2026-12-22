@@ -1,6 +1,6 @@
 # Landing page (stockstracker-app.vercel.app)
 
-Statyczny one-pager marketingowy MyFund / StocksTracker.
+Statyczny one-pager marketingowy Zyskomierz.
 
 - Jeden plik: `index.html` (bez build stepu).
 - Deploy: projekt Vercel `myfund-landing` (domeny: stockstracker-app.vercel.app,

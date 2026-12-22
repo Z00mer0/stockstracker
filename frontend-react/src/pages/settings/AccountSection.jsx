@@ -291,7 +291,7 @@ function RecoveryCodesCard() {
               ))}
             </div>
             <div className="flex gap-2">
-              <Button size="sm" icon={Download} onClick={() => download(new Blob([`myfund — ${t('rc_title')}\n\n${codes.join('\n')}\n`], { type: 'text/plain' }), 'myfund-recovery-codes.txt')}>{t('rc_download')}</Button>
+              <Button size="sm" icon={Download} onClick={() => download(new Blob([`Zyskomierz — ${t('rc_title')}\n\n${codes.join('\n')}\n`], { type: 'text/plain' }), 'myfund-recovery-codes.txt')}>{t('rc_download')}</Button>
               <Button size="sm" icon={copied ? Check : Copy} onClick={copy}>{copied ? t('rc_copied') : t('rc_copy')}</Button>
             </div>
           </>
@@ -321,7 +321,7 @@ function ExportDataCard() {
       const list = (await api.get('/api/portfolios')).data;
       const datas = await Promise.all(list.map(p => api.get(`/api/portfolios/${p.id}/data`).then(r => r.data)));
       const payload = buildBackup(list, Object.fromEntries(list.map((p, i) => [p.id, datas[i]])));
-      download(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), `myfund-export-${localDate()}.json`);
+      download(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), `zyskomierz-export-${localDate()}.json`);
     } catch {
       setError(t('export_error'));
     } finally { setLoading(false); }

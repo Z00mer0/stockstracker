@@ -17,8 +17,8 @@ export default defineConfig(({ mode }) => {
         registerType: 'prompt',
         includeAssets: ['pwa-192x192.png', 'pwa-512x512.png'],
         manifest: {
-          name: 'MyFund — tracker portfela',
-          short_name: 'MyFund',
+          name: 'Zyskomierz – portfel inwestycyjny',
+          short_name: 'Zyskomierz',
           description: 'Śledź swój portfel inwestycyjny',
           theme_color: '#0d1117',
           background_color: '#0d1117',
