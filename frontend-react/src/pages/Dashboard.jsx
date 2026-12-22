@@ -39,6 +39,7 @@ import { todayCapital, withCapital } from '../utils/capital.js';
 import { normalizeType, divNet } from '../utils/transactions.js';
 import { computeRealizedTrades } from '../utils/realizedPL.js';
 import { cashflowPLN } from '../utils/fxHistory.js';
+import { baseSymbol, incompleteHistory } from '../utils/ledger.js';
 import { isTradingDay } from '../utils/marketCalendar.js';
 import { driftAlerts, loadTargets, loadDriftThreshold } from '../utils/rebalance.js';
 import { lsSet } from '../utils/safeStorage.js';
@@ -290,17 +291,13 @@ export default function Dashboard() {
 
   // ── Portfolio IRR — od pełnego roku historii ─────────────────────────────
   const { portfolioIrr } = useMemo(() => {
-    const symbolsWithBuy = new Set(
-      transactions.filter(t => t.type === 'BUY').map(t => t.symbol)
-    );
-    const missingSymbols = allPositions
-      .filter(p => !symbolsWithBuy.has(p.symbol))
-      .map(p => p.symbol);
+    const incomplete = incompleteHistory(transactions, portfolio);
+    const known = sym => !incomplete.has(baseSymbol(sym));
 
     // normalizeType: dywidendy z importu brokera mają typ „DIVIDEND".
     const cashflows = transactions
       .map(t => ({ ...t, type: normalizeType(t.type) }))
-      .filter(t => t.type === 'BUY' || t.type === 'SELL' || t.type === 'DIV')
+      .filter(t => (t.type === 'BUY' || t.type === 'SELL' || t.type === 'DIV') && t.symbol && known(t.symbol))
       .map(t => ({
         // Prowizje i podatek od dywidendy — przepływ to to, co faktycznie
         // wyszło z rachunku i na niego wpłynęło; w PLN po kursie z jego dnia.
@@ -309,22 +306,22 @@ export default function Dashboard() {
       }))
       .sort((a, b) => a.date.localeCompare(b.date));
 
-    if (!cashflows.length) return { portfolioIrr: null, irrMissingSymbols: missingSymbols, irrDaySpan: 0 };
+    if (!cashflows.length) return { portfolioIrr: null };
 
     // Stopa roczna z krótszego okresu to fikcja (demo: +646%/r po kilku
     // miesiącach) — do roku wynik okresu pokazuje karta „Obecny zysk”.
     const daySpan = Math.round((Date.now() - new Date(cashflows[0].date).getTime()) / 86400000);
-    if (daySpan < 365) return { portfolioIrr: null, irrMissingSymbols: missingSymbols, irrDaySpan: daySpan };
+    if (daySpan < 365) return { portfolioIrr: null };
 
-    // Only include positions with documented BUY transactions to avoid inflating IRR
-    const terminalValue = allPositions
-      .filter(p => symbolsWithBuy.has(p.symbol))
-      .reduce((s, p) => s + (p.valuePLN ?? 0), 0);
-    if (terminalValue <= 0) return { portfolioIrr: null, irrMissingSymbols: missingSymbols, irrDaySpan: daySpan }; // prices not loaded yet
+    // Wszystkie ceny wczytane, a znana historia obejmuje większość portfela.
+    const sum = list => list.reduce((s, p) => s + (p.valuePLN ?? 0), 0);
+    const documented = allPositions.filter(p => known(p.symbol));
+    const terminalValue = sum(documented);
+    if (documented.some(p => p.valuePLN == null) || terminalValue <= sum(allPositions) / 2) return { portfolioIrr: null };
 
     cashflows.push({ amount: terminalValue, date: localDate() });
-    return { portfolioIrr: xirr(cashflows), irrMissingSymbols: missingSymbols, irrDaySpan: daySpan };
-  }, [transactions, fxRates, allPositions, histFx]);
+    return { portfolioIrr: xirr(cashflows) };
+  }, [transactions, fxRates, allPositions, histFx, portfolio]);
 
   // ── Snapshot — only save when ALL positions are priced ──────────────────
   // `.some` zapisywał częściowy total gdy tylko jedna pozycja miała cenę

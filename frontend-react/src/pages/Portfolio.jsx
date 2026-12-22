@@ -23,6 +23,7 @@ import IkeLimitCard from '../components/IkeLimitCard';
 import OkiAccountCard from '../components/OkiAccountCard';
 import { PageSkeleton } from '../components/RouteFallback';
 import { Button, Callout, EmptyState } from '../components/ui';
+import { cashflowPLN } from '../utils/fxHistory.js';
 import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
 import useDividendEvents from '../hooks/useDividendEvents';
 import { useSplitDetector } from '../hooks/useSplitDetector';
@@ -113,12 +114,11 @@ export default function Portfolio() {
       if (type !== 'DIV' && type !== 'DIVIDEND') continue;
       const sym = tx.symbol;
       if (!sym) continue;
-      // amount = qty * price (if qty present), else just price, converted to PLN
-      const amount = tx.qty != null && tx.qty > 0 ? (tx.qty * (tx.price ?? 0)) : (tx.price ?? 0);
-      map[sym] = (map[sym] ?? 0) + amount * (fxRates[tx.currency] ?? 1);
+      // Po podatku i po kursie z dnia wypłaty — jak w „Skąd wynik”.
+      map[sym] = (map[sym] ?? 0) + cashflowPLN(tx, histFx, fxRates);
     }
     return map;
-  }, [transactions, fxRates]);
+  }, [transactions, fxRates, histFx]);
 
   const ytdChartData = useMemo(() => {
     const jan1 = `${new Date().getFullYear()}-01-01`;

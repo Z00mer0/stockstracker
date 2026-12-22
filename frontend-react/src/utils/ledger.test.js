@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyTransaction, revertTransaction, positionMismatches, cashAmount, baseSymbol } from './ledger.js';
+import { applyTransaction, revertTransaction, positionMismatches, cashAmount, baseSymbol, incompleteHistory } from './ledger.js';
 
 const buy = (qty, price, extra = {}) => ({ id: 'b', type: 'BUY', symbol: 'CDR.WA', qty, price, currency: 'PLN', date: '2026-01-02', ...extra });
 const sell = (qty, price, extra = {}) => ({ id: 's', type: 'SELL', symbol: 'CDR.WA', qty, price, currency: 'PLN', date: '2026-02-02', ...extra });
@@ -187,5 +187,15 @@ describe('pomocnicze', () => {
     expect(cashAmount(buy(2, 10))).toBe(-20);
     expect(cashAmount({ type: 'DIVIDEND', qty: 10, price: 1 })).toBe(10);
     expect(baseSymbol('xtb.pl')).toBe('XTB');
+  });
+});
+
+describe('incompleteHistory', () => {
+  const tx = (type, symbol, qty, date) => ({ type, symbol, qty, price: 10, currency: 'PLN', date });
+  it('sprzedaż bez zakupu i pozycja niezgodna z historią', () => {
+    const bad = incompleteHistory(
+      [tx('BUY', 'A.WA', 10, '2025-01-01'), tx('SELL', 'B.WA', 5, '2025-01-02'), tx('BUY', 'C.WA', 1, '2025-01-01')],
+      [{ symbol: 'A.WA', qty: 10 }, { symbol: 'C.WA', qty: 4 }, { symbol: 'D', qty: 1 }]);
+    expect([...bad].sort()).toEqual(['B', 'C', 'D']);
   });
 });

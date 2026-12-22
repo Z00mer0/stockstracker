@@ -4123,6 +4123,33 @@ def _xirr(cashflows):
     return None
 
 
+def _incomplete_history(transactions, holdings):
+    """Symbole, których historia nie zgadza się z pozycją (import od połowy,
+    korekty) — jak incompleteHistory() w aplikacji. Sprzedaż bez zakupu byłaby
+    samym wpływem i zawyżała stopę roczną."""
+    splits = {}
+    for t in transactions:
+        if str(t.get('type') or '').upper() == 'SPLIT' and float(t.get('ratio') or 0) > 0:
+            splits.setdefault(t.get('symbol'), []).append((t.get('date') or '', float(t['ratio'])))
+    qty, bad = {}, set()
+    order = {'BUY': 0, 'SELL': 1}
+    trades = [t for t in transactions if str(t.get('type') or '').upper() in order and float(t.get('qty') or 0) > 0]
+    for t in sorted(trades, key=lambda t: (t.get('date') or '', order[str(t['type']).upper()])):
+        sym, q = t.get('symbol'), float(t['qty'])
+        for day, ratio in splits.get(sym, []):
+            q *= ratio if (t.get('date') or '') < day else 1
+        if str(t['type']).upper() == 'BUY':
+            qty[sym] = q if t.get('fromSnapshot') else qty.get(sym, 0) + q
+        else:
+            if q > qty.get(sym, 0) + 1e-6:
+                bad.add(sym)
+            qty[sym] = max(0, qty.get(sym, 0) - q)
+    held = {}
+    for h in holdings:
+        held[h.get('symbol')] = held.get(h.get('symbol'), 0) + float(h.get('qty') or 0)
+    return bad | {s for s in set(qty) | set(held) if abs(qty.get(s, 0) - held.get(s, 0)) > 1e-6 * max(1, held.get(s, 0))}
+
+
 def _share_cashflows(transactions, fx):
     """Przepływy do IRR publicznego portfela: (kwota PLN, data), znak z punktu
     widzenia inwestora (zakup < 0, sprzedaż i dywidenda > 0).
@@ -4130,7 +4157,7 @@ def _share_cashflows(transactions, fx):
     Typ normalizowany jak normalizeType() po stronie klienta: wcześniej
     „DIVIDEND" i małe litery z importu brokera wypadały z IRR. Dywidenda bez
     ilości liczy się jako 1 × kwota (jak w aplikacji) — wcześniej qty=None
-    dawało 0 i dywidenda znikała.
+    dawało 0 i dywidenda znikała. Prowizje i podatek od dywidendy się liczą.
     """
     cfs = []
     for tx in transactions:
@@ -4142,11 +4169,13 @@ def _share_cashflows(transactions, fx):
         dt  = tx.get('date')
         if not dt or qty <= 0 or prc <= 0:
             continue
-        amt = qty * prc * fx.get(tx.get('currency') or 'PLN', 1.0)
+        rate = fx.get(tx.get('currency') or 'PLN', 1.0)
+        amt = qty * prc * rate
+        cost = float(tx.get('tax' if typ == 'DIV' else 'fee') or 0) * rate
         if typ == 'BUY':
-            cfs.append((-amt, dt))
+            cfs.append((-amt - cost, dt))
         elif typ in ('SELL', 'DIV'):
-            cfs.append((+amt, dt))
+            cfs.append((amt - cost, dt))
     return cfs
 
 
@@ -4241,13 +4270,16 @@ def _build_shared_payload(username, portfolio_id):
 
     # IRR — cashflows z transakcji + terminal value = bieżąca wartość
     try:
-        cfs = _share_cashflows(transactions, fx)
-        if cfs and total_val > 0:
+        # Tylko spółki z pełną historią, o ile to większość portfela.
+        skip = _incomplete_history(transactions, holdings)
+        cfs = _share_cashflows([t for t in transactions if t.get('symbol') and t['symbol'] not in skip], fx)
+        known_val = sum(r['value'] for r in rows if r['symbol'] not in skip)
+        if cfs and known_val > total_val / 2:
             cfs.sort(key=lambda x: x[1])
             day_span = (datetime.date.today() - datetime.date.fromisoformat(cfs[0][1])).days
             # Stopa roczna z krótszego okresu to fikcja — jak na Dashboardzie.
             if day_span >= 365:
-                cfs.append((total_val, datetime.date.today().isoformat()))
+                cfs.append((known_val, datetime.date.today().isoformat()))
                 irr = _xirr(cfs)
                 if irr is not None:
                     metrics['irrPct'] = round(irr * 100, 1)

@@ -168,8 +168,17 @@ export function positionMismatches(transactions = [], holdings = []) {
       history: a,
       portfolio: b,
       avgPrice: held.get(k)?.avgPrice ?? null,
-      currency: held.get(k)?.currency ?? fromHistory.get(k).currency,
+      currency: held.get(k)?.currency ?? fromHistory.get(k)?.currency,
     });
   }
   return out.sort((x, y) => x.symbol.localeCompare(y.symbol));
+}
+
+// Spółki (baseSymbol), których historia nie zgadza się z pozycją albo sprzedaje
+// więcej, niż kupiono (import od połowy). Do stopy rocznej się nie nadają:
+// sprzedaż bez zakupu byłaby samym wpływem i zawyżała wynik.
+export function incompleteHistory(transactions = [], holdings = []) {
+  const out = new Set(positionMismatches(transactions, holdings).map(m => baseSymbol(m.symbol)));
+  for (const [sym, h] of holdingsAt(transactions)) if (h.oversold) out.add(baseSymbol(sym));
+  return out;
 }
