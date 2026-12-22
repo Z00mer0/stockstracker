@@ -24,9 +24,9 @@ function NewsCard({ item, locale, t }) {
         <span className="text-[14px] font-bold text-fg">{item.symbol}</span>
         {item.sentiment && <Badge tone={SENTIMENT_TONE[item.sentiment] ?? 'neutral'}>{t(`sentiment_${item.sentiment}`)}</Badge>}
       </div>
-      <p className="text-[13px] leading-relaxed text-dim">{item.summary || item.title}</p>
+      <p className="text-ui leading-relaxed text-dim">{item.summary || item.title}</p>
       {item.summary && <p className="mt-1 text-small leading-snug text-faint">{item.title}</p>}
-      <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] text-faint">
+      <div className="mt-2.5 flex flex-wrap items-center gap-2 text-tiny text-faint">
         <span>{item.source}</span><span aria-hidden>·</span><span>{fmtDateTime(item.publishedAt, locale)}</span>
         <a href={item.url} target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex items-center gap-1 font-semibold text-accent-text hover:underline">
           {t('news_read_more').replace(/\s*→$/, '')}<ExternalLink size={12} aria-hidden />

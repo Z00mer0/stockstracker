@@ -1,3 +1,5 @@
+import { createElement } from 'react';
+
 // Wspólny wygląd wykresów recharts (faza 4 redesignu). Kolory to zmienne
 // CSS motywu, więc wykres sam przełącza się z motywem — bez nasłuchiwania
 // zmiany i ponownego rysowania, jak było przy chart.js.
@@ -29,5 +31,7 @@ export const tooltipProps = {
 
 export const legendProps = {
   iconType: 'plainline',
+  // Nazwa w kolorze tekstu, nie linii — ciemne linie były w legendzie nieczytelne.
+  formatter: name => createElement('span', { style: { color: 'var(--text-dim)' } }, name),
   wrapperStyle: { fontSize: 12, color: 'var(--text-dim)' },
 };

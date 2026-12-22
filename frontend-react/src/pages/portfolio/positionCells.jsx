@@ -22,7 +22,7 @@ export function renderCell(key, pos, fxRates, divBySymbol, locale, displayCurren
       // Do 4 miejsc, bez zer na końcu: 24,65 zamiast 24,6500 obok 60.
       return <span className="text-fg">{pos.qty == null ? '—' : pos.qty.toLocaleString(locale, { maximumFractionDigits: 4 })}</span>;
     case 'avgPrice':
-      return <span className="text-dim">{fmt(pos.avgPrice, 2, locale)} <span className="text-xs">{flag}</span></span>;
+      return <span className="text-dim">{fmt(pos.avgPrice, 2, locale)} <span className="text-small">{flag}</span></span>;
     case 'price': {
       if (pos.price == null) return <Dash />;
       // Źródło i godzina kursu w dymku; rozjazd z drugim źródłem — ostrzeżenie.
@@ -34,7 +34,7 @@ export function renderCell(key, pos, fxRates, divBySymbol, locale, displayCurren
       return (
         <span className="text-fg" title={title}>
           {chk?.mismatch && <span className="mr-1 text-warn" aria-label={title}>⚠</span>}
-          {fmt(pos.price, 2, locale)} <span className="text-xs">{flag}</span>
+          {fmt(pos.price, 2, locale)} <span className="text-small">{flag}</span>
         </span>
       );
     }
@@ -78,7 +78,7 @@ export function renderCell(key, pos, fxRates, divBySymbol, locale, displayCurren
       return (
         <span className="font-semibold text-warn">
           {fmt(toDisp(totalDiv), 2, locale)} {currLabel}
-          {yoc != null && <span className="ml-1 text-[11px] opacity-75">({fmt(yoc, 1, locale)}%)</span>}
+          {yoc != null && <span className="ml-1 text-tiny opacity-75">({fmt(yoc, 1, locale)}%)</span>}
         </span>
       );
     }

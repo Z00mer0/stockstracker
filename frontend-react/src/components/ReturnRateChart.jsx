@@ -131,7 +131,7 @@ export default function ReturnRateChart({ data, benchData = [], benchLabel = '' 
             <g key={i}>
               <line x1={M.left} x2={svgWidth - M.right} y1={y} y2={y}
                 stroke="var(--border)" strokeDasharray="3,3" strokeWidth={0.5} />
-              <text x={svgWidth - M.right + 4} y={y + 4} fill="var(--text-faint)" fontSize={10} textAnchor="start">
+              <text x={svgWidth - M.right + 4} y={y + 4} fill="var(--text-faint)" fontSize={11} textAnchor="start">
                 {v >= 0 ? '+' : ''}{formatNumber(v, 1, locale)}%
               </text>
             </g>
@@ -163,7 +163,7 @@ export default function ReturnRateChart({ data, benchData = [], benchLabel = '' 
           stroke="var(--border)" strokeWidth={0.5} />
 
         {dateLabels.map(({ i, date, anchor }) => (
-          <text key={i} x={xScale(i)} y={M.top + H + 17} fill="var(--text-faint)" fontSize={9} textAnchor={anchor}>
+          <text key={i} x={xScale(i)} y={M.top + H + 17} fill="var(--text-faint)" fontSize={11} textAnchor={anchor}>
             {fmtXDate(date)}
           </text>
         ))}
@@ -171,7 +171,7 @@ export default function ReturnRateChart({ data, benchData = [], benchLabel = '' 
 
       {tooltip && (
         <div
-          className="absolute z-10 bg-slate-900 border border-slate-600 rounded-lg p-2.5 text-xs pointer-events-none shadow-xl"
+          className="absolute z-10 bg-slate-900 border border-slate-600 rounded-lg p-2.5 text-small pointer-events-none shadow-xl"
           style={{
             left: tooltip.screenX > svgWidth / 2 ? tooltip.screenX - 175 : tooltip.screenX + 14,
             top:  Math.max(4, tooltip.y - 52),
@@ -195,7 +195,7 @@ export default function ReturnRateChart({ data, benchData = [], benchLabel = '' 
         </div>
       )}
 
-      <div className="flex gap-5 mt-3 text-xs text-slate-500">
+      <div className="flex gap-5 mt-3 text-small text-slate-500">
         <div className="flex items-center gap-1.5">
           <svg width="16" height="4"><line x1="0" y1="2" x2="16" y2="2" stroke={lineColor} strokeWidth="2" /></svg>
           Portfel
@@ -210,7 +210,7 @@ export default function ReturnRateChart({ data, benchData = [], benchLabel = '' 
         )}
       </div>
       {benchLabel && !hasBench && (
-        <p style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 6 }}>
+        <p style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 6 }}>
           {t('bench_no_data').replace('{name}', benchLabel)}
         </p>
       )}

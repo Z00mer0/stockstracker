@@ -58,13 +58,13 @@ export default function OkiCalculator() {
             </div>
             <input type="range" min="0" max="1000000" step="5000" aria-label={t('oki_initial_value')} className="w-full accent-[var(--accent)]"
               value={Math.min(initialValue, 1_000_000)} onChange={e => setInitialValue(parseInt(e.target.value, 10))} />
-            <p className="text-[11px] text-faint">{t('oki_limit_hint').replace('{limit}', fmtMoney(OKI_LIMIT, locale))}</p>
+            <p className="text-tiny text-faint">{t('oki_limit_hint').replace('{limit}', fmtMoney(OKI_LIMIT, locale))}</p>
           </div>
 
           <label className="grid gap-2">
             <span className="flex justify-between text-label font-semibold uppercase text-dim">{t('oki_annual_return')}<span className="text-small normal-case text-accent-text">{pct(annualReturn)}</span></span>
             <input type="range" min="-20" max="30" step="0.5" className="w-full accent-[var(--accent)]" value={annualReturn} onChange={e => setAnnualReturn(parseFloat(e.target.value))} />
-            <span className="text-[11px] text-faint">{t('oki_return_hint')}</span>
+            <span className="text-tiny text-faint">{t('oki_return_hint')}</span>
           </label>
 
           <label className="grid gap-2">
@@ -75,8 +75,8 @@ export default function OkiCalculator() {
           <label className="flex cursor-pointer items-start gap-3">
             <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--accent)]" checked={activelyManaged} onChange={e => setActivelyManaged(e.target.checked)} />
             <span>
-              <span className="block text-[13px] text-fg">{t('oki_active_mgmt')}</span>
-              <span className="block text-[11px] text-faint">{t('oki_active_mgmt_hint')}</span>
+              <span className="block text-ui text-fg">{t('oki_active_mgmt')}</span>
+              <span className="block text-tiny text-faint">{t('oki_active_mgmt_hint')}</span>
             </span>
           </label>
 
@@ -117,7 +117,7 @@ export default function OkiCalculator() {
           )}
 
           <div>
-            <p className="mb-2 text-[13px] font-semibold text-fg">{t('oki_chart_title').replace('{years}', years).replace('{yearsLabel}', t('oki_years'))}</p>
+            <p className="mb-2 text-ui font-semibold text-fg">{t('oki_chart_title').replace('{years}', years).replace('{yearsLabel}', t('oki_years'))}</p>
             <div className="h-80">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={chartData} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
@@ -131,7 +131,7 @@ export default function OkiCalculator() {
                 </LineChart>
               </ResponsiveContainer>
             </div>
-            <p className="mt-1 text-[11px] text-faint">{t('oki_chart_net_gain')}</p>
+            <p className="mt-1 text-tiny text-faint">{t('oki_chart_net_gain')}</p>
           </div>
 
           <Callout tone="info" icon={Info}>{t('oki_footer_note').replace('{limit}', fmtMoney(OKI_LIMIT, locale))}</Callout>
@@ -143,7 +143,7 @@ export default function OkiCalculator() {
 
 function Row({ label, value, negative = false, bold = false }) {
   return (
-    <div className="flex justify-between py-1 text-[13px]">
+    <div className="flex justify-between py-1 text-ui">
       <span className="text-dim">{label}</span>
       <span className={negative ? 'font-medium text-down' : bold ? 'font-bold text-up' : 'font-medium text-fg'}>{value}</span>
     </div>

@@ -80,7 +80,7 @@ export default function Pit38Card() {
     >
       <div className="grid gap-3 px-4 pb-4 pt-3">
         {year === currentYear && <YearEndBanner link />}
-        {(hasCrypto || hasDivs) && <h4 className="text-[13px] font-semibold text-fg">{t('pit38_shares')}</h4>}
+        {(hasCrypto || hasDivs) && <h4 className="text-ui font-semibold text-fg">{t('pit38_shares')}</h4>}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat blur={isPrivate} label={t('pit38_revenue')} value={`${fmt(totals.revenue)} zł`} />
           <Stat blur={isPrivate} label={t('pit38_cost')} value={`${fmt(totals.cost)} zł`} />
@@ -100,7 +100,7 @@ export default function Pit38Card() {
             {carry.losses.length > 0 && (
               <p>{t('pit38_loss_left')} {carry.losses.map(l => `${l.year}: ${fmt(l.remaining)} zł`).join(', ')}.</p>
             )}
-            <p className="mt-1 text-[11px] text-faint">{t(year === currentYear ? 'pit38_loss_note_current' : 'pit38_loss_note')}</p>
+            <p className="mt-1 text-tiny text-faint">{t(year === currentYear ? 'pit38_loss_note_current' : 'pit38_loss_note')}</p>
           </Callout>
         )}
         {!loading && totals.missingRates > 0 && (
@@ -111,7 +111,7 @@ export default function Pit38Card() {
         )}
         {hasCrypto && (
           <section className="grid gap-2 border-t border-line pt-3" aria-label={t('pit38_crypto')}>
-            <h4 className="text-[13px] font-semibold text-fg">{t('pit38_crypto')}</h4>
+            <h4 className="text-ui font-semibold text-fg">{t('pit38_crypto')}</h4>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <Stat blur={isPrivate} label={t('pit38_revenue')} value={`${fmt(crypto.revenue)} zł`} />
               <Stat
@@ -121,7 +121,7 @@ export default function Pit38Card() {
               <Stat blur={isPrivate} label={t('pit38_income')} value={`${crypto.income >= 0 ? '' : '−'}${fmt(Math.abs(crypto.income))} zł`} tone={crypto.income >= 0 ? 'up' : 'down'} />
               <Stat blur={isPrivate} label={t('pit38_tax')} value={`${fmt(crypto.tax, 0)} zł`} tone={crypto.tax > 0 ? 'warn' : undefined} />
             </div>
-            <p className="text-[11px] leading-relaxed text-faint">
+            <p className="text-tiny leading-relaxed text-faint">
               {t('pit38_crypto_note')}
               {crypto.carryOut > 0 && <> {t('pit38_crypto_carry_out').replace('{v}', fmt(crypto.carryOut))}</>}
             </p>
@@ -132,14 +132,14 @@ export default function Pit38Card() {
         )}
         {hasDivs && (
           <section className="grid gap-2 border-t border-line pt-3" aria-label={t('pit38_divs')}>
-            <h4 className="text-[13px] font-semibold text-fg">{t('pit38_divs')}</h4>
+            <h4 className="text-ui font-semibold text-fg">{t('pit38_divs')}</h4>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <Stat blur={isPrivate} label={t('pit38_divs_gross')} value={`${fmt(dividends.grossPLN)} zł`} />
               <Stat blur={isPrivate} label={t('pit38_divs_tax19')} value={`${fmt(dividends.tax19)} zł`} />
               <Stat blur={isPrivate} label={t('pit38_divs_paid')} value={`${fmt(dividends.paidAbroad)} zł`} />
               <Stat blur={isPrivate} label={t('pit38_divs_due')} value={`${fmt(dividends.due, 0)} zł`} tone={dividends.due > 0 ? 'warn' : undefined} />
             </div>
-            <p className="text-[11px] leading-relaxed text-faint">{t('pit38_divs_note')}</p>
+            <p className="text-tiny leading-relaxed text-faint">{t('pit38_divs_note')}</p>
             {dividends.estimated > 0 && (
               <Callout tone="info" icon={Info}>{t('pit38_divs_estimated').replace('{n}', dividends.estimated)}</Callout>
             )}
@@ -149,7 +149,7 @@ export default function Pit38Card() {
           </section>
         )}
         {(hasCrypto || hasDivs) && (
-          <p className="flex flex-wrap items-baseline justify-between gap-2 border-t border-line pt-3 text-[13px]">
+          <p className="flex flex-wrap items-baseline justify-between gap-2 border-t border-line pt-3 text-ui">
             <span className="text-dim">{t('pit38_total_due')}</span>
             <span className={cx('text-base font-bold', taxAll > 0 ? 'text-warn' : 'text-fg', blur)}>{pending ? '…' : `${fmt(taxAll, 0)} zł`}</span>
           </p>
@@ -160,7 +160,7 @@ export default function Pit38Card() {
       ) : (
         <Table
           columns={[
-            { key: 'date', header: t('col_date'), render: r => <span className="text-xs text-dim">{formatDate(r.date, locale)}</span> },
+            { key: 'date', header: t('col_date'), render: r => <span className="text-small text-dim">{formatDate(r.date, locale)}</span> },
             { key: 'symbol', header: t('col_symbol'), mobile: 'title', render: r => <span className="font-semibold text-fg">{r.symbol}</span> },
             { key: 'qty', header: t('qty_short'), align: 'right', render: r => <span className={blur}>{fmt(r.qty, r.qty % 1 ? 4 : 0)}</span> },
             { key: 'rate', header: t('pit38_rate'), align: 'right', render: r => <span className="text-dim">{r.currency === 'PLN' ? '—' : `${fmt(r.rate, 4)}`}</span> },
@@ -176,7 +176,7 @@ export default function Pit38Card() {
           pageSize={20}
         />
       )}
-      <p className="flex gap-2 border-t border-line px-4 py-2.5 text-[11px] leading-relaxed text-faint">
+      <p className="flex gap-2 border-t border-line px-4 py-2.5 text-tiny leading-relaxed text-faint">
         <Info size={13} className="mt-0.5 shrink-0" aria-hidden />
         <span>{t('pit38_method_note')}</span>
       </p>

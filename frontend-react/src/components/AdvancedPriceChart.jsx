@@ -84,7 +84,7 @@ export default function AdvancedPriceChart({ symbol, onClose }) {
         {sc && (
           <div className="rounded-card-sm border border-line bg-panel-2 px-3 py-2.5">
             <div className="mb-1 flex items-center justify-between">
-              <p className="text-[12px] font-semibold text-dim">{t('ac_day_details')} {sc.date}{sc.time ? ` ${sc.time}` : ''}</p>
+              <p className="text-small font-semibold text-dim">{t('ac_day_details')} {sc.date}{sc.time ? ` ${sc.time}` : ''}</p>
               <IconButton icon={X} size="sm" label={t('close_btn')} onClick={() => setSelectedCandle(null)} />
             </div>
             <div className="flex flex-wrap gap-x-6 gap-y-1 text-small tabular-nums">

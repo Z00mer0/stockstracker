@@ -23,7 +23,7 @@ function NavItem({ to, icon, label, collapsed, onClick }) {
       title={collapsed ? label : undefined}
       aria-label={collapsed ? label : undefined}
       className={({ isActive }) => cx(
-        'relative flex items-center gap-2.5 rounded-card-sm py-[7px] text-[13px] font-medium transition-colors duration-100',
+        'relative flex items-center gap-2.5 rounded-card-sm py-[7px] touch:min-h-11 text-ui font-medium transition-colors duration-100',
         collapsed ? 'justify-center px-0' : 'px-2.5',
         isActive
           ? 'bg-panel text-fg shadow-card before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-accent'
@@ -40,7 +40,7 @@ function SectionLabel({ collapsed, children }) {
   // W pasku ikon nagłówek sekcji zamienia się w cienką kreskę — grupy
   // nadal są widoczne, a tekst się nie mieści.
   if (collapsed) return <div aria-hidden className="mx-3 my-2.5 h-px bg-line" />;
-  return <div className="px-2.5 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">{children}</div>;
+  return <div className="px-2.5 pb-1 pt-3 text-tiny font-semibold uppercase tracking-[0.12em] text-faint">{children}</div>;
 }
 
 const initials = name => (name || '?').replace(/[^\p{L}\p{N} ]/gu, '').trim().slice(0, 2).toUpperCase() || '?';
@@ -98,7 +98,7 @@ export default function Sidebar({ isMobile, isOpen, onClose, onNewPortfolio, col
             title={activePortfolio.name}
             aria-label={`${t('nav_portfolios')}: ${activePortfolio.name}`}
             onClick={() => { onToggleCollapse?.(); setPortfolioOpen(true); }}
-            className="mx-auto grid h-9 w-9 place-items-center rounded-card-sm border border-line bg-panel text-[11px] font-bold text-dim transition hover:border-line-strong hover:text-fg"
+            className="mx-auto grid h-9 w-9 place-items-center rounded-card-sm border border-line bg-panel text-tiny font-bold text-dim transition hover:border-line-strong hover:text-fg"
           >
             {initials(activePortfolio.name)}
           </button>
@@ -107,11 +107,11 @@ export default function Sidebar({ isMobile, isOpen, onClose, onNewPortfolio, col
             type="button"
             onClick={() => setPortfolioOpen(o => !o)}
             aria-expanded={portfolioOpen}
-            className="flex w-full items-center gap-2 rounded-card-sm border border-line bg-panel px-2.5 py-2 text-left text-[13px] font-medium text-fg transition hover:border-line-strong"
+            className="flex w-full items-center gap-2 rounded-card-sm border border-line bg-panel px-2.5 py-2 text-left text-ui font-medium text-fg transition hover:border-line-strong"
           >
             <span className="grid h-5 w-5 shrink-0 place-items-center rounded bg-panel-2 text-[9px] font-bold text-dim">{initials(activePortfolio.name)}</span>
             <span className="min-w-0 flex-1 truncate">{activePortfolio.name}</span>
-            {activePortfolio.currency && <span className="shrink-0 text-[10px] text-faint">{activePortfolio.currency}</span>}
+            {activePortfolio.currency && <span className="shrink-0 text-tiny text-faint">{activePortfolio.currency}</span>}
             <ChevronDown size={14} aria-hidden className={cx('shrink-0 text-faint transition-transform', portfolioOpen && 'rotate-180')} />
           </button>
         )}
@@ -124,13 +124,13 @@ export default function Sidebar({ isMobile, isOpen, onClose, onNewPortfolio, col
                 onClick={() => { switchPortfolio(p.id); setPortfolioOpen(false); closeOnMobile?.(); }}
                 aria-current={activePortfolioId === p.id || undefined}
                 className={cx(
-                  'flex w-full items-center gap-2 rounded-card-sm px-2.5 py-1.5 text-left text-[13px] font-medium transition-colors',
+                  'flex w-full items-center gap-2 rounded-card-sm px-2.5 py-1.5 touch:min-h-11 text-left text-ui font-medium transition-colors',
                   activePortfolioId === p.id ? 'bg-panel text-fg' : 'text-dim hover:bg-panel-hover hover:text-fg',
                 )}
               >
                 <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                {p.currency && <span className="shrink-0 text-[10px] text-faint">{p.currency}</span>}
-                {p.group && <span className="shrink-0 text-[10px] text-faint">{t('group_badge')}</span>}
+                {p.currency && <span className="shrink-0 text-tiny text-faint">{p.currency}</span>}
+                {p.group && <span className="shrink-0 text-tiny text-faint">{t('group_badge')}</span>}
               </button>
             ))}
             <button
@@ -167,7 +167,7 @@ export default function Sidebar({ isMobile, isOpen, onClose, onNewPortfolio, col
             aria-label={rail ? t('sidebar_expand') : t('sidebar_collapse')}
             aria-expanded={!rail}
             className={cx(
-              'flex w-full items-center gap-2.5 rounded-card-sm py-2 text-[13px] font-medium text-faint transition-colors hover:bg-panel-hover hover:text-fg',
+              'flex w-full items-center gap-2.5 rounded-card-sm py-2 text-ui font-medium text-faint transition-colors hover:bg-panel-hover hover:text-fg',
               rail ? 'justify-center' : 'px-2.5',
             )}
           >
@@ -181,14 +181,14 @@ export default function Sidebar({ isMobile, isOpen, onClose, onNewPortfolio, col
       <div className={cx('flex items-center gap-2.5 border-t border-line py-3', rail ? 'flex-col px-0' : 'px-4')}>
         <div
           title={rail ? (displayName || t('user_label')) : undefined}
-          className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-line bg-panel-2 text-[11px] font-bold text-dim"
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-line bg-panel-2 text-tiny font-bold text-dim"
         >
           {initials(displayName || 'U')}
         </div>
         {!rail && (
           <div className="min-w-0 flex-1">
-            <div className="truncate text-xs font-semibold text-fg">{displayName || t('user_label')}</div>
-            <div className="text-[11px] text-faint">{t('gpw_pln_label')}</div>
+            <div className="truncate text-small font-semibold text-fg">{displayName || t('user_label')}</div>
+            <div className="text-tiny text-faint">{t('gpw_pln_label')}</div>
           </div>
         )}
         <IconButton icon={LogOut} label={t('logout_btn')} size="sm" onClick={logout} />

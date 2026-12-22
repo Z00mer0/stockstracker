@@ -45,7 +45,7 @@ export default function Settings() {
                   aria-current={active ? 'page' : undefined}
                   onClick={() => pick(id)}
                   className={cx(
-                    'flex w-full items-center gap-2.5 whitespace-nowrap rounded-card-sm px-3 py-2 text-[13px] font-medium transition',
+                    'flex w-full items-center gap-2.5 whitespace-nowrap rounded-card-sm px-3 py-2 touch:min-h-11 text-ui font-medium transition',
                     active ? 'bg-panel-hover text-fg' : 'text-dim hover:bg-panel hover:text-fg',
                   )}
                 >

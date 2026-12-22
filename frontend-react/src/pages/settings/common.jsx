@@ -4,8 +4,8 @@ import { cx } from '../../components/ui/cx.js';
 export function Row({ label, value, children, className }) {
   return (
     <div className={cx('flex flex-wrap items-center justify-between gap-2 border-b border-line py-3 last:border-b-0', className)}>
-      <span className="text-[13px] text-dim">{label}</span>
-      {children ?? <span className="text-[13px] font-medium text-fg">{value}</span>}
+      <span className="text-ui text-dim">{label}</span>
+      {children ?? <span className="text-ui font-medium text-fg">{value}</span>}
     </div>
   );
 }

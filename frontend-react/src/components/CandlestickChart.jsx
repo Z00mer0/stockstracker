@@ -33,7 +33,7 @@ function YAxis({ min, max, height, top, chartRight, count = 5 }) {
           <g key={i}>
             <line x1={M.left} x2={chartRight} y1={y} y2={y}
               style={{ stroke: 'var(--border)' }} strokeDasharray="3,3" strokeWidth={0.5} />
-            <text x={chartRight + 4} y={y + 4} style={{ fill: 'var(--text-faint)' }} fontSize={10} textAnchor="start">
+            <text x={chartRight + 4} y={y + 4} style={{ fill: 'var(--text-faint)' }} fontSize={11} textAnchor="start">
               {formatNumber(v, v >= 1000 ? 0 : 2)}
             </text>
           </g>
@@ -249,7 +249,7 @@ export default function CandlestickChart({ candles, start = 0, indicators, techn
           style={{ stroke: 'var(--border)' }} strokeWidth={0.5} />
         {/* Daty pod ostatnim panelem (wcześniej rysowane na dole panelu MACD). */}
         {dateLabels.map(({ i, label }, li) => (
-          <text key={i} x={xScale(i)} y={totalH - 8} style={{ fill: 'var(--text-faint)' }} fontSize={9} textAnchor={li === 0 ? 'start' : 'middle'}>
+          <text key={i} x={xScale(i)} y={totalH - 8} style={{ fill: 'var(--text-faint)' }} fontSize={11} textAnchor={li === 0 ? 'start' : 'middle'}>
             {label}
           </text>
         ))}
@@ -258,12 +258,12 @@ export default function CandlestickChart({ candles, start = 0, indicators, techn
         {showRSI && technicalData.rsi && (
           <g>
             <rect x={M.left} y={rsiTop} width={chartW} height={SUB_H} style={{ fill: 'var(--panel-2)' }} />
-            <text x={M.left + 4} y={rsiTop + 12} style={{ fill: 'var(--text-dim)' }} fontSize={10} fontWeight="600">RSI (14)</text>
+            <text x={M.left + 4} y={rsiTop + 12} style={{ fill: 'var(--text-dim)' }} fontSize={11} fontWeight="600">RSI (14)</text>
             {[70, 50, 30].map(lvl => (
               <g key={lvl}>
                 <line x1={M.left} x2={chartRight} y1={rsiScale(lvl)} y2={rsiScale(lvl)}
                   style={{ stroke: 'var(--border)' }} strokeDasharray={lvl === 50 ? '1,4' : '3,3'} strokeWidth={0.5} />
-                <text x={chartRight + 4} y={rsiScale(lvl) + 4} style={{ fill: 'var(--text-faint)' }} fontSize={9}>{lvl}</text>
+                <text x={chartRight + 4} y={rsiScale(lvl) + 4} style={{ fill: 'var(--text-faint)' }} fontSize={11}>{lvl}</text>
               </g>
             ))}
             <path d={buildPath(visible, i => technicalData.rsi[view.start + i], xScale, rsiScale)}
@@ -275,7 +275,7 @@ export default function CandlestickChart({ candles, start = 0, indicators, techn
         {showMACD && technicalData.macd && (
           <g>
             <rect x={M.left} y={macdTop} width={chartW} height={SUB_H} style={{ fill: 'var(--panel-2)' }} />
-            <text x={M.left + 4} y={macdTop + 12} style={{ fill: 'var(--text-dim)' }} fontSize={10} fontWeight="600">MACD (12,26,9)</text>
+            <text x={M.left + 4} y={macdTop + 12} style={{ fill: 'var(--text-dim)' }} fontSize={11} fontWeight="600">MACD (12,26,9)</text>
             <line x1={M.left} x2={chartRight} y1={macdScale(0)} y2={macdScale(0)}
               style={{ stroke: 'var(--border)' }} strokeWidth={0.5} />
             {visible.map((_, i) => {
@@ -300,7 +300,7 @@ export default function CandlestickChart({ candles, start = 0, indicators, techn
       {/* Hover tooltip */}
       {tooltip && (
         <div
-          className="pointer-events-none absolute z-10 rounded-card-sm border border-line bg-panel p-2.5 text-[12px] shadow-pop"
+          className="pointer-events-none absolute z-10 rounded-card-sm border border-line bg-panel p-2.5 text-small shadow-pop"
           style={{
             left: tooltip.x > svgWidth / 2 ? tooltip.x - 170 : tooltip.x + 12,
             top:  Math.max(4, tooltip.y - 90),

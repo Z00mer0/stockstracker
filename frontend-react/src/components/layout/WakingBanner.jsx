@@ -23,7 +23,7 @@ export default function WakingBanner() {
   // Bez internetu mówi o tym OfflineBanner.
   if ((!slow && !failed) || navigator.onLine === false) return null;
   return (
-    <div role="status" className="flex items-center justify-center gap-2.5 border-b border-line bg-panel-2 px-4 py-2 text-[13px] leading-snug text-dim">
+    <div role="status" className="flex items-center justify-center gap-2.5 border-b border-line bg-panel-2 px-4 py-2 text-ui leading-snug text-dim">
       {failed ? <WifiOff size={15} aria-hidden className="shrink-0" /> : <Spinner size="sm" className="shrink-0" />}
       <span>{t(failed ? 'wake_failed' : stale ? 'wake_stale' : 'wake_first')}</span>
       {failed && (

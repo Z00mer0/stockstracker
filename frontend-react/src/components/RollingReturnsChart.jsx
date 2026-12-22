@@ -143,7 +143,7 @@ export default function RollingReturnsChart({ data }) {
             aria-pressed={displayPeriod === p.key}
             onClick={() => setDisplayPeriod(p.key)}
             style={{
-              padding: '3px 10px', fontSize: 11, borderRadius: 6, cursor: 'pointer',
+              padding: '3px 10px', fontSize: 12, borderRadius: 6, cursor: 'pointer',
               border: '1px solid',
               borderColor: displayPeriod === p.key ? 'var(--accent)' : 'var(--border)',
               background: displayPeriod === p.key ? 'var(--accent)' : 'var(--panel-2)',
@@ -170,7 +170,7 @@ export default function RollingReturnsChart({ data }) {
               <g key={i}>
                 <line x1={M.left} x2={svgWidth - M.right} y1={y} y2={y}
                   stroke="var(--border)" strokeDasharray="3,3" strokeWidth={0.5} />
-                <text x={svgWidth - M.right + 4} y={y + 4} fill="var(--text-faint)" fontSize={10} textAnchor="start">
+                <text x={svgWidth - M.right + 4} y={y + 4} fill="var(--text-faint)" fontSize={11} textAnchor="start">
                   {v >= 0 ? '+' : ''}{formatNumber(v, 1, locale)}%
                 </text>
               </g>
@@ -212,7 +212,7 @@ export default function RollingReturnsChart({ data }) {
 
           {dateLabels.map(({ i, date, anchor }) => (
             <text key={i} x={xScale(i)} y={M.top + H + 17}
-              fill="var(--text-faint)" fontSize={9} textAnchor={anchor}>
+              fill="var(--text-faint)" fontSize={11} textAnchor={anchor}>
               {fmtXDate(date)}
             </text>
           ))}

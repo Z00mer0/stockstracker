@@ -62,7 +62,7 @@ export default function PriorLossesCard({ year, stored, loading, historyLosses, 
                       {t('txo_loss_of').replace('{year}', l.year)}
                       {year - l.year === 5 && <Badge tone="warn">{t('txo_last_year')}</Badge>}
                     </span>
-                    <span className={cx('block text-[12px] text-faint', isPrivate && 'privacy-blur')}>
+                    <span className={cx('block text-small text-faint', isPrivate && 'privacy-blur')}>
                       {t('txo_loss_line').replace('{amount}', fmt(l.amount)).replace('{deducted}', fmt(l.deducted)).replace('{left}', fmt(left))}
                     </span>
                   </span>
@@ -79,23 +79,23 @@ export default function PriorLossesCard({ year, stored, loading, historyLosses, 
           <div className="space-y-2">
             {draft.map((l, i) => (
               <div key={i} className="grid grid-cols-2 gap-2 rounded-card-sm border border-line p-3 sm:grid-cols-[6rem_1fr_1fr_auto_auto] sm:items-end">
-                <label className="text-[12px] text-dim">
+                <label className="text-small text-dim">
                   {t('txo_loss_year')}
                   <Select aria-label={t('txo_loss_year')} value={l.year} onChange={e => upd(i, { year: Number(e.target.value) })} className="mt-1">
                     {years.filter(y => y === l.year || !draft.some(d => d.year === y)).map(y => <option key={y} value={y}>{y}</option>)}
                   </Select>
                 </label>
-                <label className="text-[12px] text-dim">
+                <label className="text-small text-dim">
                   {t('txo_loss_amount')}
                   <Input type="number" inputMode="decimal" min="0" step="any" suffix="zł" className="mt-1" aria-label={t('txo_loss_amount')}
                     value={l.amount} onChange={e => upd(i, { amount: Number(e.target.value) || 0 })} />
                 </label>
-                <label className="text-[12px] text-dim">
+                <label className="text-small text-dim">
                   {t('txo_loss_deducted')}
                   <Input type="number" inputMode="decimal" min="0" step="any" suffix="zł" className="mt-1" aria-label={t('txo_loss_deducted')}
                     value={l.deducted} onChange={e => upd(i, { deducted: Number(e.target.value) || 0 })} />
                 </label>
-                <label className="col-span-2 flex items-center gap-2 text-[12px] text-dim sm:col-span-1 sm:pb-2">
+                <label className="col-span-2 flex items-center gap-2 text-small text-dim sm:col-span-1 sm:pb-2">
                   <input type="checkbox" className="h-4 w-4 accent-[var(--accent)]" checked={!!l.oneTimeUsed}
                     onChange={e => upd(i, { oneTimeUsed: e.target.checked })} disabled={l.year < 2019} />
                   {t('txo_loss_one_time_used')}
@@ -115,7 +115,7 @@ export default function PriorLossesCard({ year, stored, loading, historyLosses, 
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => setDraft(null)}>{t('cancel')}</Button>
               <Button size="sm" variant="primary" disabled={busy || invalid} onClick={() => save(draft)}>{t('save_btn')}</Button>
             </div>
-            <p className="text-[12px] text-faint">{t('txo_losses_help')}</p>
+            <p className="text-small text-faint">{t('txo_losses_help')}</p>
           </div>
         )}
       </div>

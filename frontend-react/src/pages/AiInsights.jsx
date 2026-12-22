@@ -254,7 +254,7 @@ export default function AiInsights() {
                 <div className="h-1.5 overflow-hidden rounded-full bg-panel-2" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={t('ai_coverage')}>
                   <div className="h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${progress}%` }} />
                 </div>
-                <p className="text-[11px] leading-relaxed text-faint">{t('ai_coverage_hint')}</p>
+                <p className="text-tiny leading-relaxed text-faint">{t('ai_coverage_hint')}</p>
               </div>
             </Card>
 
@@ -291,7 +291,7 @@ export default function AiInsights() {
         )}
       </TabPanel>
 
-      <p className="text-[11px] text-faint">{t('ai_disclaimer')}</p>
+      <p className="text-tiny text-faint">{t('ai_disclaimer')}</p>
     </div>
   );
 }
@@ -448,7 +448,7 @@ function ManualCard({ symbol, entry, onSave, onDelete, defaultEditing = false, o
         <TickerLogo symbol={symbol} size={36} />
         <div className="min-w-0 flex-1">
           <div className="text-[14px] font-bold text-fg">{symbol}</div>
-          <div className="text-[11px] text-faint">
+          <div className="text-tiny text-faint">
             {text ? `${wc} ${t('ai_words_saved')} ${fmtDate(entry?.savedAt, locale) || '—'}` : t('ai_no_analysis')}
           </div>
         </div>
@@ -477,7 +477,7 @@ function ManualCard({ symbol, entry, onSave, onDelete, defaultEditing = false, o
             placeholder={t('ai_paste_placeholder').replace('{symbol}', symbol)}
             className="min-h-[180px] w-full resize-y rounded-card-sm border border-line bg-panel-2 px-3 py-2.5 text-small leading-relaxed text-fg placeholder:text-faint hover:border-line-strong focus:border-accent focus:outline-none"
           />
-          {translateError && <p className="text-[11px] text-down">{translateError}</p>}
+          {translateError && <p className="text-tiny text-down">{translateError}</p>}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Button size="sm" variant="ghost" icon={Languages} loading={translating} disabled={!draft.trim()} onClick={handleTranslate}>
               {translating ? t('ai_translating') : t('ai_translate_btn')}
@@ -524,7 +524,7 @@ function AiInsightCard({ item }) {
             type="button"
             aria-expanded={expanded}
             onClick={() => setExpanded(v => !v)}
-            className="flex w-full items-center justify-between px-4 py-2 text-[11px] text-faint transition hover:bg-panel-hover hover:text-dim"
+            className="flex w-full items-center justify-between px-4 py-2 text-tiny text-faint transition hover:bg-panel-hover hover:text-dim"
           >
             <span>{expanded ? t('ai_headlines_collapse') : t('ai_headlines_expand')} ({n})</span>
             <ChevronDown size={14} aria-hidden className={cx('transition-transform', expanded && 'rotate-180')} />
@@ -532,7 +532,7 @@ function AiInsightCard({ item }) {
           {expanded && (
             <ul className="grid gap-1.5 px-4 pb-4">
               {item.headlines.map((h, i) => (
-                <li key={i} className="flex gap-2 text-[12px] leading-normal text-dim"><span className="shrink-0 text-faint">›</span>{h}</li>
+                <li key={i} className="flex gap-2 text-small leading-normal text-dim"><span className="shrink-0 text-faint">›</span>{h}</li>
               ))}
             </ul>
           )}

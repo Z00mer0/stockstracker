@@ -119,7 +119,7 @@ function PasskeyCard() {
                 <Smartphone size={16} aria-hidden className="shrink-0 text-faint" />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-small font-semibold text-fg">{k.name}</div>
-                  <div className="text-[11px] text-faint">{t('pk_added_on').replace('{date}', fmtDate(k.createdAt))}{k.lastUsed ? ` · ${t('pk_last_used').replace('{date}', fmtDate(k.lastUsed))}` : ''}</div>
+                  <div className="text-tiny text-faint">{t('pk_added_on').replace('{date}', fmtDate(k.createdAt))}{k.lastUsed ? ` · ${t('pk_last_used').replace('{date}', fmtDate(k.lastUsed))}` : ''}</div>
                 </div>
                 <Button size="sm" variant="ghost" icon={Trash2} aria-label={t('pk_remove').replace('{name}', k.name)} onClick={() => remove(k.id)} />
               </li>
@@ -209,7 +209,7 @@ function TwoFactorCard() {
             <div>
               <p className="text-small text-faint">{t('tfa_manual')}</p>
               <div className="mt-1 flex items-center gap-2">
-                <span className="select-all break-all font-mono text-[13px] text-fg">{setup.secret.match(/.{1,4}/g).join(' ')}</span>
+                <span className="select-all break-all font-mono text-ui text-fg">{setup.secret.match(/.{1,4}/g).join(' ')}</span>
                 <Button size="sm" variant="ghost" icon={copied ? Check : Copy} onClick={copySecret}>{copied ? t('rc_copied') : t('rc_copy')}</Button>
               </div>
             </div>
@@ -286,7 +286,7 @@ function RecoveryCodesCard() {
           <>
             <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2">
               {codes.map(c => (
-                <span key={c} className="select-all rounded-card-sm border border-line bg-panel-2 px-1.5 py-2 text-center font-mono text-[13px] text-fg">{c}</span>
+                <span key={c} className="select-all rounded-card-sm border border-line bg-panel-2 px-1.5 py-2 text-center font-mono text-ui text-fg">{c}</span>
               ))}
             </div>
             <div className="flex gap-2">
@@ -479,7 +479,7 @@ function GroupModal({ initial, portfolios, onSave, onClose }) {
         <fieldset className="grid gap-2">
           <legend className="mb-1 text-label font-semibold uppercase text-dim">{t('group_portfolios')}</legend>
           {portfolios.map(p => (
-            <label key={p.id} className="flex cursor-pointer items-center gap-3 text-[13px] text-fg">
+            <label key={p.id} className="flex cursor-pointer items-center gap-3 text-ui text-fg">
               <input type="checkbox" className="h-4 w-4 accent-[var(--accent)]" checked={ids.has(p.id)} onChange={() => toggle(p.id)} />
               <span className="flex-1">{p.name}</span>
               <span className="text-small text-faint">{[p.currency, p.accountType || p.account_type].filter(Boolean).join(' · ')}</span>
@@ -602,7 +602,7 @@ function WidgetCard() {
           <div className="grid gap-2">
             <p className="text-small font-semibold text-warn">{t('wdg_once')}</p>
             <textarea readOnly value={script} aria-label={t('wdg_script')} rows={6}
-              className="w-full rounded-card-sm border border-line bg-panel-2 p-2 font-mono text-[11px] text-fg"
+              className="w-full rounded-card-sm border border-line bg-panel-2 p-2 font-mono text-tiny text-fg"
               onFocus={e => e.target.select()} />
             <div><Button size="sm" variant="primary" icon={copied ? Check : Copy} onClick={copy}>{copied ? t('wdg_copied') : t('wdg_copy')}</Button></div>
             <ol className="list-decimal space-y-1 pl-5 text-small text-dim">
@@ -616,7 +616,7 @@ function WidgetCard() {
           </Button>
           {state?.enabled && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmOff(true)}>{t('wdg_disable')}</Button>}
         </div>
-        {state?.enabled && <p className="text-[12px] text-faint">{t('wdg_new_key_hint')}</p>}
+        {state?.enabled && <p className="text-small text-faint">{t('wdg_new_key_hint')}</p>}
       </div>
       {confirmOff && (
         <ConfirmModal message={t('wdg_disable_confirm')} confirmLabel={t('wdg_disable')} onConfirm={disable} onCancel={() => setConfirmOff(false)} />

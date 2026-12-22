@@ -143,6 +143,7 @@ export default {
   wrp_empty_desc: 'Brak transakcji i zapisów wartości w tym roku — nie ma czego podsumować.',
   wrp_banner_title: 'Twój rok {year} w myfund jest gotowy',
   wrp_banner_desc: 'Transakcje, trafienia, wpadki i Twój status inwestorski.',
+  wrp_banner_short: 'Transakcje, trafienia i Twój status',
   wrp_banner_open: 'Zobacz',
   wrp_banner_dismiss: 'Ukryj',
   nav_news:             'Newsy',

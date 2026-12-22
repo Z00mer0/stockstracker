@@ -85,7 +85,7 @@ export default function Transactions() {
   const columns = [
     {
       key: 'date', header: t('col_date'), sortable: true, firstDir: 'desc',
-      render: tx => <span className="text-xs text-dim">{fmtDate(tx.date, locale)}</span>,
+      render: tx => <span className="text-small text-dim">{fmtDate(tx.date, locale)}</span>,
     },
     {
       key: 'type', header: t('col_type'), sortable: true, value: tx => normalizeType(tx.type),
@@ -101,8 +101,8 @@ export default function Transactions() {
           {tx.symbol
             ? <TickerLogo symbol={tx.symbol} />
             : <span className="ticker-logo" aria-hidden><Wallet size={14} /></span>}
-          <span className="text-[13px] font-semibold text-fg">{tx.symbol || (normalizeType(tx.type) === 'CASH' ? t('type_cash') : '—')}</span>
-          {tx.name && tx.name !== tx.symbol && <span className="truncate text-[11px] font-normal text-faint">{tx.name}</span>}
+          <span className="text-ui font-semibold text-fg">{tx.symbol || (normalizeType(tx.type) === 'CASH' ? t('type_cash') : '—')}</span>
+          {tx.name && tx.name !== tx.symbol && <span className="truncate text-tiny font-normal text-faint">{tx.name}</span>}
           {isAggregateView(activePortfolioId) && tx._portfolioName && <Badge>{tx._portfolioName}</Badge>}
         </span>
       ),
@@ -125,7 +125,7 @@ export default function Transactions() {
     {
       key: 'note', header: t('col_note'),
       render: tx => (
-        <span className="flex flex-wrap items-center gap-1 text-[11px] text-faint">
+        <span className="flex flex-wrap items-center gap-1 text-tiny text-faint">
           {(tx.labels ?? []).map(l => <Badge key={l} tone="info">{l}</Badge>)}
           {tx.note || (tx.labels?.length ? '' : '—')}
         </span>

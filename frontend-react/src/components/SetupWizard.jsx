@@ -122,8 +122,8 @@ export default function SetupWizard({ onDone }) {
                   <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-card-sm border border-line bg-panel text-accent-text"><Icon size={18} aria-hidden /></span>
                   <span>
                     <span className="block text-[14px] font-bold text-fg">{t(`wiz_p_${key}`)}</span>
-                    <span className="block text-[12px] text-faint">{t(`wiz_p_${key}_desc`)}</span>
-                    <span className="mt-0.5 block text-[11px] font-semibold text-accent-text">{t(`wiz_p_${key}_alloc`)}</span>
+                    <span className="block text-small text-faint">{t(`wiz_p_${key}_desc`)}</span>
+                    <span className="mt-0.5 block text-tiny font-semibold text-accent-text">{t(`wiz_p_${key}_alloc`)}</span>
                   </span>
                 </span>
               </Choice>
@@ -136,7 +136,7 @@ export default function SetupWizard({ onDone }) {
               <Choice key={c.key} selected={currency === c.key} onClick={() => setCurrency(c.key)} className="text-center">
                 <span className="block text-[24px]" aria-hidden>{c.flag}</span>
                 <span className="block text-[15px] font-bold text-fg">{c.key}</span>
-                <span className="block text-[11px] text-faint">{t(`wiz_cur_${c.key}`)}</span>
+                <span className="block text-tiny text-faint">{t(`wiz_cur_${c.key}`)}</span>
               </Choice>
             ))}
           </div>

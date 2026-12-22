@@ -457,7 +457,7 @@ export default function ScenarioLab() {
               <CartesianGrid {...gridProps} />
               <XAxis dataKey="price" type="number" domain={priceDomain} {...axisProps} tickFormatter={v => '$' + formatNumber(v, 0)} tickCount={10} />
               <YAxis {...axisProps} width={72} tickFormatter={v => fmtDollar(v)}
-                label={{ value: t('scenario_pnl_axis'), angle: -90, position: 'insideLeft', fill: 'var(--text-faint)', fontSize: 11, dx: -2 }} />
+                label={{ value: t('scenario_pnl_axis'), angle: -90, position: 'insideLeft', fill: 'var(--text-faint)', fontSize: 12, dx: -2 }} />
               <Tooltip {...tooltipProps} labelFormatter={v => '$' + formatNumber(Number(v), 2)} formatter={(v, name) => [fmtDollar(v), name]} />
               <Legend {...legendProps} />
               <ReferenceLine x={entry} stroke="var(--text-faint)" strokeDasharray="2 4" label={refLabel('Entry', 'var(--text)')} />

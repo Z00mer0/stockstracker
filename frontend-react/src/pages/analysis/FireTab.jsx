@@ -95,7 +95,7 @@ export default function FireTab({ totalValue }) {
           </div>
 
           <div>
-            <div className="mb-1.5 flex justify-between text-[11px] text-faint">
+            <div className="mb-1.5 flex justify-between text-tiny text-faint">
               <span>0</span>
               <span className="font-semibold text-accent-text">{fmt(progress, 1)}% {t('fire_goal_pct')}</span>
               <span>{money(target)}</span>
@@ -137,11 +137,11 @@ export default function FireTab({ totalValue }) {
                       <Area dataKey="band" stroke="none" fill="var(--accent)" fillOpacity={0.14} isAnimationActive={false} />
                       <Line dataKey="median" stroke="var(--accent)" strokeWidth={2} dot={false} isAnimationActive={false} />
                       <ReferenceLine y={target} stroke="var(--warn)" strokeDasharray="5 4"
-                        label={{ value: t('fire_target'), position: 'insideTopRight', fontSize: 11, fill: 'var(--warn)' }} />
+                        label={{ value: t('fire_target'), position: 'insideTopRight', fontSize: 12, fill: 'var(--warn)' }} />
                     </ComposedChart>
                   </ResponsiveContainer>
                 </div>
-                <p className="text-[11px] leading-relaxed text-faint">{t('fire_mc_note').replace('{vol}', String(vol))}</p>
+                <p className="text-tiny leading-relaxed text-faint">{t('fire_mc_note').replace('{vol}', String(vol))}</p>
               </div>
             </Card>
           )}

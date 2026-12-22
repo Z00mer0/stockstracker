@@ -349,13 +349,13 @@ export default function History() {
       render: r => (r.pl == null ? <span className="text-faint">—</span> : (
         <span className={cx('font-medium', upDown(r.pl), blur)}>
           {signed(r.pl)}
-          <span className="ml-1 text-[11px] opacity-70">({r.pct >= 0 ? '+' : ''}{fmt(r.pct, 1, locale)}%)</span>
+          <span className="ml-1 text-tiny opacity-70">({r.pct >= 0 ? '+' : ''}{fmt(r.pct, 1, locale)}%)</span>
         </span>
       )),
     },
     {
       key: 'delta', header: 'Δ', align: 'right', sortable: true, firstDir: 'desc',
-      render: r => (r.delta == null ? <span className="text-faint">—</span> : <span className={cx('text-xs', upDown(r.delta), blur)}>{signed(r.delta)}</span>),
+      render: r => (r.delta == null ? <span className="text-faint">—</span> : <span className={cx('text-small', upDown(r.delta), blur)}>{signed(r.delta)}</span>),
     },
   ];
 

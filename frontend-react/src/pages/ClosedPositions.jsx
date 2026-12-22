@@ -60,7 +60,7 @@ export default function ClosedPositions() {
   const fmt = (n, d = 2) => (n == null || isNaN(n) ? '—' : n.toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d }));
   const signed = (v, suffix = '') => <span className={cx('font-semibold', v > 0 ? 'text-up' : v < 0 ? 'text-down' : 'text-faint')}>{v > 0 ? '+' : ''}{fmt(v)}{suffix}</span>;
   const qty = q => fmt(q, q % 1 === 0 ? 0 : 4);
-  const cur = c => <span className="text-[11px] text-faint"> {CUR_SYMBOLS[c] ?? c}</span>;
+  const cur = c => <span className="text-tiny text-faint"> {CUR_SYMBOLS[c] ?? c}</span>;
 
   const gain = trades.filter(x => x.plPLN > 0).reduce((s, x) => s + x.plPLN, 0);
   const loss = trades.filter(x => x.plPLN < 0).reduce((s, x) => s + x.plPLN, 0);
@@ -88,7 +88,7 @@ export default function ClosedPositions() {
     ]
     : [
       symbolCol,
-      { key: 'date', header: t('col_date'), sortable: true, firstDir: 'desc', render: r => <span className="text-xs text-dim">{formatDate(r.date, locale)}</span> },
+      { key: 'date', header: t('col_date'), sortable: true, firstDir: 'desc', render: r => <span className="text-small text-dim">{formatDate(r.date, locale)}</span> },
       { key: 'qty', header: t('qty_short'), align: 'right', sortable: true, firstDir: 'desc', render: r => <span className={blur}>{qty(r.qty)}</span> },
       { key: 'costBasis', header: t('avg_cost'), align: 'right', sortable: true, firstDir: 'desc', render: r => <span className={cx('text-dim', blur)}>{fmt(r.costBasis)}{cur(r.currency)}</span> },
       { key: 'sellPrice', header: t('col_price'), align: 'right', sortable: true, firstDir: 'desc', render: r => <span className={blur}>{fmt(r.sellPrice)}{cur(r.currency)}</span> },
@@ -96,7 +96,7 @@ export default function ClosedPositions() {
     ];
 
   const journalCell = g => (g.n === 0 ? <span className="text-faint">—</span> : (
-    <span>{signed(g.pctSum / g.n, '%')}<span className="text-[11px] text-faint"> ({g.n} {t('journal_trades_unit')})</span></span>
+    <span>{signed(g.pctSum / g.n, '%')}<span className="text-tiny text-faint"> ({g.n} {t('journal_trades_unit')})</span></span>
   ));
 
   return (
@@ -128,7 +128,7 @@ export default function ClosedPositions() {
                 rows={journalStats.years}
                 rowKey={y => y.year}
               />
-              <p className="px-4 pb-3 pt-2 text-[11px] text-faint">{t('journal_stats_note')}</p>
+              <p className="px-4 pb-3 pt-2 text-tiny text-faint">{t('journal_stats_note')}</p>
             </>
           ) : <p className="p-4 text-small text-faint">{t('journal_stats_empty')}</p>}
         </Card>

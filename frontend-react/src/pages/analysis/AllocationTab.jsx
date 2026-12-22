@@ -69,7 +69,7 @@ function SectorCard({ positions: raw, total, etfs }) {
       key: 'plPLN', header: t('gain_loss'), align: 'right', sortable: true, firstDir: 'desc',
       render: g => <span className={cx('font-semibold', g.plPLN >= 0 ? 'text-up' : 'text-down', blur)}>{g.plPLN >= 0 ? '+' : ''}{money(g.plPLN)}</span>,
     },
-    { key: 'positions', header: t('col_companies'), render: g => <span className="text-[11px] text-faint">{g.positions.join(', ')}</span> },
+    { key: 'positions', header: t('col_companies'), render: g => <span className="text-tiny text-faint">{g.positions.join(', ')}</span> },
   ];
 
   return (
@@ -97,7 +97,7 @@ function SectorCard({ positions: raw, total, etfs }) {
         ))}
       </div>
       <Table columns={columns} rows={grouped} rowKey={g => g.name} />
-      {expanded && <p className="border-t border-line px-4 py-2.5 text-[11px] text-faint">{t('lt_sector_note')}</p>}
+      {expanded && <p className="border-t border-line px-4 py-2.5 text-tiny text-faint">{t('lt_sector_note')}</p>}
     </Card>
   );
 }
@@ -208,7 +208,7 @@ function RebalanceCard({ positions, total, targets, setTargets }) {
               value={drift}
               onChange={e => { const v = e.target.value; setDrift(v); lsSet(DRIFT_KEY, String(parseFloat(v) || 0)); }}
             />
-            <span className="text-[11px] text-faint">{t('drift_threshold_hint')}</span>
+            <span className="text-tiny text-faint">{t('drift_threshold_hint')}</span>
           </label>
         )}
         {hasTargets && (
@@ -224,7 +224,7 @@ function RebalanceCard({ positions, total, targets, setTargets }) {
           const devClass = dev == null ? 'text-faint' : abs < 2 ? 'text-up' : abs < 8 ? 'text-warn' : 'text-down';
           return (
             <div key={p.symbol} className="flex items-center gap-3">
-              <span className="w-20 truncate text-[13px] font-semibold text-accent-text">{p.symbol}</span>
+              <span className="w-20 truncate text-ui font-semibold text-accent-text">{p.symbol}</span>
               <div className="relative h-3.5 flex-1 overflow-hidden rounded bg-panel-2">
                 <div className="h-full rounded bg-accent opacity-70 transition-[width]" style={{ width: `${Math.min(curPct, 100).toFixed(1)}%` }} />
                 {tgt != null && tgt > 0 && <div className="absolute inset-y-0 w-0.5 bg-accent-text" style={{ left: `${Math.min(tgt, 100)}%` }} />}
@@ -350,7 +350,7 @@ function LookThroughCard({ positions, etfs }) {
             render: r => (
               <span className="flex min-w-0 flex-col">
                 <span className="truncate font-semibold text-fg">{r.symbol || r.name}</span>
-                {r.symbol && r.name && r.name !== r.symbol && <span className="truncate text-[11px] text-faint">{r.name}</span>}
+                {r.symbol && r.name && r.name !== r.symbol && <span className="truncate text-tiny text-faint">{r.name}</span>}
               </span>
             ),
           },
@@ -360,7 +360,7 @@ function LookThroughCard({ positions, etfs }) {
             render: r => (r.viaEtf ? (
               <span className="inline-flex flex-col items-end leading-tight">
                 <span className={blur}>{money(r.viaEtf)}</span>
-                <span className="text-[11px] text-faint">{r.sources.join(', ')}</span>
+                <span className="text-tiny text-faint">{r.sources.join(', ')}</span>
               </span>
             ) : <span className="text-faint">—</span>),
           },
@@ -369,7 +369,7 @@ function LookThroughCard({ positions, etfs }) {
         rows={rows}
         rowKey={r => r.key}
       />
-      <p className="border-t border-line px-4 py-2.5 text-[11px] leading-relaxed text-faint">
+      <p className="border-t border-line px-4 py-2.5 text-tiny leading-relaxed text-faint">
         {t('lt_note').replace('{rest}', isPrivate ? '•••' : money(lt.restInEtfs))}
       </p>
     </Card>

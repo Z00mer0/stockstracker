@@ -130,13 +130,13 @@ export default function CommandPalette({ onClose, onOpenStock, onAddPosition, on
               >
                 <span className="shrink-0 text-faint">{c.icon}</span>
                 <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{c.label}</span>
-                {c.hint && <span className="max-w-[45%] shrink-0 truncate text-[11px] text-faint">{c.hint}</span>}
+                {c.hint && <span className="max-w-[45%] shrink-0 truncate text-tiny text-faint">{c.hint}</span>}
                 {i === active && <CornerDownLeft size={14} aria-hidden className="shrink-0 text-faint" />}
               </div>
             </li>
           ))}
         </ul>
-        <p className="flex flex-wrap gap-x-3 border-t border-line pt-2 text-[11px] text-faint">
+        <p className="flex flex-wrap gap-x-3 border-t border-line pt-2 text-tiny text-faint">
           <span><kbd className="font-mono">↑↓</kbd> {t('cmd_hint_move')}</span>
           <span><kbd className="font-mono">Enter</kbd> {t('cmd_hint_open')}</span>
           <span><kbd className="font-mono">Esc</kbd> {t('cmd_hint_close')}</span>

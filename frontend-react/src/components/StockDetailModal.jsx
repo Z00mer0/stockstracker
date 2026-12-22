@@ -146,7 +146,7 @@ function MiniChart({ data, symbol, period, benchData = [], benchLabel = '', curr
   return (
     <div ref={containerRef} className="relative w-full min-w-0 overflow-hidden" onMouseMove={handleMouseMove} onMouseLeave={() => setHoverIdx(null)}>
       {showBench && (
-        <div className="mb-1 flex gap-3 text-[10px]" style={{ paddingLeft: CM.left }}>
+        <div className="mb-1 flex gap-3 text-tiny" style={{ paddingLeft: CM.left }}>
           <span className="flex items-center gap-1">
             <svg width={16} height={2} aria-hidden><line x1={0} y1={1} x2={16} y2={1} style={{ stroke: lineColor }} strokeWidth={2} /></svg>
             <span className="text-dim">{symbol}</span>
@@ -169,7 +169,7 @@ function MiniChart({ data, symbol, period, benchData = [], benchLabel = '', curr
           return (
             <g key={i}>
               <line x1={CM.left} y1={y} x2={CM.left + chartW} y2={y} style={{ stroke: 'var(--border)' }} strokeWidth={1} />
-              <text x={CM.left - 6} y={y + 3} style={{ fill: muted, fontFamily: 'var(--font-mono)' }} fontSize={9} textAnchor="end">
+              <text x={CM.left - 6} y={y + 3} style={{ fill: muted, fontFamily: 'var(--font-mono)' }} fontSize={11} textAnchor="end">
                 {showBench
                   ? `${v >= 0 ? '+' : ''}${formatNumber(v, yDecimals)}%`
                   : v.toLocaleString(locale, { minimumFractionDigits: yDecimals, maximumFractionDigits: yDecimals })}
@@ -184,7 +184,7 @@ function MiniChart({ data, symbol, period, benchData = [], benchLabel = '', curr
         {showAvg && (
           <g>
             <line x1={CM.left} x2={CM.left + chartW} y1={yScale(avgPrice)} y2={yScale(avgPrice)} style={{ stroke: 'var(--accent)' }} strokeWidth={1} strokeDasharray="5,4" />
-            <text x={CM.left + 4} y={yScale(avgPrice) - 4} style={{ fill: 'var(--accent-text, var(--accent))' }} fontSize={9}>
+            <text x={CM.left + 4} y={yScale(avgPrice) - 4} style={{ fill: 'var(--accent-text, var(--accent))' }} fontSize={11}>
               {t('avg_abbr')} {avgPrice.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </text>
           </g>
@@ -206,7 +206,7 @@ function MiniChart({ data, symbol, period, benchData = [], benchLabel = '', curr
         })()}
         {dateLabels.map(({ i, date }, li) => {
           const anchor = li === 0 ? 'start' : li === dateLabels.length - 1 ? 'end' : 'middle';
-          return <text key={i} x={xScale(i)} y={totalH - 4} style={{ fill: muted }} fontSize={9} textAnchor={anchor}>{fmtDay(date)}</text>;
+          return <text key={i} x={xScale(i)} y={totalH - 4} style={{ fill: muted }} fontSize={11} textAnchor={anchor}>{fmtDay(date)}</text>;
         })}
         {hoverIdx !== null && (
           <>
@@ -220,7 +220,7 @@ function MiniChart({ data, symbol, period, benchData = [], benchLabel = '', curr
         const x = xScale(hoverIdx);
         const tooltipLeft = x + 10 + 120 < width ? x + 10 : x - 130;
         return (
-          <div className="pointer-events-none absolute z-10 min-w-[100px] rounded-card-sm border border-line bg-panel px-2.5 py-1.5 text-[11px] shadow-pop" style={{ top: CM.top + 4, left: tooltipLeft }}>
+          <div className="pointer-events-none absolute z-10 min-w-[100px] rounded-card-sm border border-line bg-panel px-2.5 py-1.5 text-tiny shadow-pop" style={{ top: CM.top + 4, left: tooltipLeft }}>
             <div className="mb-0.5 text-faint">{fmtDay(d.date)}{d.time ? ` ${d.time}` : ''}</div>
             <div className="font-mono font-semibold text-fg">
               {showBench
@@ -420,13 +420,13 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, onClos
       <TickerLogo symbol={item.symbol} size={40} />
       <span className="min-w-0 flex-1">
         <span className="block text-[16px] font-bold text-fg">{item.symbol}</span>
-        {item.name && <span className="block truncate text-[12px] font-normal text-faint">{item.name}</span>}
+        {item.name && <span className="block truncate text-small font-normal text-faint">{item.name}</span>}
       </span>
       {currentPrice != null && (
         <span className="shrink-0 text-right">
           <span className="block font-mono text-[18px] font-bold tracking-tight text-fg">{fmt2(currentPrice)} {currency}</span>
           {dayChangePct != null && (
-            <span className={cx('block text-[13px] font-semibold', pastSession ? 'text-faint' : dayChangePct >= 0 ? 'text-up' : 'text-down')}>
+            <span className={cx('block text-ui font-semibold', pastSession ? 'text-faint' : dayChangePct >= 0 ? 'text-up' : 'text-down')}>
               {dayChangePct >= 0 ? '▲' : '▼'} {formatNumber(Math.abs(dayChangePct), 2, locale)}%
               {pastSession && <span className="font-normal"> · {pastSession}</span>}
             </span>
@@ -455,7 +455,7 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, onClos
           rozpychały kolumnę poza arkusz na telefonie. */}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
         {item.qty != null && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-card-sm bg-panel-2 px-3 py-2 text-[12px] text-dim">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-card-sm bg-panel-2 px-3 py-2 text-small text-dim">
             <span>
               {item.qty.toLocaleString(locale, { minimumFractionDigits: 0, maximumFractionDigits: 4 })} {t('shares')}
               {item.avgPrice != null && <> · {t('avg_abbr')} {fmt2(item.avgPrice)} {currency}</>}
@@ -476,7 +476,7 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, onClos
             )}
             {/* Ile z wyniku to spółka, a ile kurs waluty (fxDecompose). */}
             {item.fxEffectPLN != null && item.stockEffectPLN != null && (
-              <span className="basis-full text-right text-[11px]">
+              <span className="basis-full text-right text-tiny">
                 {t('fx_split_stock')}{' '}
                 <span className={cx('font-semibold tabular-nums', item.stockEffectPLN >= 0 ? 'text-up' : 'text-down')}>
                   {item.stockEffectPLN >= 0 ? '+' : ''}{fmt2(item.stockEffectPLN / dispFx)} {dispCurrLabel}
@@ -492,7 +492,7 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, onClos
               const total = item.plPLN + stats.dividendsPLN;
               const pct = item.costPLN > 0 ? (total / item.costPLN) * 100 : null;
               return (
-                <span className="basis-full text-right text-[11px]">
+                <span className="basis-full text-right text-tiny">
                   {t('with_dividends')} ({fmt2(stats.dividendsPLN / dispFx)} {dispCurrLabel}):{' '}
                   <span className={cx('font-semibold tabular-nums', total >= 0 ? 'text-up' : 'text-down')}>
                     {total >= 0 ? '+' : ''}{fmt2(total / dispFx)} {dispCurrLabel}
@@ -583,7 +583,7 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, onClos
 
           {activeTab === 'notatki' && (
             <div className="grid gap-2">
-              <p className="text-[11px] leading-relaxed text-faint">{t('sd_notes_hint')}</p>
+              <p className="text-tiny leading-relaxed text-faint">{t('sd_notes_hint')}</p>
               <textarea
                 value={note}
                 onChange={e => updateNote(e.target.value)}

@@ -52,7 +52,7 @@ export default function DividendForecastCard({ forecast, isNet, dispFx, currency
             </ResponsiveContainer>
           </div>
         )}
-        <p className="text-[11px] leading-relaxed text-faint">{t('divfc_note')}</p>
+        <p className="text-tiny leading-relaxed text-faint">{t('divfc_note')}</p>
       </div>
     </Card>
   );

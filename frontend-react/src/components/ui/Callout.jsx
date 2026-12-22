@@ -18,7 +18,7 @@ export default function Callout({ tone = 'info', icon: Icon, title, children, ac
       onClick={onClick}
       role={tone === 'warn' || tone === 'down' ? 'alert' : undefined}
       className={cx(
-        'flex w-full items-start gap-3 rounded-card-sm border px-4 py-3 text-left text-[13px] text-fg',
+        'flex w-full items-start gap-3 rounded-card-sm border px-4 py-3 text-left text-ui text-fg',
         onClick && 'transition hover:brightness-110',
         TONE[tone], className,
       )}

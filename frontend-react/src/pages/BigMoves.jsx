@@ -16,7 +16,7 @@ function MoveList({ title, icon: Icon, accent, items, locale, onOpen }) {
   if (!items.length) return null;
   return (
     <div className="card min-w-0 overflow-hidden">
-      <div className={cx('flex items-center gap-2 border-b border-line px-4 py-2.5 text-[12px] font-bold uppercase tracking-wider', accent)}>
+      <div className={cx('flex items-center gap-2 border-b border-line px-4 py-2.5 text-small font-bold uppercase tracking-wider', accent)}>
         <Icon size={14} aria-hidden /> {title} · {items.length}
       </div>
       {items.map(m => (

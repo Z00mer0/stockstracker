@@ -89,14 +89,14 @@ function MoverRow({ pos, onOpen, locale, fmtN }) {
     >
       <TickerLogo symbol={pos.symbol} size={28} />
       <div className="min-w-0 flex-1">
-        <div className="text-[13px] font-bold text-fg">{pos.symbol.replace('.WA', '')}</div>
-        {pos.name && <div className="truncate text-[11px] text-faint">{pos.name}</div>}
+        <div className="text-ui font-bold text-fg">{pos.symbol.replace('.WA', '')}</div>
+        {pos.name && <div className="truncate text-tiny text-faint">{pos.name}</div>}
       </div>
       <div className="min-w-[58px] text-right">
-        <div className={cx('text-[13px] font-semibold', up ? 'text-up' : 'text-down')}>
+        <div className={cx('text-ui font-semibold', up ? 'text-up' : 'text-down')}>
           {formatPercent(pos.dailyChg, { locale, decimals: 2 })}
         </div>
-        {pos.price != null && <div className="text-[11px] text-faint">{fmtN(pos.price)}</div>}
+        {pos.price != null && <div className="text-tiny text-faint">{fmtN(pos.price)}</div>}
       </div>
     </button>
   );
@@ -106,7 +106,7 @@ function MoverGroup({ tone, label, items, ...rowProps }) {
   const Arrow = tone === 'up' ? ArrowUp : ArrowDown;
   return (
     <>
-      <div className={cx('flex items-center gap-1 px-4 pb-1 pt-3 text-[10px] font-bold uppercase tracking-wider', tone === 'up' ? 'text-up' : 'text-down')}>
+      <div className={cx('flex items-center gap-1 px-4 pb-1 pt-3 text-tiny font-bold uppercase tracking-wider', tone === 'up' ? 'text-up' : 'text-down')}>
         <Arrow size={11} aria-hidden /> {label}
       </div>
       {items.length === 0
@@ -599,7 +599,7 @@ export default function Dashboard() {
               <div className="text-label font-semibold uppercase text-faint">{t('portfolio_value_tf')} · {tf}</div>
               <div className={cx('mt-1 whitespace-nowrap text-[22px] font-semibold tracking-tight text-fg', blur && 'privacy-blur')}>
                 {kpi.totalValue == null ? '—' : `${fmtDisp(kpi.totalValue)} ${currLabel}`}
-                {kpi.staleTotal && <span className="ml-2 text-[11px] font-medium text-faint">~ {t('last_session')}</span>}
+                {kpi.staleTotal && <span className="ml-2 text-tiny font-medium text-faint">~ {t('last_session')}</span>}
               </div>
             </div>
             <SegmentedControl options={TF_OPTIONS} value={tf} onChange={setTf} />
@@ -614,7 +614,7 @@ export default function Dashboard() {
         <Card
           title={t('top_movers_today')}
           actions={
-            <span className="flex items-center gap-1.5 text-[11px] text-dim">
+            <span className="flex items-center gap-1.5 text-tiny text-dim">
               <span className={isWeekend ? 'dot-status closed' : 'dot-status'} />
               {isWeekend ? t('market_closed_status') : t('market_live')}
             </span>
@@ -641,7 +641,7 @@ export default function Dashboard() {
           actions={(() => {
             const up = allPositions.filter(p => p.qty > 0 && p.dailyChg > 0).length;
             const down = allPositions.filter(p => p.qty > 0 && p.dailyChg < 0).length;
-            return <span className="text-[12px] tabular-nums"><span className="text-up">▲ {up}</span> <span className="text-faint">·</span> <span className="text-down">▼ {down}</span></span>;
+            return <span className="text-small tabular-nums"><span className="text-up">▲ {up}</span> <span className="text-faint">·</span> <span className="text-down">▼ {down}</span></span>;
           })()}
         >
           <div className="px-4 pb-4 pt-3">
@@ -665,11 +665,11 @@ export default function Dashboard() {
           <div className="card-head items-start">
             <div>
               <div className="card-title">{t('unreal_pl_title')}</div>
-              <div className="mt-0.5 text-[11px] text-faint">{t('unreal_pl_sub')}</div>
+              <div className="mt-0.5 text-tiny text-faint">{t('unreal_pl_sub')}</div>
             </div>
             <div className={cx('whitespace-nowrap text-right', blur && 'privacy-blur', kpi.unrealPLN >= 0 ? 'text-up' : 'text-down')}>
               <div className="text-base font-bold">{sign(kpi.unrealPLN)}{fmtDisp(kpi.unrealPLN, 2)} {currLabel}</div>
-              {unrealChipVal && <div className="text-[11px]">{unrealChipVal}</div>}
+              {unrealChipVal && <div className="text-tiny">{unrealChipVal}</div>}
             </div>
           </div>
           <div className="px-2 pb-3 pt-1" style={{ height: unrealRows.length * 30 + 40 }}>

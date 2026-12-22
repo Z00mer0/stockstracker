@@ -190,8 +190,8 @@ export default function AddTransactionModal({ onSave, onClose, initial = null })
             <label className="flex cursor-pointer items-start gap-3">
               <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--accent)]" checked={positions} onChange={e => setPositions(e.target.checked)} />
               <span>
-                <span className="block text-[13px] text-fg">{t('tx_update_position')}</span>
-                <span className="block text-[11px] text-faint">{t('tx_history_only_hint')}</span>
+                <span className="block text-ui text-fg">{t('tx_update_position')}</span>
+                <span className="block text-tiny text-faint">{t('tx_history_only_hint')}</span>
               </span>
             </label>
           </>

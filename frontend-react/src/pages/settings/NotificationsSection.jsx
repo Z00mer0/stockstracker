@@ -202,7 +202,7 @@ function NotificationToneCard() {
             onChange={setTone}
           />
         </Row>
-        <p className="text-[11px] text-faint">{t('notif_tone_hint').replaceAll('{n}', NOTIFY_THRESHOLD)}</p>
+        <p className="text-tiny text-faint">{t('notif_tone_hint').replaceAll('{n}', NOTIFY_THRESHOLD)}</p>
         <Row label={t('notif_hour_label')}>
           <Select
             aria-label={t('notif_hour_label')}
@@ -216,7 +216,7 @@ function NotificationToneCard() {
             })}
           </Select>
         </Row>
-        <p className="text-[11px] text-faint">{t('notif_hour_hint')}</p>
+        <p className="text-tiny text-faint">{t('notif_hour_hint')}</p>
         <div className="flex flex-wrap items-center gap-3 pt-3">
           <Button size="sm" variant="primary" icon={BellRing} loading={pushBusy} onClick={pushNow}>{t('notif_push_now')}</Button>
           {pushMsg && <Note tone={pushMsg.kind}>{pushMsg.text}</Note>}

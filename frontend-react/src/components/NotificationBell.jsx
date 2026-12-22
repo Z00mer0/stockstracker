@@ -89,7 +89,7 @@ export default function NotificationBell({ buttonStyle }) {
           }}
         >
           <div style={{
-            fontSize: 10, color: 'var(--text-faint)', textTransform: 'uppercase',
+            fontSize: 12, color: 'var(--text-faint)', textTransform: 'uppercase',
             letterSpacing: '0.06em', padding: '2px 4px',
           }}>
             {t('notif_panel_title')}

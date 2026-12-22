@@ -3,7 +3,7 @@ import { cx } from './cx.js';
 
 // `label` jest obowiązkowy: przycisk z samą ikoną bez nazwy jest dla
 // czytnika ekranu pustym „przyciskiem". Ten sam tekst idzie do dymka.
-const SIZE = { sm: 'h-8 w-8', md: 'h-9 w-9' };
+const SIZE = { sm: 'h-8 w-8 touch:h-10 touch:w-10', md: 'h-9 w-9 touch:h-11 touch:w-11' };
 
 const IconButton = forwardRef(function IconButton(
   { icon: Icon, label, size = 'md', active = false, className, type = 'button', ...rest },

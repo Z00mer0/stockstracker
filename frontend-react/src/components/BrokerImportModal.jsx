@@ -149,7 +149,7 @@ export default function BrokerImportModal({ existingTransactions, existingPortfo
         />
 
         {results.map((r, i) => (
-          <div key={i} className="grid gap-0.5 rounded-card-sm border border-line bg-panel-2 px-3 py-2.5 text-[12px]">
+          <div key={i} className="grid gap-0.5 rounded-card-sm border border-line bg-panel-2 px-3 py-2.5 text-small">
             <p className="flex items-center gap-1.5 truncate font-semibold text-dim"><FileText size={13} aria-hidden className="shrink-0" /><span className="truncate">{r.name}</span></p>
             <p className="text-faint">{t('bi_type_label')} <span className="text-dim">{typeLabel(r.type)}</span></p>
             <p className="text-faint">{t('bi_found_tx')} <span className="text-dim">{r.transactions.length}</span></p>
@@ -176,7 +176,7 @@ export default function BrokerImportModal({ existingTransactions, existingPortfo
               ? t('bi_new_n').replace('{n}', deduped.length).replace('{m}', instruments.size)
               : t('bi_all_duplicates')}
             {(allNewTxs.length - deduped.length) > 0 && (
-              <span className="block text-[11px] text-faint">{t('bi_dupes_n').replace('{n}', allNewTxs.length - deduped.length)}</span>
+              <span className="block text-tiny text-faint">{t('bi_dupes_n').replace('{n}', allNewTxs.length - deduped.length)}</span>
             )}
           </Callout>
         )}
@@ -186,7 +186,7 @@ export default function BrokerImportModal({ existingTransactions, existingPortfo
           const hasChanges = added.length + removed.length + modified.length
             + Object.keys(cashAdded).length + Object.keys(cashRemoved).length > 0;
           return (
-            <div className="grid gap-1 rounded-card-sm border border-line bg-panel-2 px-3 py-2.5 text-[12px] tabular-nums">
+            <div className="grid gap-1 rounded-card-sm border border-line bg-panel-2 px-3 py-2.5 text-small tabular-nums">
               <p className="text-label font-semibold uppercase text-dim">{t('bi_preview_changes')}</p>
               {!hasChanges && <p className="text-faint">{t('bi_closed_only_history')}</p>}
               {added.map(x => (
@@ -218,7 +218,7 @@ export default function BrokerImportModal({ existingTransactions, existingPortfo
                   <li key={d.symbol}>{d.symbol}: {t('bi_rec_app')} {fmtQty(d.appQty)} · XTB {fmtQty(d.brokerQty)}</li>
                 ))}
               </ul>
-              <p className="mt-1.5 text-[11px] text-faint">{t(saved ? 'bi_rec_hint_after' : 'bi_rec_hint_before')}</p>
+              <p className="mt-1.5 text-tiny text-faint">{t(saved ? 'bi_rec_hint_after' : 'bi_rec_hint_before')}</p>
               {saved && onReconcile && !fixed && (
                 <Button size="sm" variant="primary" className="mt-2" loading={fixing} disabled={isAggregate} onClick={handleFix}>{t('bi_rec_fix')}</Button>
               )}

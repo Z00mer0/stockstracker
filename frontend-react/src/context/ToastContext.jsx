@@ -55,7 +55,7 @@ function ToastItem({ toast, onDismiss }) {
         <button
           type="button"
           onClick={() => { toast.action.onClick(); onDismiss(); }}
-          className="ml-1 shrink-0 rounded-card-sm px-2 py-1 text-[13px] font-semibold text-accent-text hover:bg-panel-hover"
+          className="ml-1 shrink-0 rounded-card-sm px-2 py-1 text-ui font-semibold text-accent-text hover:bg-panel-hover"
         >
           {toast.action.label}
         </button>

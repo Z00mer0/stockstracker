@@ -127,7 +127,7 @@ export default function Alerts() {
           rowKey={a => a.id}
           empty={<EmptyState icon={BellOff} title={t('alerts_empty_title')} description={t('alerts_empty_hint')} />}
         />
-        <p className="border-t border-line px-4 py-2.5 text-[11px] leading-relaxed text-faint">{t('alerts_footer')}</p>
+        <p className="border-t border-line px-4 py-2.5 text-tiny leading-relaxed text-faint">{t('alerts_footer')}</p>
       </Card>
     </div>
   );

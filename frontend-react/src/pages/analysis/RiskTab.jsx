@@ -100,7 +100,7 @@ function RiskCard() {
       <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-line" role="progressbar" aria-valuenow={sessions} aria-valuemin={0} aria-valuemax={MIN_SESSIONS}>
         <span className="block h-full rounded-full bg-up" style={{ width: `${Math.round(sessions / MIN_SESSIONS * 100)}%` }} />
       </span>
-      <span className="mt-1 block text-[11px] font-normal text-faint">{sessions}/{MIN_SESSIONS}</span>
+      <span className="mt-1 block text-tiny font-normal text-faint">{sessions}/{MIN_SESSIONS}</span>
     </span>
   );
 
@@ -207,7 +207,7 @@ function CorrelationCard({ enriched }) {
               </div>
             </div>
             <div className="overflow-x-auto">
-              <table className="border-separate border-spacing-0.5 text-[11px] tabular-nums">
+              <table className="border-separate border-spacing-0.5 text-tiny tabular-nums">
                 <thead>
                   <tr>
                     <th />
@@ -232,7 +232,7 @@ function CorrelationCard({ enriched }) {
           </>
         )}
         {skipped.length > 0 && <p className="text-small text-faint">{t('corr_skipped')}: {skipped.join(', ')}</p>}
-        <p className="text-[11px] leading-relaxed text-faint">{t('corr_note')}</p>
+        <p className="text-tiny leading-relaxed text-faint">{t('corr_note')}</p>
       </div>
     </Card>
   );
@@ -255,7 +255,7 @@ function FxBreakdownCard({ enriched }) {
   const both = (pctKey, plnKey, bold) => p => cell(p, pctKey, v => (
     <span className="inline-flex flex-col items-end leading-tight">
       <span className={cx(bold ? 'font-bold' : 'font-semibold', tone(v))}>{pct(v)}</span>
-      <span className={cx('text-[11px] text-faint', isPrivate && 'privacy-blur')}>{zl(breakdown[p.symbol][plnKey])}</span>
+      <span className={cx('text-tiny text-faint', isPrivate && 'privacy-blur')}>{zl(breakdown[p.symbol][plnKey])}</span>
     </span>
   ));
   const done = rows.map(p => breakdown[p.symbol]).filter(Boolean);
@@ -288,7 +288,7 @@ function FxBreakdownCard({ enriched }) {
         rows={rows}
         rowKey={p => p.symbol}
       />
-      <p className="px-4 pb-3 pt-2 text-[11px] leading-relaxed text-faint">{t('fx_footer')}</p>
+      <p className="px-4 pb-3 pt-2 text-tiny leading-relaxed text-faint">{t('fx_footer')}</p>
     </Card>
   );
 }

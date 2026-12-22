@@ -23,9 +23,9 @@ function UpsideCard({ label, value, upside, note, range }) {
       marginBottom: 8,
     }}>
       <div>
-        <div style={{ fontSize: 11, color: 'var(--text-faint)', marginBottom: 2 }}>{label}</div>
-        {note && <div style={{ fontSize: 10, color: 'var(--text-faint)' }}>{note}</div>}
-        {range && <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2 }}>{range}</div>}
+        <div style={{ fontSize: 12, color: 'var(--text-faint)', marginBottom: 2 }}>{label}</div>
+        {note && <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{note}</div>}
+        {range && <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 2 }}>{range}</div>}
       </div>
       <div style={{ textAlign: 'right' }}>
         <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)', fontFamily: 'var(--font-mono)' }}>
@@ -86,7 +86,7 @@ export default function SummaryTab({ symbol, livePrice, name }) {
 
       {(dcfUpside != null || analystUpside != null) && (
         <div style={{ marginBottom: 16 }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-faint)', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: 8 }}>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-faint)', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: 8 }}>
             {t('ks_valuation')}
           </div>
           <UpsideCard
@@ -104,7 +104,7 @@ export default function SummaryTab({ symbol, livePrice, name }) {
         </div>
       )}
 
-      <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-faint)', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: 8 }}>
+      <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-faint)', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: 8 }}>
         Podsumowanie AI
       </div>
 
@@ -112,7 +112,7 @@ export default function SummaryTab({ symbol, livePrice, name }) {
         <div>
           <AiText text={summary} />
           <span
-            style={{ display: 'inline-block', marginLeft: 8, fontSize: 11, color: 'var(--text-faint)', cursor: 'pointer', textDecoration: 'underline' }}
+            style={{ display: 'inline-block', marginLeft: 8, fontSize: 12, color: 'var(--text-faint)', cursor: 'pointer', textDecoration: 'underline' }}
             onClick={() => fetchSummary(true)}
           >
             Odśwież
@@ -133,10 +133,10 @@ export default function SummaryTab({ symbol, livePrice, name }) {
             {summaryLoading ? t('sum_generating') : t('sum_generate')}
           </button>
           {summaryError && (
-            <div style={{ fontSize: 11, color: '#f43f5e', marginTop: 6 }}>{summaryError}</div>
+            <div style={{ fontSize: 12, color: '#f43f5e', marginTop: 6 }}>{summaryError}</div>
           )}
           {!summaryError && (
-            <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 6 }}>
+            <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 6 }}>
               Groq AI · cache 7 dni
             </div>
           )}

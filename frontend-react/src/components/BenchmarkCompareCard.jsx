@@ -45,7 +45,7 @@ export default function BenchmarkCompareCard({ cmp, label, usdIndex, inPLN, onIn
       </div>
       <Table
         columns={[
-          { key: 'year', header: t('bench_year'), mobile: 'title', render: y => <span className="font-semibold text-fg">{y.year}{y.partial && <span className="ml-1 text-[11px] font-normal text-faint">({t('bench_partial')})</span>}</span> },
+          { key: 'year', header: t('bench_year'), mobile: 'title', render: y => <span className="font-semibold text-fg">{y.year}{y.partial && <span className="ml-1 text-tiny font-normal text-faint">({t('bench_partial')})</span>}</span> },
           { key: 'you', header: t('bench_you'), align: 'right', render: y => <span className={tone(y.you)}>{p(y.you)}</span> },
           { key: 'bench', header: label, align: 'right', render: y => <span className={tone(y.bench)}>{p(y.bench)}</span> },
           { key: 'diff', header: t('bench_diff'), align: 'right', mobile: 'aside', render: y => <span className={cx('font-semibold', tone(y.diff))}>{pp(y.diff)}</span> },
@@ -53,7 +53,7 @@ export default function BenchmarkCompareCard({ cmp, label, usdIndex, inPLN, onIn
         rows={cmp.years}
         rowKey={y => y.year}
       />
-      <p className="border-t border-line px-4 py-2.5 text-[11px] leading-relaxed text-faint">
+      <p className="border-t border-line px-4 py-2.5 text-tiny leading-relaxed text-faint">
         {t('bench_note')}{usdIndex && inPLN ? ` ${t('bench_note_pln')}` : ''}
       </p>
     </Card>

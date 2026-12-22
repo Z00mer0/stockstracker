@@ -45,12 +45,12 @@ const DASH_MOBILE_LAYOUT = [
   // h: 10 ucinało legendę pod wykresem — na telefonie przełącznik okresu
   // schodzi do osobnego wiersza i karta jest wyższa.
   { i: 'chart',   x: 0, y: 0,  w: 12, h: 11, minW: 12, minH: 11, maxH: 20 },
-  // Trzy wiersze statystyk (~210 px z nagłówkiem) — przy h: 8 (324 px) połowa
+  // Cztery wiersze statystyk (~270 px z nagłówkiem) — przy h: 8 (324 px) połowa
   // karty była pusta.
-  { i: 'stats',   x: 0, y: 11, w: 12, h: 6,  minW: 12, minH: 5, maxH: 20 },
-  { i: 'pie',     x: 0, y: 17, w: 12, h: 10, minW: 12, minH: 9, maxH: 20 },
-  { i: 'alloc',   x: 0, y: 27, w: 12, h: 8,  minW: 12, minH: 8, maxH: 20 },
-  { i: 'realytd', x: 0, y: 35, w: 12, h: 8,  minW: 12, minH: 5, maxH: 20 },
+  { i: 'stats',   x: 0, y: 11, w: 12, h: 7,  minW: 12, minH: 7, maxH: 20 },
+  { i: 'pie',     x: 0, y: 18, w: 12, h: 10, minW: 12, minH: 9, maxH: 20 },
+  { i: 'alloc',   x: 0, y: 28, w: 12, h: 8,  minW: 12, minH: 8, maxH: 20 },
+  { i: 'realytd', x: 0, y: 36, w: 12, h: 8,  minW: 12, minH: 5, maxH: 20 },
 ];
 
 // Zapisany układ z localStorage wygrywa z domyślnym, więc samo podniesienie
@@ -182,13 +182,13 @@ export default function PortfolioOverview({
                     <div className="mb-1 text-label font-semibold uppercase text-faint">{t('portfolio_value_rail')}</div>
                     <div className="pv-total whitespace-nowrap text-[22px] font-semibold tracking-tight text-fg">
                       {totalValuePLN == null ? '—' : `${fmt(portToDisp(totalValuePLN), 2, locale)} ${portCurrLabel}`}
-                      {staleTotal && <span className="ml-2 text-[11px] font-medium text-faint">~ {t('last_session')}</span>}
+                      {staleTotal && <span className="ml-2 text-tiny font-medium text-faint">~ {t('last_session')}</span>}
                     </div>
-                    {metricsLoading && !anyPriceLoaded && !staleTotal && <div className="pv-daily mt-1 text-[11px] text-faint">{t('loading_prices')}</div>}
-                    {partialPrices && <div className="pv-daily mt-1 text-[11px] text-warn">{t('prices_partial')}</div>}
-                    {fxStale && <div className="pv-daily mt-1 text-[11px] text-warn">{fxStale === 'fallback' ? t('fx_fallback') : t('fx_stale')}</div>}
+                    {metricsLoading && !anyPriceLoaded && !staleTotal && <div className="pv-daily mt-1 text-tiny text-faint">{t('loading_prices')}</div>}
+                    {partialPrices && <div className="pv-daily mt-1 text-tiny text-warn">{t('prices_partial')}</div>}
+                    {fxStale && <div className="pv-daily mt-1 text-tiny text-warn">{fxStale === 'fallback' ? t('fx_fallback') : t('fx_stale')}</div>}
                     {dailyChangePLN != null && dailyChangePLN !== 0 && (
-                      <div className={cx('pv-daily mt-1 text-xs', dailyChangePLN >= 0 ? 'text-up' : 'text-down')}>
+                      <div className={cx('pv-daily mt-1 text-small', dailyChangePLN >= 0 ? 'text-up' : 'text-down')}>
                         {dailyChangePLN >= 0 ? '+' : ''}{fmt(portToDisp(dailyChangePLN), 2, locale)} {portCurrLabel} {t('today')}
                       </div>
                     )}
@@ -266,7 +266,7 @@ export default function PortfolioOverview({
                 <div className="flex flex-1 flex-col items-center overflow-hidden px-5 pb-4 pt-2 [justify-content:safe_center]">
                   {positions.length > 0
                     ? <PortfolioPieChart positions={positions} totalValue={positionsValuePLN} currency={displayCurrency} fxRate={portFx} />
-                    : <span className="text-[13px] text-faint">{t('no_data')}</span>}
+                    : <span className="text-ui text-faint">{t('no_data')}</span>}
                 </div>
               </div>
             </div>
@@ -283,7 +283,7 @@ export default function PortfolioOverview({
                 <div className="flex flex-1 flex-col overflow-hidden px-5 pb-4 pt-2 [justify-content:safe_center]">
                   {positions.length > 0
                     ? <StackedAllocation positions={positions} totalValue={positionsValuePLN} currency={displayCurrency} fxRate={portFx} />
-                    : <span className="text-[13px] text-faint">{t('no_data')}</span>}
+                    : <span className="text-ui text-faint">{t('no_data')}</span>}
                 </div>
               </div>
             </div>
@@ -294,7 +294,7 @@ export default function PortfolioOverview({
                 <div className={head('items-start')}>
                   <div>
                     <div className="card-title">{plView === 'realized' ? t('pf_realized_ytd') : t('unreal_pl_title')}</div>
-                    <div className="mt-0.5 text-[11px] text-faint">
+                    <div className="mt-0.5 text-tiny text-faint">
                       {plView === 'realized' ? t('pf_realized_sub').replace('{year}', year) : t('unreal_pl_sub')}
                     </div>
                   </div>
@@ -307,7 +307,7 @@ export default function PortfolioOverview({
                     {plView === 'unrealized' && unrealizedData.chartRows.length > 0 && (
                       <div className={cx('pv-total whitespace-nowrap text-right', unrealizedData.total >= 0 ? 'text-up' : 'text-down')}>
                         <div className="text-lg font-bold">{unrealizedData.total >= 0 ? '+' : ''}{fmt(unrealizedData.total, 2, locale)} {portCurrLabel}</div>
-                        {unrealizedData.pct != null && <div className="text-[11px]">{unrealizedData.pct >= 0 ? '+' : ''}{fmt(unrealizedData.pct, 1, locale)}%</div>}
+                        {unrealizedData.pct != null && <div className="text-tiny">{unrealizedData.pct >= 0 ? '+' : ''}{fmt(unrealizedData.pct, 1, locale)}%</div>}
                       </div>
                     )}
                     <SegmentedControl
@@ -326,7 +326,7 @@ export default function PortfolioOverview({
                         onSymbolClick={sym => { const pos = positions.find(p => p.symbol === sym); if (pos) onOpen(pos); }}
                       />
                     ) : (
-                      <div className="grid h-full place-items-center text-[13px] text-faint">
+                      <div className="grid h-full place-items-center text-ui text-faint">
                         {metricsLoading ? t('loading_prices') : t('pf_no_priced')}
                       </div>
                     )
@@ -362,7 +362,7 @@ export default function PortfolioOverview({
                       </AreaChart>
                     </ResponsiveContainer>
                   ) : (
-                    <div className="grid h-full place-items-center px-3 text-center text-[13px] text-faint">
+                    <div className="grid h-full place-items-center px-3 text-center text-ui text-faint">
                       {ytdChartData.length === 1 ? t('pf_ytd_one').replace('{year}', year) : t('pf_ytd_none').replace('{year}', year)}
                     </div>
                   )}

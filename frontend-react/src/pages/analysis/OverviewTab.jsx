@@ -114,7 +114,7 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
             actions={<SegmentedControl aria-label={t('attr_title')} options={[{ value: 'positions', label: t('attr_by_positions') }, { value: 'sectors', label: t('attr_by_sectors') }, { value: 'sources', label: t('attr_by_sources') }]} value={attrBy} onChange={setAttrBy} />}
           >
             <div className="grid gap-2 px-4 py-3">
-              <p className="text-[11px] text-faint">{t(attrBy === 'sources' ? 'attr_src_desc' : 'attr_desc')}</p>
+              <p className="text-tiny text-faint">{t(attrBy === 'sources' ? 'attr_src_desc' : 'attr_desc')}</p>
               {items.map(i => (
                 <div key={i.key} className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)_auto] items-center gap-3 text-small">
                   <span className="truncate font-semibold text-fg" title={i.hint}>{i.label}</span>
