@@ -51,10 +51,12 @@ export function bsTheta(S, K, T, r, sigma, type) {
 
 // ── Probability ──────────────────────────────────────────────────────────────
 
-// P(S_T > target) using log-normal model (no drift)
+// P(S_T > target) w tym samym modelu co wycena opcji (Black-Scholes): N(d2).
+// Bez −σ²/2 szansa zysku z długiego calla przy zmienności 60% i roku do
+// wygaśnięcia wychodziła o ok. 10 pkt proc. za wysoka.
 function probAbove(S, target, iv, T) {
   if (T <= 0 || iv <= 0 || target <= 0) return target <= S ? 1 : 0;
-  return 1 - normCDF(Math.log(target/S) / (iv * Math.sqrt(T)));
+  return normCDF((Math.log(S/target) + (R - 0.5*iv*iv)*T) / (iv * Math.sqrt(T)));
 }
 
 // ── Sigma bounds ─────────────────────────────────────────────────────────────

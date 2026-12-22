@@ -39,7 +39,7 @@ describe('volatility / sharpe / sortino', () => {
   it('Sharpe i Sortino ze średniej rocznej minus stopa wolna od ryzyka', () => {
     const vol = volatility(alt, 252) / 100;
     expect(sharpe(alt, 0.045, 252)).toBeCloseTo((0 - 0.045) / vol, 10);
-    expect(sortino(alt, 0.045, 252)).toBeCloseTo((0 - 0.045) / Math.sqrt(0.0001 * 252), 10);
+    expect(sortino(alt, 0.045, 252)).toBeCloseTo((0 - 0.045) / Math.sqrt(0.0001 / 2 * 252), 10); // połowa dni na minus;
   });
 
   it('snapshoty codzienne z weekendami: rok to ~365 stóp, nie 252', () => {

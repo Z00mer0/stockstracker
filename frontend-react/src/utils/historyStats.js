@@ -19,8 +19,10 @@
 
 const DAY = 86400000;
 
-// Indeks TWR: 1 w pierwszym dniu. Przepływ (zmiana kapitału) przypisany
-// końcowi dnia: r = (V_t − F_t) / V_{t−1} − 1.
+// Indeks TWR: 1 w pierwszym dniu. Wpłata pracuje od początku dnia, wypłata
+// wychodzi na koniec: r = (V_t − V_{t−1} − F_t) / (V_{t−1} + wpłata).
+// Wcześniej wpłata też liczyła się od końca dnia — 100 tys. dopłacone do
+// tysiąca i spadek o 1% tego samego dnia dawały −100% i zerowały wykres.
 export function twrSeries(rows) {
   const out = [];
   let index = 1;
@@ -29,7 +31,8 @@ export function twrSeries(rows) {
     if (i > 0) {
       const prev = rows[i - 1];
       const flow = r.capital != null && prev.capital != null ? r.capital - prev.capital : 0;
-      if (prev.total > 0 && r.total != null) index *= (r.total - flow) / prev.total;
+      const base = (prev.total ?? 0) + Math.max(flow, 0);
+      if (base > 0 && prev.total != null && r.total != null) index *= Math.max(0, 1 + (r.total - prev.total - flow) / base);
     }
     out.push({ date: r.date, index });
   }

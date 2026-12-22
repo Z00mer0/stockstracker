@@ -51,3 +51,12 @@ describe('payoff i KPI', () => {
     expect(calcKPIs('iron-condor', { ...ic, qty: 3 })).toMatchObject({ maxProfit: 450, maxLoss: -1050, bpe: 1050 });
   });
 });
+
+describe('prawdopodobieństwo zysku', () => {
+  it('zgodne z N(d2) z Black-Scholesa', () => {
+    // long call 100, premia 0 → próg 100; σ 60%, rok, r 5%: d2 = (0,05 − 0,18) / 0,6
+    const { pop } = calcKPIs('long-call', { entry: 100, qty: 1, strike: 100, premium: 0, T: 1, iv: 0.6 });
+    expect(pop).toBeCloseTo(normCDF(-0.13 / 0.6), 6);
+    expect(pop).toBeLessThan(0.42);
+  });
+});

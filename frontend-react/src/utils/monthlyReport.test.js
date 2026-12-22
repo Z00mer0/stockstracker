@@ -28,7 +28,8 @@ describe('monthlyReport', () => {
   it('wynik bez wpłat, procent Dietza, aktywność miesiąca', () => {
     const r = monthlyReport({ snapshots, transactions: tx, month: '2026-10' });
     expect(r).toMatchObject({ startDate: '2026-09-30', endDate: '2026-10-31', partial: false, startValue: 10000, endValue: 12800, net: true, flows: 2000, result: 800, buys: 1, sells: 1 });
-    expect(r.pct).toBeCloseTo(800 / 11000 * 100, 6);
+    // wpłata 2000 zł widoczna w zapisie z 15.10 pracowała 16 z 31 dni
+    expect(r.pct).toBeCloseTo(800 / (10000 + 2000 * 16 / 31) * 100, 6);
     expect(r.dividends).toBeCloseTo(16.2, 6);
     expect(r.fees).toBeCloseTo(10, 6);
     expect(r.realized).toBeCloseTo(10 * (60 - 50.5) - 5, 6);
@@ -38,6 +39,15 @@ describe('monthlyReport', () => {
     const r = monthlyReport({ snapshots: [{ date: '2026-10-05', total: 1000 }, { date: '2026-10-30', total: 1100 }], month: '2026-10' });
     expect(r).toMatchObject({ partial: true, net: false, result: 100 });
     expect(monthlyReport({ snapshots, month: '2026-08' })).toBeNull();
+  });
+
+  it('duża wpłata na początku roku nie zawyża procentu', () => {
+    const r = monthlyReport({ snapshots: [
+      { date: '2025-12-31', total: 10000, capital: 10000 },
+      { date: '2026-01-02', total: 110000, capital: 110000 },
+      { date: '2026-12-31', total: 120000, capital: 110000 },
+    ], month: '2026' });
+    expect(r.pct).toBeCloseTo(10000 / (10000 + 100000 * 363 / 365) * 100, 6); // ~9,1%, a nie 16,7%
   });
 
   it('changePct', () => {
