@@ -50,44 +50,8 @@ const PERIODS_BASE = [
 ];
 
 
-// Monthly YoY CPI from GUS (Polish Central Statistical Office).
-// Using YoY rate as instantaneous annualised rate per month — much more accurate
-// than annual averages, correctly captures the 2022-2023 spike and 2024 decline.
-// Months from 2025-09 onwards are estimates based on NBP projections and trend.
-const PL_CPI_YOY = {
-  '2019-01': 0.8, '2019-02': 0.9, '2019-03': 1.7, '2019-04': 2.2,
-  '2019-05': 2.4, '2019-06': 2.6, '2019-07': 2.9, '2019-08': 2.9,
-  '2019-09': 2.6, '2019-10': 2.5, '2019-11': 2.6, '2019-12': 3.4,
-  '2020-01': 4.3, '2020-02': 4.7, '2020-03': 4.6, '2020-04': 3.4,
-  '2020-05': 2.9, '2020-06': 3.3, '2020-07': 3.0, '2020-08': 2.9,
-  '2020-09': 3.2, '2020-10': 3.8, '2020-11': 3.0, '2020-12': 2.4,
-  '2021-01': 2.7, '2021-02': 2.4, '2021-03': 3.2, '2021-04': 4.3,
-  '2021-05': 4.8, '2021-06': 4.4, '2021-07': 5.0, '2021-08': 5.4,
-  '2021-09': 5.9, '2021-10': 6.8, '2021-11': 7.8, '2021-12': 8.6,
-  '2022-01': 9.2, '2022-02': 8.5, '2022-03': 11.0, '2022-04': 12.4,
-  '2022-05': 13.9, '2022-06': 15.5, '2022-07': 15.6, '2022-08': 16.1,
-  '2022-09': 17.2, '2022-10': 17.9, '2022-11': 17.5, '2022-12': 16.6,
-  '2023-01': 18.4, '2023-02': 18.4, '2023-03': 16.1, '2023-04': 14.7,
-  '2023-05': 13.0, '2023-06': 11.5, '2023-07': 10.8, '2023-08': 10.1,
-  '2023-09':  8.2, '2023-10':  6.5, '2023-11':  6.6, '2023-12':  6.2,
-  '2024-01':  3.9, '2024-02':  2.8, '2024-03':  2.0, '2024-04':  2.4,
-  '2024-05':  2.5, '2024-06':  2.6, '2024-07':  4.2, '2024-08':  4.3,
-  '2024-09':  4.9, '2024-10':  5.0, '2024-11':  4.7, '2024-12':  4.7,
-  '2025-01':  5.3, '2025-02':  5.3, '2025-03':  4.9, '2025-04':  4.3,
-  '2025-05':  4.2, '2025-06':  4.1, '2025-07':  4.0, '2025-08':  4.1,
-  '2025-09':  3.9, '2025-10':  3.8, '2025-11':  3.7, '2025-12':  3.8,
-  '2026-01':  4.9, '2026-02':  4.6, '2026-03':  4.2, '2026-04':  3.9,
-  '2026-05':  3.7, '2026-06':  3.5,
-};
-
-function getPlCpiRate(dateStr) {
-  const key = dateStr.slice(0, 7); // 'YYYY-MM'
-  if (PL_CPI_YOY[key] != null) return PL_CPI_YOY[key] / 100;
-  const keys = Object.keys(PL_CPI_YOY).sort();
-  return PL_CPI_YOY[key > keys[keys.length - 1] ? keys[keys.length - 1] : keys[0]] / 100;
-}
-
-function generateSynthBench(key, startDate, endDate) {
+// Lokata 5% rocznie, kapitalizowana codziennie.
+function generateDeposit(startDate, endDate) {
   const start = new Date(startDate);
   const end   = new Date(endDate);
   const pts   = [];
@@ -96,8 +60,7 @@ function generateSynthBench(key, startDate, endDate) {
   while (d <= end) {
     const dateStr = d.toISOString().slice(0, 10);
     pts.push({ date: dateStr, price });
-    const annRate = key === 'SYNTH:CPI_PL' ? getPlCpiRate(dateStr) : 0.05;
-    price *= Math.pow(1 + annRate, 1 / 365);
+    price *= Math.pow(1.05, 1 / 365);
     d.setDate(d.getDate() + 1);
   }
   return pts;
@@ -252,15 +215,16 @@ export default function History() {
     // Notowania jednego benchmarku: [{ date, price }] (pusto przy błędzie).
     function loadBench(key) {
       if (key === 'SYNTH:CPI_PL') {
-        // Fetch live HICP index from Eurostat (auto-updated monthly), fall back to hardcoded
+        // Bez odpowiedzi Eurostatu — brak linii. Wcześniej wchodziła tabela wpisana
+        // na stałe, z miesiącami od września 2025 „na oko”.
         return fetch('/api/cpi-pl', { signal: AbortSignal.timeout(12000) })
           .then(r => r.json())
-          .then(json => (Array.isArray(json) && json.length ? json : generateSynthBench('SYNTH:CPI_PL', startDate, endDate)))
-          .catch(() => generateSynthBench('SYNTH:CPI_PL', startDate, endDate));
+          .then(json => (Array.isArray(json) ? json : []))
+          .catch(() => []);
       }
       if (key.startsWith('SYNTH:')) {
         // SYNTH:LOK5 and other synthetic benchmarks — generated locally
-        return Promise.resolve(generateSynthBench(key, startDate, endDate));
+        return Promise.resolve(generateDeposit(startDate, endDate));
       }
       if (key.startsWith('PL:')) {
         return fetch(`/api/bench-pl?s=${key.slice(3)}`, { signal: AbortSignal.timeout(15000) })

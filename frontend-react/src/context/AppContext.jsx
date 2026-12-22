@@ -49,10 +49,10 @@ async function loadFxRates() {
     const r = data.rates;
     if (!r?.PLN) throw new Error('no PLN in response');
     // Kurs waluty w złotych: PLN za 1 USD podzielone przez kurs waluty do USD.
-    // Poza EUR i GBP także waluty giełd z XTB (CHF, DKK, SEK, NOK, CZK) —
-    // bez nich akcje duńskie czy szwajcarskie liczyły się 1:1 do złotego.
+    // Wszystkie waluty z odpowiedzi — waluta bez kursu liczy się 1:1 do
+    // złotego (akcja z Toronto za 50 CAD jak 50 zł).
     const rates = { PLN: 1, USD: r.PLN };
-    for (const c of ['EUR', 'GBP', 'CHF', 'DKK', 'SEK', 'NOK', 'CZK']) if (r[c] > 0) rates[c] = r.PLN / r[c];
+    for (const c of Object.keys(r)) if (c !== 'PLN' && r[c] > 0) rates[c] = r.PLN / r[c];
     lsSet(FX_CACHE_KEY, JSON.stringify({ ts: Date.now(), rates }));
     lsSet(FX_PERSIST_KEY, JSON.stringify({ rates }));
     return { rates, stale: null };
