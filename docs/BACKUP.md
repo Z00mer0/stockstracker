@@ -13,6 +13,8 @@ GitHub → repozytorium → **Settings → Secrets and variables → Actions →
 | `BACKUP_DATABASE_URL` | adres bazy z Neon (Dashboard → Connection string), ten sam co `DATABASE_URL` na Renderze |
 | `BACKUP_PASSPHRASE` | długie hasło (np. 6 losowych słów) — **zapisz je w menedżerze haseł**, bez niego kopii nie da się otworzyć |
 
+Dopóki sekretów nie ma, nocny bieg kończy się na czerwono (błąd „KOPIA NIE POWSTAŁA”).
+
 Potem **Actions → db-backup → Run workflow**, żeby sprawdzić od razu (zielony bieg i artefakt `db-backup-…`).
 
 ## Odtworzenie

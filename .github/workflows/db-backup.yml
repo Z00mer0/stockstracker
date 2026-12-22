@@ -6,7 +6,7 @@ name: db-backup
 # Repo jest publiczne, a artefakty Actions może pobrać każdy zalogowany na
 # GitHubie — dlatego zrzut jest szyfrowany (gpg, AES-256) hasłem z sekretu
 # BACKUP_PASSPHRASE, a niezaszyfrowany plik nie opuszcza maszyny.
-# Bez sekretów workflow kończy się ostrzeżeniem, nie błędem.
+# Bez sekretów workflow kończy się błędem (GitHub może wysłać maila o nieudanym biegu).
 # Odtworzenie: docs/BACKUP.md.
 
 on:
@@ -27,8 +27,9 @@ jobs:
           PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
           if [ -z "$DATABASE_URL" ] || [ -z "$PASSPHRASE" ]; then
-            echo "::warning::Brak sekretów BACKUP_DATABASE_URL / BACKUP_PASSPHRASE — kopia pominięta (docs/BACKUP.md)"
-            exit 0
+            # Czerwony bieg, nie ostrzeżenie: zielony przez tygodnie udawał, że kopie są.
+            echo "::error::KOPIA NIE POWSTAŁA — brak sekretów BACKUP_DATABASE_URL / BACKUP_PASSPHRASE (docs/BACKUP.md)"
+            exit 1
           fi
           f="myfund-$(date -u +%Y-%m-%d).dump"
           # pg_dump z obrazu postgres:18 — nowszy pg_dump czyta starsze serwery.
