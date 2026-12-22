@@ -324,7 +324,6 @@ _PROXY_ALLOWED = (
     'https://query1.finance.yahoo.com/',
     'https://query2.finance.yahoo.com/',
     'https://finance.yahoo.com/',
-    'https://stooq.com/',
     'https://nfs.faireconomy.media/',
     'https://api.frankfurter.app/',
 )
@@ -391,8 +390,12 @@ _YF_SESSION     = {'crumb': None, 'opener': None, 'ts': 0}
 _YF_SESSION_TTL = 3600  # 1 hour
 _YF_UA          = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 
+# Własna nazwa zamiast udawanej przeglądarki: na taką Yahoo odpowiada przy
+# sprawozdaniach 429, a na podpisane zapytanie — danymi.
+_APP_UA = 'Zyskomierz/1.0 (+https://myfund-app.vercel.app)'
+
 def _yf_open(opener, url, extra_headers=None, timeout=15):
-    headers = {'User-Agent': _YF_UA, 'Accept-Encoding': 'identity'}
+    headers = {'User-Agent': _APP_UA, 'Accept-Encoding': 'identity'}
     if extra_headers:
         headers.update(extra_headers)
     req = urllib.request.Request(url, headers=headers)
@@ -454,12 +457,20 @@ def _yahoo_timeseries(symbol, types):
     now = int(time.time())
     url = (f'https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/{urllib.parse.quote(symbol)}'
            f'?type={",".join(types)}&merge=false&period1={now - 6 * 366 * 86400}&period2={now}')
-    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': _YF_UA, 'Accept': 'application/json'}), timeout=12) as r:
+    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': _APP_UA, 'Accept': 'application/json'}), timeout=12) as r:
         return json.loads(r.read())
+
+
+# Gdy Yahoo odmawia sesji (429/401), nie pytamy ponownie przez pół godziny —
+# każda próba to kilka–kilkanaście sekund czekania dla użytkownika.
+_YF_REFUSED = {'until': 0}
+_YF_REFUSED_TTL = 1800
 
 
 def _yf_quotesummary(symbol, modules):
     """Yahoo quoteSummary: przez Vercela, a gdy nie odpowie — wprost (crumb)."""
+    if time.time() < _YF_REFUSED['until']:
+        raise RuntimeError('Yahoo odmawia sesji')
     try:
         return ((_yahoo_via_vercel(symbol, modules=modules).get('quoteSummary') or {}).get('result') or [None])[0]
     except urllib.error.HTTPError as e:
@@ -469,7 +480,11 @@ def _yf_quotesummary(symbol, modules):
     except Exception as e:
         log.info(f'[yahoo/vercel] {symbol}: {type(e).__name__}')
     for attempt in range(2):
-        opener, crumb = _get_yf_opener()
+        try:
+            opener, crumb = _get_yf_opener()
+        except Exception:
+            _YF_REFUSED['until'] = time.time() + _YF_REFUSED_TTL
+            raise
         url = (
             f'https://query1.finance.yahoo.com/v10/finance/quoteSummary/'
             f'{urllib.parse.quote(symbol)}?modules={urllib.parse.quote(modules)}'
@@ -731,7 +746,7 @@ def _fetch_bankier_financials(symbol):
     """Kwartały spółki z GPW z Bankiera (fundamentals.from_bankier)."""
     ticker = symbol.replace('.WA', '').replace('.', '').upper()
     req = urllib.request.Request(f'https://www.bankier.pl/gielda/notowania/akcje/{ticker}/wyniki-finansowe',
-                                 headers={'User-Agent': _YF_UA, 'Accept-Language': 'pl-PL,pl;q=0.9'})
+                                 headers={'User-Agent': _APP_UA, 'Accept-Language': 'pl-PL,pl;q=0.9'})
     with urllib.request.urlopen(req, timeout=12) as r:
         return fundamentals.from_bankier(r.read().decode('utf-8', errors='replace'))
 
@@ -1246,7 +1261,7 @@ if DATABASE_URL:
             # nie było tworzone przy starcie — na świeżej bazie zapis portfela
             # kończył się błędem 500 (kolumna istniała tylko na produkcji).
             cur.execute("ALTER TABLE portfolio_holdings ADD COLUMN IF NOT EXISTS asset_type TEXT")
-            # Nazwa pozycji (np. funduszu TFI — jego kod 1048.N nic nie mówi).
+            # Nazwa pozycji (np. funduszu TFI — jego kod PCS61.TFI nic nie mówi).
             cur.execute("ALTER TABLE portfolio_holdings ADD COLUMN IF NOT EXISTS name TEXT")
             # Tak samo „Inne aktywa": tabela używana przy każdym odczycie i zapisie
             # portfela, ale nigdy nie tworzona — świeża baza dawała 500.
@@ -3837,7 +3852,7 @@ _COMPANY_CAL = _BoundedCache(1024)       # symbol → (ważne do, wpis)
 _COMPANY_CAL_LOCK = __import__('threading').Lock()
 _MAX_CAL_SYMBOLS = 150                   # cały portfel, nie pierwsze 30 spółek
 _COMPANY_CAL_WAIT = 22                   # s; reszta dociąga się w tle na następne wejście
-_NO_COMPANY = re.compile(r'^STOOQ:|^\d+\.N$|-(USD|EUR|PLN|USDT)$|=|^\^')   # fundusze, kontrakty, krypto, waluty, indeksy
+_NO_COMPANY = re.compile(r'^STOOQ:|^\d+\.N$|\.TFI$|-(USD|EUR|PLN|USDT)$|=|^\^')   # fundusze, kontrakty, krypto, waluty, indeksy
 
 
 def _iso_utc(ts):

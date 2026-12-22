@@ -14,6 +14,7 @@ import { fetchFxRates } from '../../hooks/useFxBreakdown.js';
 import { lastSellDate } from '../../utils/taxHarvest.js';
 import { lossesFromHistory, optimizerPlan, withLots } from '../../utils/taxOptimizer.js';
 import { isCryptoSymbol } from '../../utils/crypto.js';
+import { isFundSymbol } from '../../utils/funds.js';
 import { localDate } from '../../utils/localDate.js';
 import PriorLossesCard from './PriorLossesCard.jsx';
 import { isBelkaFree } from '../../utils/accounts.js';
@@ -24,7 +25,6 @@ import OkiAccountCard from '../../components/OkiAccountCard.jsx';
 // podatek roku po takiej sprzedaży, razem ze stratami z lat ubiegłych.
 // Wynik pozycji tak jak w PIT-38: koszt po kursach NBP z dnia przed zakupem,
 // przychód po ostatnim kursie NBP (utils/taxOptimizer.js).
-const isFund = sym => /^\d+\.N$/i.test(String(sym ?? ''));
 
 export default function TaxTab({ enriched, accountType }) {
   const t = useT();
@@ -50,7 +50,7 @@ export default function TaxTab({ enriched, accountType }) {
       ? holdingsByPortfolio.map(h => ({ ...h, price: bySymbol.get(h.symbol)?.price ?? null, ccyMismatch: bySymbol.get(h.symbol)?.ccyMismatch }))
       : enriched;
     return list.filter(p => p.qty > 0 && p.assetType !== 'crypto' && !isCryptoSymbol(p.symbol)
-      && !isFund(p.symbol) && !taxFreeIds.has(p._portfolioId));
+      && !isFundSymbol(p.symbol) && !taxFreeIds.has(p._portfolioId));
   }, [enriched, holdingsByPortfolio, taxFreeIds]);
 
   // Kurs NBP do sprzedaży dziś: ostatnia opublikowana tabela.

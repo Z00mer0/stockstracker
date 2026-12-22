@@ -30,6 +30,7 @@
 import { normalizeType, txFee, txAmount } from './transactions.js';
 import { splitAdjusted } from './splits.js';
 import { isCryptoSymbol } from './crypto.js';
+import { isFundSymbol } from './funds.js';
 import { isTradingDay, marketOf } from './marketCalendar.js';
 
 export const PIT_RATE = 0.19;
@@ -44,9 +45,9 @@ const inScope = (t, excluded) => !excluded.has(t._portfolioId ?? '');
 
 // extra: Set symboli oznaczonych jako krypto w pozycjach (assetType).
 const isCrypto = (t, extra) => t.assetType === 'crypto' || isCryptoSymbol(t.symbol, extra);
-// Fundusze TFI (kod stooq 1048.N): podatek od umorzenia pobiera TFI jako
+// Fundusze TFI (np. PCS61.TFI): podatek od umorzenia pobiera TFI jako
 // płatnik — nie wchodzą do PIT-38.
-const isFund = t => /^\d+\.N$/i.test(String(t.symbol ?? ''));
+const isFund = t => isFundSymbol(t.symbol);
 const isUs = t => (t.currency || 'PLN') === 'USD' && !String(t.symbol ?? '').includes('.');
 // Dywidenda opodatkowana w PIT-38: zagraniczna (polską rozlicza płatnik).
 // Zagraniczna = spółka spoza GPW, nawet gdy biuro wypłaciło ją w złotych

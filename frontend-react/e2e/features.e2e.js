@@ -1155,3 +1155,19 @@ test('sprawozdania wgrane ręcznie widzi tylko ten, kto je wgrał', async ({ con
   expect((await other.get(`/api/financials?symbol=${sym}&period=annual`)).status()).toBe(404);
   await other.dispose();
 });
+
+test('fundusz TFI: wybór po nazwie, wycena jednostki', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 1, avgPrice: 50, currency: 'PLN' }] });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  await page.getByRole('main').getByRole('button', { name: 'Dodaj', exact: true }).first().click();
+  await page.getByRole('menuitem', { name: 'Fundusze TFI' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel(/^Fundusz/).fill('pko europ');
+  await dlg.getByRole('button', { name: /PKO Akcji Dużych Spółek/ }).click();
+  await expect(dlg).toContainText('PCS61.TFI');
+  await dlg.getByLabel(/^Liczba jednostek/).fill('10');
+  await expect(dlg.getByLabel(/^Cena jednostki/)).toHaveValue('274.94');
+  if (process.env.SHOT) await page.screenshot({ path: '/tmp/shot_fund.png' });
+  await dlg.getByRole('button', { name: 'Dodaj', exact: true }).click();
+  await expect.poll(async () => (await serverData(context.request, p.id)).portfolio.holdings.find(h => h.symbol === 'PCS61.TFI')).toMatchObject({ qty: 10, assetType: 'fund', currency: 'PLN' });
+});

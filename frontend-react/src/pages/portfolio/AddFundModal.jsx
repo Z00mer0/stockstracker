@@ -1,49 +1,54 @@
 import { formatDate } from '../../utils/format.js';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { Button, Field, Input, Modal, Select } from '../../components/ui';
 import { localDate } from '../../utils/localDate.js';
 
-// Fundusz inwestycyjny (TFI): kod ze stooq (np. 1048.N), wycena jednostki
-// pobierana codziennie przez /api/quotes.
-export const FUND_CODE_RE = /^\d+\.N$/i;
+// Fundusz inwestycyjny (TFI): wybór po nazwie z listy Bankiera, wycena
+// jednostki pobierana codziennie przez /api/quotes (kod np. PCS61.TFI).
 
 export default function AddFundModal({ onSave, onClose }) {
   const t = useT();
   const { locale } = useLanguage();
-  const [code, setCode] = useState('');
-  const [name, setName] = useState('');
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState(null);   // null — jeszcze nie szukano
+  const [searching, setSearching] = useState(false);
+  const [fund, setFund] = useState(null);         // { symbol, name, price, currency, date }
   const [qty, setQty] = useState('');
   const [price, setPrice] = useState('');
   const [currency, setCurrency] = useState('PLN');
   const [date, setDate] = useState(localDate());
-  const [check, setCheck] = useState(null);   // { price, date } | 'missing' | 'loading'
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  const sym = code.trim().toUpperCase();
+  useEffect(() => {
+    if (fund || query.trim().length < 3) { setResults(null); return; }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      try {
+        const r = await fetch(`/api/search?type=fund&q=${encodeURIComponent(query.trim())}`, { signal: AbortSignal.timeout(12000) });
+        const found = (await r.json())?.results ?? [];
+        if (!cancelled) setResults(found);
+      } catch { if (!cancelled) setResults([]); }
+      if (!cancelled) setSearching(false);
+    }, 350);
+    return () => { cancelled = true; clearTimeout(timer); setSearching(false); };
+  }, [query, fund]);
 
-  async function lookup() {
-    if (!FUND_CODE_RE.test(sym)) { setError(t('fund_err_code')); return; }
-    setError(''); setCheck('loading');
-    try {
-      const r = await fetch(`/api/quotes?format=map&symbols=${encodeURIComponent(sym)}`);
-      const e = (await r.json())?.quotes?.[sym];
-      if (e?.price > 0) {
-        setCheck({ price: e.price, date: e.date ?? null });
-        if (!price) setPrice(String(e.price));
-      } else setCheck('missing');
-    } catch { setCheck('missing'); }
+  function pick(f) {
+    setFund(f); setCurrency(f.currency); setError('');
+    if (!price) setPrice(String(f.price));
   }
 
   async function handleSave() {
-    if (!FUND_CODE_RE.test(sym)) { setError(t('fund_err_code')); return; }
+    if (!fund) { setError(t('fund_err_pick')); return; }
     const q = parseFloat(qty), p = parseFloat(price);
     if (isNaN(q) || q <= 0) { setError(t('err_enter_qty_short')); return; }
     if (isNaN(p) || p <= 0) { setError(t('err_enter_price_short')); return; }
     setSaving(true); setError('');
     try {
-      await onSave({ symbol: sym, qty: q, price: p, currency, date, note: name.trim() || 'Fundusz', assetType: 'fund', name: name.trim() });
+      await onSave({ symbol: fund.symbol, qty: q, price: p, currency, date, note: fund.name, assetType: 'fund', name: fund.name });
       onClose();
     } catch (e) {
       setError(e.message || t('save_error'));
@@ -63,23 +68,37 @@ export default function AddFundModal({ onSave, onClose }) {
       }
     >
       <form className="grid gap-4" onSubmit={e => { e.preventDefault(); handleSave(); }}>
-        <div className="flex items-end gap-2">
-          <Field label={t('fund_code_label')} className="flex-1">
-            <Input placeholder="1048.N" value={code} onChange={e => { setCode(e.target.value); setCheck(null); }} onBlur={() => FUND_CODE_RE.test(sym) && check == null && lookup()} />
-          </Field>
-          <Button variant="ghost" onClick={lookup} loading={check === 'loading'}>{t('fund_check')}</Button>
-        </div>
-        <p className="-mt-2 text-small text-faint">{t('fund_code_hint')}</p>
-        {check && check !== 'loading' && (
-          <p className={`-mt-2 text-small ${check === 'missing' ? 'text-warn' : 'text-up'}`}>
-            {check === 'missing'
-              ? t('fund_missing')
-              : t('fund_found').replace('{price}', check.price.toLocaleString(locale, { maximumFractionDigits: 4 })).replace('{date}', formatDate(check.date, locale))}
-          </p>
+        {fund ? (
+          <div className="flex items-start justify-between gap-3 rounded-card-sm bg-panel-2 px-3 py-2">
+            <span className="min-w-0">
+              <span className="block text-ui font-semibold text-fg">{fund.name}</span>
+              <span className="block text-small text-faint">
+                {fund.symbol} · {t('fund_found').replace('{price}', fund.price.toLocaleString(locale, { maximumFractionDigits: 4 })).replace('{date}', formatDate(fund.date, locale))}
+              </span>
+            </span>
+            <Button size="sm" variant="ghost" onClick={() => setFund(null)}>{t('fund_change')}</Button>
+          </div>
+        ) : (
+          <div>
+            <Field label={t('fund_search_label')} hint={t('fund_search_hint')}>
+              <Input autoFocus placeholder={t('fund_name_ph')} value={query} onChange={e => setQuery(e.target.value)} />
+            </Field>
+            {searching && <p className="mt-2 text-small text-faint">{t('loading')}</p>}
+            {!searching && results?.length === 0 && <p className="mt-2 text-small text-warn">{t('fund_missing')}</p>}
+            {!searching && results?.length > 0 && (
+              <ul className="mt-2 max-h-64 overflow-y-auto rounded-card-sm border border-line">
+                {results.map(f => (
+                  <li key={f.symbol}>
+                    <button type="button" className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-panel-2" onClick={() => pick(f)}>
+                      <span className="min-w-0 text-ui text-fg">{f.name}</span>
+                      <span className="shrink-0 text-small text-dim">{f.price.toLocaleString(locale, { maximumFractionDigits: 2 })} {f.currency}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
-        <Field label={t('fund_name_label')}>
-          <Input placeholder={t('fund_name_ph')} value={name} onChange={e => setName(e.target.value)} />
-        </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('fund_units_label')}>
             <Input type="number" min="0" step="any" inputMode="decimal" value={qty} onChange={e => setQty(e.target.value)} />

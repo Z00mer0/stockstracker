@@ -1,4 +1,5 @@
 import { rateLimited } from './_rateLimit.js';
+import { searchFunds } from './_gpwQuotes.js';
 // Vercel serverless — proxy Yahoo Finance symbol search to avoid CORS
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -7,6 +8,13 @@ export default async function handler(req, res) {
 
   const { q } = req.query;
   if (!q || q.length < 1) return res.status(400).json({ error: 'q required' });
+
+  // ?type=fund — fundusze TFI po nazwie
+  if (req.query.type === 'fund') {
+    const results = await searchFunds(q);
+    if (results.length) res.setHeader('Cache-Control', 's-maxage=3600');
+    return res.status(200).json({ results });
+  }
 
   try {
     const url = `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=7&newsCount=0&enableNavLinks=false`;

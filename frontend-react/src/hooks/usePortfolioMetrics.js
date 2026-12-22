@@ -72,25 +72,6 @@ export function fmtPeriod(days) {
   return `${(days / 365).toFixed(1)}yr`;
 }
 
-// ── Stooq CSV fallback — works without auth, no CORS issues via proxy ────────
-async function fetchStooqPrice(sym) {
-  // PKN.WA → pkn, HOOD → hood.us
-  const stooqSym = sym.endsWith('.WA')
-    ? sym.slice(0, -3).toLowerCase()
-    : sym.toLowerCase() + '.us';
-  const url = `https://stooq.com/q/l/?s=${stooqSym}&f=sd2ohlcv&h&e=csv`;
-  try {
-    const res = await fetch(`/api/proxy?url=${encodeURIComponent(url)}`, { signal: AbortSignal.timeout(5000), headers: authHeader() });
-    if (!res.ok) return null;
-    const text = await res.text();
-    const lines = text.trim().split('\n');
-    if (lines.length < 2) return null;
-    const cols = lines[1].split(',');
-    const close = parseFloat(cols[5]); // Symbol,Date,Open,High,Low,Close,Volume
-    return close > 0 ? close : null;
-  } catch { return null; }
-}
-
 // ── Yahoo Finance — Vercel serverless function (different IP, no auth needed) ─
 // Cała paczka symboli jednym zapytaniem; funkcja po stronie Vercela odpytuje
 // Yahoo równolegle. Zwraca mapę symbol → dane, null przy błędzie przejściowym,
@@ -112,7 +93,7 @@ async function fetchYahooBatch(symbols) {
         const e = quotes?.[sym];
         if (!e)          { out[sym] = null; continue; }
         if (e.notFound)  { out[sym] = { notFound: true }; continue; }
-        if (e.stooq)     { out[sym] = { price: e.price, dailyChg: null, pe: null, peFwd: null, pb: null, source: 'stooq' }; continue; }
+        if (e.stooq)     { out[sym] = { price: e.price, dailyChg: null, pe: null, peFwd: null, pb: null, source: e.source ?? null }; continue; }
         const q = e.quote;
         const fq = fromQuote(q?.regularMarketPrice ?? null, q?.currency);
         out[sym] = q?.regularMarketPrice
@@ -123,13 +104,8 @@ async function fetchYahooBatch(symbols) {
           : null;
       }
     } catch {
-      // Cała paczka padła (Vercel niedostępny) — wracamy do proxy Rendera,
-      // dokładnie tak jak robił to poprzedni fallback, tylko dla tych symboli.
-      const settled = await Promise.allSettled(chunk.map(fetchStooqPrice));
-      chunk.forEach((sym, i) => {
-        const price = settled[i].status === 'fulfilled' ? settled[i].value : null;
-        out[sym] = price ? { price, dailyChg: null, pe: null, peFwd: null, pb: null } : null;
-      });
+      // Cała paczka padła (Vercel niedostępny) — wycena po ostatnim zapisie.
+      for (const sym of chunk) out[sym] = null;
     }
   }));
   return out;
@@ -504,7 +480,7 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
       staleSince: !isCrypto && isQuoteStale(m.marketTime) ? m.marketTime : null,
       // Yahoo notuje w innej walucie niż zapisana pozycja (np. ETF z Londynu w USD).
       ccyMismatch: isCrypto ? null : currencyMismatch(m.quoteCcy, pos.currency),
-      // Źródło kursu i kontrola drugim źródłem (GPW: stooq) — utils/priceCheck.js.
+      // Źródło kursu i kontrola drugim źródłem (GPW: BiznesRadar) — utils/priceCheck.js.
       priceSource: m.source ?? null,
       marketTime:  m.marketTime ?? null,
       priceCheck:  comparePrice(m.price, m.marketTime, m.priceCheck),

@@ -23,6 +23,11 @@ try:
     s.urllib.request.urlopen = fake(502)
     try: s._yf_quotesummary('PKO.WA', 'price'); assert False
     except RuntimeError: assert len(direct) == 1
+    # odmowa zapamiętana — następne pytanie bez czekania na sieć
+    n = len(asked)
+    try: s._yf_quotesummary('PKO.WA', 'price'); assert False
+    except RuntimeError: assert len(asked) == n and len(direct) == 1
+    s._YF_REFUSED['until'] = 0
     s.urllib.request.urlopen = fake(404)
     try: s._yf_quotesummary('XXX', 'price'); assert False
     except urllib.error.HTTPError as e: assert e.code == 404 and len(direct) == 1

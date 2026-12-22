@@ -314,7 +314,8 @@ def from_bankier(html):
             periods.append(p)
     if not periods:
         return None
-    shares = [v for v in row('liczba akcji') if v]
+    unit = 1000 if any(k.startswith('liczba akcji') and 'tys' in k for k in data) else 1      # ubezpieczyciele: w tysiącach
+    shares = [v * unit for v in row('liczba akcji') if v]
     return {'period': 'quarterly', 'currency': 'PLN', 'periods': finish(periods, 'quarterly'), 'version': VERSION, 'origin': 'bankier',
             'valuation': {'sharesOutstanding': shares[-1] if shares else None}}
 
