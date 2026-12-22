@@ -1,4 +1,4 @@
-import { dateAxisLabels } from '../utils/axisLabels.js';
+import { dateAxisLabels, roundTicks } from '../utils/axisLabels.js';
 import { formatDate } from '../utils/format.js';
 import { useRef, useState, useEffect } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
@@ -6,8 +6,8 @@ import { usePrivacy } from '../context/PrivacyContext';
 
 const SIZE = {
   full: { M: { top: 10, right: 75, bottom: 28, left: 10 }, H: 220 },
-  // Start na telefonie: od krawędzi do krawędzi, bez osi Y i legendy.
-  compact: { M: { top: 8, right: 0, bottom: 24, left: 0 }, H: 150 },
+  // Start na telefonie: od lewej krawędzi, okrągłe kwoty po prawej, bez legendy.
+  compact: { M: { top: 8, right: 58, bottom: 24, left: 0 }, H: 150 },
 };
 
 // Wykres wartości portfela. Bez linii benchmarku: indeks skalowany do
@@ -93,11 +93,13 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
   // Y-axis ticks
   const tickCount = 5;
   const tickStep  = (maxVal - minVal) / (tickCount - 1);
-  const yTicks    = Array.from({ length: tickCount }, (_, i) => minVal + i * tickStep);
+  const yTicks    = compact ? roundTicks(minVal, maxVal) : Array.from({ length: tickCount }, (_, i) => minVal + i * tickStep);
+  const tickText  = v => (!compact ? `${fmtVal(v)} ${currLabel}`
+    : Math.abs(v) >= 1e6 ? v.toLocaleString(locale, { notation: 'compact', maximumFractionDigits: 2 }) : fmtVal(v));
 
   // X-axis labels (at most 7)
   const dateLabels = compact
-    ? [{ i: 0, anchor: 'start', dx: 16 }, { i: data.length - 1, anchor: 'end', dx: -16 }].map(l => ({ ...l, date: data[l.i].date }))
+    ? dateAxisLabels(data, chartW, 80).map(l => (l.i === 0 ? { ...l, dx: 16 } : l))
     : dateAxisLabels(data, chartW);
 
   const handleMouseMove = (e) => {
@@ -139,14 +141,14 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
         </defs>
 
         {/* Y-axis grid + labels */}
-        {!compact && yTicks.map((v, i) => {
+        {yTicks.map((v, i) => {
           const y = yScale(v);
           return (
             <g key={i}>
               <line x1={M.left} x2={svgWidth - M.right} y1={y} y2={y}
                 stroke="var(--border)" strokeDasharray="3,3" strokeWidth={0.5} />
-              <text x={svgWidth - M.right + 4} y={y + 4} fill="var(--text-faint)" fontSize={11} textAnchor="start" className={blurCls}>
-                {fmtVal(v)} {currLabel}
+              <text x={svgWidth - M.right + 4} y={y + 4} fill={compact ? 'var(--text-dim)' : 'var(--text-faint)'} fontSize={compact ? 12 : 11} textAnchor="start" className={blurCls}>
+                {tickText(v)}
               </text>
             </g>
           );

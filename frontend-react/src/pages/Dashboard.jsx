@@ -326,10 +326,9 @@ export default function Dashboard() {
   // ── Snapshot — only save when ALL positions are priced ──────────────────
   // `.some` zapisywał częściowy total gdy tylko jedna pozycja miała cenę
   // (weekend/rate-limit YF) — 2026-07-19/20 zapisały ~25% prawdziwej wartości.
-  const positionsValueKey = allPositions.reduce((s, p) => s + (p.valuePLN ?? 0), 0).toFixed(0);
+  const positionsValueKey = `${allPositions.reduce((s, p) => s + (p.valuePLN ?? 0), 0).toFixed(0)}|${kpi.cashValue.toFixed(0)}`;
   useEffect(() => {
     if (loading || stale) return;
-    if (allPositions.length === 0) return;
     const allPriced = allPositions.every(p => p.valuePLN != null);
     if (!allPriced) return;
 
@@ -339,7 +338,8 @@ export default function Dashboard() {
     const totalValue = allPositions.reduce((s, p) => s + (p.valuePLN ?? 0), 0)
       + Object.entries(cash).reduce((s, [cur, amt]) => s + (amt || 0) * (fxRates[cur] ?? 1), 0);
     const investedValue = allPositions.reduce((s, p) => s + (p.costPLNNow ?? 0), 0);
-    if (!(totalValue > 0 && investedValue > 0)) return;
+    // Sama gotówka też się liczy — bez jej zapisu brakowało jej w historii „Wszystkie”.
+    if (!(totalValue > 0 && (investedValue > 0 || allPositions.length === 0))) return;
     // Kapitał własny (wpłaty − wypłaty) — Historia odejmuje go od wartości,
     // żeby wpłaty i zakupy nie liczyły się jako zysk. Patrz utils/capital.js.
     const today = localDate();
@@ -377,6 +377,9 @@ export default function Dashboard() {
     // Always inject today's live value so current period has an endpoint
     // (akcje i gotówka, jak w zapisach — reszta majątku dochodzi niżej)
     const listed = kpi.staleTotal ? kpi.totalValue : kpi.totalValue - outside.value;
+    // Przy kilku portfelach zapis z dziś bywa niepełny (tylko otwarty portfel) —
+    // zastępuje go wartość na żywo.
+    if (isAggregateView(activePortfolioId) && !kpi.staleTotal && kpi.totalValue > 0) sorted = sorted.filter(s => s.date !== today);
     if (kpi.totalValue > 0 && (sorted.length === 0 || sorted[sorted.length - 1].date !== today)) {
       // fx dnia dołączony — chart używa per-pkt fx, więc live endpoint
       // musi być rysowany po dzisiejszym kursie (spójnie z resztą punktów).
@@ -400,7 +403,7 @@ export default function Dashboard() {
       if (before.length > 0) return [before[before.length - 1], ...inRange];
     }
     return inRange;
-  }, [snapshots, tf, kpi.totalValue, kpi.staleTotal, kpi.cashValue, outside, invested, fxRates, portfolio, cash, transactions]);
+  }, [snapshots, tf, kpi.totalValue, kpi.staleTotal, kpi.cashValue, outside, invested, fxRates, portfolio, cash, transactions, activePortfolioId]);
 
   const blur = isPrivate;
 

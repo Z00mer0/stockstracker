@@ -1,6 +1,6 @@
 // Portfele: tworzenie, przełączanie, widok „Wszystkie” tylko do odczytu,
 // grupy, usuwanie, link publiczny, konflikt zapisu z dwóch kart.
-import { test, expect, seedPortfolio, serverData, openApp, closeOverlays, rowMenu, confirm } from './fixtures.js';
+import { test, expect, seedPortfolio, serverData, openApp, closeOverlays, rowMenu, confirm, day } from './fixtures.js';
 
 const switcher = page => page.locator('aside button[aria-expanded]').first();
 async function choose(page, name) {
@@ -104,4 +104,27 @@ test('dwie karty: zapis na starszych danych jest zatrzymany, nie nadpisuje zmian
   await confirm(second);
   await expect.poll(async () => (await serverData(context.request, p.id)).portfolio.holdings.map(h => h.symbol)).toEqual(['PZU.WA']);
   await second.close();
+});
+
+test('„Wszystkie”: gotówka z drugiego konta w sumie i na wykresie, dzień z jednym zapisem to nie spadek', async ({ page, context, user }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  const days = n => Object.fromEntries(Array.from({ length: n }, (_, i) => [day(i - 60), 6000 + i * 3]));
+  await seedPortfolio(context.request, { name: 'Main', holdings: [{ symbol: 'PKO.WA', qty: 100, avgPrice: 50, currency: 'PLN' }], cash: { PLN: 23 }, snapshots: days(61) });
+  const { [day(0)]: _today, ...untilYesterday } = Object.fromEntries(Object.keys(days(61)).map(d => [d, 5000]));
+  await seedPortfolio(context.request, { name: 'Gotówka', cash: { PLN: 5000 }, snapshots: untilYesterday });
+  const all = await (await context.request.get('/api/portfolios/all/data')).json();
+  expect(all.cash.PLN).toBe(5023);
+  expect(all.snapshots[day(0)]).toBe(all.snapshots[day(-1)] + 3);        // wcześniej o 5000 mniej
+  await openApp(page, user, { portfolioId: 'all' });
+  // 100 × 62 zł + 23 + 5000 (kurs z fixtures) — akcje i gotówka z obu kont
+  await expect(page.getByRole('button', { name: /^Gotówka/ })).toContainText(/5\s023 zł/);
+  const chart = page.locator('main svg').filter({ has: page.locator('#hc-area') });
+  await expect(chart).toBeVisible();
+  const labels = await chart.locator('text').allTextContents();
+  expect(labels.filter(l => /^\d[\d\s]*$/.test(l)).length).toBeGreaterThanOrEqual(2);        // kwoty
+  expect(labels.filter(l => /\p{L}/u.test(l)).length).toBeGreaterThanOrEqual(3);               // daty także pomiędzy
+  // 60 dni po kilka złotych w górę: linia kończy się wyżej (mniejsze y), niż się zaczęła
+  const d = await chart.locator('path[stroke-width="2"]').getAttribute('d');
+  const ys = d.split(/[ML]/).filter(Boolean).map(p => Number(p.split(',')[1]));
+  expect(ys.at(-1)).toBeLessThan(ys[0]);
 });

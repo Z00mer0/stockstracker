@@ -63,6 +63,9 @@ check(hx['chart'] == [16200.0, 17700.0, 18300.0, 18600.0] and hx['totalGain'] ==
 # bez kapitału: wykres i zmiana wartości (oznaczona raw), bez zysków
 h2 = server._widget_history([('A', D(2026, 11, 20), 1000, None), ('A', D(2026, 12, 16), 1100, None)], today, 1210)
 check(h2['totalGain'] is None and h2['ytd'] is None and h2['change30'] == {'gain': 210.0, 'pct': 21.0, 'raw': True}, f"bez kapitału: {h2}")
+# Nowe konto z samą gotówką nie kasuje wykresu i nie jest zyskiem
+cash_only = server._widget_history(snaps + [('GOT', D(2026, 12, 16), 5000, 5000)], today, value_now=22600)
+check(len(cash_only['chart']) == len(h['chart']) and all(cash_only[k]['gain'] == h[k]['gain'] for k in ('totalGain', 'change30', 'ytd')), f'konto gotówkowe: {cash_only}')
 check(server._widget_history([], today, 100) == {'chart': [], 'change30': None, 'totalGain': None, 'ytd': None}, 'bez historii')
 
 # Wybór portfela: id, nazwa bez wielkości liter, pusty = wszystkie, brak = KeyError
