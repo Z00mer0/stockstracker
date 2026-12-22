@@ -1120,6 +1120,7 @@ export function AppProvider({ children }) {
     portfolios,
     activePortfolioId,
     activePortfolio,
+    viewOnly: !!shared && !canWrite,   // cudzy portfel w samym podglądzie — bez przycisków zapisu
     shared,              // aktywny portfel innej osoby: { owner, role, … } albo null
     sharedPortfolios,
     refreshShared,

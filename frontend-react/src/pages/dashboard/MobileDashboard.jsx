@@ -40,7 +40,7 @@ function Fact({ label, value, valueClass, children, onClick }) {
 export default function MobileDashboard({
   kpi, dailyChange, valueHint, valueHintWarn, gainPLN, gainPct, irrLabel, nextDividend,
   positions, history, tf, setTf, tfOptions, blur, dispFx, currLabel, displayCurrency,
-  onOpenStock, onEditCash, onShare, alerts, goals, outside,
+  onOpenStock, onEditCash, onShare, canAdd, alerts, goals, outside,
 }) {
   const t = useT();
   const { locale } = useLanguage();
@@ -88,11 +88,12 @@ export default function MobileDashboard({
         </>
       )}
 
-      <div className="mt-4 grid grid-cols-4 gap-2">
-        <Quick icon={Plus} label={t('add')} onClick={() => navigate('/?action=add')} />
+      {/* W cudzym portfelu bez dodawania (podgląd) i bez publicznego linku. */}
+      <div className="mt-4 grid auto-cols-fr grid-flow-col gap-2">
+        {canAdd && <Quick icon={Plus} label={t('add')} onClick={() => navigate('/?action=add')} />}
         <Quick icon={BarChart3} label={t('dash_session_gpw')} onClick={() => navigate('/market/gpw')} />
         <Quick icon={BarChart3} label={t('dash_session_us')} onClick={() => navigate('/market/us')} />
-        <Quick icon={Share2} label={t('dash_share')} onClick={onShare} />
+        {onShare && <Quick icon={Share2} label={t('dash_share')} onClick={onShare} />}
       </div>
 
       <div className="my-4 grid grid-cols-[1fr_1.1fr_1fr] gap-x-1 border-y border-line">
