@@ -927,6 +927,44 @@ test('Start i Portfel pod siebie: ukrycie, kolejność, zapis i powrót do domy�
   await expect(title('Skład portfela')).toBeVisible();
 });
 
+test('Portfel: przeciąganie kart, a karta włączona ponownie wraca w swoim rozmiarze', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }] });
+  await page.setViewportSize({ width: 1280, height: 1600 });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const card = name => page.locator('.react-grid-item', { hasText: name });
+  const box = async name => { const b = await card(name).boundingBox(); return [b.x, b.width, b.height].map(Math.round); };
+  const show = async (name, on) => {
+    await page.getByRole('button', { name: 'Karty', exact: true }).click();
+    await page.getByRole('dialog').getByRole('checkbox', { name }).setChecked(on);
+    await page.getByRole('dialog').getByRole('button', { name: 'Gotowe' }).click();
+  };
+  const [x, w, h] = await box('Skład portfela');
+  await page.getByRole('button', { name: 'Edytuj układ' }).click();
+  const head = await card('Skład portfela').locator('.card-head').boundingBox();
+  await page.mouse.move(head.x + 40, head.y + 14);
+  await page.mouse.down();
+  await page.mouse.move(head.x + 540, head.y + 14, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(async () => (await box('Skład portfela'))[0]).toBeGreaterThan(x + 400);
+  // Karta dojeżdża na miejsce animacją — mierzymy, gdy już stoi.
+  await card('Skład portfela').evaluate(el => Promise.all(el.getAnimations().map(a => a.finished.catch(() => {}))));
+  const moved = await box('Skład portfela');
+  await show('Skład portfela', false);
+  await expect(card('Skład portfela')).toHaveCount(0);
+  await show('Skład portfela', true);
+  await expect.poll(() => box('Skład portfela')).toEqual(moved);
+  await page.reload();
+  await expect.poll(() => box('Skład portfela')).toEqual([moved[0], w, h]);
+
+  // Układ zepsuty wcześniejszym błędem (karta 1×1) naprawia się sam.
+  await page.evaluate(() => {
+    const k = Object.keys(localStorage).find(key => key.includes('dash_layout'));
+    localStorage.setItem(k, JSON.stringify(JSON.parse(localStorage.getItem(k)).map(i => (i.i === 'pie' ? { ...i, w: 1, h: 1 } : i))));
+  });
+  await page.reload();
+  await expect.poll(async () => (await box('Skład portfela')).slice(1)).toEqual([w, h]);
+});
+
 test('Historia i Raporty: cały majątek albo same akcje i gotówka', async ({ page, context, user }) => {
   const dates = Array.from({ length: 60 }, (_, i) => day(-60 + i));
   const flat = v => Object.fromEntries(dates.map(d => [d, v]));
