@@ -851,6 +851,22 @@ test('powiadomienia o wyniku: wybór między akcjami a całym majątkiem', async
   expect((await cfg()).wholeWealth).toBe(true);
 });
 
+test('Portfel: wykres obsunięcia od szczytu, wpłata nie jest nowym szczytem', async ({ page, context, user }) => {
+  const at = i => day(-10 + i);
+  // 1000 → 1200 (szczyt) → 900 (−25%), potem wpłata 1000 i 1900: dalej −25%.
+  const total = [1000, 1200, 1000, 900, 1900, 1900], capital = [1000, 1000, 1000, 1000, 2000, 2000];
+  const map = list => Object.fromEntries(list.map((v, i) => [at(i), v]));
+  const p = await seedPortfolio(context.request, {
+    holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }],
+    snapshots: map(total), extra: { snapshotsCapital: map(capital), snapshotsInvested: map(capital) },
+  });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const card = page.locator('.card', { hasText: 'Obsunięcie od szczytu' });
+  await expect(card).toContainText(/Teraz -25,0% od szczytu/);
+  await expect(card).toContainText('Największe: -25,0%');
+  await expect(card.locator('.recharts-area-curve')).toBeVisible();
+});
+
 test('Historia i Raporty: cały majątek albo same akcje i gotówka', async ({ page, context, user }) => {
   const dates = Array.from({ length: 60 }, (_, i) => day(-60 + i));
   const flat = v => Object.fromEntries(dates.map(d => [d, v]));

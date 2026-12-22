@@ -15,6 +15,7 @@ import { Button, EmptyState, SegmentedControl } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { fmt } from './positionCells.jsx';
 import { axisProps, tooltipProps } from '../../components/charts/theme.js';
+import DrawdownCard from './DrawdownCard.jsx';
 
 // Karty na górze Portfela, które można przeciągać i zmieniać im rozmiar
 // („Edytuj układ"). Układ zapamiętywany osobno dla portfela i dla telefonu.
@@ -30,12 +31,13 @@ const DASH_DEFAULT_LAYOUT = [
   // absolutne minimum, więc domyślnie dajemy 10 (408) na zapas na inne
   // renderowanie czcionek. Przy h: 8 (324) karta ucinała czubek wykresu
   // i dwa ostatnie wiersze legendy.
-  { i: 'pie',     x: 0, y: 10, w: 6,  h: 10, minW: 3, minH: 9, maxH: 20 },
+  { i: 'dd',      x: 0, y: 10, w: 12, h: 7,  minW: 4, minH: 6, maxH: 20 },
+  { i: 'pie',     x: 0, y: 17, w: 6,  h: 10, minW: 3, minH: 9, maxH: 20 },
   // minH 4 (132 px karty → ~84 px na treść) było gwarantem suwaka — nie zmieści
   // się nawet nagłówek + pasek + jeden wiersz legendy. 7 sektorów potrzebuje
   // ~250 px na treść, czyli 8 wierszy siatki (300 px).
-  { i: 'alloc',   x: 6, y: 10, w: 6,  h: 8,  minW: 3, minH: 8, maxH: 20 },
-  { i: 'realytd', x: 0, y: 18, w: 12, h: 8,  minW: 4, minH: 5, maxH: 20 },
+  { i: 'alloc',   x: 6, y: 17, w: 6,  h: 8,  minW: 3, minH: 8, maxH: 20 },
+  { i: 'realytd', x: 0, y: 27, w: 12, h: 8,  minW: 4, minH: 5, maxH: 20 },
 ];
 // Poniżej tej szerokości grid zwija się do jednej kolumny (karty na całą
 // szerokość, stos pionowy) — 12-kolumnowy układ desktopowy ściska i ucina
@@ -48,9 +50,10 @@ const DASH_MOBILE_LAYOUT = [
   // Cztery wiersze statystyk (~270 px z nagłówkiem) — przy h: 8 (324 px) połowa
   // karty była pusta.
   { i: 'stats',   x: 0, y: 11, w: 12, h: 7,  minW: 12, minH: 7, maxH: 20 },
-  { i: 'pie',     x: 0, y: 18, w: 12, h: 10, minW: 12, minH: 9, maxH: 20 },
-  { i: 'alloc',   x: 0, y: 28, w: 12, h: 8,  minW: 12, minH: 8, maxH: 20 },
-  { i: 'realytd', x: 0, y: 36, w: 12, h: 8,  minW: 12, minH: 5, maxH: 20 },
+  { i: 'dd',      x: 0, y: 18, w: 12, h: 8,  minW: 12, minH: 7, maxH: 20 },
+  { i: 'pie',     x: 0, y: 26, w: 12, h: 10, minW: 12, minH: 9, maxH: 20 },
+  { i: 'alloc',   x: 0, y: 36, w: 12, h: 8,  minW: 12, minH: 8, maxH: 20 },
+  { i: 'realytd', x: 0, y: 44, w: 12, h: 8,  minW: 12, minH: 5, maxH: 20 },
 ];
 
 // Zapisany układ z localStorage wygrywa z domyślnym, więc samo podniesienie
@@ -64,6 +67,12 @@ function clampToMinH(saved, defaults) {
     const floor = minH.get(item.i);
     return floor && item.h < floor ? { ...item, h: floor } : item;
   });
+}
+
+// Karty dodane po zapisaniu układu (np. obsunięcie) trafiają na jego koniec.
+function withMissing(saved, defaults) {
+  let y = Math.max(0, ...saved.map(i => i.y + i.h));
+  return [...saved, ...defaults.filter(d => !saved.some(i => i.i === d.i)).map(d => { const item = { ...d, x: 0, y }; y += d.h; return item; })];
 }
 
 const TF_OPTIONS = ['1T', '1M', '3M', '6M', '1R', 'MAX'];
@@ -119,7 +128,7 @@ export default function PortfolioOverview({
       if (saved) {
         const parsed = JSON.parse(saved);
         const valid = Array.isArray(parsed) && parsed.every(item => item.h <= 20 && item.w <= 12 && item.h >= 1);
-        setDashLayout(valid ? clampToMinH(parsed, defaultLayout) : defaultLayout);
+        setDashLayout(valid ? withMissing(clampToMinH(parsed, defaultLayout), defaultLayout) : defaultLayout);
       } else {
         setDashLayout(defaultLayout);
       }
@@ -252,6 +261,9 @@ export default function PortfolioOverview({
                 </div>
               </div>
             </div>
+
+            {/* Obsunięcie od szczytu */}
+            <div key="dd"><DrawdownCard headClass={head()} /></div>
 
             {/* Skład portfela */}
             <div key="pie">
