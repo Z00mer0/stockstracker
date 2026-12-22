@@ -117,7 +117,7 @@ function MoverGroup({ tone, label, items, ...rowProps }) {
 }
 
 export default function Dashboard() {
-  const { portfolio, transactions, snapshots, loading, stale, error, fxRates, fxStale, cash, otherAssets, bonds, saveCash, invested, saveSnapshot, saveBatchSnapshots, activePortfolioId, portfolios, displayName, displayCurrency, refresh, applySplit } = useApp();
+  const { portfolio, transactions, snapshots, loading, stale, error, fxRates, fxStale, cash, otherAssets, bonds, saveCash, invested, saveSnapshot, saveBatchSnapshots, activePortfolioId, portfolios, displayName, displayCurrency, refresh, applySplit, canWrite } = useApp();
   const currLabel = displayCurrency === 'PLN' ? 'zł' : displayCurrency;
   const { isPrivate } = usePrivacy();
   const { locale } = useLanguage();
@@ -454,7 +454,7 @@ export default function Dashboard() {
             {splitAlerts.map(a => (
               <li key={a.key} className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span>{t('todo_split').replace('{sym}', a.symbol).replace('{ratio}', a.label).replace('{date}', new Date(`${a.date}T12:00:00`).toLocaleDateString(locale))}</span>
-                <Button size="sm" variant="primary" loading={applyingSplit === a.key} disabled={isAggregateView(activePortfolioId)} onClick={() => applySplitNow(a)}>{t('split_apply')}</Button>
+                <Button size="sm" variant="primary" loading={applyingSplit === a.key} disabled={!canWrite} onClick={() => applySplitNow(a)}>{t('split_apply')}</Button>
               </li>
             ))}
             {missingDivs.length > 0 && (

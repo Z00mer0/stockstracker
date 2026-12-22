@@ -49,6 +49,7 @@ export default function Portfolio() {
     portfolio, transactions, snapshots, loading, error, fxRates, fxStale,
     saveHoldings, saveTransactions, addTransaction, renameSymbol, setSymbolCurrency, addPosition, editPosition, applySplit, removePosition, sellPosition,
     refresh, displayCurrency, activePortfolioId, watchlistMigrationPending, cash,
+    canWrite,
   } = useApp();
   const t = useT();
   const { locale } = useLanguage();
@@ -420,7 +421,7 @@ export default function Portfolio() {
           title={alert.symbol}
           action={(
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="primary" disabled={isAggregateView(activePortfolioId)} onClick={() => applySplitAlert(alert)}>{t('split_apply')}</Button>
+              <Button size="sm" variant="primary" disabled={!canWrite} onClick={() => applySplitAlert(alert)}>{t('split_apply')}</Button>
               <Button size="sm" onClick={() => dismissAlert(alert.key)}>{t('split_already')}</Button>
             </div>
           )}
@@ -473,14 +474,14 @@ export default function Portfolio() {
         portToDisp={portToDisp}
         portCurrLabel={portCurrLabel}
         onOpen={setSelectedItem}
-        // Widok zbiorczy jest tylko do odczytu — bez akcji zmieniających dane.
-        readOnly={isAggregateView(activePortfolioId)}
-        onRenameTicker={!isAggregateView(activePortfolioId) ? handleTickerRename : undefined}
-        onFixCurrency={!isAggregateView(activePortfolioId) ? (sym, ccy) => setSymbolCurrency(sym, ccy) : undefined}
+        // Widok zbiorczy i cudzy portfel w podglądzie są tylko do odczytu — bez akcji zmieniających dane.
+        readOnly={!canWrite}
+        onRenameTicker={canWrite ? handleTickerRename : undefined}
+        onFixCurrency={canWrite ? (sym, ccy) => setSymbolCurrency(sym, ccy) : undefined}
         onAction={handleAction}
         onExport={handleExport}
-        onImport={!isAggregateView(activePortfolioId) ? () => setShowImport(true) : undefined}
-        onAdd={!isAggregateView(activePortfolioId) ? kind => (kind === 'crypto' ? setShowAddCrypto(true) : kind === 'fund' ? setShowAddFund(true) : setShowAdd(true)) : undefined}
+        onImport={canWrite ? () => setShowImport(true) : undefined}
+        onAdd={canWrite ? kind => (kind === 'crypto' ? setShowAddCrypto(true) : kind === 'fund' ? setShowAddFund(true) : setShowAdd(true)) : undefined}
         alertDisabled={watchlistMigrationPending}
       />
 

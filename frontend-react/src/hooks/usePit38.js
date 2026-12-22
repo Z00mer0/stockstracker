@@ -16,17 +16,17 @@ export function loadPit38Basis() {
 // Kursy NBP z dnia przed każdą transakcją pobierane raz, paczkami;
 // forYear(rok) liczy zestawienie bez ponownego pobierania.
 export function usePit38(basis = loadPit38Basis()) {
-  const { transactions, portfolios, activePortfolioId, portfolio } = useApp();
+  const { transactions, portfolios, activePortfolio, activePortfolioId, portfolio } = useApp();
   // Symbole dodane jako krypto (np. własny token spoza listy) — osobna część PIT-38.
   const cryptoKey = portfolio.filter(h => h.assetType === 'crypto').map(h => String(h.symbol).toUpperCase()).sort().join(',');
   const crypto = useMemo(() => new Set(cryptoKey ? cryptoKey.split(',') : []), [cryptoKey]);
   const excluded = useMemo(() => {
     if (!isAggregateView(activePortfolioId)) {
-      const acc = portfolios.find(p => p.id === activePortfolioId)?.accountType;
+      const acc = activePortfolio?.accountType;
       return new Set(isBelkaFree(acc) ? [''] : []);
     }
     return new Set(portfolios.filter(p => isBelkaFree(p.accountType)).map(p => p.id));
-  }, [portfolios, activePortfolioId]);
+  }, [portfolios, activePortfolio, activePortfolioId]);
 
   const need = useMemo(() => pit38RateDates(transactions, excluded, basis, crypto), [transactions, excluded, basis, crypto]);
   const needKey = JSON.stringify(Object.entries(need).map(([c, s]) => [c, [...s].sort()]));

@@ -1874,6 +1874,33 @@ if DATABASE_URL:
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS notification_language TEXT DEFAULT 'pl'")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS notification_hour INT DEFAULT 16")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS notification_minute INT DEFAULT 0")
+            # Dostęp innych osób do portfela (doradca ↔ klient) i zaproszenia.
+            # W bazie jest tylko skrót kodu zaproszenia, jak przy hasłach.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS portfolio_access (
+                    portfolio_id TEXT NOT NULL REFERENCES portfolio_list(id) ON DELETE CASCADE,
+                    username     TEXT NOT NULL,
+                    role         TEXT NOT NULL,
+                    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    PRIMARY KEY (portfolio_id, username)
+                )""")
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS portfolio_invites (
+                    token_hash   TEXT PRIMARY KEY,
+                    portfolio_id TEXT NOT NULL REFERENCES portfolio_list(id) ON DELETE CASCADE,
+                    role         TEXT NOT NULL,
+                    expires_at   TIMESTAMPTZ NOT NULL
+                )""")
+            # Historia zmian: kto, kiedy i co zmienił w portfelu.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS portfolio_changes (
+                    id           BIGSERIAL PRIMARY KEY,
+                    portfolio_id TEXT NOT NULL REFERENCES portfolio_list(id) ON DELETE CASCADE,
+                    username     TEXT NOT NULL,
+                    changed_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    changes_json TEXT NOT NULL
+                )""")
+            cur.execute("CREATE INDEX IF NOT EXISTS portfolio_changes_pid ON portfolio_changes (portfolio_id, id DESC)")
             # Cache ostatniej znanej ceny per symbol. Fallback dla schedulera
             # snapshotów, gdy pojedynczy batch Yahoo wraca bez części pozycji:
             # zamiast podstawiać avgPrice (koszt), bierzemy tu ostatnie zdrowe
@@ -2335,6 +2362,126 @@ if DATABASE_URL:
             cur.execute("UPDATE share_links SET listed=%s, public_name=%s WHERE username=%s AND portfolio_id=%s",
                         (listed, name, username, portfolio_id))
 
+    # ── Dostęp do portfela dla innych osób ──────────────────────────────────
+    # list_portfolios zwraca tylko WŁASNE portfele i tak ma zostać: opierają się
+    # na niej suma „Wszystkie”, podatki, powiadomienia i uprawnienia właściciela.
+    INVITE_DAYS = 7
+    CHANGES_KEPT = 500
+
+    def _invite_hash(token):
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    def portfolio_role(username, portfolio_id):
+        """'owner' | 'editor' | 'viewer' | None (brak dostępu)."""
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("""SELECT CASE WHEN p.user_id=%s THEN 'owner' ELSE a.role END
+                           FROM portfolio_list p
+                           LEFT JOIN portfolio_access a ON a.portfolio_id=p.id AND a.username=%s
+                           WHERE p.id=%s""", (username, username, portfolio_id))
+            row = cur.fetchone()
+        return row[0] if row else None
+
+    def list_shared_portfolios(username):
+        """Portfele innych osób, do których użytkownik ma dostęp — z ostatnią
+        wartością i wynikiem 30 dni (bez wpłat, metoda Dietza)."""
+        with _conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute("""
+                SELECT p.id, p.name, p.currency, p.account_type, u.display_name AS owner, a.role,
+                       e.date::text AS date, e.total, e.capital, s.total AS s_total, s.capital AS s_capital,
+                       (SELECT max(changed_at) FROM portfolio_changes ch WHERE ch.portfolio_id=p.id) AS last_change
+                FROM portfolio_access a
+                JOIN portfolio_list p ON p.id=a.portfolio_id
+                LEFT JOIN users u ON u.username=p.user_id
+                LEFT JOIN LATERAL (SELECT date, total, capital FROM portfolio_snapshots
+                                   WHERE portfolio_id=p.id AND total > 0 ORDER BY date DESC LIMIT 1) e ON TRUE
+                LEFT JOIN LATERAL (SELECT total, capital FROM portfolio_snapshots
+                                   WHERE portfolio_id=p.id AND total > 0 AND date <= e.date - 30 ORDER BY date DESC LIMIT 1) s ON TRUE
+                WHERE a.username=%s ORDER BY lower(u.display_name), p.name""", (username,))
+            rows = cur.fetchall()
+        out = []
+        for r in rows:
+            result = pct = None
+            if r['s_total'] is not None and r['capital'] is not None and r['s_capital'] is not None:
+                flows = float(r['capital'] - r['s_capital'])
+                result = float(r['total'] - r['s_total']) - flows
+                base = float(r['s_total']) + flows / 2
+                pct = result / base * 100 if base > 0 else None
+            out.append({'id': r['id'], 'name': r['name'], 'currency': r['currency'], 'accountType': r['account_type'] or '',
+                        'owner': r['owner'] or '', 'role': r['role'], 'date': r['date'],
+                        'value': float(r['total']) if r['total'] is not None else None,
+                        'result30': result, 'pct30': pct,
+                        'lastChange': r['last_change'].isoformat() if r['last_change'] else None})
+        return out
+
+    def list_portfolio_access(portfolio_id):
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("""SELECT a.username, u.display_name, a.role, a.created_at FROM portfolio_access a
+                           LEFT JOIN users u ON u.username=a.username WHERE a.portfolio_id=%s ORDER BY a.created_at""", (portfolio_id,))
+            members = [{'username': r[0], 'name': r[1] or r[0], 'role': r[2], 'since': r[3].isoformat()} for r in cur.fetchall()]
+            cur.execute("""SELECT token_hash, role, expires_at FROM portfolio_invites
+                           WHERE portfolio_id=%s AND expires_at > NOW() ORDER BY expires_at""", (portfolio_id,))
+            invites = [{'id': r[0][:16], 'role': r[1], 'expiresAt': r[2].isoformat()} for r in cur.fetchall()]
+        return {'members': members, 'invites': invites}
+
+    def create_portfolio_invite(portfolio_id, role):
+        token = secrets.token_urlsafe(24)
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("DELETE FROM portfolio_invites WHERE expires_at < NOW()")
+            cur.execute("SELECT count(*) FROM portfolio_invites WHERE portfolio_id=%s", (portfolio_id,))
+            if cur.fetchone()[0] >= 20:
+                raise ValueError('Za dużo otwartych zaproszeń — anuluj któreś z nich.')
+            cur.execute("""INSERT INTO portfolio_invites (token_hash, portfolio_id, role, expires_at)
+                           VALUES (%s, %s, %s, NOW() + make_interval(days => %s))""",
+                        (_invite_hash(token), portfolio_id, role, INVITE_DAYS))
+        return token
+
+    def cancel_portfolio_invite(portfolio_id, invite_id):
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("DELETE FROM portfolio_invites WHERE portfolio_id=%s AND left(token_hash, 16)=%s", (portfolio_id, invite_id))
+
+    def set_portfolio_role(portfolio_id, member, role):
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("UPDATE portfolio_access SET role=%s WHERE portfolio_id=%s AND username=%s", (role, portfolio_id, member))
+
+    def remove_portfolio_access(portfolio_id, member):
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("DELETE FROM portfolio_access WHERE portfolio_id=%s AND username=%s", (portfolio_id, member))
+
+    def read_portfolio_invite(token):
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("""SELECT i.portfolio_id, i.role, p.name, p.user_id, u.display_name FROM portfolio_invites i
+                           JOIN portfolio_list p ON p.id=i.portfolio_id LEFT JOIN users u ON u.username=p.user_id
+                           WHERE i.token_hash=%s AND i.expires_at > NOW()""", (_invite_hash(token),))
+            r = cur.fetchone()
+        return {'portfolioId': r[0], 'role': r[1], 'name': r[2], 'ownerId': r[3], 'owner': r[4] or ''} if r else None
+
+    def accept_portfolio_invite(token, username):
+        """Zaproszenie działa raz: DELETE … RETURNING wpuszcza tylko pierwszą osobę."""
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("DELETE FROM portfolio_invites WHERE token_hash=%s AND expires_at > NOW() RETURNING portfolio_id, role", (_invite_hash(token),))
+            row = cur.fetchone()
+            if not row:
+                return None
+            cur.execute("""INSERT INTO portfolio_access (portfolio_id, username, role) VALUES (%s, %s, %s)
+                           ON CONFLICT (portfolio_id, username) DO UPDATE SET role=EXCLUDED.role""", (row[0], username, row[1]))
+            return row[0]
+
+    def log_portfolio_changes(portfolio_id, username, changes):
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("INSERT INTO portfolio_changes (portfolio_id, username, changes_json) VALUES (%s, %s, %s)",
+                        (portfolio_id, username, json.dumps(changes, ensure_ascii=False)))
+            cur.execute("""DELETE FROM portfolio_changes WHERE portfolio_id=%s AND id <= (
+                               SELECT id FROM portfolio_changes WHERE portfolio_id=%s ORDER BY id DESC OFFSET %s LIMIT 1)""",
+                        (portfolio_id, portfolio_id, CHANGES_KEPT))
+
+    def list_portfolio_changes(portfolio_id, before=None):
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("""SELECT ch.id, u.display_name, ch.username, ch.changed_at, ch.changes_json FROM portfolio_changes ch
+                           LEFT JOIN users u ON u.username=ch.username
+                           WHERE ch.portfolio_id=%s AND (%s IS NULL OR ch.id < %s) ORDER BY ch.id DESC LIMIT 50""",
+                        (portfolio_id, before, before))
+            return [{'id': r[0], 'who': r[1] or r[2], 'at': r[3].isoformat(), **json.loads(r[4])} for r in cur.fetchall()]
+
     def list_public_shares():
         with _conn() as c, c.cursor() as cur:
             cur.execute("SELECT token, username, portfolio_id, public_name FROM share_links WHERE listed ORDER BY created_at LIMIT 100")
@@ -2559,6 +2706,10 @@ else:
         return [{'token': t, 'username': v['username'], 'portfolio_id': v['portfolio_id'], 'name': v.get('public_name') or ''}
                 for t, v in list(_load_shares().items())[:100] if v.get('listed')]
 
+    # Bez bazy (praca lokalna) nie ma dostępu dla innych osób ani historii zmian.
+    def portfolio_role(username, portfolio_id):
+        return 'owner' if any(p['id'] == portfolio_id for p in list_portfolios(username)) else None
+
     # Serwer jest wielowątkowy, a powyższe funkcje robią odczyt-modyfikacja-zapis
     # na wspólnych plikach JSON — bez blokady równoległe zapisy gubiłyby zmiany,
     # a odczyt w trakcie zapisu mógł zobaczyć obcięty plik. W trybie z bazą tego
@@ -2582,9 +2733,45 @@ else:
         'load_journal', 'save_journal',
         '_load_shares', '_save_shares',
         'get_share_token', 'create_share_token', 'revoke_share_token', 'resolve_share_token',
-        'get_share_listing', 'set_share_listing', 'list_public_shares',
+        'get_share_listing', 'set_share_listing', 'list_public_shares', 'portfolio_role',
     ):
         globals()[_fname] = _synchronized(globals()[_fname])
+
+
+def _portfolio_changes(old, new, limit=30):
+    """Co się zmieniło między dwiema wersjami portfela — do historii zmian.
+    Zwraca {'items': [...], 'more': n} albo None (np. sama wartość dnia).
+    Pozycje i gotówka wynikają z transakcji, więc wpisujemy je tylko wtedy,
+    gdy zmieniono je bez żadnej transakcji."""
+    def norm(v):
+        if isinstance(v, bool) or v in (None, ''):
+            return None
+        if isinstance(v, (int, float)):
+            return round(float(v), 6) or None
+        return v
+
+    def diff(kind, a, b, fields, key='id'):
+        a = {x.get(key): x for x in a if isinstance(x, dict) and x.get(key)}
+        b = {x.get(key): x for x in b if isinstance(x, dict) and x.get(key)}
+        pick = lambda x: {f: x.get(f) for f in fields if norm(x.get(f)) is not None}
+        out = [{'kind': kind, 'op': 'add', 'item': pick(b[k])} for k in b if k not in a]
+        out += [{'kind': kind, 'op': 'remove', 'item': pick(a[k])} for k in a if k not in b]
+        out += [{'kind': kind, 'op': 'edit', 'item': pick(b[k]), 'was': {f: a[k].get(f) for f in fields if norm(a[k].get(f)) != norm(b[k].get(f))}}
+                for k in b if k in a and any(norm(a[k].get(f)) != norm(b[k].get(f)) for f in fields)]
+        return out
+
+    items = diff('tx', old.get('transactions') or [], new.get('transactions') or [],
+                 ('type', 'symbol', 'qty', 'price', 'currency', 'date', 'fee', 'tax', 'note'))
+    if not items:
+        items = diff('holding', (old.get('portfolio') or {}).get('holdings') or [], (new.get('portfolio') or {}).get('holdings') or [],
+                     ('symbol', 'qty', 'avgPrice', 'currency'), key='symbol')
+        cash = lambda d: [{'id': k, 'currency': k, 'amount': v} for k, v in (d.get('cash') or {}).items() if norm(v) is not None]
+        items += diff('cash', cash(old), cash(new), ('currency', 'amount'))
+    items += diff('bond', old.get('bonds') or [], new.get('bonds') or [], ('name', 'type', 'count', 'purchaseDate', 'firstYearRate', 'margin', 'price'))
+    items += diff('asset', old.get('otherAssets') or [], new.get('otherAssets') or [], ('name', 'value', 'currency', 'note'))
+    if not items:
+        return None
+    return {'items': items[:limit], 'more': max(0, len(items) - limit)}
 
 
 def migrate_user_to_portfolios(username):
@@ -2801,7 +2988,7 @@ def _purge_old_demo_users():
                 cur.execute("DELETE FROM share_links WHERE username=%s", (uname,))
                 # Bez tych czterech po każdym koncie demo zostawały w bazie
                 # jego alerty, przeglądy i wpisy powiadomień.
-                for table in ('portfolio_alerts', 'portfolio_reviews', 'push_subscriptions', 'push_sent'):
+                for table in ('portfolio_alerts', 'portfolio_reviews', 'push_subscriptions', 'push_sent', 'portfolio_access'):
                     cur.execute(f"DELETE FROM {table} WHERE username=%s", (uname,))
                 cur.execute("DELETE FROM sessions WHERE username=%s", (uname,))
                 cur.execute("DELETE FROM passkeys WHERE username=%s", (uname,))
@@ -5795,15 +5982,46 @@ class Handler(SimpleHTTPRequestHandler):
                     ids = {i for i in qs.get('ids', '').split(',') if re.fullmatch(r'[a-f0-9]{24}', i)} if 'ids' in qs else None
                     data = load_aggregate_data(username, ids)
                 else:
-                    portfolios = list_portfolios(username)
-                    if not any(p['id'] == pid for p in portfolios):
+                    role = portfolio_role(username, pid)
+                    if not role:
                         self.send_json(403, {'error': 'forbidden'}); return
                     # Wersja PRZED danymi: przy zapisie w międzyczasie klient
                     # dostanie fałszywy konflikt, a nie nadpisze cudzej zmiany.
                     version = get_data_version(pid)
                     data = load_portfolio_data(pid)
                     data['_version'] = version
+                    data['_role'] = role
                 self.send_json(200, data)
+            except Exception as e:
+                self.send_server_error(e)
+
+        elif path == '/api/shared-portfolios':
+            # Portfele, do których ktoś dał dostęp (np. klienci doradcy).
+            username = get_username(self)
+            if not username:
+                self.send_json(401, {'error': 'unauthorized'}); return
+            try:
+                self.send_json(200, list_shared_portfolios(username) if DATABASE_URL else [])
+            except Exception as e:
+                self.send_server_error(e)
+
+        elif re.fullmatch(r'/api/portfolios/[a-f0-9]{24}/(access|changes)', path):
+            username = get_username(self)
+            if not username:
+                self.send_json(401, {'error': 'unauthorized'}); return
+            pid, what = path.split('/')[3:5]
+            try:
+                role = portfolio_role(username, pid)
+                # Listę osób z dostępem widzi właściciel, historię — każdy z dostępem.
+                if not role or (what == 'access' and role != 'owner'):
+                    self.send_json(403, {'error': 'forbidden'}); return
+                if not DATABASE_URL:
+                    self.send_json(200, {'members': [], 'invites': []} if what == 'access' else []); return
+                if what == 'access':
+                    self.send_json(200, list_portfolio_access(pid)); return
+                qs = dict(urllib.parse.parse_qsl(self.path.split('?', 1)[1] if '?' in self.path else ''))
+                before = qs.get('before', '')
+                self.send_json(200, list_portfolio_changes(pid, int(before) if re.fullmatch(r'\d{1,18}', before) else None))
             except Exception as e:
                 self.send_server_error(e)
 
@@ -7692,8 +7910,7 @@ async function doRecover() {
             if not pid or pid == 'all' or not re.fullmatch(r'[a-f0-9]{24}', pid):
                 self.send_json(400, {'error': 'invalid portfolio id'}); return
             try:
-                portfolios = list_portfolios(username)
-                if not any(p['id'] == pid for p in portfolios):
+                if portfolio_role(username, pid) not in ('owner', 'editor'):
                     self.send_json(403, {'error': 'forbidden'}); return
                 length = int(self.headers.get('Content-Length', 0))
                 if length > _MAX_BODY_DATA:
@@ -7708,6 +7925,7 @@ async function doRecover() {
                 # sprawdzamy tylko osobne pole, a _version odrzucamy. Bez
                 # _baseVersion zapis bez kontroli, jak dotąd.
                 data.pop('_version', None)
+                data.pop('_role', None)
                 expected = data.pop('_baseVersion', None)
                 if isinstance(expected, bool) or not isinstance(expected, int):
                     expected = None
@@ -7728,7 +7946,19 @@ async function doRecover() {
                             f'odśwież stronę i spróbuj ponownie.'
                         )})
                         return
+                changes = None
+                if DATABASE_URL:
+                    # Historia zmian to dodatek — jej błąd nie może zatrzymać zapisu.
+                    try:
+                        changes = _portfolio_changes(load_portfolio_data(pid), data)
+                    except Exception:
+                        log.exception(f'[changes] portfolio {pid}')
                 version = save_portfolio_data(pid, data, expected)
+                if changes:
+                    try:
+                        log_portfolio_changes(pid, username, changes)
+                    except Exception:
+                        log.exception(f'[changes] portfolio {pid}')
                 self.send_json(200, {'ok': True, 'version': version})
             except VersionConflict:
                 self.send_json(409, {'conflict': True,
@@ -7756,6 +7986,68 @@ async function doRecover() {
                 if DATABASE_URL:
                     save_layout(pid, layout)
                 self.send_json(200, {'ok': True})
+            except Exception as e:
+                self.send_server_error(e)
+
+        elif re.fullmatch(r'/api/portfolios/[a-f0-9]{24}/(access|leave)', path):
+            username = get_username(self)
+            if not username:
+                self.send_json(401, {'error': 'unauthorized'}); return
+            pid, what = path.split('/')[3:5]
+            try:
+                body = self.read_json(max_size=1024)
+                action = _str(body.get('action', ''), 16, 'action')
+                member = _str(body.get('username', ''), 64, 'username')
+                role = _str(body.get('role', ''), 16, 'role')
+                if not DATABASE_URL:
+                    self.send_json(501, {'error': 'database required'}); return
+                mine = portfolio_role(username, pid)
+                if what == 'leave':
+                    if mine not in ('editor', 'viewer'):
+                        self.send_json(403, {'error': 'forbidden'}); return
+                    remove_portfolio_access(pid, username)
+                    self.send_json(200, {'ok': True}); return
+                if mine != 'owner':
+                    self.send_json(403, {'error': 'forbidden'}); return
+                if action in ('invite', 'role') and role not in ('viewer', 'editor'):
+                    self.send_json(400, {'error': 'invalid role'}); return
+                if action == 'invite':
+                    self.send_json(200, {'token': create_portfolio_invite(pid, role)}); return
+                if action == 'role':
+                    set_portfolio_role(pid, member, role)
+                elif action == 'remove':
+                    remove_portfolio_access(pid, member)
+                elif action == 'cancel':
+                    cancel_portfolio_invite(pid, _str(body.get('id', ''), 16, 'id'))
+                else:
+                    self.send_json(400, {'error': 'invalid action'}); return
+                self.send_json(200, {'ok': True})
+            except (ValueError, json.JSONDecodeError) as e:
+                self.send_json(400, {'error': str(e)})
+            except Exception as e:
+                self.send_server_error(e)
+
+        elif path in ('/api/invite/read', '/api/invite/accept'):
+            username = get_username(self)
+            if not username:
+                self.send_json(401, {'error': 'unauthorized'}); return
+            try:
+                token = _str(self.read_json(max_size=1024).get('token', ''), 64, 'token')
+                invite = read_portfolio_invite(token) if DATABASE_URL and token else None
+                if not invite:
+                    if _rate_limited(_client_ip(self)):
+                        self.send_json(429, {'error': 'too many requests'}); return
+                    self.send_json(404, {'error': 'invite not found'}); return
+                if invite['ownerId'] == username:
+                    self.send_json(409, {'error': 'own portfolio'}); return
+                if path == '/api/invite/read':
+                    self.send_json(200, {k: invite[k] for k in ('name', 'owner', 'role')}); return
+                pid = accept_portfolio_invite(token, username)
+                if not pid:
+                    self.send_json(404, {'error': 'invite not found'}); return
+                self.send_json(200, {'id': pid})
+            except (ValueError, json.JSONDecodeError) as e:
+                self.send_json(400, {'error': str(e)})
             except Exception as e:
                 self.send_server_error(e)
 

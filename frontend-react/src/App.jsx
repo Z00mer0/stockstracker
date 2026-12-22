@@ -33,6 +33,8 @@ const AiInsights      = React.lazy(() => import('./pages/AiInsights'));
 const News            = React.lazy(() => import('./pages/News'));
 const ClosedPositions = React.lazy(() => import('./pages/ClosedPositions'));
 const Settings        = React.lazy(() => import('./pages/Settings'));
+const Clients         = React.lazy(() => import('./pages/Clients'));
+const Invite          = React.lazy(() => import('./pages/Invite'));
 const SharedPortfolio = React.lazy(() => import('./pages/SharedPortfolio'));
 // Przegląd komponentów — tylko w `vite dev`. W buildzie warunek jest stałym
 // false, więc import (i cały plik) wypada z paczki.
@@ -65,7 +67,8 @@ function AppRoutes() {
   // użytkownik" — bez tego kreator powitalny wyskakiwał przy każdym pierwszym
   // wczytaniu na nowym urządzeniu i zasłaniał komunikat o awarii (np. gdy
   // Render się budzi). Ta sama osłona co przy oknie „Nowy portfel" w Layout.
-  const showWizard = !wizardDone && !loading && !error && shouldShowWizard(portfolio);
+  // Zaproszenie do cudzego portfela ma pierwszeństwo przed kreatorem.
+  const showWizard = !wizardDone && location.pathname !== '/invite' && !loading && !error && shouldShowWizard(portfolio);
 
   return (
     <>
@@ -91,6 +94,8 @@ function AppRoutes() {
           <Route path="analysis"    element={<Analysis />} />
           <Route path="ai"          element={<AiInsights />} />
           <Route path="news"        element={<News />} />
+          <Route path="clients"     element={<Clients />} />
+          <Route path="invite"      element={<Invite />} />
           <Route path="settings"    element={<Settings />} />
           {UiKit && <Route path="dev/ui" element={<UiKit />} />}
           <Route path="*"           element={<Navigate to="/" replace />} />

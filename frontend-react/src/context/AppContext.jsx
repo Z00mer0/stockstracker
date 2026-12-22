@@ -106,6 +106,9 @@ export function AppProvider({ children }) {
   const ACTIVE_PORTFOLIO_KEY = 'myfund_active_portfolio';
 
   const [portfolios, setPortfolios] = useState([]);
+  // Portfele innych osób, do których mam dostęp (np. klienci) — osobno, żeby nie
+  // wchodziły do „Wszystkie”, podatków i kopii zapasowej.
+  const [sharedPortfolios, setSharedPortfolios] = useState([]);
   const [groups, setGroups] = useState([]);
   const [groupsLoaded, setGroupsLoaded] = useState(false);
   const [activePortfolioId, setActivePortfolioId] = useState(
@@ -290,6 +293,18 @@ export function AppProvider({ children }) {
     if (gid && groupsLoaded && !groups.some(g => g.id === gid)) switchPortfolio('all');
   }, [groups, groupsLoaded, activePortfolioId]);
 
+  const refreshShared = useCallback(
+    () => api.get('/api/shared-portfolios').then(r => setSharedPortfolios(Array.isArray(r.data) ? r.data : [])).catch(() => {}),
+    [],
+  );
+  useEffect(() => { if (authed) refreshShared(); }, [authed, refreshShared]);
+
+  async function leavePortfolio(id) {
+    await api.post(`/api/portfolios/${id}/leave`, {});
+    if (activePortfolioId === id) switchPortfolio('all');
+    await refreshShared();
+  }
+
   async function saveGroups(next) {
     await api.post('/api/portfolio-groups', { groups: next });
     setGroups(next);
@@ -369,7 +384,10 @@ export function AppProvider({ children }) {
   }
 
   const dataUrl = fetchUrl;
-  const canWrite = !isAggregateView(activePortfolioId);
+  const shared = sharedPortfolios.find(p => p.id === activePortfolioId) ?? null;
+  const canWrite = !isAggregateView(activePortfolioId) && shared?.role !== 'viewer' && rawData?._role !== 'viewer';
+  const blockedMsg = shared ? 'err_view_only' : 'err_pick_portfolio';
+  const activePortfolio = portfolios.find(p => p.id === activePortfolioId) ?? shared;
 
   // Guards against writing while rawData hasn't loaded yet (e.g. slow/cold backend on
   // first page load) — spreading `{ ...null, ... }` silently drops every other field,
@@ -478,13 +496,13 @@ export function AppProvider({ children }) {
   }, [rawData, fxRates]);
 
   async function saveCash(newCash) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     await postUpdate({ ...rawDataRef.current, cash: newCash });
   }
 
   async function saveHoldings(newHoldings) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const updated = { ...rd, portfolio: { ...rd.portfolio, holdings: newHoldings } };
@@ -498,7 +516,7 @@ export function AppProvider({ children }) {
   // latest rawData — passing an updater instead always derives from rawDataRef.current
   // at the moment this actually runs, closing that gap regardless of caller staleness.
   async function saveTransactions(newTransactionsOrFn) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const newTransactions = typeof newTransactionsOrFn === 'function'
@@ -511,7 +529,7 @@ export function AppProvider({ children }) {
   // Transakcja razem z jej wpływem na pozycję i gotówkę (utils/ledger.js) —
   // jednym zapisem, żeby historia i portfel się nie rozjeżdżały.
   async function addTransaction(tx, opts) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const r = applyTransaction({ holdings: rd?.portfolio?.holdings ?? [], cash: rd?.cash ?? {} }, tx, opts);
@@ -528,7 +546,7 @@ export function AppProvider({ children }) {
   // i gotówkę, nakładane po kolei od najstarszych — kupno przed sprzedażą
   // z tego samego dnia. Błąd w którymkolwiek wierszu przerywa cały import.
   async function importTransactions(txs, { apply = false } = {}) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     let state = { holdings: rd?.portfolio?.holdings ?? [], cash: rd?.cash ?? {} };
@@ -555,7 +573,7 @@ export function AppProvider({ children }) {
 
   // Etykiety nie wpływają na pozycje ani gotówkę — zmienia się tylko wpis.
   async function setTransactionLabels(ids, labels) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const clean = parseLabels(labels);
@@ -571,7 +589,7 @@ export function AppProvider({ children }) {
 
   // Usuwa transakcję i cofa to, co zmieniła w pozycji i gotówce.
   async function deleteTransaction(id) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const tx = (rd.transactions ?? []).find(x => x.id === id);
@@ -589,7 +607,7 @@ export function AppProvider({ children }) {
   // niż zapisano (ETF z Londynu w USD zapisany jako GBP). Ceny zostają: biuro
   // podaje je w walucie notowania. Dywidendy i gotówka są w walucie rachunku.
   async function setSymbolCurrency(symbol, currency) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const holdings = (rd?.portfolio?.holdings ?? []).map(h => (h.symbol === symbol ? { ...h, currency } : h));
@@ -601,7 +619,7 @@ export function AppProvider({ children }) {
   }
 
   async function renameSymbol(oldSymbol, newSymbol) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const holdings = rd?.portfolio?.holdings ?? [];
@@ -629,7 +647,7 @@ export function AppProvider({ children }) {
   }
 
   async function editPosition({ symbol, qty, avgPrice }) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const holdings = rd?.portfolio?.holdings ?? [];
@@ -647,7 +665,7 @@ export function AppProvider({ children }) {
   // a historia wpis SPLIT — obliczenia z historii przeliczają przez niego
   // wcześniejsze transakcje (utils/splits.js).
   async function applySplit({ symbol, date, ratio, label }) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     if (!(ratio > 0)) throw new Error(tStatic('err_bad_split'));
     assertLoaded();
     const rd = rawDataRef.current;
@@ -668,7 +686,7 @@ export function AppProvider({ children }) {
   }
 
   async function removePosition(symbol) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const holdings = rd?.portfolio?.holdings ?? [];
@@ -681,7 +699,7 @@ export function AppProvider({ children }) {
 
   // toCash — przychód zostaje na rachunku jako gotówka.
   async function sellPosition({ symbol, qty, price, currency, date, note, overridePL, toCash = false, fee }) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const holdings = rd?.portfolio?.holdings ?? [];
@@ -704,7 +722,7 @@ export function AppProvider({ children }) {
   }
 
   async function addPosition({ symbol, qty, price, currency, date, note, funding, assetType, fee, name }) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const holdings = rd?.portfolio?.holdings ?? [];
@@ -728,7 +746,7 @@ export function AppProvider({ children }) {
   }
 
   async function importBrokerTransactions(newTxs) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const importId = `imp_${Date.now()}`;
@@ -868,7 +886,7 @@ export function AppProvider({ children }) {
   }
 
   async function clearBrokerImport(importId) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const filtered = (rd?.transactions ?? []).filter(t =>
@@ -905,7 +923,7 @@ export function AppProvider({ children }) {
   async function deleteSnapshot(date) {
     // Bez tego w widoku „Wszystkie" zmiana pojawiała się na ekranie, a serwer
     // odrzucał zapis (400) — po odświeżeniu znikała bez słowa.
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const newSnapshots = { ...(rd?.snapshots ?? {}) };
@@ -926,7 +944,7 @@ export function AppProvider({ children }) {
   async function setSnapshot(date, totalValue, investedValue, fxSnapshot) {
     // Bez tego w widoku „Wszystkie" zmiana pojawiała się na ekranie, a serwer
     // odrzucał zapis (400) — po odświeżeniu znikała bez słowa.
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const updated = {
@@ -970,7 +988,7 @@ export function AppProvider({ children }) {
   }
 
   async function addOtherAsset({ name, category, value: val, currency, note, deposit, future, pension }) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const assets = rd?.otherAssets ?? [];
@@ -988,7 +1006,7 @@ export function AppProvider({ children }) {
   }
 
   async function editOtherAsset(id, changes) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const assets = rd?.otherAssets ?? [];
@@ -1002,7 +1020,7 @@ export function AppProvider({ children }) {
   // Zamknięcie kontraktu: depozyt z wynikiem wraca do gotówki (wpis w historii),
   // a kontrakt znika z innych aktywów — jednym zapisem.
   async function closeFuture(id, closePrice, date) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const asset = (rd?.otherAssets ?? []).find(a => a.id === id);
@@ -1022,7 +1040,7 @@ export function AppProvider({ children }) {
   }
 
   async function deleteOtherAsset(id) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const assets = rd?.otherAssets ?? [];
@@ -1031,7 +1049,7 @@ export function AppProvider({ children }) {
   }
 
   async function addBond(bond) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const bonds = rd?.bonds ?? [];
@@ -1041,7 +1059,7 @@ export function AppProvider({ children }) {
   }
 
   async function editBond(id, changes) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const bonds = rd?.bonds ?? [];
@@ -1050,7 +1068,7 @@ export function AppProvider({ children }) {
   }
 
   async function deleteBond(id) {
-    if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const bonds = rd?.bonds ?? [];
@@ -1101,8 +1119,12 @@ export function AppProvider({ children }) {
     clearBrokerImport,
     portfolios,
     activePortfolioId,
-    activePortfolio: portfolios.find(p => p.id === activePortfolioId) || null,
-    displayCurrency: portfolios.find(p => p.id === activePortfolioId)?.currency || 'PLN',
+    activePortfolio,
+    shared,              // aktywny portfel innej osoby: { owner, role, … } albo null
+    sharedPortfolios,
+    refreshShared,
+    leavePortfolio,
+    displayCurrency: activePortfolio?.currency || 'PLN',
     switchPortfolio,
     createPortfolio,
     restorePortfolios,

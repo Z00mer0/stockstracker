@@ -121,15 +121,15 @@ const EyeIcon  = ({ closed, size = 15 }) => closed ? <EyeOff size={size} aria-hi
 // Telefon: wybór portfela wprost w nagłówku (wcześniej tylko w „Więcej”).
 function PortfolioSwitch() {
   const t = useT();
-  const { portfolios, groups = [], activePortfolioId, switchPortfolio } = useApp();
-  const items = [{ id: 'all', name: t('nav_all') }, ...groups.map(g => ({ id: `group:${g.id}`, name: g.name })), ...portfolios];
+  const { portfolios, sharedPortfolios, groups = [], activePortfolioId, switchPortfolio } = useApp();
+  const items = [{ id: 'all', name: t('nav_all') }, ...groups.map(g => ({ id: `group:${g.id}`, name: g.name })), ...portfolios, ...sharedPortfolios];
   const active = items.find(p => p.id === activePortfolioId) ?? items[0];
   return (
     <div className="min-w-0 flex-1">
       <Menu
         width={260}
         label={t('nav_portfolios')}
-        items={items.map(p => ({ label: p.name, checked: p.id === active.id, hint: p.currency, onSelect: () => switchPortfolio(p.id) }))}
+        items={items.map(p => ({ label: p.name, checked: p.id === active.id, hint: p.owner || p.currency, onSelect: () => switchPortfolio(p.id) }))}
         trigger={(
           <button type="button" aria-label={`${t('nav_portfolios')}: ${active.name}`} className="flex h-11 max-w-full items-center gap-1.5 text-[16px] font-bold text-fg">
             <span className="truncate">{active.name}</span>
