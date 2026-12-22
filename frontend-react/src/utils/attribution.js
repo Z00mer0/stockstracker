@@ -5,10 +5,7 @@
 import { computeRealizedTrades } from './realizedPL.js';
 import { normalizeType, divNet, txAmount, txFee } from './transactions.js';
 import { baseSymbol } from './ledger.js';
-import { rateOn } from './fxHistory.js';
-
-// Dywidenda po kursie z dnia wypłaty (tak wpłynęła), bez kursu — po dzisiejszym.
-const rateFor = (tx, hist, fxRates) => rateOn(hist, tx.currency, tx.date) ?? fxRates[tx.currency] ?? 1;
+import { rateOfTx } from './fxHistory.js';
 
 // hist: kursy z dni transakcji (useHistoricalFx) — zrealizowany wynik z walutą.
 export function attribution(positions = [], transactions = [], fxRates = {}, hist = null) {
@@ -26,7 +23,7 @@ export function attribution(positions = [], transactions = [], fxRates = {}, his
   for (const tr of computeRealizedTrades(transactions, fxRates, hist)) row(tr.symbol).realized += tr.plPLN;
   for (const tx of transactions) {
     if (normalizeType(tx.type) !== 'DIV' || !tx.symbol) continue;
-    row(tx.symbol).dividends += divNet({ ...tx, qty: tx.qty || 1, price: tx.price || 0 }) * rateFor(tx, hist, fxRates);
+    row(tx.symbol).dividends += divNet({ ...tx, qty: tx.qty || 1, price: tx.price || 0 }) * rateOfTx(tx, hist, fxRates);
   }
 
   const list = [...rows.values()].map(r => ({ ...r, total: r.unrealized + r.realized + r.dividends }));
@@ -68,7 +65,7 @@ export function sourceBreakdown(positions = [], transactions = [], fxRates = {},
   }
   for (const tx of transactions) {
     const type = normalizeType(tx.type);
-    const r = rateFor(tx, hist, fxRates);
+    const r = rateOfTx(tx, hist, fxRates);
     if (type === 'BUY' || type === 'SELL') fees += txFee(tx) * r;
     else if (type === 'DIV' && tx.symbol) {
       dividends += txAmount({ ...tx, qty: tx.qty || 1, price: tx.price || 0 }) * r;

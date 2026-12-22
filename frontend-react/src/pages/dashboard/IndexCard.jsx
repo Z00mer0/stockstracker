@@ -7,7 +7,7 @@ import { EmptyState, SegmentedControl } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { periodStart, TWR_PERIODS, useTwrSeries } from '../../hooks/useTwrSeries.js';
 import { loadMany } from '../../services/chartSeries.js';
-import { benchInPLN, compareWithBenchmark } from '../../utils/benchmarkCompare.js';
+import { benchInBase, compareWithBenchmark } from '../../utils/benchmarkCompare.js';
 import { formatPercent } from '../../utils/format.js';
 import { lsSet } from '../../utils/safeStorage.js';
 import { wig20Series } from '../../utils/wig20.js';
@@ -21,12 +21,12 @@ const INDEXES = [
 const HIDDEN_KEY = 'myfund_index_card_hidden';
 const loadHidden = () => { try { const v = JSON.parse(localStorage.getItem(HIDDEN_KEY)); return Array.isArray(v) ? v : []; } catch { return []; } };
 
-// Portfel na tle indeksów w tych samych dniach: bez wpłat i wypłat, w złotych —
-// indeksy z USA po kursie z dnia, jak w Historii i becie w Analizie → Ryzyko.
+// Portfel na tle indeksów w tych samych dniach: bez wpłat i wypłat, w walucie portfela —
+// indeksy w innej po kursie z dnia, jak w Historii i becie w Analizie → Ryzyko.
 export default function IndexCard() {
   const t = useT();
   const { locale } = useLanguage();
-  const { snapshots, fxRates } = useApp();
+  const { snapshots, fxRates, displayCurrency } = useApp();
   const series = useTwrSeries();
   const [period, setPeriod] = useState('MAX');
   const [hidden, setHidden] = useState(loadHidden);
@@ -37,13 +37,9 @@ export default function IndexCard() {
     return () => { cancelled = true; };
   }, []);
 
-  const usd = fxRates.USD;
-  const benches = useMemo(() => {
-    if (!raw) return [];
-    const fx = snapshots.filter(s => s.fx?.USD > 0).map(s => ({ date: s.date, rate: s.fx.USD })).sort((a, b) => a.date.localeCompare(b.date));
-    const rates = fx.length ? fx : [{ date: '1970-01-01', rate: usd ?? 1 }];
-    return INDEXES.map(i => ({ ...i, data: i.key === 'WIG20' ? raw.WIG20 : benchInPLN(raw[i.key] ?? [], rates) }));
-  }, [raw, snapshots, usd]);
+  const benches = useMemo(() => (raw ? INDEXES.map(i => ({
+    ...i, data: benchInBase(raw[i.key] ?? [], i.key === 'WIG20' ? 'PLN' : 'USD', displayCurrency, snapshots, fxRates),
+  })) : []), [raw, snapshots, fxRates, displayCurrency]);
 
   const from = periodStart(period);
   const rows = useMemo(() => series.filter(p => p.date >= from), [series, from]);
@@ -58,7 +54,7 @@ export default function IndexCard() {
         <div className="min-w-0">
           <div className="card-title">{t('idx_title')}</div>
           {you != null && <div className="mt-0.5 text-small text-dim">{t('idx_you')} <b className={you >= 0 ? 'text-up' : 'text-down'}>{pct(you)}</b></div>}
-          <div className="text-tiny text-faint">{t('idx_note')}</div>
+          <div className="text-tiny text-faint">{t('idx_note').replace('{cur}', displayCurrency === 'PLN' ? 'zł' : displayCurrency)}</div>
         </div>
         <SegmentedControl aria-label={t('idx_title')} options={TWR_PERIODS} value={period} onChange={setPeriod} />
       </div>

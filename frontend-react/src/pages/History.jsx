@@ -7,7 +7,7 @@ import HistoryChart from '../components/HistoryChart';
 import ReturnRateChart from '../components/ReturnRateChart';
 import RollingReturnsChart from '../components/RollingReturnsChart';
 import BenchmarkCompareCard from '../components/BenchmarkCompareCard.jsx';
-import { benchInPLN, compareWithBenchmark } from '../utils/benchmarkCompare.js';
+import { benchInBase, compareWithBenchmark } from '../utils/benchmarkCompare.js';
 import { parseMix, blendSeries } from '../utils/benchmarkMix.js';
 import { lsSet } from '../utils/safeStorage.js';
 import { PageSkeleton } from '../components/RouteFallback';
@@ -20,6 +20,8 @@ import { addOutside, withoutFixed } from '../utils/outsideAssets.js';
 import MonthList from './history/MonthList.jsx';
 import { monthRows } from '../utils/monthRows.js';
 import { snapshotRows } from '../utils/capital.js';
+import { useLiveSnapshots } from '../hooks/useLiveSnapshots.js';
+import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
 import { historyStats } from '../utils/historyStats.js';
 import { formatPercent } from '../utils/format.js';
 import { localDate } from '../utils/localDate.js';
@@ -67,9 +69,13 @@ function generateDeposit(startDate, endDate) {
 }
 
 const USD_BENCHMARKS = new Set(['^GSPC', '^IXIC', 'URTH']);
+// Waluta notowań; null — inflacja, lokata i mieszanki (składniki przelicza ładowanie).
+const benchCurrency = key => (USD_BENCHMARKS.has(key) ? 'USD' : key?.startsWith('PL:') ? 'PLN' : null);
 
 export default function History() {
-  const { snapshots, loading, displayCurrency, fxRates, transactions, cash, portfolio, activePortfolioId } = useApp();
+  const { loading, displayCurrency, fxRates, transactions, cash, portfolio, activePortfolioId } = useApp();
+  const { enrichPosition } = usePortfolioMetrics(portfolio, transactions, fxRates);
+  const snapshots = useLiveSnapshots(enrichPosition);
   const outside = useOutside();
   const [scope, setScope] = useWealthScope();
   // Snapshoty rosnąco — potrzebne, żeby dla wpisu bez zapisanych kursów sięgnąć
@@ -169,15 +175,14 @@ export default function History() {
   );
   const { profit: gainDisp, twrPct, mwrPct, cagr, days, mdd } = stats;
 
-  // Indeksy notowane w dolarach domyślnie w złotych — kurs USD z dnia
-  // snapshotu (a przed pierwszym — najstarszy znany). Portfel liczony jest
-  // w złotych, więc porównanie z indeksem w dolarach pomijało ruch kursu.
+  // Indeksy domyślnie w walucie portfela — kurs z dnia zapisu (a przed
+  // pierwszym — najstarszy znany). Inaczej porównanie pomijałoby ruch kursu.
   const usdIndex = USD_BENCHMARKS.has(benchmark);
   const benchView = useMemo(() => {
-    if (!usdIndex || !benchInPln || !benchData.length) return benchData;
-    const fxSeries = sorted.filter(s => s.fx?.USD > 0).map(s => ({ date: s.date, rate: s.fx.USD }));
-    return benchInPLN(benchData, fxSeries.length ? fxSeries : [{ date: '1970-01-01', rate: fxRates.USD ?? 1 }]);
-  }, [benchData, usdIndex, benchInPln, sorted, fxRates]);
+    const ccy = benchCurrency(benchmark);
+    if (!ccy || (ccy === 'USD' && !benchInPln)) return benchData;
+    return benchInBase(benchData, ccy, displayCurrency, sorted, fxRates);
+  }, [benchmark, benchData, benchInPln, displayCurrency, sorted, fxRates]);
   const benchLabel = BENCHMARKS.find(b => b.key === benchmark)?.label;
   const benchLines = useMemo(() => (benchmark ? [{ label: benchLabel, data: benchView }] : []), [benchmark, benchLabel, benchView]);
   const benchCmp = useMemo(
@@ -252,10 +257,9 @@ export default function History() {
     const legs = parseMix(benchmark);
     const load = legs
       ? Promise.all(legs.map(l => loadBench(l.key))).then(series => {
-          const fxSeries = sorted.filter(x => x.fx?.USD > 0).map(x => ({ date: x.date, rate: x.fx.USD }));
-          const fx = fxSeries.length ? fxSeries : [{ date: '1970-01-01', rate: fxRates.USD ?? 1 }];
+          const ccyOf = l => { const c = benchCurrency(l.key); return c === 'USD' && !benchInPln ? null : c; };
           return blendSeries(legs.map((l, i) => ({
-            series: USD_BENCHMARKS.has(l.key) && benchInPln ? benchInPLN(series[i], fx) : series[i],
+            series: ccyOf(l) ? benchInBase(series[i], ccyOf(l), displayCurrency, sorted, fxRates) : series[i],
             weight: l.weight,
           })));
         })
@@ -265,7 +269,7 @@ export default function History() {
       .finally(() => { if (!cancelled) setBenchLoading(false); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [benchmark, sorted, firstDate, benchInPln]);
+  }, [benchmark, sorted, firstDate, benchInPln, displayCurrency]);
 
   function handleExportHistory() {
     const headers = [t('col_date'), t('value_pln_header'), t('invested_pln_header'), t('capital_pln_header'), t('capital_estimated_header')];
@@ -449,7 +453,8 @@ export default function History() {
           cmp={benchCmp}
           label={BENCHMARKS.find(b => b.key === benchmark)?.label}
           // Mieszanka z MSCI World też ma przełącznik — przelicza ją efekt ładowania.
-          usdIndex={usdIndex || !!parseMix(benchmark)?.some(l => USD_BENCHMARKS.has(l.key))}
+          usdIndex={displayCurrency !== 'USD' && (usdIndex || !!parseMix(benchmark)?.some(l => USD_BENCHMARKS.has(l.key)))}
+          currency={displayCurrency}
           inPLN={benchInPln}
           onInPLN={setBenchInPln}
         />

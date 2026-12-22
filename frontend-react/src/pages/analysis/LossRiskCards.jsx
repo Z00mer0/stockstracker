@@ -8,34 +8,44 @@ import { cx } from '../../components/ui/cx.js';
 import { formatDate } from '../../utils/format.js';
 import { cryptoQuoteCurrency } from '../../utils/crypto.js';
 import { loadMany, loadSeries, loadWig } from '../../services/chartSeries.js';
-import { EPISODES, changeBetween, customShock, riskShares, simulateReturns, stressEpisode, tailRisk } from '../../utils/portfolioRisk.js';
+import { EPISODES, changeBetween, customShock, ratioSeries, riskShares, simulateReturns, stressEpisode, tailRisk } from '../../utils/portfolioRisk.js';
 
 const fxSymbol = ccy => `${ccy}PLN=X`;
+// Kurs waluty c do waluty portfela; null — ta sama waluta. Notowania mamy do
+// złotego, więc dla innej waluty portfela dzielimy jeden kurs przez drugi.
+// Bez notowań waluty też null: pozycja liczy się wtedy bez ruchu kursu.
+const relFx = (fx, c, base) => {
+  if (c === base) return null;
+  const out = ratioSeries(c === 'PLN' ? null : fx[fxSymbol(c)] ?? [], base === 'PLN' ? null : fx[fxSymbol(base)] ?? []);
+  return out.length ? out : null;
+};
 // Waluta notowań: krypto zapisane w złotych i tak ma wykres w dolarach.
 const quoteCcy = p => (p.sector === 'Cryptocurrency' ? cryptoQuoteCurrency(p.symbol) ?? 'USD' : p.currency);
 const isPl = p => p.symbol.endsWith('.WA');
 
-// Portfel z gotówką: wartości w PLN i waluty, których kursy są potrzebne.
+// Portfel z gotówką: wartości w PLN i waluty, których kursy do złotego są potrzebne.
 function useBook(positions) {
-  const { cash, fxRates } = useApp();
+  const { cash, fxRates, displayCurrency: base } = useApp();
   return useMemo(() => {
     const cashRows = Object.entries(cash ?? {})
       .map(([ccy, a]) => ({ ccy, value: (a || 0) * (fxRates[ccy] ?? 1) }))
       .filter(c => c.value > 0);
     const total = positions.reduce((s, p) => s + p.valuePLN, 0) + cashRows.reduce((s, c) => s + c.value, 0);
-    const currencies = [...new Set([...positions.map(quoteCcy), ...cashRows.map(c => c.ccy)])].filter(c => c && c !== 'PLN').sort();
-    return { cashRows, total, currencies };
-  }, [positions, cash, fxRates]);
+    const currencies = [...new Set([...positions.map(quoteCcy), ...cashRows.map(c => c.ccy), base])].filter(c => c && c !== 'PLN').sort();
+    return { cashRows, total, currencies, base };
+  }, [positions, cash, fxRates, base]);
 }
 
 function useFormat() {
   const { locale } = useLanguage();
   const { isPrivate } = usePrivacy();
+  const { displayCurrency, fxRates } = useApp();
+  const dispFx = fxRates[displayCurrency] ?? 1;
   return {
     locale,
     blur: isPrivate ? 'privacy-blur' : undefined,
     isPrivate,
-    zl: v => `${v < 0 ? '−' : ''}${Math.abs(v).toLocaleString(locale, { maximumFractionDigits: 0 })} zł`,
+    money: v => `${v < 0 ? '−' : ''}${Math.abs(v / dispFx).toLocaleString(locale, { maximumFractionDigits: 0 })} ${displayCurrency === 'PLN' ? 'zł' : displayCurrency}`,
     pct: (v, d = 1) => `${v < 0 ? '−' : ''}${Math.abs(v * 100).toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d })}%`,
   };
 }
@@ -44,8 +54,8 @@ function useFormat() {
 // pozycje najbardziej do tego dokładają. charts: { SYMBOL: punkty z 5 lat }.
 export function LossRiskCard({ positions, charts }) {
   const t = useT();
-  const { zl, pct, blur, isPrivate, locale } = useFormat();
-  const { cashRows, total, currencies } = useBook(positions);
+  const { money, pct, blur, isPrivate, locale } = useFormat();
+  const { cashRows, total, currencies, base } = useBook(positions);
   const ccyKey = currencies.join(',');
   const [fx, setFx] = useState(null);
   useEffect(() => {
@@ -58,17 +68,20 @@ export function LossRiskCard({ positions, charts }) {
   const sim = useMemo(() => {
     if (!charts || !fx) return null;
     const assets = positions.filter(p => charts[p.symbol]).map(p => ({
-      symbol: p.symbol, value: p.valuePLN, points: charts[p.symbol], fx: quoteCcy(p) === 'PLN' ? null : fx[fxSymbol(quoteCcy(p))],
+      symbol: p.symbol, value: p.valuePLN, points: charts[p.symbol], fx: relFx(fx, quoteCcy(p), base),
     }));
     // Gotówka w obcej walucie zmienia wartość razem z kursem.
-    for (const c of cashRows) if (fx[fxSymbol(c.ccy)]) assets.push({ symbol: `${t('dash_cash')} ${c.ccy}`, value: c.value, points: fx[fxSymbol(c.ccy)] });
+    for (const c of cashRows) {
+      const points = relFx(fx, c.ccy, base);
+      if (points?.length) assets.push({ symbol: `${t('dash_cash')} ${c.ccy}`, value: c.value, points });
+    }
     return simulateReturns(assets, total);
-  }, [charts, fx, positions, cashRows, total, t]);
+  }, [charts, fx, positions, cashRows, total, base, t]);
   const tail = useMemo(() => (sim ? tailRisk(sim.days) : null), [sim]);
   const shares = useMemo(() => (sim ? riskShares(sim).slice(0, 8) : []), [sim]);
 
   const stat = (label, hint, v) => (
-    <Stat blur={isPrivate} label={t(label)} value={v == null ? '—' : zl(-v * total)} hint={v == null ? t('risk_need_year') : `${pct(-v)} · ${t(hint)}`} />
+    <Stat blur={isPrivate} label={t(label)} value={v == null ? '—' : money(-v * total)} hint={v == null ? t('risk_need_year') : `${pct(-v)} · ${t(hint)}`} />
   );
   const max = Math.max(...shares.flatMap(s => [s.risk, s.weight]), 0.01);
   return (
@@ -86,7 +99,7 @@ export function LossRiskCard({ positions, charts }) {
             <p className="text-small text-dim">
               {t('loss_worst').replace('{date}', formatDate(tail.worst.date, locale))}{' '}
               <b className="font-semibold text-down">{pct(-tail.worst.loss)}</b>
-              <span className={cx('text-faint', blur)}> ({zl(-tail.worst.loss * total)})</span>
+              <span className={cx('text-faint', blur)}> ({money(-tail.worst.loss * total)})</span>
             </p>
             {shares.length > 1 && (
               <div>
@@ -121,8 +134,8 @@ const CLAMP = { min: -60, max: 40 };
 // Dawne kryzysy na dzisiejszym składzie i własny scenariusz.
 export function StressCard({ positions }) {
   const t = useT();
-  const { zl, pct, blur } = useFormat();
-  const { cashRows, total, currencies } = useBook(positions);
+  const { money, pct, blur } = useFormat();
+  const { cashRows, total, currencies, base } = useBook(positions);
   const [state, setState] = useState(null);     // null | 'loading' | 'error' | wyniki
   const [shock, setShock] = useState({ dPl: -20, dForeign: -20, dFx: 0 });
   // Inny skład — wyniki trzeba policzyć ponownie.
@@ -139,9 +152,9 @@ export function StressCard({ positions }) {
     ]);
     const assets = positions.map(p => ({
       symbol: p.symbol, value: p.valuePLN, points: own[p.symbol] ?? [], proxy: isPl(p) ? wig : spx,
-      fx: quoteCcy(p) === 'PLN' ? null : fx[fxSymbol(quoteCcy(p))] ?? [],
+      fx: relFx(fx, quoteCcy(p), base),
     }));
-    for (const c of cashRows) if (c.ccy !== 'PLN') assets.push({ symbol: c.ccy, value: c.value, points: fx[fxSymbol(c.ccy)] ?? [], proxy: null });
+    for (const c of cashRows) if (c.ccy !== base) assets.push({ symbol: c.ccy, value: c.value, points: relFx(fx, c.ccy, base), proxy: null });
     const rows = EPISODES.flatMap(ep => {
       // gotówka bez kursu z tamtych lat — bez zmian, nie psuje wyniku
       const usable = assets.filter(a => a.proxy !== null || changeBetween(a.points, ep.from, ep.to) != null);
@@ -151,10 +164,12 @@ export function StressCard({ positions }) {
     setState(rows.length ? rows : 'error');
   }
 
-  const foreignCash = cashRows.filter(c => c.ccy !== 'PLN').reduce((s, c) => s + c.value, 0);
+  const foreignCash = cashRows.filter(c => c.ccy !== base).reduce((s, c) => s + c.value, 0);
   const pl = positions.filter(isPl).reduce((s, p) => s + p.valuePLN, 0);
   const foreign = positions.filter(p => !isPl(p)).reduce((s, p) => s + p.valuePLN, 0);
-  const own = customShock({ pl, foreign, foreignCash }, { dPl: shock.dPl / 100, dForeign: shock.dForeign / 100, dFx: shock.dFx / 100 });
+  const inFx = p => quoteCcy(p) !== base;
+  const fxValue = positions.filter(inFx).reduce((s, p) => s + p.valuePLN, 0) + foreignCash;
+  const own = customShock(positions.map(p => ({ value: p.valuePLN, pl: isPl(p), fx: inFx(p) })), foreignCash, { dPl: shock.dPl / 100, dForeign: shock.dForeign / 100, dFx: shock.dFx / 100 });
   const tone = v => (v >= 0 ? 'text-up' : 'text-down');
   const signedPct = v => (v == null ? '—' : `${v > 0 ? '+' : ''}${pct(v)}`);
 
@@ -182,7 +197,7 @@ export function StressCard({ positions }) {
               { key: 'share', header: t('stress_col_you'), align: 'right', mobile: 'aside', render: r => (
                 <span className={tone(r.pln)}>
                   <span className="block font-semibold">{signedPct(r.share)}</span>
-                  <span className={cx('block text-small font-normal', blur)}>{zl(r.pln)}</span>
+                  <span className={cx('block text-small font-normal', blur)}>{money(r.pln)}</span>
                 </span>
               ) },
               { key: 'spx', header: 'S&P 500', align: 'right', render: r => signedPct(r.spx) },
@@ -203,7 +218,7 @@ export function StressCard({ positions }) {
                 </div>
                 <div className={cx('shrink-0 text-right tabular-nums', tone(r.pln))}>
                   <div className="text-[17px] font-semibold">{signedPct(r.share)}</div>
-                  <div className={cx('text-small', blur)}>{zl(r.pln)}</div>
+                  <div className={cx('text-small', blur)}>{money(r.pln)}</div>
                 </div>
               </div>
             )}
@@ -214,9 +229,9 @@ export function StressCard({ positions }) {
       <div className="grid gap-4 border-t border-line p-4">
         <h4 className="flex items-center gap-2 text-body font-semibold text-fg"><SlidersHorizontal size={16} aria-hidden className="text-dim" />{t('shock_title')}</h4>
         <div className="grid gap-4 sm:grid-cols-3">
-          {[['dPl', 'shock_pl', pl], ['dForeign', 'shock_foreign', foreign], ['dFx', 'shock_fx', foreign + foreignCash]].map(([k, label, value]) => (
+          {[['dPl', 'shock_pl', pl], ['dForeign', 'shock_foreign', foreign], ['dFx', 'shock_fx', fxValue]].map(([k, label, value]) => (
             <label key={k} className={cx('grid gap-1.5', !(value > 0) && 'opacity-50')}>
-              <span className="flex justify-between gap-2 text-small text-dim">{t(label)}<b className="tabular-nums text-fg">{shock[k] > 0 ? '+' : ''}{shock[k]}%</b></span>
+              <span className="flex justify-between gap-2 text-small text-dim">{t(label).replace('{cur}', base)}<b className="tabular-nums text-fg">{shock[k] > 0 ? '+' : ''}{shock[k]}%</b></span>
               <input type="range" min={CLAMP.min} max={CLAMP.max} step="5" disabled={!(value > 0)} value={shock[k]} className="w-full accent-[var(--accent)]"
                 onChange={e => setShock(s => ({ ...s, [k]: Number(e.target.value) }))} />
             </label>
@@ -224,7 +239,7 @@ export function StressCard({ positions }) {
         </div>
         <p className="text-body text-dim" data-testid="shock-result">
           {t('shock_result')} <b className={cx('text-[20px] tabular-nums', tone(own))}>{signedPct(total > 0 ? own / total : 0)}</b>{' '}
-          <span className={cx('tabular-nums', tone(own), blur)}>({zl(own)})</span>
+          <span className={cx('tabular-nums', tone(own), blur)}>({money(own)})</span>
         </p>
       </div>
     </Card>

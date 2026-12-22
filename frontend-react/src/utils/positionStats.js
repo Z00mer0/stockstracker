@@ -3,12 +3,13 @@
 import { normalizeType, divNet } from './transactions.js';
 import { splitAdjusted } from './splits.js';
 import { baseSymbol } from './ledger.js';
+import { rateOfTx } from './fxHistory.js';
 
 // trades — kupna i sprzedaże w jednostkach po splitach (tak jak wykres Yahoo),
 // rosnąco po dacie. since — data pierwszego zakupu po ostatnim dniu, w którym
 // pozycja była zamknięta (inaczej „trzymasz od" liczyłoby się od dawno
-// sprzedanej pierwszej partii). dividendsPLN — netto, po bieżących kursach.
-export function positionStats(transactions = [], symbol, fxRates = {}) {
+// sprzedanej pierwszej partii). dividendsPLN — netto, po kursach z dni wypłat.
+export function positionStats(transactions = [], symbol, fxRates = {}, hist = null) {
   const key = baseSymbol(symbol);
   const mine = transactions.filter(tx => tx.symbol && baseSymbol(tx.symbol) === key);
   const trades = splitAdjusted(mine)
@@ -29,7 +30,7 @@ export function positionStats(transactions = [], symbol, fxRates = {}) {
 
   const dividendsPLN = mine
     .filter(tx => normalizeType(tx.type) === 'DIV')
-    .reduce((s, tx) => s + divNet({ ...tx, qty: tx.qty || 1 }) * (fxRates[tx.currency] ?? 1), 0);
+    .reduce((s, tx) => s + divNet({ ...tx, qty: tx.qty || 1 }) * rateOfTx(tx, hist, fxRates), 0);
 
   return { trades, since, dividendsPLN };
 }

@@ -48,14 +48,19 @@ export default function FireTab({ positions }) {
   const { rows } = useAssetClasses(positions);
   const [skip, setSkip] = useState(saved.skip ?? SKIP_DEFAULT);
   const value = rows.reduce((s, r) => s + (skip.includes(r.key) ? 0 : r.valuePLN), 0) / dispFx;
-  const [expenses, setExpenses] = useState(saved.expenses ?? '');
-  const [savings, setSavings] = useState(saved.savings ?? '');
+  // Kwoty pamiętają walutę, w której je wpisano: 5000 zł wydatków to w portfelu
+  // dolarowym nadal ta sama suma, a nie 5000 dolarów.
+  const [amounts, setAmounts] = useState({ expenses: saved.expenses ?? '', savings: saved.savings ?? '', ccy: saved.ccy ?? displayCurrency });
+  const inDisplay = v => (v === '' || amounts.ccy === displayCurrency ? v : String(Math.round(parseFloat(v) * (fxRates[amounts.ccy] ?? 1) / dispFx)));
+  const expenses = inDisplay(amounts.expenses);
+  const savings = inDisplay(amounts.savings);
+  const setAmount = patch => setAmounts({ expenses, savings, ccy: displayCurrency, ...patch });
   const [annReturn, setAnnReturn] = useState(saved.annReturn ?? 7);
   const [infl, setInfl] = useState(saved.infl ?? 3);
   const [vol, setVol] = useState(saved.vol ?? 15);
   useEffect(() => {
-    lsSet(FIRE_KEY, JSON.stringify({ expenses, savings, annReturn, infl, vol, skip }));
-  }, [expenses, savings, annReturn, infl, vol, skip]);
+    lsSet(FIRE_KEY, JSON.stringify({ ...amounts, annReturn, infl, vol, skip }));
+  }, [amounts, annReturn, infl, vol, skip]);
 
   const monthlyExp = parseFloat(expenses) || 0;
   const monthlySav = parseFloat(savings) || 0;
@@ -82,10 +87,10 @@ export default function FireTab({ positions }) {
           <p className="text-small text-faint">{t('fire_description')}</p>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Field label={t('fire_monthly_exp')}>
-              <Input type="number" min="0" step="100" inputMode="decimal" suffix={currLabel} value={expenses} onChange={e => setExpenses(e.target.value)} placeholder={t('fire_exp_placeholder')} />
+              <Input type="number" min="0" step="100" inputMode="decimal" suffix={currLabel} value={expenses} onChange={e => setAmount({ expenses: e.target.value })} placeholder={t('fire_exp_placeholder')} />
             </Field>
             <Field label={t('fire_monthly_sav')}>
-              <Input type="number" min="0" step="100" inputMode="decimal" suffix={currLabel} value={savings} onChange={e => setSavings(e.target.value)} placeholder={t('fire_sav_placeholder')} />
+              <Input type="number" min="0" step="100" inputMode="decimal" suffix={currLabel} value={savings} onChange={e => setAmount({ savings: e.target.value })} placeholder={t('fire_sav_placeholder')} />
             </Field>
             <Slider label={t('fire_ann_return')} value={annReturn} min={2} max={15} step={0.5} onChange={setAnnReturn} />
             <Slider label={t('fire_inflation')} value={infl} min={0} max={10} step={0.5} onChange={setInfl} />

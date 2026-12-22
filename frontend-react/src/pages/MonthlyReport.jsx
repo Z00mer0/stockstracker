@@ -12,6 +12,7 @@ import {
 import WealthScope from '../components/WealthScope.jsx';
 import { useOutside, useWealthScope } from '../hooks/useBonds.js';
 import { addOutside } from '../utils/outsideAssets.js';
+import { useLiveSnapshots } from '../hooks/useLiveSnapshots.js';
 import { snapshotRows, rebaseRows } from '../utils/capital.js';
 import { fetchPriceOnDate } from '../utils/priceOnDate.js';
 import { wig20On } from '../utils/wig20.js';
@@ -34,10 +35,11 @@ export default function MonthlyReport() {
   const { isPrivate } = usePrivacy();
   const navigate = useNavigate();
   const { search } = useLocation();
-  const { snapshots, transactions, fxRates, cash, portfolio, displayCurrency, loading } = useApp();
+  const { transactions, fxRates, cash, portfolio, displayCurrency, loading } = useApp();
   const outside = useOutside();
   const [scope, setScope] = useWealthScope();
   const { enrichPosition, histFx } = usePortfolioMetrics(portfolio, transactions, fxRates);
+  const snapshots = useLiveSnapshots(enrichPosition);
   const param = new URLSearchParams(search).get('m');
   const month = isPeriod(param) ? param : shiftMonth(thisMonth(), -1);
   const kind = periodKind(month);

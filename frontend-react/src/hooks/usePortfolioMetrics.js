@@ -296,6 +296,7 @@ async function fetchAllMetrics(symbols) {
       earningsTs: null,
       marketTime: (q?.t > 0) ? q.t : null,
       tz:         null,
+      quoteCcy:   'USD',          // Finnhub: tylko giełdy z USA
     };
     rows[sym] = row;
     // Tylko brak ceny. Warunek na pe/sector wygladal sensownie, ale byl nie do
@@ -310,6 +311,7 @@ async function fetchAllMetrics(symbols) {
     const row = rows[sym];
     const yq  = yqUs[sym];
     if (yq && !yq.notFound) {
+      if (row.price == null) row.quoteCcy = yq.quoteCcy ?? row.quoteCcy;
       row.price      = row.price      ?? yq.price      ?? null;
       row.dailyChg   = row.dailyChg   ?? yq.dailyChg   ?? null;
       row.pe         = row.pe         ?? yq.pe         ?? null;
@@ -336,7 +338,7 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
   const symbolsKey = portfolio.map(p => p.symbol).sort().join(',');
   // Kursy z dni transakcji: koszt pozycji w PLN po kursie zakupu, nie dzisiejszym.
   const histFx = useHistoricalFx(transactions);
-  const purchaseFx = useMemo(() => replayFx(splitAdjusted(transactions), histFx).bySymbol, [transactions, histFx]);
+  const purchaseFx = useMemo(() => replayFx(splitAdjusted(transactions), histFx).byLot, [transactions, histFx]);
 
   useEffect(() => {
     if (!portfolio.length) return;
@@ -399,7 +401,9 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
 
     // Krypto notowane jest w dolarach, a pozycja bywa zapisana w złotych albo
     // w euro — bez przeliczenia 1 BTC za 90 000 $ liczył się jak 90 000 zł.
-    const priceCcy = isCrypto ? cryptoQuoteCurrency(pos.symbol) ?? 'USD' : pos.currency;
+    // Akcja z USA zapisana w złotych (tak rozlicza część biur): kurs przyszedł
+    // w dolarach i bez przeliczenia 200 $ liczyło się jak 200 zł.
+    const priceCcy = isCrypto ? cryptoQuoteCurrency(pos.symbol) ?? 'USD' : fxRates[m.quoteCcy] ? m.quoteCcy : pos.currency;
     const currentPrice = m.price == null ? null
       : priceCcy === (pos.currency || 'PLN') ? m.price
       : m.price * (fxRates[priceCcy] ?? 1) / fx;
@@ -410,9 +414,13 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
     // dolarowym „obca” jest każda waluta poza dolarem (hist.base w fxHistory.js).
     // costPLNNow (dzisiejszy kurs) zostaje dla snapshotów — tak liczony jest
     // zapisany w nich „invested”.
-    const pfx      = (pos.currency || 'PLN') !== histFx.base ? purchaseFx.get(pos.symbol) ?? null : null;
-    const costPLNNow = pos.qty * pos.avgPrice * fx;
-    const costPLN  = pfx != null ? pos.qty * pos.avgPrice * pfx : costPLNNow;
+    const lotFx    = ccy => ((ccy || 'PLN') !== histFx.base ? purchaseFx.get(`${pos.symbol}|${ccy || 'PLN'}`) ?? null : null);
+    // „Wszystkie”: ta sama spółka w portfelach w różnych walutach (server.py,
+    // load_aggregate_data) — każda część po swoim kursie.
+    const lots     = pos.costLots ?? [{ qty: pos.qty, avgPrice: pos.avgPrice, currency: pos.currency }];
+    const pfx      = pos.costLots ? null : lotFx(pos.currency);
+    const costPLNNow = lots.reduce((s, l) => s + l.qty * l.avgPrice * (fxRates[l.currency] ?? 1), 0);
+    const costPLN  = lots.reduce((s, l) => s + l.qty * l.avgPrice * (lotFx(l.currency) ?? fxRates[l.currency] ?? 1), 0);
     const valuePLN = currentPrice != null ? pos.qty * currentPrice * fx : null;
     const plPLN    = valuePLN != null ? valuePLN - costPLN : null;
     const moic     = currentPrice != null && pos.avgPrice > 0 ? currentPrice / pos.avgPrice : null;

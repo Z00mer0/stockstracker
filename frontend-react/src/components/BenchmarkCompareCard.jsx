@@ -3,7 +3,7 @@ import { Card, SegmentedControl, Stat, Table } from './ui';
 import { cx } from './ui/cx.js';
 
 // „Ty vs indeks" — wynik utils/benchmarkCompare.js.
-export default function BenchmarkCompareCard({ cmp, label, usdIndex, inPLN, onInPLN }) {
+export default function BenchmarkCompareCard({ cmp, label, usdIndex, inPLN, onInPLN, currency = 'PLN' }) {
   const t = useT();
   const { locale } = useLanguage();
   // Znak z wartości po zaokrągleniu — bez „−0,0%".
@@ -22,7 +22,7 @@ export default function BenchmarkCompareCard({ cmp, label, usdIndex, inPLN, onIn
       title={t('bench_vs_title').replace('{index}', label)}
       actions={usdIndex && (
         <SegmentedControl
-          options={[{ value: 'pln', label: t('bench_in_pln') }, { value: 'usd', label: 'USD' }]}
+          options={[{ value: 'pln', label: currency === 'PLN' ? t('bench_in_pln') : currency }, { value: 'usd', label: 'USD' }]}
           value={inPLN ? 'pln' : 'usd'}
           onChange={v => onInPLN(v === 'pln')}
         />

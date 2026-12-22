@@ -10,6 +10,7 @@ import { useApp } from '../context/AppContext';
 import { useChart } from '../context/ChartContext';
 import { getThesis, setThesis } from '../services/journalService';
 import { alignBenchmark } from '../utils/benchmark.js';
+import { useHistoricalFx } from '../hooks/useHistoricalFx.js';
 import { positionStats } from '../utils/positionStats.js';
 import { yahooSymbol } from '../utils/crypto.js';
 import { fromQuote } from '../utils/quoteCurrency.js';
@@ -254,7 +255,8 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, onClos
   const t = useT();
   const { displayCurrency, fxRates, transactions = [] } = useApp();
   const { openChart } = useChart();
-  const stats = useMemo(() => positionStats(transactions, item.symbol, fxRates), [transactions, item.symbol, fxRates]);
+  const histFx = useHistoricalFx(transactions);
+  const stats = useMemo(() => positionStats(transactions, item.symbol, fxRates, histFx), [transactions, item.symbol, fxRates, histFx]);
   const dispFx = fxRates?.[displayCurrency] ?? 1;
   const dispCurrLabel = displayCurrency === 'PLN' ? 'zł' : displayCurrency;
   const PERIODS = PERIODS_BASE.map(p => ({ ...p, label: locale === 'pl-PL' ? p.pl : p.en }));
