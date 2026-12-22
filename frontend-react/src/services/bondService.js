@@ -155,6 +155,25 @@ function schedule(bond, spec, indexes) {
  *   matured, maturityDate }
  */
 export function valueBond(bond, indexes, today = new Date()) {
+  if (!isClosed(bond, today)) return valueOpen(bond, indexes, today);
+  // Po wykupie: zero, ale z odsetkami wypłaconymi po drodze (historia majątku).
+  // Ostatnie odsetki przy wykupie w terminie są w kwocie wykupu, nie osobno.
+  const maturity = maturityOf(bond), at = parse(bond.closed.date);
+  const v = valueOpen(bond, indexes, at >= maturity ? new Date(maturity - 1) : at);
+  return { ...v, valuePerBond: 0, totalValue: 0, redeemTodayTotal: 0, feeTotal: 0, taxTotal: 0, plTotal: 0, ytm: null, estimated: false };
+}
+
+// bond.closed: { date, amount, txId? } — wykupiona albo sprzedana; zostaje dla historii.
+export const isClosed = (bond, today = new Date()) => !!bond.closed && iso(today) >= bond.closed.date;
+const maturityOf = bond => (bond.type === 'CORP' ? parse(bond.maturityDate) : addMonths(parse(bond.purchaseDate), (BOND_TYPES[bond.type] ?? BOND_TYPES.EDO).months));
+
+/** Ile trafi na konto przy wykupie w dniu `date` (RRRR-MM-DD), po opłacie i podatku, za całą pozycję. */
+export function redeemAmount(bond, indexes, date) {
+  if (parse(date) >= maturityOf(bond)) return bondPayments(bond, indexes, parse(bond.purchaseDate)).at(-1).amount;
+  return valueOpen(bond, indexes, parse(date)).redeemTodayTotal;
+}
+
+function valueOpen(bond, indexes, today) {
   if (bond.type === 'CORP') return valueCorpBond(bond, today);
   const spec = BOND_TYPES[bond.type] ?? BOND_TYPES.EDO;
   const count = Number(bond.count) || 0;
@@ -273,7 +292,8 @@ export function bondPayments(bond, indexes, today = new Date()) {
   const net = bond.taxFree ? 1 : 1 - BOND_TAX;
   const from = iso(today);
   const out = [];
-  const add = (date, kind, amount) => { if (iso(date) >= from) out.push({ date: iso(date), kind, amount: amount * count }); };
+  // Po wykupie zostają tylko odsetki, które zdążyły wpłynąć.
+  const add = (date, kind, amount) => { if (iso(date) >= from && (!bond.closed || (kind === 'interest' && iso(date) <= bond.closed.date))) out.push({ date: iso(date), kind, amount: amount * count }); };
 
   if (bond.type === 'CORP') {
     const maturity = parse(bond.maturityDate), buy = parse(bond.purchaseDate);

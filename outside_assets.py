@@ -118,7 +118,8 @@ def outside_value(bonds, assets, day, cpi, nbp, rates, prices=None):
     total = 0.0
     for b in bonds:
         try:
-            if _date(b['purchaseDate']) <= day:
+            closed = b.get('closed')          # wykupiona: zero od dnia wykupu
+            if _date(b['purchaseDate']) <= day and not (closed and day >= _date(closed['date'])):
                 total += bond_value(b, cpi, nbp, day)
         except (KeyError, TypeError, ValueError, ArithmeticError, AttributeError):
             continue

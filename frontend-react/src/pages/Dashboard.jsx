@@ -14,6 +14,9 @@ import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
 import useDividendEvents from '../hooks/useDividendEvents';
 import { useOutside } from '../hooks/useBonds';
 import { addOutside } from '../utils/outsideAssets.js';
+import { pendingInterest } from '../utils/bondCash.js';
+import { valueBond } from '../services/bondService.js';
+import BondTodos from './dashboard/BondTodos.jsx';
 import OutsideCard from './dashboard/OutsideCard.jsx';
 import useMissingDividends from '../hooks/useMissingDividends';
 import GoalsCard from '../components/GoalsCard';
@@ -136,6 +139,15 @@ export default function Dashboard() {
   const { enrichPosition, histFx } = usePortfolioMetrics(portfolio, transactions, fxRates);
   // Obligacje, PPK, lokaty… — poza dziennymi zapisami, które obejmują akcje i gotówkę.
   const outside = useOutside();
+  // Odsetki do dopisania i obligacje po terminie — w konkretnym portfelu, do którego można zapisać.
+  const bondTodos = useMemo(() => {
+    const { bonds, indexes } = outside.input;
+    if (!canWrite || !indexes) return null;
+    const today = localDate();
+    const interest = pendingInterest(bonds, indexes, today);
+    const matured = bonds.filter(b => !b.closed && valueBond(b, indexes).maturityDate <= today);
+    return interest.length || matured.length ? { interest, matured } : null;
+  }, [outside.input, canWrite]);
   // Do uzupełnienia: niezastosowane splity i dywidendy bez zapisu — bez tego
   // widać je tylko po wejściu na Portfel albo Dywidendy.
   const { alerts: splitAlerts } = useSplitDetector(portfolio, transactions);
@@ -452,7 +464,7 @@ export default function Dashboard() {
         </Callout>
       )}
 
-      {(splitAlerts.length > 0 || missingDivs.length > 0) && (
+      {(splitAlerts.length > 0 || missingDivs.length > 0 || bondTodos) && (
         <Callout tone="info" icon={ListChecks} title={t('todo_title')} className="mb-4">
           <ul className="mt-1 grid gap-1.5">
             {splitAlerts.map(a => (
@@ -470,6 +482,7 @@ export default function Dashboard() {
                 <Button size="sm" onClick={() => navigate('/dividends')}>{t('todo_divs_btn')}</Button>
               </li>
             )}
+            {bondTodos && <BondTodos {...bondTodos} />}
           </ul>
         </Callout>
       )}

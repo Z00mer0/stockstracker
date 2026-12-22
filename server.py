@@ -2770,7 +2770,8 @@ def _portfolio_changes(old, new, limit=30):
                      ('symbol', 'qty', 'avgPrice', 'currency'), key='symbol')
         cash = lambda d: [{'id': k, 'currency': k, 'amount': v} for k, v in (d.get('cash') or {}).items() if norm(v) is not None]
         items += diff('cash', cash(old), cash(new), ('currency', 'amount'))
-    items += diff('bond', old.get('bonds') or [], new.get('bonds') or [], ('name', 'type', 'count', 'purchaseDate', 'firstYearRate', 'margin', 'price'))
+    bonds = lambda d: [{**b, 'closedOn': (b.get('closed') or {}).get('date')} for b in d.get('bonds') or [] if isinstance(b, dict)]
+    items += diff('bond', bonds(old), bonds(new), ('name', 'type', 'count', 'purchaseDate', 'firstYearRate', 'margin', 'price', 'closedOn'))
     items += diff('asset', old.get('otherAssets') or [], new.get('otherAssets') or [], ('name', 'value', 'currency', 'note'))
     if not items:
         return None
@@ -4244,7 +4245,7 @@ def _bond_maturity(bond):
 
 def _bonds_maturing(bonds, date):
     """Nazwy obligacji z wykupem w tym dniu, bez powtórek (ta sama seria w dwóch portfelach)."""
-    return list(dict.fromkeys(str(b.get('name') or b.get('type')) for b in bonds if _bond_maturity(b) == date))
+    return list(dict.fromkeys(str(b.get('name') or b.get('type')) for b in bonds if _bond_maturity(b) == date and not b.get('closed')))
 
 
 def _concentrated(values, cash_pln, pct):

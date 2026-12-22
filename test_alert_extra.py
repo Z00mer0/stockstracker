@@ -35,6 +35,7 @@ def test_wykup_obligacji():
     for bad in ({}, {'type': 'EDO'}, {'type': 'XYZ', 'purchaseDate': '2020-01-01'}, {'type': 'CORP', 'maturityDate': ''}, None):
         assert m(bad) is None
     bonds = [{'type': 'EDO', 'name': 'EDO1226', 'purchaseDate': '2016-12-23'}, {'type': 'EDO', 'name': 'EDO1226', 'purchaseDate': '2016-12-23'},
+             {'type': 'EDO', 'name': 'WYKUPIONA', 'purchaseDate': '2016-12-23', 'closed': {'date': '2026-01-05', 'amount': 1}},
              {'type': 'COI', 'name': 'COI1226', 'purchaseDate': '2022-12-24'}]
     assert server._bonds_maturing(bonds, '2026-12-23') == ['EDO1226']
 

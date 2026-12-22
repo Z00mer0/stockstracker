@@ -8,6 +8,7 @@ import { normalizeSymbol, QTY_EPS } from '../utils/brokerImport.js';
 import { getWithRetry, readLastKnown } from '../utils/lastKnown.js';
 import { isAggregateView, groupIdOf, dataUrlFor } from '../utils/portfolioView.js';
 import { lsSet } from '../utils/safeStorage.js';
+import * as bondCash from '../utils/bondCash.js';
 import { withDepositValue } from '../utils/deposits.js';
 import { withFutureValue, futureQuoteSymbol, futureValue } from '../utils/futures.js';
 import { labelView, parseLabels } from '../utils/labels.js';
@@ -1067,6 +1068,17 @@ export function AppProvider({ children }) {
     await postUpdate(updated);
   }
 
+  // Wykup, jego cofnięcie i odsetki do gotówki — utils/bondCash.js, jednym zapisem.
+  async function bondWrite(change) {
+    if (!canWrite) throw new Error(tStatic(blockedMsg));
+    assertLoaded();
+    const rd = rawDataRef.current;
+    await postUpdate({ ...rd, ...change(rd) });
+  }
+  const redeemBond = (id, opts) => bondWrite(rd => bondCash.redeemBond(rd, id, opts));
+  const reopenBond = id => bondWrite(rd => bondCash.reopenBond(rd, id));
+  const settleInterest = (items, opts) => bondWrite(rd => bondCash.settleInterest(rd, items, localDate(), opts));
+
   async function deleteBond(id) {
     if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
@@ -1141,6 +1153,9 @@ export function AppProvider({ children }) {
     addBond,
     editBond,
     deleteBond,
+    redeemBond,
+    reopenBond,
+    settleInterest,
     watchlistMigrationPending,
   };
 

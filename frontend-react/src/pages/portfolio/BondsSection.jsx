@@ -1,12 +1,13 @@
 import { formatDate } from '../../utils/format.js';
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, Pencil, Trash2 } from 'lucide-react';
+import { Banknote, Undo2, Plus, Pencil, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { usePrivacy } from '../../context/PrivacyContext';
 import { fetchBondIndexes, valueBond, defaultEarlyFee, BOND_TYPES, NBP_RATES } from '../../services/bondService';
+import RedeemBondModal from './RedeemBondModal.jsx';
 import ConfirmModal from '../../components/ConfirmModal';
-import { Badge, Button, Card, Field, IconButton, Input, Modal, Select, Table } from '../../components/ui';
+import { Badge, Button, Card, Field, IconButton, Input, Modal, Select, Table, useToast } from '../../components/ui';
 import { localDate } from '../../utils/localDate.js';
 
 // Obligacje skarbowe (wycena z odsetek, inflacji i stopy NBP) i korporacyjne
@@ -110,7 +111,8 @@ function BondModal({ initial, onSave, onClose }) {
 }
 
 export default function BondsSection() {
-  const { bonds, addBond, editBond, deleteBond, canWrite } = useApp();
+  const { bonds, addBond, editBond, deleteBond, reopenBond, canWrite } = useApp();
+  const { showToast } = useToast();
   const t = useT();
   const { locale } = useLanguage();
   const { isPrivate } = usePrivacy();
@@ -118,13 +120,15 @@ export default function BondsSection() {
   const [showModal, setShowModal] = useState(false);
   const [editTarget, setEditTarget] = useState(null);
   const [confirmDel, setConfirmDel] = useState(null);
+  const [redeem, setRedeem] = useState(null);
 
   useEffect(() => {
     if (bonds.length) fetchBondIndexes(bonds).then(setIndexes);
   }, [bonds]);
 
+  const closed = bonds.filter(b => b.closed).sort((a, b) => b.closed.date.localeCompare(a.closed.date));
   const valued = useMemo(
-    () => bonds.map(b => ({ ...b, v: valueBond(b, indexes) })),
+    () => bonds.filter(b => !b.closed).map(b => ({ ...b, v: valueBond(b, indexes) })),
     [bonds, indexes],
   );
   const totalValue = valued.reduce((s, b) => s + b.v.totalValue, 0);
@@ -146,9 +150,11 @@ export default function BondsSection() {
           onClose={() => { setShowModal(false); setEditTarget(null); }}
         />
       )}
+      {redeem && <RedeemBondModal bond={redeem} indexes={indexes} onClose={() => setRedeem(null)} />}
       {confirmDel && (
         <ConfirmModal
           message={t('pf_delete_confirm').replace('{name}', confirmDel.name)}
+          detail={t(confirmDel.closed ? 'bond_delete_closed' : 'bond_delete_detail')}
           onConfirm={() => { const b = confirmDel; setConfirmDel(null); deleteBond(b.id); }}
           onCancel={() => setConfirmDel(null)}
         />
@@ -184,6 +190,7 @@ export default function BondsSection() {
   ) : null);
   const actions = b => (
     <span className="inline-flex gap-1">
+      <IconButton icon={Banknote} size="sm" label={`${t('rdm_btn')}: ${b.name}`} onClick={() => setRedeem(b)} />
       <IconButton icon={Pencil} size="sm" label={`${t('edit')}: ${b.name}`} onClick={() => { setEditTarget(b); setShowModal(true); }} />
       <IconButton icon={Trash2} size="sm" label={`${t('delete_btn')}: ${b.name}`} onClick={() => setConfirmDel(b)} />
     </span>
@@ -243,7 +250,29 @@ export default function BondsSection() {
       }
       actions={canWrite && <Button size="sm" icon={Plus} onClick={openAdd}>{t('add')}</Button>}
     >
-      <Table columns={columns} rows={valued} rowKey={b => b.id} mobileRow={mobileRow} />
+      {valued.length > 0 && <Table columns={columns} rows={valued} rowKey={b => b.id} mobileRow={mobileRow} />}
+      {closed.length > 0 && (
+        <details className="border-t border-line px-4 py-3">
+          <summary className="cursor-pointer text-ui font-semibold text-fg">{t('bond_closed_title').replace('{n}', closed.length)}</summary>
+          <ul className="mt-2 divide-y divide-line">
+            {closed.map(b => (
+              <li key={b.id} className="flex items-center gap-3 py-2 text-ui">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold text-fg">{b.name}</span>
+                  <span className="block text-small text-dim">{typeLabel(b)} · <span className={blur}>{b.count}</span> {t('chg_pcs')} · {t('bond_closed_on')} {formatDate(b.closed.date, locale)}</span>
+                </span>
+                <span className={`shrink-0 tabular-nums text-fg ${blur ?? ''}`}>{fmt(b.closed.amount)} zł</span>
+                {canWrite && (
+                  <span className="inline-flex gap-1">
+                    <IconButton icon={Undo2} size="sm" label={`${t('rdm_undo')}: ${b.name}`} onClick={() => reopenBond(b.id).catch(e => showToast(e.message, { type: 'error' }))} />
+                    <IconButton icon={Trash2} size="sm" label={`${t('delete_btn')}: ${b.name}`} onClick={() => setConfirmDel(b)} />
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <p className="px-4 pb-3.5 pt-2.5 text-tiny text-faint">{t('bonds_estimate_note')}</p>
       {modals}
     </Card>
