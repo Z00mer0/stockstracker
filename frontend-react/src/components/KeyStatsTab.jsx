@@ -1,7 +1,6 @@
 import { formatNumber, formatLarge } from '../utils/format.js';
 import React, { useState, useEffect } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
-import { useIsMobile } from '../hooks/useIsMobile.js';
 
 function fmt(val, opts = {}) {
   if (val == null || (typeof val === 'number' && !isFinite(val))) return '—';
@@ -28,26 +27,6 @@ const REC_LABEL = {
   'underperform': ['ks_rec_underperform', 'var(--down)'],
   'sell':         ['ks_rec_sell',         'var(--down)'],
 };
-
-// Hardcoded per-symbol overrides for metrics unavailable via keystats API
-const HARDCODED_METRICS = {
-  'DNP.WA': {
-    roic:          20.2,
-    netDebtEbitda:  0.8,
-    roe:           30.0,
-    assetTurnover:  2.8,
-    leverageRatio:  2.2,
-  },
-};
-
-const GROWTH_DRIVERS = {
-  'DNP.WA': {
-    openings:     'ks_openings_dnp',
-    reinvestment: '~100% OCF',
-  },
-};
-
-const COMPOUNDER_TOOLTIP_KEY = 'ks_compounder_tooltip';
 
 // ─── Tooltip ─────────────────────────────────────────────────────────────────
 function Tooltip({ text, children }) {
@@ -150,31 +129,6 @@ function cashFlowScore(m) {
   if (m > 0.07) return 7;  if (m > 0.05) return 6; if (m > 0.03) return 5;
   if (m > 0.01) return 4;  if (m > 0)    return 3;
   return 2;
-}
-
-// ─── Growth Drivers ───────────────────────────────────────────────────────────
-function GrowthDrivers({ symbol, roic }) {
-  const t = useT();
-  const isMobile = useIsMobile();
-  const drivers = GROWTH_DRIVERS[symbol];
-  if (!drivers) return null;
-  const items = [
-    { label: t('ks_openings_label'),   value: drivers.openings },
-    { label: 'Stopa reinwestycji', value: drivers.reinvestment },
-    { label: 'ROIC',               value: roic != null ? `${formatNumber(roic, 1)}%` : '—', highlight: true },
-  ];
-  return (
-    <Section wide title={t('ks_growth_dynamics')}>
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(3, 1fr)', gap: 6 }}>
-        {items.map(({ label, value, highlight }) => (
-          <div key={label} style={{ background: 'var(--panel-2)', borderRadius: 8, padding: '8px 10px' }}>
-            <div style={{ fontSize: 11.5, color: 'var(--text-faint)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{label}</div>
-            <div style={{ fontSize: 13, fontWeight: 700, color: highlight ? 'var(--up)' : 'var(--text)', fontFamily: 'var(--font-mono)' }}>{value}</div>
-          </div>
-        ))}
-      </div>
-    </Section>
-  );
 }
 
 // ─── DuPont Analysis ─────────────────────────────────────────────────────────
@@ -330,129 +284,141 @@ const SYMBOL_NAMES = {
   'DIA.WA': 'Diagnostyka',    'ENE.WA': 'Enel-Med',        'SNT.WA': 'Synektik',
 };
 
+// Tylko lista spółek — wskaźniki liczy serwer (/api/financials/peers).
 const PEERS_BY_SYMBOL = {
   'DNP.WA': [
-    { name: 'Jeronimo Martins', ticker: 'JMT.LS',  pe: 17.2, netMargin: 2.1 },
-    { name: 'Eurocash',         ticker: 'EUR.WA',  pe: 11.8, netMargin: 0.7 },
-    { name: 'Pepco Group',      ticker: 'PCO.WA',  pe: 18.5, netMargin: 1.9 },
+    { name: 'Jeronimo Martins', ticker: 'JMT.LS' },
+    { name: 'Eurocash',         ticker: 'EUR.WA' },
+    { name: 'Pepco Group',      ticker: 'PCO.WA' },
   ],
   'EUR.WA': [
-    { name: 'Dino Polska',      ticker: 'DNP.WA',  pe: 22.1, netMargin: 4.2 },
-    { name: 'Jeronimo Martins', ticker: 'JMT.LS',  pe: 17.2, netMargin: 2.1 },
-    { name: 'Emperia Holding',  ticker: 'EMP.WA',  pe: 12.4, netMargin: 1.3 },
+    { name: 'Dino Polska',      ticker: 'DNP.WA' },
+    { name: 'Jeronimo Martins', ticker: 'JMT.LS' },
   ],
   'CDR.WA': [
-    { name: '11 bit studios',   ticker: '11B.WA',  pe: 33.5, netMargin: 28.4 },
-    { name: 'PlayWay',          ticker: 'PLW.WA',  pe: 21.8, netMargin: 41.2 },
-    { name: 'Artifex Mundi',    ticker: 'ATG.WA',  pe: 17.2, netMargin: 22.8 },
+    { name: '11 bit studios',   ticker: '11B.WA' },
+    { name: 'PlayWay',          ticker: 'PLW.WA' },
+    { name: 'Artifex Mundi',    ticker: 'ATG.WA' },
   ],
   '11B.WA': [
-    { name: 'CD Projekt',       ticker: 'CDR.WA',  pe: 39.2, netMargin: 18.1 },
-    { name: 'PlayWay',          ticker: 'PLW.WA',  pe: 21.8, netMargin: 41.2 },
-    { name: 'Artifex Mundi',    ticker: 'ATG.WA',  pe: 17.2, netMargin: 22.8 },
+    { name: 'CD Projekt',       ticker: 'CDR.WA' },
+    { name: 'PlayWay',          ticker: 'PLW.WA' },
+    { name: 'Artifex Mundi',    ticker: 'ATG.WA' },
   ],
   'PLW.WA': [
-    { name: 'CD Projekt',       ticker: 'CDR.WA',  pe: 39.2, netMargin: 18.1 },
-    { name: '11 bit studios',   ticker: '11B.WA',  pe: 33.5, netMargin: 28.4 },
-    { name: 'Paradox Interac.', ticker: 'PDX.ST',  pe: 28.4, netMargin: 31.2 },
+    { name: 'CD Projekt',       ticker: 'CDR.WA' },
+    { name: '11 bit studios',   ticker: '11B.WA' },
+    { name: 'Paradox Interac.', ticker: 'PDX.ST' },
   ],
   'ATG.WA': [
-    { name: 'CD Projekt',       ticker: 'CDR.WA',  pe: 39.2, netMargin: 18.1 },
-    { name: '11 bit studios',   ticker: '11B.WA',  pe: 33.5, netMargin: 28.4 },
-    { name: 'PlayWay',          ticker: 'PLW.WA',  pe: 21.8, netMargin: 41.2 },
+    { name: 'CD Projekt',       ticker: 'CDR.WA' },
+    { name: '11 bit studios',   ticker: '11B.WA' },
+    { name: 'PlayWay',          ticker: 'PLW.WA' },
   ],
   'PKO.WA': [
-    { name: 'Bank Pekao',       ticker: 'PEO.WA',  pe: 9.1,  netMargin: 33.4 },
-    { name: 'mBank',            ticker: 'MBK.WA',  pe: 7.8,  netMargin: 28.6 },
-    { name: 'ING Bank Śląski',  ticker: 'ING.WA',  pe: 8.8,  netMargin: 30.1 },
+    { name: 'Bank Pekao',       ticker: 'PEO.WA' },
+    { name: 'mBank',            ticker: 'MBK.WA' },
+    { name: 'ING Bank Śląski',  ticker: 'ING.WA' },
   ],
   'PEO.WA': [
-    { name: 'PKO BP',           ticker: 'PKO.WA',  pe: 7.3,  netMargin: 36.2 },
-    { name: 'mBank',            ticker: 'MBK.WA',  pe: 7.8,  netMargin: 28.6 },
-    { name: 'Santander Polska', ticker: 'SPL.WA',  pe: 8.4,  netMargin: 31.5 },
+    { name: 'PKO BP',           ticker: 'PKO.WA' },
+    { name: 'mBank',            ticker: 'MBK.WA' },
+    { name: 'Santander Polska', ticker: 'SPL.WA' },
   ],
   'MBK.WA': [
-    { name: 'PKO BP',           ticker: 'PKO.WA',  pe: 7.3,  netMargin: 36.2 },
-    { name: 'Bank Pekao',       ticker: 'PEO.WA',  pe: 9.1,  netMargin: 33.4 },
-    { name: 'ING Bank Śląski',  ticker: 'ING.WA',  pe: 8.8,  netMargin: 30.1 },
+    { name: 'PKO BP',           ticker: 'PKO.WA' },
+    { name: 'Bank Pekao',       ticker: 'PEO.WA' },
+    { name: 'ING Bank Śląski',  ticker: 'ING.WA' },
   ],
   'SPL.WA': [
-    { name: 'PKO BP',           ticker: 'PKO.WA',  pe: 7.3,  netMargin: 36.2 },
-    { name: 'Bank Pekao',       ticker: 'PEO.WA',  pe: 9.1,  netMargin: 33.4 },
-    { name: 'mBank',            ticker: 'MBK.WA',  pe: 7.8,  netMargin: 28.6 },
+    { name: 'PKO BP',           ticker: 'PKO.WA' },
+    { name: 'Bank Pekao',       ticker: 'PEO.WA' },
+    { name: 'mBank',            ticker: 'MBK.WA' },
   ],
   'ING.WA': [
-    { name: 'PKO BP',           ticker: 'PKO.WA',  pe: 7.3,  netMargin: 36.2 },
-    { name: 'Bank Pekao',       ticker: 'PEO.WA',  pe: 9.1,  netMargin: 33.4 },
-    { name: 'mBank',            ticker: 'MBK.WA',  pe: 7.8,  netMargin: 28.6 },
+    { name: 'PKO BP',           ticker: 'PKO.WA' },
+    { name: 'Bank Pekao',       ticker: 'PEO.WA' },
+    { name: 'mBank',            ticker: 'MBK.WA' },
   ],
   'LPP.WA': [
-    { name: 'CCC',              ticker: 'CCC.WA',  pe: 24.8, netMargin: 3.8 },
-    { name: 'Inditex (Zara)',   ticker: 'ITX.MC',  pe: 23.4, netMargin: 13.7 },
-    { name: 'H&M',              ticker: 'HM-B.ST', pe: 17.8, netMargin: 4.6 },
+    { name: 'CCC',              ticker: 'CCC.WA' },
+    { name: 'Inditex (Zara)',   ticker: 'ITX.MC' },
+    { name: 'H&M',              ticker: 'HM-B.ST' },
   ],
   'CCC.WA': [
-    { name: 'LPP',              ticker: 'LPP.WA',  pe: 31.4, netMargin: 8.2 },
-    { name: 'Inditex (Zara)',   ticker: 'ITX.MC',  pe: 23.4, netMargin: 13.7 },
-    { name: 'H&M',              ticker: 'HM-B.ST', pe: 17.8, netMargin: 4.6 },
+    { name: 'LPP',              ticker: 'LPP.WA' },
+    { name: 'Inditex (Zara)',   ticker: 'ITX.MC' },
+    { name: 'H&M',              ticker: 'HM-B.ST' },
   ],
   'KGH.WA': [
-    { name: 'Freeport-McMoRan', ticker: 'FCX',     pe: 17.5, netMargin: 13.8 },
-    { name: 'Antofagasta',      ticker: 'ANTO.L',  pe: 14.9, netMargin: 22.4 },
-    { name: 'Boliden',          ticker: 'BOL.ST',  pe: 13.2, netMargin: 10.8 },
+    { name: 'Freeport-McMoRan', ticker: 'FCX' },
+    { name: 'Antofagasta',      ticker: 'ANTO.L' },
+    { name: 'Boliden',          ticker: 'BOL.ST' },
   ],
   'PKN.WA': [
-    { name: 'MOL Group',        ticker: 'MOL.BD',  pe: 6.1,  netMargin: 3.9 },
-    { name: 'Repsol',           ticker: 'REP.MC',  pe: 5.8,  netMargin: 3.6 },
-    { name: 'OMV',              ticker: 'OMV.VI',  pe: 8.2,  netMargin: 4.1 },
+    { name: 'MOL Group',        ticker: 'MOL.BD' },
+    { name: 'Repsol',           ticker: 'REP.MC' },
+    { name: 'OMV',              ticker: 'OMV.VI' },
   ],
   'PZU.WA': [
-    { name: 'Vienna Insurance', ticker: 'VIG.VI',  pe: 10.8, netMargin: 6.2 },
-    { name: 'Generali',         ticker: 'G.MI',    pe: 11.5, netMargin: 7.1 },
-    { name: 'Allianz',          ticker: 'ALV.DE',  pe: 12.8, netMargin: 8.4 },
+    { name: 'Vienna Insurance', ticker: 'VIG.VI' },
+    { name: 'Generali',         ticker: 'G.MI' },
+    { name: 'Allianz',          ticker: 'ALV.DE' },
   ],
   'ALE.WA': [
-    { name: 'InPost',           ticker: 'INPST.AS', pe: 33.8, netMargin: 11.7 },
-    { name: 'Zalando',          ticker: 'ZAL.DE',  pe: 28.4, netMargin: 2.1 },
-    { name: 'eBay',             ticker: 'EBAY',    pe: 13.2, netMargin: 22.4 },
+    { name: 'InPost',           ticker: 'INPST.AS' },
+    { name: 'Zalando',          ticker: 'ZAL.DE' },
+    { name: 'eBay',             ticker: 'EBAY' },
   ],
   'OPL.WA': [
-    { name: 'Orange S.A.',      ticker: 'ORA.PA',  pe: 12.4, netMargin: 5.8 },
-    { name: 'Deutsche Telekom', ticker: 'DTE.DE',  pe: 13.8, netMargin: 7.2 },
-    { name: 'Proximus',         ticker: 'PROX.BR', pe: 11.2, netMargin: 8.9 },
+    { name: 'Orange S.A.',      ticker: 'ORA.PA' },
+    { name: 'Deutsche Telekom', ticker: 'DTE.DE' },
+    { name: 'Proximus',         ticker: 'PROX.BR' },
   ],
   'JSW.WA': [
-    { name: 'Teck Resources',   ticker: 'TECK-B.TO', pe: 18.4, netMargin: 16.2 },
-    { name: 'Coal India',       ticker: 'COALINDIA.NS', pe: 9.2, netMargin: 21.8 },
-    { name: 'Warrior Met Coal', ticker: 'HCC',     pe: 7.8,  netMargin: 22.4 },
+    { name: 'Teck Resources',   ticker: 'TECK-B.TO' },
+    { name: 'Coal India',       ticker: 'COALINDIA.NS' },
+    { name: 'Warrior Met Coal', ticker: 'HCC' },
   ],
   'GPW.WA': [
-    { name: 'Deutsche Börse',   ticker: 'DB1.DE',  pe: 22.4, netMargin: 28.6 },
-    { name: 'Euronext',         ticker: 'ENX.PA',  pe: 18.2, netMargin: 24.1 },
-    { name: 'LSE Group',        ticker: 'LSEG.L',  pe: 31.5, netMargin: 22.8 },
+    { name: 'Deutsche Börse',   ticker: 'DB1.DE' },
+    { name: 'Euronext',         ticker: 'ENX.PA' },
+    { name: 'LSE Group',        ticker: 'LSEG.L' },
   ],
   'BDX.WA': [
-    { name: 'Strabag',          ticker: 'STR.VI',  pe: 12.4, netMargin: 3.8 },
-    { name: 'Porr',             ticker: 'POS.VI',  pe: 10.8, netMargin: 2.4 },
-    { name: 'Hochtief',         ticker: 'HOT.DE',  pe: 14.2, netMargin: 2.1 },
+    { name: 'Strabag',          ticker: 'STR.VI' },
+    { name: 'Porr',             ticker: 'POS.VI' },
+    { name: 'Hochtief',         ticker: 'HOT.DE' },
   ],
   'DOM.WA': [
-    { name: 'Matexi (priv.)',   ticker: '—',       pe: null,  netMargin: null },
-    { name: 'Robyg',            ticker: 'ROB.WA',  pe: 11.4, netMargin: 12.8 },
-    { name: 'Develia',          ticker: 'DVL.WA',  pe: 9.8,  netMargin: 14.2 },
+    { name: 'Atal',             ticker: '1AT.WA' },
+    { name: 'Develia',          ticker: 'DVL.WA' },
   ],
   'DIA.WA': [
-    { name: 'Enel-Med',         ticker: 'ENE.WA',  pe: 18.4, netMargin: 8.2 },
-    { name: 'Synektik',         ticker: 'SNT.WA',  pe: 24.1, netMargin: 11.4 },
-    { name: 'Quest Diagnostics',ticker: 'DGX',     pe: 14.2, netMargin: 12.3 },
+    { name: 'Enel-Med',         ticker: 'ENE.WA' },
+    { name: 'Synektik',         ticker: 'SNT.WA' },
+    { name: 'Quest Diagnostics',ticker: 'DGX' },
   ],
 };
 
 function PeerComparison({ symbol, pe, netMargin }) {
   const t = useT();
   const [tip, setTip] = useState(false);
-  const peers = PEERS_BY_SYMBOL[symbol];
-  if (!peers || (pe == null && netMargin == null)) return null;
+  const list = PEERS_BY_SYMBOL[symbol];
+  const [data, setData] = useState(null);      // null — wczytuje się
+  useEffect(() => {
+    if (!list) return;
+    let cancelled = false;
+    setData(null);
+    fetch(`/api/financials/peers?symbols=${encodeURIComponent(list.map(p => p.ticker).join(','))}`)
+      .then(res => (res.ok ? res.json() : {}))
+      .catch(() => ({}))
+      .then(json => { if (!cancelled) setData(json); });
+    return () => { cancelled = true; };
+  }, [list]);
+  if (!list || (pe == null && netMargin == null)) return null;
+  const peers = list.map(p => ({ ...p, ...data?.[p.ticker] }));
+  const none = data ? '—' : '…';
 
   const companyName = SYMBOL_NAMES[symbol] || symbol;
   const currentMarginPct = netMargin != null ? netMargin * 100 : 0;
@@ -515,14 +481,14 @@ function PeerComparison({ symbol, pe, netMargin }) {
                 {p.name} <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>{p.ticker}</span>
               </td>
               <td style={{ textAlign: 'right', padding: '5px 8px', color: 'var(--text-dim)', fontFamily: 'var(--font-mono)' }}>
-                {p.pe != null ? `${formatNumber(p.pe, 1)}x` : '—'}
+                {p.pe != null ? `${formatNumber(p.pe, 1)}x` : none}
               </td>
               <td style={{ textAlign: 'right', padding: '5px 0', color: 'var(--text-dim)', fontFamily: 'var(--font-mono)' }}>
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   <div style={{ width: 36, height: 3, borderRadius: 2, background: 'var(--panel-2)', overflow: 'hidden' }}>
-                    <div style={{ height: '100%', width: `${maxMarginPct > 0 && p.netMargin != null ? (p.netMargin / maxMarginPct) * 100 : 0}%`, background: 'var(--text-faint)', borderRadius: 2 }} />
+                    <div style={{ height: '100%', width: `${maxMarginPct > 0 && p.netMargin != null ? (Math.max(p.netMargin, 0) / maxMarginPct) * 100 : 0}%`, background: 'var(--text-faint)', borderRadius: 2 }} />
                   </div>
-                  {p.netMargin != null ? `${formatNumber(p.netMargin, 1)}%` : '—'}
+                  {p.netMargin != null ? `${formatNumber(p.netMargin, 1)}%` : none}
                 </div>
               </td>
             </tr>
@@ -612,8 +578,6 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
     <div style={{ padding: '32px 20px', textAlign: 'center', fontSize: 12, color: 'var(--text-faint)' }}>{t('ks_loading')}</div>
   );
 
-  const hm = HARDCODED_METRICS[symbol] ?? {};
-
   const shares        = raw?.sharesOutstanding ?? null;
   const liveMarketCap = livePrice && shares ? livePrice * shares : null;
   const netDebt       = (raw?.totalDebt != null && raw?.cashAndEquivalents != null)
@@ -630,24 +594,17 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
   const netMargin = raw?.ttmNetIncome && raw?.ttmRevenue ? raw.ttmNetIncome / raw.ttmRevenue : null;
   const fcfMargin = raw?.ttmFcf       && raw?.ttmRevenue ? raw.ttmFcf       / raw.ttmRevenue : null;
 
-  // ROIC — computed first, fall back to hardcoded
-  const roicComputed = raw?.ttmNetIncome && raw?.equity != null && netDebt != null && (raw.equity + netDebt) > 0
+  const roic = raw?.ttmNetIncome && raw?.equity != null && netDebt != null && (raw.equity + netDebt) > 0
     ? (raw.ttmNetIncome / (raw.equity + netDebt)) * 100 : null;
-  const roic = roicComputed ?? hm.roic ?? null;
 
-  // Net Debt / EBITDA — computed first, fall back to hardcoded
-  const netDebtEbitdaComputed = netDebt != null && raw?.ttmEbitda && raw.ttmEbitda > 0
+  const netDebtEbitda = netDebt != null && raw?.ttmEbitda && raw.ttmEbitda > 0
     ? netDebt / raw.ttmEbitda : null;
-  const netDebtEbitda = netDebtEbitdaComputed ?? hm.netDebtEbitda ?? null;
 
   // DuPont components
-  const roeComputed   = raw?.ttmNetIncome && raw?.equity && raw.equity > 0
+  const roe           = raw?.ttmNetIncome && raw?.equity && raw.equity > 0
     ? (raw.ttmNetIncome / raw.equity) * 100 : null;
-  const roe           = roeComputed ?? hm.roe ?? null;
-  const assetTurnover = hm.assetTurnover ?? null;
-  const leverageRatio = hm.leverageRatio ?? null;
-
-  const isCompounder = !!GROWTH_DRIVERS[symbol];
+  const assetTurnover = raw?.ttmRevenue && raw?.totalAssets > 0 ? raw.ttmRevenue / raw.totalAssets : null;
+  const leverageRatio = raw?.totalAssets && raw?.equity > 0 ? raw.totalAssets / raw.equity : null;
 
   const gScore    = growthScore(raw?.revenueGrowthYoY);
   const pScore    = profitScore(netMargin);
@@ -729,8 +686,6 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
           {netMargin != null && <Row label={t('ks_net_margin')} value={fmtL(netMargin * 100, { decimals: 1, suffix: '%' })} color={netMargin > 0 ? 'var(--up)' : 'var(--down)'} tooltip={t('ks_netmargin_tip2')} />}
         </Section>
       )}
-
-      <GrowthDrivers symbol={symbol} roic={roic} />
 
       {(hasProfit || raw?.beta != null || yearChangePct != null) && (
         <Section title={t('ks_profit_risk')}>
@@ -856,8 +811,8 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
       {hasHealth && (
         <Section wide title={t('ks_fin_health')}>
           {gScore  != null && <HealthBar label={t('ks_growth')}        score={gScore} />}
-          {pScore  != null && <HealthBar label={t('ks_profitability')}    score={pScore}  tooltip={isCompounder ? t(COMPOUNDER_TOOLTIP_KEY) : undefined} />}
-          {cfScore != null && <HealthBar label={t('ks_fcf_flows')} score={cfScore} tooltip={isCompounder ? t(COMPOUNDER_TOOLTIP_KEY) : undefined} />}
+          {pScore  != null && <HealthBar label={t('ks_profitability')}    score={pScore}  />}
+          {cfScore != null && <HealthBar label={t('ks_fcf_flows')} score={cfScore} />}
         </Section>
       )}
 

@@ -40,7 +40,7 @@ export function chart(sym) {
 
 export const KEYSTATS = {
   sharesOutstanding: 15e9, totalDebt: 1e11, cashAndEquivalents: 6.5e10, ttmNetIncome: 9.7e10, ttmRevenue: 3.9e11,
-  ttmEbitda: 1.3e11, ttmFcf: 1e11, equity: 6e10, revenueGrowthYoY: 0.06, recommendationKey: 'buy', targetMeanPrice: 250, dcfFairValue: 210,
+  ttmEbitda: 1.3e11, ttmFcf: 1e11, equity: 6e10, totalAssets: 3.6e11, revenueGrowthYoY: 0.06, recommendationKey: 'buy', targetMeanPrice: 250, dcfFairValue: 210,
 };
 
 export async function mockMarket(context) {

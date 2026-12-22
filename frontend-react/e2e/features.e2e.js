@@ -35,6 +35,21 @@ test('okno spółki: wykres, wskaźniki, finanse, AI, notatka', async ({ page, c
   await expect.poll(async () => JSON.stringify(await (await context.request.get('/api/journal')).json())).toContain('usługi rosną');
 });
 
+test('okno spółki: konkurenci z bieżącymi wskaźnikami, brak danych jako kreska', async ({ page, context, user }) => {
+  await context.route(/\/api\/financials\/peers/, route => {
+    expect(new URL(route.request().url()).searchParams.get('symbols')).toBe('PEO.WA,MBK.WA,ING.WA');
+    return route.fulfill({ json: { 'PEO.WA': { pe: 8.44, netMargin: 31.26, asOf: '2026-09-30' }, 'MBK.WA': { pe: null, netMargin: -2.5, asOf: '2026-09-30' }, 'ING.WA': { pe: null, netMargin: null, asOf: null } } });
+  });
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }] });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  await (await rowMenu(page, 'PKO.WA')).getByRole('menuitem', { name: 'Fundamenty' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByRole('tab', { name: 'Wskaźniki' }).click();
+  await expect(dlg.getByRole('row', { name: /Bank Pekao/ })).toContainText(/8,4x\s*31,3%/);
+  await expect(dlg.getByRole('row', { name: /mBank/ })).toContainText(/—\s*-2,5%/);
+  await expect(dlg.getByRole('row', { name: /ING Bank/ })).toContainText(/—\s*—/);
+});
+
 test('watchlista z alertem cenowym; alert widoczny na stronie Alerty', async ({ page, context, user }) => {
   await seedPortfolio(context.request, {});
   await openApp(page, user, { path: '/watchlist' });
