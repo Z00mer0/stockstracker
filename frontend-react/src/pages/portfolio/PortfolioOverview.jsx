@@ -60,12 +60,15 @@ const DASH_MOBILE_LAYOUT = [
 // minH w stałych nie naprawiłoby kart u nikogo, kto kiedykolwiek przestawił
 // kafelki — zostaliby ze starą, za niską kartą i uciętym wykresem. Przy
 // wczytywaniu podciągamy więc każdą kartę do aktualnego minimum; szerokości
-// i pozycje zostają nietknięte.
-function clampToMinH(saved, defaults) {
-  const minH = new Map(defaults.map(d => [d.i, d.minH ?? 1]));
+// i pozycje zostają nietknięte. Karta węższa niż minimum to zepsuty zapis
+// (22.12.2026 włączona ponownie karta wracała jako 1×1) — dostaje rozmiar domyślny.
+function clampToMin(saved, defaults) {
+  const byId = new Map(defaults.map(d => [d.i, d]));
   return saved.map(item => {
-    const floor = minH.get(item.i);
-    return floor && item.h < floor ? { ...item, h: floor } : item;
+    const d = byId.get(item.i);
+    if (!d) return item;
+    if (item.w < d.minW) return { ...item, x: Math.min(item.x, 12 - d.w), w: d.w, h: d.h };
+    return item.h < d.minH ? { ...item, h: d.minH } : item;
   });
 }
 
@@ -129,7 +132,7 @@ export default function PortfolioOverview({
       if (saved) {
         const parsed = JSON.parse(saved);
         const valid = Array.isArray(parsed) && parsed.every(item => item.h <= 20 && item.w <= 12 && item.h >= 1);
-        setDashLayout(valid ? withMissing(clampToMinH(parsed, defaultLayout), defaultLayout) : defaultLayout);
+        setDashLayout(valid ? withMissing(clampToMin(parsed, defaultLayout), defaultLayout) : defaultLayout);
       } else {
         setDashLayout(defaultLayout);
       }
@@ -149,6 +152,8 @@ export default function PortfolioOverview({
     ? snapshotsSorted
     : snapshotsSorted.filter(s => s.date >= new Date(Date.now() - (TF_DAYS[tf] || 30) * 86400000).toISOString().slice(0, 10));
 
+  // Miejsce i rozmiar dla karty włączonej ponownie — siatka zapomina ukryte.
+  const place = id => dashLayout.find(i => i.i === id) ?? defaultLayout.find(i => i.i === id);
   const head = extra => cx('card-head', editMode && 'cursor-grab', extra);
   const ytdLast = ytdChartData[ytdChartData.length - 1];
 
@@ -191,7 +196,7 @@ export default function PortfolioOverview({
             }}
           >
             {/* Wartość portfela + wykres */}
-            {on('chart') && (<div key="chart">
+            {on('chart') && (<div key="chart" data-grid={place('chart')}>
               <div className="card h-full">
                 <div className={head('items-start !px-5 !pb-1 !pt-3.5')}>
                   <div className="min-w-0">
@@ -220,7 +225,7 @@ export default function PortfolioOverview({
             </div>)}
 
             {/* Statystyki */}
-            {on('stats') && (<div key="stats">
+            {on('stats') && (<div key="stats" data-grid={place('stats')}>
               <div className="card flex h-full flex-col">
                 <div className={head()}><div className="card-title">{t('stats_section')}</div></div>
                 <div className="flex flex-1 flex-col px-5 pb-2 pt-1">
@@ -270,10 +275,10 @@ export default function PortfolioOverview({
             </div>)}
 
             {/* Obsunięcie od szczytu */}
-            {on('dd') && <div key="dd"><DrawdownCard headClass={head()} /></div>}
+            {on('dd') && <div key="dd" data-grid={place('dd')}><DrawdownCard headClass={head()} /></div>}
 
             {/* Skład portfela */}
-            {on('pie') && (<div key="pie">
+            {on('pie') && (<div key="pie" data-grid={place('pie')}>
               <div className="card flex h-full flex-col">
                 <div className={head()}><div className="card-title">{t('pie_section')}</div></div>
                 {/* „safe center", nie samo „center": zwykłe wyśrodkowanie przy
@@ -291,7 +296,7 @@ export default function PortfolioOverview({
             </div>)}
 
             {/* Alokacja sektorowa */}
-            {on('alloc') && (<div key="alloc">
+            {on('alloc') && (<div key="alloc" data-grid={place('alloc')}>
               <div className="card flex h-full flex-col">
                 <div className={head()}><div className="card-title">{t('alloc_section')}</div></div>
                 {/* Ta sama historia co przy „Składzie portfela": overflow: auto
@@ -308,7 +313,7 @@ export default function PortfolioOverview({
             </div>)}
 
             {/* Zysk zrealizowany YTD / niezrealizowany */}
-            {on('realytd') && (<div key="realytd">
+            {on('realytd') && (<div key="realytd" data-grid={place('realytd')}>
               <div className="card flex h-full flex-col">
                 <div className={head('items-start')}>
                   <div>

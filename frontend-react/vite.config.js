@@ -8,6 +8,9 @@ export default defineConfig(({ mode }) => {
 
   return {
     base: '/',
+    // react-draggable czyta process.env.DRAGGABLE_DEBUG; w trybie dev nie ma `process`
+    // i przeciąganie kart Portfela nie działało (w wersji produkcyjnej działa).
+    define: { 'process.env.DRAGGABLE_DEBUG': 'false' },
     plugins: [
       react(),
       VitePWA({
