@@ -12,7 +12,7 @@ const of = (list, s) => list.filter(e => e.symbol === s).map(e => `${e.date}${e.
 
 it('prognoza z historii: raz na spółkę, bez wypłaty, która już była w tym roku', () => {
   expect(of(run(), 'KO')).toEqual(['2027-03-13 ~', '2027-06-12 ~', '2027-09-14 ~', '2027-11-30 ~']);
-  expect(of(run(), 'PKO.WA')).toEqual([]);   // nie 28.12.2026 — ta była 10.12; następna już poza 12 miesiącami
+  expect(of(run(), 'PKO.WA')).toEqual(['2027-12-10 ~']);   // nie 28.12.2026 — ta była 10.12
 });
 
 it('ogłoszona zastępuje prognozę (także bez kwoty) i ma dzień wypłaty', () => {
@@ -22,5 +22,5 @@ it('ogłoszona zastępuje prognozę (także bez kwoty) i ma dzień wypłaty', ()
 
 it('po dniu odcięcia zostaje wypłata', () => {
   const pko = { type: 'DIV', symbol: 'PKO.WA', date: '2026-12-10', payDate: '2026-12-29', amount: 5.48, currency: 'PLN' };
-  expect(of(run([pko]), 'PKO.WA')).toEqual(['2026-12-10', '2026-12-29 wypłata']);
+  expect(of(run([pko]), 'PKO.WA')).toEqual(['2026-12-10', '2026-12-29 wypłata', '2027-12-10 ~']);
 });

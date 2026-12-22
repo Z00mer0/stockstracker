@@ -128,3 +128,35 @@ test('„Wszystkie”: gotówka z drugiego konta w sumie i na wykresie, dzień z
   const ys = d.split(/[ML]/).filter(Boolean).map(p => Number(p.split(',')[1]));
   expect(ys.at(-1)).toBeLessThan(ys[0]);
 });
+
+test('przełączenie portfela przy awarii serwera: bez cudzych liczb i bez zapisu do złego portfela', async ({ page, context, user }) => {
+  test.setTimeout(90_000);
+  await seedPortfolio(context.request, { name: 'Pierwszy', holdings: [{ symbol: 'AAPL', qty: 5, avgPrice: 100, currency: 'USD' }] });
+  const b = await seedPortfolio(context.request, { name: 'Drugi', holdings: [{ symbol: 'PKO.WA', qty: 7, avgPrice: 50, currency: 'PLN' }] });
+  await openApp(page, user, { portfolioId: 'all', path: '/portfolio' });
+  await expect(page.locator('main')).toContainText('AAPL');
+  const writes = [];
+  await context.route(new RegExp(`/api/portfolios/${b.id}/data`), route => {
+    if (route.request().method() !== 'GET') writes.push(route.request().postData());
+    return route.fulfill({ status: 500, json: { error: 'awaria' } });
+  });
+  await choose(page, 'Drugi');
+  await expect(page.locator('main')).not.toContainText('AAPL', { timeout: 60_000 });
+  expect(writes).toEqual([]);
+  expect((await serverData(context.request, b.id)).portfolio.holdings.map(h => h.symbol)).toEqual(['PKO.WA']);
+});
+
+test('Portfel „Wszystkie”: liczba nad wykresem z gotówką, wykres kończy się na wartości na żywo', async ({ page, context, user }) => {
+  const past = v => Object.fromEntries(Array.from({ length: 20 }, (_, i) => [day(i - 20), v]));
+  await seedPortfolio(context.request, { name: 'Main', holdings: [{ symbol: 'PKO.WA', qty: 100, avgPrice: 50, currency: 'PLN' }], cash: { PLN: 23 }, snapshots: { ...past(6200), [day(0)]: 6223 } });
+  await seedPortfolio(context.request, { name: 'Drugie', holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }], cash: { PLN: 3000 }, snapshots: past(3600) });
+  await openApp(page, user, { portfolioId: 'all', path: '/portfolio' });
+  const card = page.locator('.card', { hasText: 'Wartość portfela' }).first();
+  // 110 × 62 = 6820 zł akcji + 3023 zł gotówki
+  await expect(card).toContainText(/9\s?843,00 zł/);
+  await expect(card).toContainText(/akcje 6\s?820 zł \+ gotówka 3\s?023 zł/);
+  const d = await card.locator('path[stroke-width="2"]').getAttribute('d');
+  const ys = d.split(/[ML]/).filter(Boolean).map(p => Number(p.split(',')[1]));
+  expect(ys.at(-1)).toBeLessThanOrEqual(ys[0]);            // 9800 → 9843, a nie spadek do 6223
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+});

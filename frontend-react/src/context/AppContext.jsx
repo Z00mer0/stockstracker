@@ -98,6 +98,9 @@ export function AppProvider({ children }) {
   // rawData has since updated) can never spread an outdated snapshot into a write.
   const rawDataRef                  = useRef(null);
   rawDataRef.current = rawData;
+  // Czyje dane są w rawData. Po przełączeniu portfela, zanim przyjdą nowe (albo gdy
+  // serwer nie odpowie), to wciąż dane poprzedniego — zapis trafiłby do złego portfela.
+  const rawOwnerRef = useRef(null);
   // Na ekranie są dane z ostatniej wizyty, a serwer jeszcze nie odpowiedział.
   // Tylko do oglądania: zapis zbudowany na nich nadpisałby nowsze (assertLoaded).
   const [stale, setStale]           = useState(false);
@@ -241,6 +244,7 @@ export function AppProvider({ children }) {
         if (!last || settled || !isCurrent()) return;
         markStale(true);
         setPortfolios(last[0]);
+        rawOwnerRef.current = activePortfolioId;
         setRawData(labelView(last[1], labelsKey));
       });
     }
@@ -260,6 +264,7 @@ export function AppProvider({ children }) {
       setPortfolios(portfoliosRes.data);
       versionRef.current = isAggregateView(activePortfolioId) ? null : (dataRes.data?._version ?? null);
       markStale(false);
+      rawOwnerRef.current = activePortfolioId;
       setRawData(labelView(dataRes.data, labelsKey));
     } catch (err) {
       if (myFetchId !== fetchIdRef.current) return; // stale error, ignore
@@ -270,6 +275,7 @@ export function AppProvider({ children }) {
         // (403: cudzy/usunięty portfel, 400: identyfikator w złym formacie)
         switchPortfolio('all');
       } else {
+        if (rawOwnerRef.current !== activePortfolioId) setRawData(null);     // nie pokazujemy cudzych liczb pod tą nazwą
         setError(err.response?.data?.error ?? err.message);
       }
     } finally {
@@ -395,7 +401,7 @@ export function AppProvider({ children }) {
   // wiping the portfolio record instead of throwing. Every write function must call
   // this before touching rawData.
   function assertLoaded() {
-    if (!rawDataRef.current || staleRef.current) throw new Error(tStatic('err_data_loading'));
+    if (!rawDataRef.current || staleRef.current || rawOwnerRef.current !== activePortfolioId) throw new Error(tStatic('err_data_loading'));
   }
 
   // Single choke point for all writes: blocks fetchData() from running (and clobbering

@@ -14,6 +14,7 @@ import UnrealizedPnlBar from '../../components/shared/UnrealizedPnlBar';
 import { Button, EmptyState, SegmentedControl } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { fmt } from './positionCells.jsx';
+import { rowsInRange } from '../../utils/valueHistory.js';
 import { axisProps, tooltipProps } from '../../components/charts/theme.js';
 import DrawdownCard from './DrawdownCard.jsx';
 
@@ -79,10 +80,9 @@ function withMissing(saved, defaults) {
 }
 
 const TF_OPTIONS = ['1T', '1M', '3M', '6M', '1R', 'MAX'];
-const TF_DAYS = { '1T': 7, '1M': 30, '3M': 90, '6M': 180, '1R': 365 };
 
 export default function PortfolioOverview({
-  activePortfolioId, snapshots, displayCurrency, fxRates, fxStale,
+  activePortfolioId, history, cashPLN, displayCurrency, fxRates, fxStale,
   totalValuePLN, staleTotal, metricsLoading, anyPriceLoaded, partialPrices, dailyChangePLN,
   totalCostPLN, positionsCount, positions, positionsValuePLN, ytdChartData, unrealizedData,
   portToDisp, portCurrLabel, portFx, onOpen, sections, onCustomize,
@@ -148,10 +148,7 @@ export default function PortfolioOverview({
     lsSet(layoutKey, JSON.stringify(newLayout));
   }, [activePortfolioId, layoutKey]);
 
-  const snapshotsSorted = [...snapshots].sort((a, b) => a.date.localeCompare(b.date));
-  const snapshotsInRange = tf === 'MAX'
-    ? snapshotsSorted
-    : snapshotsSorted.filter(s => s.date >= new Date(Date.now() - (TF_DAYS[tf] || 30) * 86400000).toISOString().slice(0, 10));
+  const snapshotsInRange = rowsInRange(history, tf);
 
   // Miejsce i rozmiar dla karty włączonej ponownie — siatka zapomina ukryte.
   const place = id => dashLayout.find(i => i.i === id) ?? defaultLayout.find(i => i.i === id);
@@ -206,6 +203,11 @@ export default function PortfolioOverview({
                       {totalValuePLN == null ? '—' : `${fmt(portToDisp(totalValuePLN), 2, locale)} ${portCurrLabel}`}
                       {staleTotal && <span className="ml-2 text-tiny font-medium text-faint">~ {t('last_session')}</span>}
                     </div>
+                    {anyPriceLoaded && Math.abs(cashPLN) >= 0.01 && (
+                      <div className="pv-total mt-0.5 text-small text-dim">
+                        {t('portfolio_value_parts').replace('{stocks}', `${fmt(portToDisp(totalValuePLN - cashPLN), 0, locale)} ${portCurrLabel}`).replace('{cash}', `${fmt(portToDisp(cashPLN), 0, locale)} ${portCurrLabel}`)}
+                      </div>
+                    )}
                     {metricsLoading && !anyPriceLoaded && !staleTotal && <div className="pv-daily mt-1 text-tiny text-faint">{t('loading_prices')}</div>}
                     {partialPrices && <div className="pv-daily mt-1 text-tiny text-warn">{t('prices_partial')}</div>}
                     {fxStale && <div className="pv-daily mt-1 text-tiny text-warn">{fxStale === 'fallback' ? t('fx_fallback') : t('fx_stale')}</div>}

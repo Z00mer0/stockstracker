@@ -35,7 +35,8 @@ import WrappedBanner from '../components/WrappedBanner';
 import HistoryChart from '../components/HistoryChart';
 import UnrealizedPnlBar from '../components/shared/UnrealizedPnlBar';
 import { computePortfolioValue, dailyChangePLN } from '../utils/portfolioValue.js';
-import { todayCapital, withCapital } from '../utils/capital.js';
+import { todayCapital } from '../utils/capital.js';
+import { valueHistory, rowsInRange } from '../utils/valueHistory.js';
 import { normalizeType, divNet } from '../utils/transactions.js';
 import { computeRealizedTrades } from '../utils/realizedPL.js';
 import { cashflowPLN } from '../utils/fxHistory.js';
@@ -373,36 +374,15 @@ export default function Dashboard() {
 
   const snapshotsFiltered = useMemo(() => {
     const today = localDate();
-    let sorted = [...snapshots].sort((a, b) => a.date.localeCompare(b.date));
-    // Always inject today's live value so current period has an endpoint
-    // (akcje i gotówka, jak w zapisach — reszta majątku dochodzi niżej)
+    // Akcje i gotówka, jak w zapisach — reszta majątku dochodzi niżej.
     const listed = kpi.staleTotal ? kpi.totalValue : kpi.totalValue - outside.value;
-    // Przy kilku portfelach zapis z dziś bywa niepełny (tylko otwarty portfel) —
-    // zastępuje go wartość na żywo.
-    if (isAggregateView(activePortfolioId) && !kpi.staleTotal && kpi.totalValue > 0) sorted = sorted.filter(s => s.date !== today);
-    if (kpi.totalValue > 0 && (sorted.length === 0 || sorted[sorted.length - 1].date !== today)) {
-      // fx dnia dołączony — chart używa per-pkt fx, więc live endpoint
-      // musi być rysowany po dzisiejszym kursie (spójnie z resztą punktów).
-      const { capital } = todayCapital({ snapshots, holdings: portfolio, cash, transactions, fxRates, today });
-      sorted = [...sorted, { date: today, total: listed, invested: invested ?? null, capital, fx: { ...fxRates } }];
-    }
-    // Linia przerywana to kapitał własny (wpłaty), nie koszt pozycji: wartość
-    // obejmuje gotówkę, więc przy koszcie różnica między liniami była
-    // „zyskiem + gotówką". Dni bez zapisanego kapitału — szacunek.
-    sorted = withCapital(sorted, { transactions, fxRates, cashPLN: kpi.cashValue });
+    let rows = valueHistory({
+      snapshots, total: kpi.totalValue > 0 ? listed : null, invested, holdings: portfolio, cash, cashPLN: kpi.cashValue,
+      transactions, fxRates, today, aggregate: isAggregateView(activePortfolioId) && !kpi.staleTotal,
+    });
     // Nowy portfel z akcjami: bez zmyślania dni sprzed pierwszego zapisu.
-    if (outside.rows.length && (sorted.length >= 2 || !portfolio.length)) sorted = addOutside(sorted, outside.input, { listed, today });
-    sorted = sorted.map(s => ({ ...s, invested: s.capital }));
-    if (tf === 'MAX') return sorted;
-    const days = { '1T': 7, '1M': 30, '3M': 90, '6M': 180, '1R': 365 }[tf] || 30;
-    const cutoff = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
-    const inRange = sorted.filter(s => s.date >= cutoff);
-    // If fewer than 2 points in range, prepend the last known snapshot before cutoff as anchor
-    if (inRange.length < 2) {
-      const before = sorted.filter(s => s.date < cutoff);
-      if (before.length > 0) return [before[before.length - 1], ...inRange];
-    }
-    return inRange;
+    if (outside.rows.length && (rows.length >= 2 || !portfolio.length)) rows = addOutside(rows, outside.input, { listed, today });
+    return rowsInRange(rows, tf);
   }, [snapshots, tf, kpi.totalValue, kpi.staleTotal, kpi.cashValue, outside, invested, fxRates, portfolio, cash, transactions, activePortfolioId]);
 
   const blur = isPrivate;
