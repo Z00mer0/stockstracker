@@ -27,7 +27,7 @@ describe('redeemBond', () => {
     expect(r.cash.PLN).toBeCloseTo(100 + amount, 1);
     expect(r.transactions[0]).toMatchObject({ type: 'CASH', kind: 'bond_redeem', note: 'Wykup' });
     const [b] = r.bonds;
-    expect(valueBond(b, indexes, new Date('2026-05-31T12:00:00')).totalValue).toBeGreaterThan(1180);
+    expect(valueBond(b, indexes, new Date('2026-05-31T12:00:00')).totalValue).toBeCloseTo(amount, 0);
     expect(valueBond(b, indexes, new Date('2026-06-01T12:00:00')).totalValue).toBe(0);
     expect(bondPayments(b, indexes, new Date('2026-01-01T00:00:00'))).toEqual([]);
     // Zysk po wykupie = to, co przyszło ponad koszt — nie znika i nie dubluje się.

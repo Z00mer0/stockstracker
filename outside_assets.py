@@ -54,12 +54,13 @@ def _inflation(cpi, start):
 
 
 def bond_value(bond, cpi, nbp, day):
-    """(wartość, odsetki wypłacone do tego dnia brutto) pozycji w złotych. cpi: {'RRRR-MM': poziom}, nbp: [('RRRR-MM-DD', %)] rosnąco."""
-    count = _num(bond.get('count'))
+    """(wartość, odsetki wypłacone do tego dnia) pozycji w złotych, odsetki po podatku.
+    cpi: {'RRRR-MM': poziom}, nbp: [('RRRR-MM-DD', %)] rosnąco."""
+    count, net = _num(bond.get('count')), 1 if bond.get('taxFree') else 1 - BOND_TAX
     if bond.get('type') == 'CORP':
         nominal, maturity = _num(bond.get('nominal')), _date(bond['maturityDate'])
         step = max(1, 12 // int(_num(bond.get('couponsPerYear')) or 2))
-        coupon = nominal * _num(bond.get('firstYearRate')) / 100 * step / 12
+        coupon = nominal * _num(bond.get('firstYearRate')) / 100 * step / 12 * net
         left = 0 if day >= maturity else 1    # wypłaty odsetek do wykupu
         while left and add_months(maturity, -left * step) > day:
             left += 1
@@ -95,7 +96,7 @@ def bond_value(bond, cpi, nbp, day):
             capital += interest
         else:
             paid += interest
-    return (capital + accrued) * count, paid * count
+    return (NOMINAL + (capital + accrued - NOMINAL) * net) * count, paid * net * count
 
 
 def _bond_at(bond, cpi, nbp, day):
@@ -103,15 +104,14 @@ def _bond_at(bond, cpi, nbp, day):
     kapitał jak wypłata na konto, więc nie wyglądają na stratę."""
     corp, closed = bond.get('type') == 'CORP', bond.get('closed')
     cost = _num(bond.get('count')) * (_num(bond.get('nominal')) * (_num(bond.get('buyPrice')) or 100) / 100 if corp else NOMINAL)
-    net = 1 if bond.get('taxFree') else 1 - BOND_TAX
     if not (closed and day >= _date(closed['date'])):
         value, paid = bond_value(bond, cpi, nbp, day)
-        return value, cost - paid * net
+        return value, cost - paid
     # Wykupiona: zero od dnia wykupu. Ostatnie odsetki przy wykupie w terminie
     # są w kwocie wykupu, nie osobno.
     maturity = _date(bond['maturityDate']) if corp else add_months(_date(bond['purchaseDate']), BOND_TYPES.get(bond.get('type'), BOND_TYPES['EDO'])[0])
     paid = bond_value(bond, cpi, nbp, min(_date(closed['date']), maturity - datetime.timedelta(days=1)))[1]
-    return 0, cost - paid * net - _num(closed.get('amount'))
+    return 0, cost - paid - _num(closed.get('amount'))
 
 
 def deposit_value(principal, dep, day):

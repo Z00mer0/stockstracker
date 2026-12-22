@@ -1360,7 +1360,7 @@ export default {
   bond_estimated:       'estimate',
   bond_redeem_breakdown: 'Fee: {fee} zł · tax: {tax} zł',
   col_bond_redeem:      'Redeem today (net)',
-  bonds_estimate_note: 'Estimated values. COI, EDO, ROS and ROD follow inflation: we use Poland’s HICP (Eurostat), close but not identical to the GUS CPI used to calculate interest. ROR and DOR follow the NBP reference rate. “Redeem today (net)” = value minus the early redemption fee and 19% tax on interest (except IKE/IKZE); OTS loses its interest. Corporate: the price you enter plus accrued interest, with tax as if sold today. You will get a notification the day before redemption if notifications are on.',
+  bonds_estimate_note: 'Estimated values. COI, EDO, ROS and ROD follow inflation: we use Poland’s HICP (Eurostat), close but not identical to the GUS CPI used to calculate interest. ROR and DOR follow the NBP reference rate. “Value today” includes accrued interest after 19% tax (except IKE/IKZE), so your bank may show a slightly higher pre-tax amount. “Redeem today (net)” also deducts the early redemption fee; OTS loses its interest. Corporate: the price you enter plus accrued interest, with tax as if sold today. You will get a notification the day before redemption if notifications are on.',
   restore_desc:         'Restoring from a backup file creates new portfolios — your existing ones stay unchanged, so you can compare and delete what you don\'t need. The watchlist, alerts and notes are not part of the backup.',
   restore_btn:          'Restore from backup',
   restore_confirm:      'Create {n} portfolio(s) from the backup?',
