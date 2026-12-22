@@ -3,6 +3,8 @@ import AiText from './shared/AiText';
 import { useState, useEffect, useRef } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { useIsMobile } from '../hooks/useIsMobile.js';
+import { ratios, ttm, sharesForPrice, isFinancial } from '../utils/valuation.js';
+import { parseFinancialsCsv } from '../utils/financialsCsv.js';
 
 
 function fmtM(val, locale = 'pl-PL') {
@@ -28,15 +30,6 @@ function growthColor(v) {
   return v >= 0 ? 'var(--up)' : 'var(--down)';
 }
 
-const LFL_DATA = {
-  'DNP.WA': {
-    '2026-03-31': 0.044,
-    '2025-12-31': 0.061,
-    '2025-09-30': 0.072,
-    '2025-06-30': 0.085,
-  },
-};
-
 const RC_H = 80;
 const RC_MT = 8;
 const RC_MB = 20;
@@ -44,6 +37,7 @@ const RC_ML = 8;
 const RC_MR = 8;
 
 function RevenueChart({ periods, currency }) {
+  const t = useT();
   const containerRef = useRef(null);
   const [chartWidth, setChartWidth] = useState(380);
 
@@ -58,7 +52,7 @@ function RevenueChart({ periods, currency }) {
 
   const revenues = pts.map(p => p.revenue);
   const maxRev = Math.max(...revenues);
-  const baseline = Math.min(...revenues) * 0.85;
+  const baseline = Math.min(0, ...revenues); // słupki od zera — ucięta oś wyolbrzymiała zmiany
   const range = maxRev - baseline || 1;
 
   const innerW = chartWidth - RC_ML - RC_MR;
@@ -81,7 +75,7 @@ function RevenueChart({ periods, currency }) {
   return (
     <div ref={containerRef} style={{ width: '100%', padding: '8px 10px 4px' }}>
       <div style={{ fontSize: 12, color: 'var(--text-faint)', marginBottom: 2 }}>
-        Przychody kwartalne · mln {currency}
+        {t('fin_revenue_quarterly')} · mln {currency}
       </div>
       <svg width={chartWidth} height={totalH}>
         {pts.map((p, i) => {
@@ -99,9 +93,7 @@ function RevenueChart({ periods, currency }) {
                 rx={1}
               />
               <text x={xC(i)} y={totalH - 5} textAnchor="middle" fontSize={11} fill="var(--text-faint)">
-                {p.date
-                  ? `Q${Math.ceil(parseInt(p.date.slice(5, 7)) / 3)} '${p.date.slice(2, 4)}`
-                  : (p.label ?? '').slice(-5)}
+                {p.label}
               </text>
             </g>
           );
@@ -297,120 +289,13 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
   }, [symbol, period]);
 
   // ── CSV import (no API needed) ────────────────────────────────────────
-  function parseCsvLine(line) {
-    const out = []; let cur = ''; let q = false;
-    for (const ch of line) {
-      if (ch === '"') { q = !q; }
-      else if (ch === ',' && !q) { out.push(cur); cur = ''; }
-      else { cur += ch; }
-    }
-    out.push(cur);
-    return out;
-  }
-
-  function labelToDate(label) {
-    const l = label.trim();
-    if (/^ltm$/i.test(l)) return null;
-    if (/^\d{4}$/.test(l)) return `${l}-12-31`;
-    const qm = l.match(/Q([1-4])\s*[`']?(\d{2,4})/i);
-    if (qm) {
-      const q = parseInt(qm[1]);
-      let yr = qm[2]; if (yr.length === 2) yr = '20' + yr;
-      return `${yr}-${['03','06','09','12'][q-1]}-${['31','30','30','31'][q-1]}`;
-    }
-    return null;
-  }
-
-  function matchCsvField(name) {
-    const l = name.toLowerCase().trim();
-    const MAP = [
-      ['revenue',                ['revenue','przychody','revenues','total revenue','net revenue','sales']],
-      ['grossProfit',            ['gross profit','zysk brutto']],
-      ['operatingCost',          ['operating expense','operating cost','koszty oper','opex']],
-      ['operatingIncome',        ['operating income','operating profit','ebit','zysk oper']],
-      ['ebitda',                 ['ebitda']],
-      ['netIncome',              ['net income','zysk netto','net income to stockholders','net profit','net earnings']],
-      ['sharesOutstandingPer',   ['shares outstanding','liczba akcji']],
-      ['totalCurrentAssets',     ['total current assets','aktywa obrotowe','current assets']],
-      ['totalAssets',            ['total assets','aktywa ogółem','total asset']],
-      ['totalCurrentLiabilities',['total current liabilities','zobowiązania bieżące','current liabilities']],
-      ['totalLiabilities',       ['total liabilities','zobowiązania ogółem','zobowiązania']],
-      ['equity',                 ['total equity','stockholders equity','shareholders equity','kapitał własny']],
-      ['totalDebt',              ['total debt','dług całkowity']],
-      ['cashAndEquivalents',     ['cash and equiv','cash & equiv','cash and cash equiv','gotówka']],
-      ['netDebt',                ['net debt','dług netto']],
-      ['operatingCashFlow',      ['cash from operations','operating cash flow','cfo','cash flows from operating']],
-      ['capex',                  ['capex','capital expenditure','capital expenditures','cash from investing']],
-      ['cashFromFinancing',      ['cash from financing','financing activities','cash flows from financing']],
-      ['fcf',                    ['levered free cash flow','free cash flow','fcf']],
-      ['shareRepurchases',       ['share repurchases','buyback','skup akcji']],
-    ];
-    for (const [field, keys] of MAP) {
-      if (keys.some(k => l.includes(k))) return field;
-    }
-    return null;
-  }
-
-  function parseNumMln(str) {
-    if (!str) return null;
-    const s = str.trim().replace(/[, ]/g, '').replace(/[^0-9.-]/g, '');
-    const n = parseFloat(s);
-    return isNaN(n) ? null : Math.round(n * 1e6);
-  }
-
-  function parseCsvToData(text) {
-    const lines = text.split(/\r?\n/).filter(l => l.trim());
-    if (lines.length < 2) throw new Error(t('fin_csv_too_few_rows'));
-    const header = parseCsvLine(lines[0]);
-    const labels = header.slice(1).map(l => l.trim()).filter(Boolean);
-    if (!labels.length) throw new Error('Brak kolumn z danymi');
-    const isQuarterly = labels.some(l => /Q[1-4]/i.test(l));
-    const empty = () => ({
-      revenue: null, revenueGrowthYoY: null, grossProfit: null, grossMargin: null,
-      operatingCost: null, operatingIncome: null, ebitda: null, ebitdaMargin: null,
-      netIncome: null, netDebt: null,
-      totalCurrentAssets: null, totalAssets: null,
-      totalCurrentLiabilities: null, totalLiabilities: null,
-      equity: null, cashAndEquivalents: null, totalDebt: null,
-      operatingCashFlow: null, capex: null, cashFromFinancing: null, fcf: null,
-      shareRepurchases: null, sharesOutstandingPer: null,
-    });
-    const periods = labels.map(label => ({ label, date: labelToDate(label), ...empty() }));
-    for (let i = 1; i < lines.length; i++) {
-      const row = parseCsvLine(lines[i]);
-      const field = matchCsvField(row[0] || '');
-      if (!field) continue;
-      row.slice(1).forEach((val, idx) => { if (idx < periods.length) periods[idx][field] = parseNumMln(val); });
-    }
-    periods.forEach((p, i) => {
-      if (p.revenue && p.grossProfit) p.grossMargin = p.grossProfit / p.revenue;
-      if (p.revenue && p.ebitda) p.ebitdaMargin = p.ebitda / p.revenue;
-      if ((p.fcf == null || p.fcf === 0) && p.operatingCashFlow != null && p.capex != null)
-        p.fcf = p.operatingCashFlow - Math.abs(p.capex);
-      if (i > 0 && p.revenue && periods[i-1].revenue)
-        p.revenueGrowthYoY = (p.revenue - periods[i-1].revenue) / Math.abs(periods[i-1].revenue);
-    });
-    // extract sharesOutstanding from last non-null period into valuation (raw: multiply by 1e6)
-    const lastShares = [...periods].reverse().find(p => p.sharesOutstandingPer != null);
-    return {
-      periods,
-      valuation: {
-        peRatio: null, forwardPE: null, evEbitda: null, ps: null, marketCap: null,
-        sharesOutstanding: lastShares ? lastShares.sharesOutstandingPer : null,
-        ev: null, pfcf: null, netDebtLatest: null,
-      },
-      currency: csvCurrency,
-      period: isQuarterly ? 'quarterly' : 'annual',
-    };
-  }
-
   async function handleCsvUpload(file) {
     if (!file) return;
     setUploading(true);
     setUploadError('');
     try {
       const text = await file.text();
-      const parsed = parseCsvToData(text);
+      const parsed = parseFinancialsCsv(text, csvCurrency);
       const resp = await fetch('/api/financials/manual', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -421,7 +306,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
       setData(d);
       setUploadOpen(false);
     } catch (e) {
-      setUploadError(`${t('error')}: ${e.message}`);
+      setUploadError(`${t('error')}: ${t(e.message) || e.message}`);
     } finally {
       setUploading(false);
     }
@@ -545,47 +430,35 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
   const displayPeriods = sortedPeriods.slice(0, 4).reverse();
 
   // auto-compute valuation from live price + stored shares; fall back to stored values
+  // Kurs jest w walucie notowań, sprawozdanie bywa w innej (Pepco: euro) — fx.
   const storedVal = data?.valuation ?? {};
-  const lastPeriod = sortedPeriods.length > 0 ? sortedPeriods[0] : null;
-  // Derive shares from marketCap/livePrice when sharesOutstanding isn't available (e.g. many .WA stocks)
-  const shares = storedVal.sharesOutstanding
-    ?? (storedVal.marketCap && livePrice ? storedVal.marketCap / livePrice : null);
-  const liveMarketCap = (livePrice && shares) ? livePrice * shares : null;
-
-  // Show quarterly bar chart when on quarterly tab
   const isQuarterly = period === 'quarterly';
-  // TTM sums 4 quarters only when data is genuinely quarterly-resolution
   const hasQuarterlyData = data?.period === 'quarterly';
-  const last4 = (isQuarterly && hasQuarterlyData) ? sortedPeriods.slice(0, 4) : null;
-  function ttmSum(field) {
-    if (!last4) return lastPeriod?.[field] ?? null;
-    const vals = last4.map(p => p[field]).filter(v => v != null);
-    return vals.length > 0 ? vals.reduce((a, b) => a + b, 0) : null;
-  }
-  const ttmNetIncome = ttmSum('netIncome');
-  const ttmRevenue   = ttmSum('revenue');
-  const ttmEbitda    = ttmSum('ebitda');
-  const ttmFcf       = ttmSum('fcf');
-
-  // Balance sheet → most recent period
-  const liveNetDebt = (lastPeriod?.totalDebt != null && lastPeriod?.cashAndEquivalents != null)
-    ? lastPeriod.totalDebt - lastPeriod.cashAndEquivalents : null;
-  const liveEV = (liveMarketCap != null && liveNetDebt != null) ? liveMarketCap + liveNetDebt : null;
+  const dated = sortedPeriods.filter(p => p.date);
+  const lastPeriod = dated[0] ?? null;
+  const fx = data?.fxToPrice === undefined ? 1 : data.fxToPrice;
+  const financial = isFinancial(lastPeriod);
+  const year = field => ttm(dated, field, hasQuarterlyData, data?.ttm);
+  const r = ratios({
+    price: livePrice, shares: sharesForPrice(storedVal), fx,
+    revenue: year('revenue'), netIncome: year('netIncome'), ebitda: year('ebitda'), fcf: financial ? null : year('fcf'),
+    totalDebt: financial ? null : lastPeriod?.totalDebt, cash: lastPeriod?.cashAndEquivalents,
+  });
+  const ttmFcf = year('fcf');
   const val = {
-    peRatio:         liveMarketCap && ttmNetIncome ? liveMarketCap / ttmNetIncome : storedVal.peRatio,
-    forwardPE:       storedVal.forwardPE,
-    evEbitda:        liveEV        && ttmEbitda    ? liveEV        / ttmEbitda
-                   : (storedVal.ev && ttmEbitda   ? storedVal.ev  / ttmEbitda   : storedVal.evEbitda),
-    ps:              liveMarketCap && ttmRevenue   ? liveMarketCap / ttmRevenue   : storedVal.ps,
-    pfcf:            liveMarketCap && ttmFcf       ? liveMarketCap / ttmFcf       : storedVal.pfcf,
-    marketCap:       liveMarketCap ?? storedVal.marketCap,
-    sharesOutstanding: shares,
-    ev:              liveEV        ?? storedVal.ev,
-    netDebtLatest:   liveNetDebt   ?? storedVal.netDebtLatest,
+    peRatio: r.pe, loss: r.loss, ps: r.ps, pfcf: r.pfcf, evEbitda: r.evEbitda,
+    // prognozowane C/Z pobrane przy innym kursie — przeliczone na dzisiejszy
+    forwardPE: storedVal.forwardPE > 0 && livePrice && storedVal.price ? storedVal.forwardPE * livePrice / storedVal.price : null,
+    marketCap: r.marketCap ?? storedVal.marketCap ?? null,
+    sharesOutstanding: sharesForPrice(storedVal),
+    ev: r.ev,
+    netDebtLatest: r.netDebt,
+    ttmFcf: financial || ttmFcf == null || fx == null ? null : ttmFcf * fx,
   };
-  const sourceLabel = data
-    ? `${data.source === 'yahoo' ? 'Yahoo Finance' : data.source === 'manual' ? 'CSV' : 'Screenshot'} · ${sortedPeriods[0]?.label ?? ''}`
-    : '';
+  const priceCurrency = storedVal.priceCurrency ?? (fx === 1 ? currency : '');
+  const SOURCES = { yahoo: 'Yahoo Finance', sec: 'SEC', bankier: 'Bankier.pl', biznesradar: 'BiznesRadar' };
+  const source = { manual: 'CSV', screenshot: t('fin_source_shot') }[data?.source] ?? SOURCES[data?.origin] ?? 'Yahoo Finance';
+  const sourceLabel = data ? `${source} · ${sortedPeriods[0]?.label ?? ''}` : '';
 
   if (loading) {
     return (
@@ -600,7 +473,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
       {/* Controls row */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
         <div style={{ display: 'flex', gap: 4, padding: 3, background: 'var(--panel-2)', borderRadius: 8 }}>
-          {[['quarterly', 'Kwartalne'], ['annual', 'Roczne']].map(([k, l]) => (
+          {[['quarterly', t('fin_quarterly')], ['annual', t('fin_annual')]].map(([k, l]) => (
             <button
               key={k}
               onClick={() => setPeriod(k)}
@@ -709,7 +582,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
           fontSize: 12,
           color: 'var(--info)',
         }}>
-          Brak danych z Yahoo Finance — zaimportuj CSV lub screenshot z InvestingPro / Bloomberg
+          {t('fin_no_data')}
         </div>
       )}
 
@@ -721,14 +594,14 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
 
       {data && periods.length === 0 && (
         <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-faint)', fontSize: 12 }}>
-          Brak danych za wybrany okres
+          {t('fin_no_period')}
         </div>
       )}
 
       {/* Data tables */}
       {data && periods.length > 0 && (
         <>
-          {/* Revenue chart + LFL KPI */}
+          {/* Revenue chart */}
           {isQuarterly && (
             <div style={{ background: 'var(--panel)', borderRadius: 8, marginBottom: 6, overflow: 'hidden' }}>
               <RevenueChart periods={displayPeriods} currency={currency} />
@@ -740,9 +613,6 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
             <ColumnHeaders periods={displayPeriods} />
             <TableRow label={t('fin_revenue')} values={displayPeriods.map(p => p.revenue)} locale={locale} />
             <SubRow label={t('fin_growth_yoy')} values={displayPeriods.map(p => p.revenueGrowthYoY)} fmt={fmtPct} />
-            {LFL_DATA[symbol] && (
-              <SubRow label={t('fin_growth_lfl')} values={displayPeriods.map(p => LFL_DATA[symbol][p.date] ?? null)} fmt={fmtPct} />
-            )}
             <TableRow label={t('fin_gross_profit')} values={displayPeriods.map(p => p.grossProfit)} locale={locale} />
             <SubRow label={t('fin_gross_margin')} values={displayPeriods.map(p => p.grossMargin)} fmt={v => v != null ? formatNumber((v * 100), 1, locale) + '%' : '—'} />
             <TableRow label={t('fin_opex')} values={displayPeriods.map(p => p.operatingCost)} locale={locale} />
@@ -781,11 +651,11 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
           </Accordion>
 
           {/* Wycena */}
-          <Accordion title={t('ks_valuation')} defaultOpen={true}>
+          <Accordion title={t('ks_valuation')} unit={priceCurrency} defaultOpen={true}>
             <div style={{ padding: '10px', display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 8 }}>
               <ValuationCard
                 label="P/E (trailing)"
-                value={fmtX(val.peRatio)}
+                value={val.loss ? t('ks_loss') : fmtX(val.peRatio)}
                 sub={val.forwardPE != null ? `Forward P/E: ${fmtX(val.forwardPE)}` : null}
               />
               <ValuationCard
@@ -801,12 +671,12 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
               <ValuationCard
                 label="P/FCF"
                 value={fmtX(val.pfcf)}
-                sub={val.marketCap != null && val.pfcf != null ? `TTM FCF: ${fmtL(val.marketCap / val.pfcf)}` : null}
+                sub={val.ttmFcf != null ? `TTM FCF: ${fmtL(val.ttmFcf)}` : null}
               />
               <ValuationCard
                 label="EqV (Market Cap)"
                 value={val.marketCap != null ? fmtL(val.marketCap) : '—'}
-                sub={val.sharesOutstanding != null ? `${fmtL(val.sharesOutstanding)} akcji` : null}
+                sub={val.sharesOutstanding != null ? `${fmtL(val.sharesOutstanding)} ${t('shares')}` : null}
               />
               <ValuationCard
                 label="EV"

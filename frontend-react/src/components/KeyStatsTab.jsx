@@ -1,6 +1,7 @@
 import { formatNumber, formatLarge } from '../utils/format.js';
 import React, { useState, useEffect } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
+import { ratios } from '../utils/valuation.js';
 
 function fmt(val, opts = {}) {
   if (val == null || (typeof val === 'number' && !isFinite(val))) return '—';
@@ -262,8 +263,8 @@ function ValuationGauge({ currentPrice, dcfValue, dcfLow, dcfHigh, dcfBasis, ana
         {dcfPremium != null && (
           <span style={{ color: isUndervalued ? 'var(--up)' : 'var(--down)', fontWeight: 600 }}>
             {dcfPremium < 0
-              ? `Dyskonto: ${formatNumber(dcfPremium, 1, locale)}%`
-              : `Premia rynkowa: +${formatNumber(dcfPremium, 1, locale)}%`}
+              ? t('ks_discount').replace('{n}', formatNumber(dcfPremium, 1, locale))
+              : t('ks_premium').replace('{n}', formatNumber(dcfPremium, 1, locale))}
           </span>
         )}
       </div>
@@ -578,31 +579,15 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
     <div style={{ padding: '32px 20px', textAlign: 'center', fontSize: 12, color: 'var(--text-faint)' }}>{t('ks_loading')}</div>
   );
 
-  const shares        = raw?.sharesOutstanding ?? null;
-  const liveMarketCap = livePrice && shares ? livePrice * shares : null;
-  const netDebt       = (raw?.totalDebt != null && raw?.cashAndEquivalents != null)
-    ? raw.totalDebt - raw.cashAndEquivalents : null;
-  const liveEV        = liveMarketCap != null && netDebt != null ? liveMarketCap + netDebt : null;
+  // Kwoty z serwera są już w walucie kursu akcji (raw.currency).
+  const r = ratios({
+    price: livePrice, shares: raw?.sharesOutstanding, revenue: raw?.ttmRevenue, netIncome: raw?.ttmNetIncome, ebitda: raw?.ttmEbitda,
+    fcf: raw?.ttmFcf, equity: raw?.equity, totalDebt: raw?.totalDebt, cash: raw?.cashAndEquivalents,
+  });
+  const { marketCap: liveMarketCap, ev: liveEV, pe: peRatio, ps: psRatio, evEbitda, pfcf, eps: epsTtm, fcfYield,
+    netMargin, fcfMargin, roic, netDebtEbitda, roe } = r;
 
-  const peRatio  = liveMarketCap && raw?.ttmNetIncome  ? liveMarketCap / raw.ttmNetIncome  : null;
-  const psRatio  = liveMarketCap && raw?.ttmRevenue    ? liveMarketCap / raw.ttmRevenue    : null;
-  const evEbitda = liveEV        && raw?.ttmEbitda     ? liveEV        / raw.ttmEbitda     : null;
-  const pfcf     = liveMarketCap && raw?.ttmFcf        ? liveMarketCap / raw.ttmFcf        : null;
-  const epsTtm   = raw?.ttmNetIncome && shares         ? raw.ttmNetIncome / shares         : null;
-  const fcfYield = liveMarketCap && raw?.ttmFcf        ? (raw.ttmFcf / liveMarketCap) * 100 : null;
-
-  const netMargin = raw?.ttmNetIncome && raw?.ttmRevenue ? raw.ttmNetIncome / raw.ttmRevenue : null;
-  const fcfMargin = raw?.ttmFcf       && raw?.ttmRevenue ? raw.ttmFcf       / raw.ttmRevenue : null;
-
-  const roic = raw?.ttmNetIncome && raw?.equity != null && netDebt != null && (raw.equity + netDebt) > 0
-    ? (raw.ttmNetIncome / (raw.equity + netDebt)) * 100 : null;
-
-  const netDebtEbitda = netDebt != null && raw?.ttmEbitda && raw.ttmEbitda > 0
-    ? netDebt / raw.ttmEbitda : null;
-
-  // DuPont components
-  const roe           = raw?.ttmNetIncome && raw?.equity && raw.equity > 0
-    ? (raw.ttmNetIncome / raw.equity) * 100 : null;
+  // DuPont
   const assetTurnover = raw?.ttmRevenue && raw?.totalAssets > 0 ? raw.ttmRevenue / raw.totalAssets : null;
   const leverageRatio = raw?.totalAssets && raw?.equity > 0 ? raw.totalAssets / raw.equity : null;
 
@@ -623,7 +608,7 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
     ? ((livePrice - raw.dcfFairValue) / raw.dcfFairValue) * 100 : null;
 
   const hasFundamentalValuation = analystUpside != null || dcfUpside != null;
-  const hasValuation    = peRatio || psRatio || evEbitda || pfcf || raw?.forwardPE;
+  const hasValuation    = peRatio || r.loss || psRatio || evEbitda || pfcf || raw?.forwardPE;
   const hasProfit       = epsTtm || raw?.forwardEps;
   const hasDividend     = raw?.dividendYield != null || raw?.dividendRate != null;
   const has52W          = low52 != null || high52 != null;
@@ -644,16 +629,22 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
 
   return (
     <div className="ks-cols" style={{ padding: '12px 20px 20px' }}>
+      {raw?.currency && raw?.asOf && (
+        <p className="ks-section-wide mb-3 text-tiny text-faint">
+          {t(raw.statementCurrency ? 'ks_basis_fx' : 'ks_basis').replace('{ccy}', raw.currency).replace('{from}', raw.statementCurrency ?? '')
+            .replace('{date}', new Date(`${raw.asOf}T12:00:00`).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' }))}
+        </p>
+      )}
 
       {hasValuation && (
         <Section title={t('ks_valuation')}>
-          {peRatio        != null && <Row label={t('ks_pe_ttm')}     value={fmtL(peRatio,  { decimals: 1, suffix: 'x' })} tooltip={t('ks_pe_tip')} />}
-          {raw?.forwardPE != null && <Row label={t('ks_pe_fwd')} value={fmtL(raw.forwardPE, { decimals: 1, suffix: 'x' })} tooltip={t('ks_fpe_tip')} />}
+          {(peRatio != null || r.loss) && <Row label={t('ks_pe_ttm')} value={r.loss ? t('ks_loss') : fmtL(peRatio, { decimals: 1, suffix: 'x' })} tooltip={t('ks_pe_tip')} />}
+          {raw?.forwardPE > 0 && <Row label={t('ks_pe_fwd')} value={fmtL(raw.forwardPE, { decimals: 1, suffix: 'x' })} tooltip={t('ks_fpe_tip')} />}
           {psRatio        != null && <Row label={t('ks_ps')}           value={fmtL(psRatio,  { decimals: 1, suffix: 'x' })} tooltip={t('ks_ps_tip2')} />}
           {evEbitda       != null && <Row label="EV/EBITDA"     value={fmtL(evEbitda, { decimals: 1, suffix: 'x' })} tooltip={t('ks_evebitda_tip')} />}
           {pfcf           != null && <Row label={t('ks_pfcf')}         value={fmtL(pfcf,     { decimals: 1, suffix: 'x' })} tooltip={t('ks_pfcf_tip')} />}
           {fcfYield       != null && <Row label="FCF Yield"     value={fmtL(fcfYield, { decimals: 2, suffix: '%' })} color={fcfYield > 0 ? 'var(--up)' : 'var(--down)'} tooltip={t('ks_fcfyield_tip')} />}
-          {raw?.priceToBook != null && <Row label={t('ks_pb')}  value={fmtL(raw.priceToBook, { decimals: 2, suffix: 'x' })} tooltip={t('ks_pb_tip')} />}
+          {r.pb != null && <Row label={t('ks_pb')}  value={fmtL(r.pb, { decimals: 2, suffix: 'x' })} tooltip={t('ks_pb_tip')} />}
           {raw?.pegRatio    != null && <Row label="PEG"          value={fmtL(raw.pegRatio,    { decimals: 2 })} tooltip={t('ks_peg_tip')} />}
           {liveMarketCap    != null && <Row label={t('ks_mcap')} value={fmtLargeL(liveMarketCap)} />}
           {liveEV           != null && <Row label="EV"           value={fmtLargeL(liveEV)} tooltip={t('ks_ev_tip')} />}
@@ -676,8 +667,8 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
           {raw?.ttmRevenue != null && (
             <Row
               label={raw?.revenueGrowthYoY != null
-                ? `Przychody TTM (${raw.revenueGrowthYoY >= 0 ? '+' : ''}${formatNumber((raw.revenueGrowthYoY * 100), 1, locale)}% r/r)`
-                : 'Przychody TTM'}
+                ? `${t('ks_revenue_ttm')} (${raw.revenueGrowthYoY >= 0 ? '+' : ''}${formatNumber((raw.revenueGrowthYoY * 100), 1, locale)}% ${t('ks_yoy')})`
+                : t('ks_revenue_ttm')}
               value={fmtLargeL(raw.ttmRevenue)}
               color={raw?.revenueGrowthYoY != null ? (raw.revenueGrowthYoY >= 0 ? 'var(--up)' : 'var(--down)') : undefined}
             />
@@ -724,7 +715,7 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
           {raw?.dividendGrowthStreak != null && raw?.dividendRate != null && (
             <Row
               label={t('ks_div_growth')}
-              value={raw.dividendGrowthStreak > 0 ? `${raw.dividendGrowthStreak} lat` : '0 lat'}
+              value={String(raw.dividendGrowthStreak)}
               color={raw.dividendGrowthStreak >= 5 ? 'var(--up)' : raw.dividendGrowthStreak >= 1 ? 'var(--warn)' : undefined}
             />
           )}
@@ -745,7 +736,7 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
                 <div style={{ height: '100%', width: `${Math.min(100, Math.max(0, pct52))}%`, background: 'var(--accent)', borderRadius: 2 }} />
               </div>
               <div style={{ textAlign: 'center', fontSize: 11.5, color: 'var(--text-dim)', marginTop: 4 }}>
-                Kurs: {formatNumber(pct52, 0, locale)}% zakresu
+                {t('ks_52w_pos').replace('{n}', formatNumber(pct52, 0, locale))}
               </div>
             </div>
           )}
