@@ -57,6 +57,9 @@ check(h['totalGain'] == {'gain': 2100.0, 'pct': round(2100 / 15500 * 100, 2)}, f
 check(h['change30'] == {'gain': 400.0, 'pct': round(400 / 16700 * 100, 2)}, f"30 dni: {h['change30']}")
 # od początku roku (31.12.2025): (2100) − (15000−14000) = 1100; baza 15000 + 1500/2
 check(h['ytd'] == {'gain': 1100.0, 'pct': round(1100 / 15750 * 100, 2)}, f"ytd: {h['ytd']}")
+# cały majątek: obligacje i inne aktywa dochodzą do wykresu, zyski bez zmian
+hx = server._widget_history(snaps, today, value_now=17600, extra=lambda d: 1000 if d >= D(2026, 12, 10) else 0)
+check(hx['chart'] == [16200.0, 17700.0, 18300.0, 18600.0] and hx['totalGain'] == h['totalGain'] and hx['ytd'] == h['ytd'], f"cały majątek: {hx}")
 # bez kapitału: wykres i zmiana wartości (oznaczona raw), bez zysków
 h2 = server._widget_history([('A', D(2026, 11, 20), 1000, None), ('A', D(2026, 12, 16), 1100, None)], today, 1210)
 check(h2['totalGain'] is None and h2['ytd'] is None and h2['change30'] == {'gain': 210.0, 'pct': 21.0, 'raw': True}, f"bez kapitału: {h2}")

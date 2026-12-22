@@ -805,3 +805,29 @@ test('Start z samymi obligacjami i PPK: karta, wykres i Analiza zamiast „Brak 
   await main.getByRole('button', { name: /^PPK i PPE/ }).click();
   await expect(main).toContainText(/Obecny majątek\s*11\s27\d zł/);
 });
+
+test('widget: do wyboru same akcje i gotówka albo cały majątek, bez nowego skryptu', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {
+    cash: { PLN: 1000 },
+    extra: {
+      bonds: [{ id: 'wd1', type: 'TOS', name: 'TOS', purchaseDate: day(0), count: 20, firstYearRate: 4.4 }],
+      otherAssets: [{ id: 'wd2', name: 'PPK', category: 'ppk', value: 3000, currency: 'PLN', note: '', updatedAt: day(0) }],
+    },
+  });
+  await openApp(page, user, { portfolioId: p.id, path: '/settings' });
+  await expect(page.getByText('Kwota w widgecie')).toHaveCount(0);      // dopiero przy włączonym widgecie
+  await page.getByRole('button', { name: 'Utwórz klucz i skrypt' }).click();
+  const token = (await page.getByRole('textbox', { name: 'Skrypt widgetu' }).inputValue()).match(/const TOKEN = "(mfw_[A-Za-z0-9_-]+)"/)[1];
+  const anon = await (await import('@playwright/test')).request.newContext({ baseURL: page.url().replace(/\/settings.*/, '') });
+  const value = async () => (await (await anon.get('/api/widget', { headers: { Authorization: `Bearer ${token}`, 'X-Forwarded-For': '10.87.3.2' } })).json()).value;
+  expect(await value()).toBe(1000);
+  const pick = async (name, n) => {
+    await page.getByRole('radio', { name }).or(page.getByRole('button', { name })).first().click();
+    await expect.poll(value).toBe(n);                                   // od razu, bez czekania na pamięć podręczną
+  };
+  await pick('Cały majątek', 6000);
+  await page.reload();
+  await expect(page.getByText('Kwota w widgecie')).toBeVisible();
+  await pick('Akcje i gotówka', 1000);
+  await anon.dispose();
+});
