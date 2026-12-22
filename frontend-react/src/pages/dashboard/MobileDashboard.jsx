@@ -40,7 +40,7 @@ function Fact({ label, value, valueClass, children, onClick }) {
 export default function MobileDashboard({
   kpi, dailyChange, valueHint, valueHintWarn, gainPLN, gainPct, irrLabel, nextDividend,
   positions, history, tf, setTf, tfOptions, blur, dispFx, currLabel, displayCurrency,
-  onOpenStock, onEditCash, onShare, alerts, goals,
+  onOpenStock, onEditCash, onShare, alerts, goals, outside,
 }) {
   const t = useT();
   const { locale } = useLanguage();
@@ -159,6 +159,8 @@ export default function MobileDashboard({
           )}
         </Card>
       )}
+
+      {outside}
 
       {held.length > 0 && (
         <Card className="mb-4" title={t('sector_alloc')}>

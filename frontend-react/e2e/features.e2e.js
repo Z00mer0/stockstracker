@@ -781,3 +781,22 @@ test('Alokacja: cały majątek z obligacjami, gotówką i PPK', async ({ page, c
   await expect(card).toContainText(/PPK i PPE\s*1\s000 zł\s*10,0%/);
   await expect(card).toContainText(/Gotówka\s*800 zł\s*8,0%/);
 });
+
+test('Start z samymi obligacjami i PPK: karta, wykres i Analiza zamiast „Brak danych”', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {
+    cash: { PLN: 1000 },
+    extra: {
+      bonds: [{ id: 's1', type: 'TOS', name: 'TOS0629', purchaseDate: day(-200), count: 100, firstYearRate: 5 }],
+      otherAssets: [{ id: 's2', name: 'PPK w pracy', category: 'ppk', value: 12000, currency: 'PLN', note: '', updatedAt: day(0), pension: { own: 5000, employer: 4000, state: 1000 } }],
+    },
+  });
+  await openApp(page, user, { portfolioId: p.id, path: '/' });
+  const main = page.locator('main');
+  const card = page.locator('.card', { hasText: 'Obligacje i inne aktywa' });
+  await expect(card).toContainText(/PPK w pracy\s*PPK\s*12\s000 zł\s*\+2\s000 zł/);
+  await expect(card).toContainText(/TOS0629\s*Obligacje skarbowe\s*10\s27\d zł\s*\+27\d zł/);
+  await expect(main).not.toContainText('Brak danych portfela');
+  await expect(main).not.toContainText('Za mało danych historycznych');
+  await page.goto('/analysis');
+  await expect(main).toContainText('Cały majątek');
+});

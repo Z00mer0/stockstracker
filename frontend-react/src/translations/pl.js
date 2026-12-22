@@ -514,6 +514,8 @@ export default {
   dash_cash: 'Gotówka',
   dash_of_total: '{n}% majątku',
   dash_your_stocks: 'Twoje spółki',
+  dash_outside: 'Obligacje i inne aktywa',
+  dash_outside_more: 'i jeszcze {n} w Portfelu',
   dash_all: 'Wszystkie',
   dash_tab_today: 'Dziś',
   dash_tab_map: 'Mapa',

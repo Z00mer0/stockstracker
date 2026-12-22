@@ -514,6 +514,8 @@ export default {
   dash_cash: 'Cash',
   dash_of_total: '{n}% of total',
   dash_your_stocks: 'Your stocks',
+  dash_outside: 'Bonds and other assets',
+  dash_outside_more: 'and {n} more in Portfolio',
   dash_all: 'All',
   dash_tab_today: 'Today',
   dash_tab_map: 'Map',

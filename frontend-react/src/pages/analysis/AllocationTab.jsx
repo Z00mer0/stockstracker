@@ -10,7 +10,7 @@ import { lsSet } from '../../utils/safeStorage.js';
 import { rebalanceOrders, allocateNewMoney, REBAL_KEY, DRIFT_KEY, loadTargets, loadDriftThreshold } from '../../utils/rebalance.js';
 import { lookThrough, sectorLookThrough } from '../../utils/lookThrough.js';
 import { sectorLabel } from '../../utils/sectors.js';
-import { useValuedBonds } from '../../hooks/useBondsValue.js';
+import { useValuedBonds } from '../../hooks/useBonds.js';
 import { assetClasses } from '../../utils/assetClasses.js';
 import { useEtfHoldings } from '../../hooks/useSymbolProfiles.js';
 import { industryLabel } from '../../utils/industries.js';
@@ -32,7 +32,7 @@ function useDisplay() {
 
 // Cały majątek: akcje obok obligacji, gotówki, PPK, lokat i nieruchomości.
 // Reszta zakładki dotyczy samych pozycji giełdowych.
-function AssetClassesCard({ positions }) {
+export function AssetClassesCard({ positions = [], min = 2 }) {
   const t = useT();
   const { isPrivate } = usePrivacy();
   const { fmt, money } = useDisplay();
@@ -42,7 +42,7 @@ function AssetClassesCard({ positions }) {
     () => assetClasses({ positions, bonds: valued, cash, otherAssets, fxRates }),
     [positions, valued, cash, otherAssets, fxRates],
   );
-  if (rows.length < 2) return null;
+  if (rows.length < min) return null;
   const blur = isPrivate ? 'privacy-blur' : undefined;
   return (
     <Card title={t('ac_title')} actions={<span className={cx('text-ui font-semibold tabular-nums text-fg', blur)}>{money(total)}</span>}>
