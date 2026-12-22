@@ -149,7 +149,9 @@ function schedule(bond, spec, indexes) {
  * Skarbowa: { type, name, purchaseDate:'RRRR-MM-DD', count, firstYearRate(% w skali roku,
  *   1. okres), margin(%), earlyFee? (zł/szt., domyślnie wg daty), taxFree? (IKE/IKZE) }
  * Korporacyjna: zob. valueCorpBond.
- * Zwraca { valuePerBond, totalValue, totalNominal, currentRate, periodIndex,
+ * Zwraca { valuePerBond (z odsetkami brutto), totalValue (cała pozycja, odsetki po
+ *   podatku jak przy lokatach — inaczej ich wypłata wyglądałaby na stratę),
+ *   totalNominal, currentRate, periodIndex,
  *   paidInterestTotal (wypłacone, brutto), redeemTodayTotal (po opłacie i podatku),
  *   feeTotal, taxTotal, estimated (brak inflacji z miesiąca odniesienia),
  *   matured, maturityDate }
@@ -219,7 +221,7 @@ function valueOpen(bond, indexes, today) {
 
   return {
     valuePerBond,
-    totalValue: valuePerBond * count,
+    totalValue: (valuePerBond - (bond.taxFree ? 0 : BOND_TAX * Math.max(interestPerBond, 0))) * count,
     totalNominal: BOND_NOMINAL * count,
     currentRate,
     periodIndex,
@@ -267,7 +269,7 @@ function valueCorpBond(bond, today) {
 
   return {
     valuePerBond,
-    totalValue: valuePerBond * count,
+    totalValue: (valuePerBond - (bond.taxFree ? 0 : BOND_TAX * accrued)) * count,
     totalNominal: nominal * count,
     currentRate: rate,
     paidInterestTotal: coupon * paid * count,

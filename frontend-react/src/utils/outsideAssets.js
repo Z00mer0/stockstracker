@@ -8,13 +8,14 @@ import { assetAt } from './assetHistory.js';
 import { depositValue } from './deposits.js';
 import { pensionStats } from './pension.js';
 
+const paidNet = (b, v) => v.paidInterestTotal * (b.taxFree ? 1 : 1 - BOND_TAX);
 const bondCost = (b, v) => (b.type === 'CORP' ? v.totalNominal * (Number(b.buyPrice) || 100) / 100 : v.totalNominal);
 
 /** Wiersze na dziś, od największego: [{ id, name, kind, valuePLN, gainPLN }] — gainPLN null, gdy nieznany. */
 export function outsideRows({ bonds = [], otherAssets = [], indexes, fxRates = {} }, today = new Date()) {
   const rows = (indexes ? bonds : []).map(b => {
     const v = valueBond(b, indexes, today);
-    return { id: `b-${b.id}`, name: b.name, kind: b.type === 'CORP' ? 'ac_corp_bonds' : 'ac_treasury', valuePLN: v.totalValue, gainPLN: v.totalValue - bondCost(b, v) + v.paidInterestTotal };
+    return { id: `b-${b.id}`, name: b.name, kind: b.type === 'CORP' ? 'ac_corp_bonds' : 'ac_treasury', valuePLN: v.totalValue, gainPLN: v.totalValue - bondCost(b, v) + paidNet(b, v) };
   });
   for (const a of otherAssets) {
     const fx = fxRates[a.currency] ?? 1;
@@ -40,7 +41,7 @@ export function outsideAt({ bonds = [], otherAssets = [], indexes, fxRates = {} 
     for (const b of bonds) {
       if (!(b.purchaseDate <= date)) continue;
       const v = valueBond(b, indexes, day);
-      value += v.totalValue; capital += bondCost(b, v) - v.paidInterestTotal * (b.taxFree ? 1 : 1 - BOND_TAX) - (isClosed(b, day) ? b.closed.amount : 0);
+      value += v.totalValue; capital += bondCost(b, v) - paidNet(b, v) - (isClosed(b, day) ? b.closed.amount : 0);
     }
   }
   for (const a of otherAssets) {

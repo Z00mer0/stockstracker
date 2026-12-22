@@ -116,7 +116,8 @@ describe('valueBond — korporacyjne', () => {
     expect(v.valuePerBond).toBeCloseTo(1010 + 20, 0);
     expect(v.plTotal).toBeCloseTo(50, 6);
     expect(v.totalNominal).toBe(5000);
-    expect(v.redeemTodayTotal).toBeCloseTo(v.totalValue - 0.19 * (v.valuePerBond - 1000) * 5, 6);
+    expect(v.redeemTodayTotal).toBeCloseTo((v.valuePerBond - 0.19 * (v.valuePerBond - 1000)) * 5, 6);
+    expect(v.totalValue).toBeCloseTo((1010 + (v.valuePerBond - 1010) * 0.81) * 5, 6);   // podatek tylko od odsetek, nie od kursu
   });
 
   it('rentowność: po nominale w dniu wypłaty = oprocentowanie złożone w roku', () => {

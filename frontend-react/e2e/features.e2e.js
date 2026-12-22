@@ -794,16 +794,16 @@ test('Start z samymi obligacjami i PPK: karta, wykres i Analiza zamiast „Brak 
   const main = page.locator('main');
   const card = page.locator('.card', { hasText: 'Obligacje i inne aktywa' });
   await expect(card).toContainText(/PPK w pracy\s*PPK\s*12\s000 zł\s*\+2\s000 zł/);
-  await expect(card).toContainText(/TOS0629\s*Obligacje skarbowe\s*10\s27\d zł\s*\+27\d zł/);
+  await expect(card).toContainText(/TOS0629\s*Obligacje skarbowe\s*10\s22\d zł\s*\+22\d zł/);
   await expect(main).not.toContainText('Brak danych portfela');
   await expect(main).not.toContainText('Za mało danych historycznych');
   await page.goto('/analysis');
   await expect(main).toContainText('Cały majątek');
   // FIRE liczy całość: 1000 + 12 000 + ok. 10 27x zł; bez PPK po odznaczeniu.
   await main.getByLabel('Miesięczne wydatki').fill('5000');
-  await expect(main).toContainText(/Obecny majątek\s*23\s27\d zł/);
+  await expect(main).toContainText(/Obecny majątek\s*23\s22\d zł/);
   await main.getByRole('button', { name: /^PPK i PPE/ }).click();
-  await expect(main).toContainText(/Obecny majątek\s*11\s27\d zł/);
+  await expect(main).toContainText(/Obecny majątek\s*11\s22\d zł/);
 });
 
 test('widget: do wyboru same akcje i gotówka albo cały majątek, bez nowego skryptu', async ({ page, context, user }) => {

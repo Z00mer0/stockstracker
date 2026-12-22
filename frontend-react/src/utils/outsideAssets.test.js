@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NBP_RATES } from '../services/bondService.js';
+import { NBP_RATES, redeemAmount } from '../services/bondService.js';
 import { addOutside, outsideAt, outsideDates, outsideRows, withoutFixed } from './outsideAssets.js';
 import { withDepositValue } from './deposits.js';
 
@@ -14,7 +14,7 @@ const all = { bonds: [tos, corp], otherAssets: [deposit, ppk, flat], indexes, fx
 describe('outsideRows', () => {
   it('wartość i zysk każdego składnika; nieruchomość bez zysku', () => {
     const rows = Object.fromEntries(outsideRows(all, new Date('2026-01-01T12:00:00')).map(r => [r.name, r]));
-    expect(rows.TOS.gainPLN).toBeCloseTo(50, 0);
+    expect(rows.TOS.gainPLN).toBeCloseTo(50 * 0.81, 0);              // odsetki po podatku
     expect(rows.KRU).toMatchObject({ kind: 'ac_corp_bonds', valuePLN: 1000, gainPLN: 100 });
     expect(rows.PPK.gainPLN).toBe(500);
     expect(rows.Lokata.gainPLN).toBeCloseTo(deposit.interest * 4, 6);
@@ -28,7 +28,7 @@ describe('outsideAt', () => {
     expect(outsideAt(only, '2024-12-31')).toEqual({ value: 0, capital: 0, fixed: 0 });
     const a = outsideAt(only, '2025-12-31'), b = outsideAt(only, '2026-07-02');
     expect(a.capital).toBe(1000);
-    expect(a.value).toBeCloseTo(1050, 0);
+    expect(a.value).toBeCloseTo(1000 + 50 * 0.81, 0);
     expect(b.capital).toBe(1000 + 900 + 4000);
   });
 
@@ -43,16 +43,24 @@ describe('outsideAt', () => {
   });
 });
 
-it('wypłacone odsetki nie wyglądają na stratę (skarbowa i korporacyjna)', () => {
+it('wypłata odsetek i wykup w terminie nie zmieniają zysku (skarbowa i korporacyjna)', () => {
   const profit = (b, d) => { const o = outsideAt({ bonds: [b], indexes }, d); return o.value - o.capital; };
   const coi = { type: 'COI', purchaseDate: '2025-01-10', count: 10, firstYearRate: 6, margin: 6 };
-  expect(profit(coi, '2026-01-09')).toBeCloseTo(60, 0);
+  expect(profit(coi, '2026-01-09')).toBeCloseTo(60 * 0.81, 0);
   expect(profit(coi, '2026-01-10')).toBeCloseTo(60 * 0.81, 0);                 // na konto doszło 48,60 zł po podatku
   expect(profit({ ...coi, taxFree: true }, '2026-01-10')).toBeCloseTo(60, 0);
   const c = { type: 'CORP', purchaseDate: '2025-06-15', maturityDate: '2027-06-15', count: 1, nominal: 1000, firstYearRate: 8, couponsPerYear: 2, taxFree: true };
   expect(profit(c, '2025-12-14')).toBeCloseTo(40, 0);
   expect(profit(c, '2025-12-15')).toBeCloseTo(40, 0);
   expect(profit(c, '2027-07-01')).toBeCloseTo(160, 0);
+  const taxed = { ...c, taxFree: false };
+  expect(profit(taxed, '2025-12-14')).toBeCloseTo(40 * 0.81, 0);
+  expect(profit(taxed, '2025-12-15')).toBeCloseTo(40 * 0.81, 0);
+  // kapitalizacja: podatek od wszystkich lat naraz przy wykupie
+  const t3 = { ...tos, purchaseDate: '2023-01-10' }, net = 1000 * (1.05 ** 3 - 1) * 0.81;
+  expect(profit(t3, '2026-01-09')).toBeCloseTo(net, 0);
+  const closed = { ...t3, closed: { date: '2026-01-10', amount: redeemAmount(t3, indexes, '2026-01-10') } };
+  expect(profit(closed, '2026-01-10')).toBeCloseTo(net, 6);
 });
 
 it('outsideDates: zakup, końce miesięcy przez przełom roku, ostatnie 30 dni codziennie', () => {
@@ -70,9 +78,9 @@ describe('addOutside', () => {
   it('dokłada resztę majątku do zapisów; do procentów bez mieszkania', () => {
     const [a, b] = addOutside([{ date: '2025-01-01', total: 100, capital: 90 }, { date: '2025-12-31', total: 200, capital: null }], input, { today: '2026-01-01' });
     expect(a).toMatchObject({ capital: 90 + 1000 + 500000, fixed: 500000 });
-    expect(b.total).toBeCloseTo(200 + 1050 + 500000, 0);
+    expect(b.total).toBeCloseTo(200 + 1000 + 50 * 0.81 + 500000, 0);
     expect(b.capital).toBeNull();
-    expect(withoutFixed(b).total).toBeCloseTo(1250, 0);
+    expect(withoutFixed(b).total).toBeCloseTo(1200 + 50 * 0.81, 0);
   });
 
   it('bez zapisów: dni z wyceny obligacji, ostatni to dziś', () => {
