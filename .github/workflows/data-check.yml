@@ -1,0 +1,23 @@
+name: Porównanie danych z drugim źródłem
+
+# Raz w tygodniu porównuje przychody, zyski, wskaźniki, kursy krypto i walut
+# z drugim źródłem (data_check.py). Rozjazd = e-mail z GitHuba.
+on:
+  schedule:
+    - cron: '17 8 * * 6'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - run: python data_check.py
