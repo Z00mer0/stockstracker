@@ -1012,16 +1012,40 @@ def _fx_rates_for(*currencies):
 _NBP_B = {'ts': 0, 'rates': {}}
 
 
-def _stored_financials(symbol):
-    """Zapisane sprawozdania [kwartalne, roczne] — te, które są."""
+_OWN_DAYS = 100      # wgrane ręcznie obowiązują do następnego kwartału
+
+
+def _own_financials(username, symbol):
+    """{okres: sprawozdanie} wgrane przez tę osobę."""
+    if not username:
+        return {}
     with _conn() as c, c.cursor() as cur:
-        cur.execute("SELECT data_json FROM financials WHERE symbol=%s ORDER BY period DESC", (symbol,))
-        return [json.loads(r[0]) for r in cur.fetchall()]
+        cur.execute("""SELECT period, data_json, source, fetched_at FROM financials_own
+                       WHERE username=%s AND symbol=%s AND fetched_at > NOW() - %s * INTERVAL '1 day'""", (username, symbol, _OWN_DAYS))
+        return {p: {**json.loads(d), 'source': src, 'fetchedAt': at.isoformat()} for p, d, src, at in cur.fetchall()}
 
 
-def _fundamental_snapshot(symbol):
+def _save_own_financials(username, symbol, period, data, source):
+    with _conn() as c, c.cursor() as cur:
+        cur.execute("""INSERT INTO financials_own (username, symbol, period, data_json, source, fetched_at)
+                       VALUES (%s, %s, %s, %s, %s, NOW())
+                       ON CONFLICT (username, symbol, period) DO UPDATE
+                           SET data_json=EXCLUDED.data_json, source=EXCLUDED.source, fetched_at=NOW()""",
+                    (username, symbol, period, json.dumps(data), source))
+
+
+def _stored_financials(symbol, username=None):
+    """Zapisane sprawozdania [kwartalne, roczne] — te, które są; własne przed wspólnymi."""
+    with _conn() as c, c.cursor() as cur:
+        cur.execute("SELECT period, data_json FROM financials WHERE symbol=%s", (symbol,))
+        found = {p: json.loads(d) for p, d in cur.fetchall()}
+    found.update(_own_financials(username, symbol))
+    return [found[p] for p in ('quarterly', 'annual') if p in found]
+
+
+def _fundamental_snapshot(symbol, username=None):
     """Zestaw do wskaźników w walucie kursu akcji (fundamentals.snapshot)."""
-    stored = _stored_financials(symbol)
+    stored = _stored_financials(symbol, username)
     snap = fundamentals.snapshot(stored)
     if not snap:
         return {}
@@ -1301,6 +1325,19 @@ if DATABASE_URL:
                     source     TEXT NOT NULL,
                     fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                     PRIMARY KEY (symbol, period)
+                )""")
+            # Sprawozdania wgrane ręcznie (CSV, zrzut) — widzi je tylko ten, kto je
+            # wgrał. Wcześniej trafiały do wspólnej tabeli, więc jedna osoba
+            # zmieniała wskaźniki spółki wszystkim.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS financials_own (
+                    username   TEXT NOT NULL,
+                    symbol     TEXT NOT NULL,
+                    period     TEXT NOT NULL,
+                    data_json  TEXT NOT NULL,
+                    source     TEXT NOT NULL,
+                    fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    PRIMARY KEY (username, symbol, period)
                 )""")
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS stock_summaries (
@@ -2582,6 +2619,7 @@ def _purge_old_demo_users():
                 cur.execute("DELETE FROM user_insights WHERE username=%s", (uname,))
                 cur.execute("DELETE FROM user_journal WHERE username=%s", (uname,))
                 cur.execute("DELETE FROM user_tax_losses WHERE username=%s", (uname,))
+                cur.execute("DELETE FROM financials_own WHERE username=%s", (uname,))
                 cur.execute("DELETE FROM share_links WHERE username=%s", (uname,))
                 # Bez tych czterech po każdym koncie demo zostawały w bazie
                 # jego alerty, przeglądy i wpisy powiadomień.
@@ -6081,6 +6119,9 @@ class Handler(SimpleHTTPRequestHandler):
 
             cached = None
             try:
+                own = _own_financials(username, symbol).get(period)
+                if own:
+                    self.send_json(200, with_fx(own)); return
                 with _conn() as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                     cur.execute("SELECT data_json, source, fetched_at FROM financials WHERE symbol=%s AND period=%s", (symbol, period))
                     row = cur.fetchone()
@@ -6169,7 +6210,7 @@ class Handler(SimpleHTTPRequestHandler):
 
             # 2. Sprawozdania z bazy — kwoty w walucie kursu, wskaźniki liczy aplikacja
             try:
-                out.update({k: v for k, v in _fundamental_snapshot(symbol).items() if v is not None})
+                out.update({k: v for k, v in _fundamental_snapshot(symbol, username).items() if v is not None})
                 if out.get('equity') and out.get('sharesOutstanding'):
                     out['bookPerShare'] = out['equity'] / out['sharesOutstanding']
             except Exception as e:
@@ -6270,14 +6311,20 @@ class Handler(SimpleHTTPRequestHandler):
                 live_price = None
             force = qs.get('force') == '1'
 
-            # Check 7-day cache (Odśwież = force)
+            # Wspólna pamięć opisów (7 dni, do nowych sprawozdań); Odśwież = force.
+            # Kto wgrał własne dane, dostaje opis z nich i tylko dla siebie.
             try:
-                if force:
+                own_data = bool(_own_financials(username, symbol))
+            except Exception:
+                own_data = False
+            try:
+                if force or own_data:
                     raise LookupError('force')
                 with _conn() as conn, conn.cursor() as cur:
                     cur.execute(
-                        "SELECT summary FROM stock_summaries WHERE symbol=%s AND created_at > NOW() - INTERVAL '7 days'",
-                        (symbol,))
+                        """SELECT summary FROM stock_summaries WHERE symbol=%s AND created_at > NOW() - INTERVAL '7 days'
+                           AND created_at > COALESCE((SELECT MAX(fetched_at) FROM financials WHERE symbol=%s), '-infinity')""",
+                        (symbol, symbol))
                     row = cur.fetchone()
                     if row:
                         self.send_json(200, {'summary': row[0], 'cached': True}); return
@@ -6289,7 +6336,7 @@ class Handler(SimpleHTTPRequestHandler):
             # Te same liczby, co w zakładce Statystyki (waluta kursu akcji)
             m = {}
             try:
-                snap = _fundamental_snapshot(symbol)
+                snap = _fundamental_snapshot(symbol, username)
                 m = {'revenue': snap.get('ttmRevenue'), 'netIncome': snap.get('ttmNetIncome'), 'ebitda': snap.get('ttmEbitda'), 'fcf': snap.get('ttmFcf'),
                      'equity': snap.get('equity'), 'totalDebt': snap.get('totalDebt'), 'cash': snap.get('cashAndEquivalents'),
                      'shares': snap.get('sharesOutstanding'), 'liabRatio': snap.get('liabRatio'), 'revGrowth': snap.get('revenueGrowthYoY'),
@@ -6433,6 +6480,8 @@ class Handler(SimpleHTTPRequestHandler):
                 text = resp.choices[0].message.content or ''
                 if resp.choices[0].finish_reason == 'length':
                     self.send_json(200, {'summary': text + _AI_TRUNCATED_NOTE}); return
+                if own_data:
+                    self.send_json(200, {'summary': text}); return
                 try:
                     with _conn() as conn, conn.cursor() as cur:
                         cur.execute("""
@@ -8018,15 +8067,7 @@ async function doRecover() {
                 log.warning(f'[financials/upload] vision error: {type(e).__name__}: {e}')
                 self.send_json(502, {'error': str(e) or 'vision_error'}); return
             try:
-                with _conn() as conn, conn.cursor() as cur:
-                    cur.execute("""
-                        INSERT INTO financials (symbol, period, data_json, source, fetched_at)
-                        VALUES (%s, %s, %s, 'screenshot', NOW())
-                        ON CONFLICT (symbol, period) DO UPDATE
-                            SET data_json  = EXCLUDED.data_json,
-                                source     = 'screenshot',
-                                fetched_at = NOW()
-                    """, (symbol, period, json.dumps(data)))
+                _save_own_financials(username, symbol, period, data, 'screenshot')
             except Exception as e:
                 log.warning(f'[financials/upload] db write error: {e}')
             data['source']    = 'screenshot'
@@ -8051,15 +8092,7 @@ async function doRecover() {
             except ValueError as e:
                 self.send_json(400, {'error': str(e)}); return
             try:
-                with _conn() as conn, conn.cursor() as cur:
-                    cur.execute("""
-                        INSERT INTO financials (symbol, period, data_json, source, fetched_at)
-                        VALUES (%s, %s, %s, 'manual', NOW())
-                        ON CONFLICT (symbol, period) DO UPDATE
-                            SET data_json  = EXCLUDED.data_json,
-                                source     = 'manual',
-                                fetched_at = NOW()
-                    """, (symbol, period, json.dumps(data)))
+                _save_own_financials(username, symbol, period, data, 'manual')
             except Exception as e:
                 log.warning(f'[financials/manual] db error: {e}')
                 self.send_json(500, {'error': 'db_error'}); return
@@ -8084,12 +8117,18 @@ async function doRecover() {
 
             # Check DB cache (skip if force=true)
             row = None
-            if not force:
+            try:
+                own = _own_financials(username, symbol).get(period)
+            except Exception as e:
+                log.warning(f'[analyze] db error: {e}')
+                self.send_json(500, {'error': 'err_db'}); return
+            if not force and not own:
                 try:
                     with _conn() as c, c.cursor() as cur:
                         cur.execute(
-                            "SELECT analysis FROM financial_analyses WHERE symbol=%s AND period=%s AND created_at > NOW() - INTERVAL '7 days'",
-                            (symbol, period)
+                            """SELECT analysis FROM financial_analyses WHERE symbol=%s AND period=%s AND created_at > NOW() - INTERVAL '7 days'
+                               AND created_at > COALESCE((SELECT MAX(fetched_at) FROM financials WHERE symbol=%s), '-infinity')""",
+                            (symbol, period, symbol)
                         )
                         row = cur.fetchone()
                 except Exception as e:
@@ -8124,6 +8163,8 @@ async function doRecover() {
                 log.warning(f'[analyze] db error fetching financials: {e}')
                 self.send_json(500, {'error': 'err_db'}); return
 
+            if own:
+                fin_row = (own,)
             if not fin_row:
                 self.send_json(404, {'error': 'err_no_financials'}); return
 
@@ -8210,8 +8251,8 @@ async function doRecover() {
             self.wfile.write(b'data: [DONE]\n\n')
             self.wfile.flush()
 
-            # Cache to DB
-            if full_text:
+            # Cache to DB (własne dane — bez zapisu do wspólnej pamięci)
+            if full_text and not own:
                 analysis_text = ''.join(full_text)
                 try:
                     with _conn() as c, c.cursor() as cur:

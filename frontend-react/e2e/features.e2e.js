@@ -1141,3 +1141,17 @@ test('krypto kupione za złotówki wycenione z kursu w dolarach', async ({ page,
   await expect(page.getByText(/32\s400/).first()).toBeVisible();
   await expect(page.getByText(/9\s000,00/)).toHaveCount(0);
 });
+
+test('sprawozdania wgrane ręcznie widzi tylko ten, kto je wgrał', async ({ context, user, playwright, baseURL, ip }) => {
+  expect(user.username).toBeTruthy();
+  const sym = `T${Date.now().toString(36).toUpperCase()}`.slice(0, 12) + '.XX';
+  const data = { period: 'annual', currency: 'PLN', valuation: { sharesOutstanding: 10e6 },
+    periods: [{ label: '2025', date: '2025-12-31', revenue: 500e6, netIncome: 50e6, equity: 200e6 }] };
+  expect((await context.request.post('/api/financials/manual', { data: { symbol: sym, period: 'annual', data } })).ok()).toBeTruthy();
+  const mine = await (await context.request.get(`/api/financials?symbol=${sym}&period=annual`)).json();
+  expect(mine).toMatchObject({ source: 'manual', periods: [{ revenue: 500e6 }] });
+  const other = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { 'X-Forwarded-For': `${ip}9`.slice(0, 15) } });
+  await other.post('/api/register', { data: { username: `${user.username}b`.slice(0, 40), password: 'Haslo-testowe-123' } });
+  expect((await other.get(`/api/financials?symbol=${sym}&period=annual`)).status()).toBe(404);
+  await other.dispose();
+});
