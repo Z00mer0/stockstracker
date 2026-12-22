@@ -18,6 +18,8 @@ import { pendingInterest } from '../utils/bondCash.js';
 import { valueBond } from '../services/bondService.js';
 import BondTodos from './dashboard/BondTodos.jsx';
 import OutsideCard from './dashboard/OutsideCard.jsx';
+import Wig20Card from './dashboard/Wig20Card.jsx';
+import DrawdownCard from './portfolio/DrawdownCard.jsx';
 import useMissingDividends from '../hooks/useMissingDividends';
 import GoalsCard from '../components/GoalsCard';
 import ShareModal from '../components/ShareModal';
@@ -123,24 +125,28 @@ function MoverGroup({ tone, label, items, ...rowProps }) {
 }
 
 const HOME_KEY = 'myfund_sections_home';
-const HOME_IDS = ['kpi', 'day', 'chart', 'movers', 'outside', 'goals', 'logos', 'heatmap', 'unreal', 'alloc', 'winners'];
-const HOME_IDS_MOBILE = ['chart', 'quick', 'kpi', 'stocks', 'outside', 'alloc', 'nextdiv', 'goals'];
+const HOME_IDS = ['kpi', 'day', 'chart', 'movers', 'wig20', 'dd', 'outside', 'goals', 'logos', 'heatmap', 'unreal', 'alloc', 'winners'];
+const HOME_IDS_MOBILE = ['chart', 'quick', 'kpi', 'stocks', 'wig20', 'dd', 'outside', 'alloc', 'nextdiv', 'goals'];
+// Start na telefonie jest celowo krótki — dodatkowe wykresy włącza się samemu.
+const HOME_OFF_MOBILE = ['wig20', 'dd'];
 // Karty, które stoją obok siebie, gdy są w układzie jedna po drugiej.
 const HOME_PAIRS = {
   chart: ['movers', 'lg:grid-cols-[minmax(0,1fr)_360px]'],
+  wig20: ['dd', 'lg:grid-cols-2'],
   alloc: ['winners', 'lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]'],
 };
 
 function HomeBlocks({ ids, blocks }) {
   const shown = ids.filter(id => blocks[id]);
+  const paired = new Set(Object.entries(HOME_PAIRS).flatMap(([id, [partner]]) => [id, partner]));
   const out = [];
   for (let i = 0; i < shown.length; i++) {
     const id = shown[i], [partner, cols] = HOME_PAIRS[id] ?? [];
     if (partner && shown[i + 1] === partner) {
       out.push(<div key={id} className={cx('mb-4 grid gap-4', cols)}>{blocks[id]}{blocks[partner]}</div>);
       i++;
-    } else if (id === 'chart' || id === 'movers' || id === 'alloc' || id === 'winners') {
-      out.push(<div key={id} className="mb-4">{blocks[id]}</div>);
+    } else if (paired.has(id)) {
+      out.push(<div key={id} className="mb-4 grid grid-cols-[minmax(0,1fr)]">{blocks[id]}</div>);
     } else out.push(<Fragment key={id}>{blocks[id]}</Fragment>);
   }
   return out;
@@ -155,7 +161,7 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const fmtN = (n, decimals = 2) => fmt(n, decimals, locale);
   const isMobile = useIsMobile();
-  const sections = useSections(isMobile ? `${HOME_KEY}_m` : HOME_KEY, isMobile ? HOME_IDS_MOBILE : HOME_IDS);
+  const sections = useSections(isMobile ? `${HOME_KEY}_m` : HOME_KEY, isMobile ? HOME_IDS_MOBILE : HOME_IDS, isMobile ? HOME_OFF_MOBILE : []);
   const [customizing, setCustomizing] = useState(false);
   const [tf, setTf] = useState('MAX');
   const [selectedStock, setSelectedStock] = useState(null);
@@ -541,6 +547,9 @@ export default function Dashboard() {
   );
   const goals = <GoalsCard value={kpi.totalValue} monthlyDividends={kpi.annualDivPLN / 12} dispFx={dispFx} currLabel={currLabel} />;
   const outsideCard = <OutsideCard rows={outside.rows} dispFx={dispFx} currLabel={currLabel} blur={blur} />;
+  // Bez zapisów wartości nie ma czego rysować — nowy portfel nie dostaje dwóch pustych kart.
+  const wig20Card = snapshots.length >= 2 && <Wig20Card />;
+  const drawdownCard = snapshots.length >= 2 && <div className="h-[380px] lg:h-full lg:min-h-[380px]"><DrawdownCard headClass="card-head" /></div>;
   const editCash = viewOnly ? undefined : () => { setCashEdit({ ...cash }); setShowCashModal(true); };
 
   // Karty Startu na komputerze; kolejność i widoczność ustawia się w „Dostosuj”.
@@ -647,6 +656,8 @@ export default function Dashboard() {
             )}
         </Card>
     ),
+    wig20: wig20Card,
+    dd: drawdownCard,
     outside: outsideCard,
     goals,
     // Spółki jako kafelki z logo; kropka = kierunek zmiany dnia.
@@ -731,7 +742,7 @@ export default function Dashboard() {
           positions={allPositions} history={snapshotsFiltered} tf={tf} setTf={setTf} tfOptions={TF_OPTIONS}
           blur={blur} dispFx={dispFx} currLabel={currLabel} displayCurrency={displayCurrency}
           onOpenStock={setSelectedStock} onEditCash={editCash} onShare={shared ? undefined : () => setShowShare(true)} canAdd={!viewOnly}
-          alerts={alerts} goals={goals} outside={outsideCard}
+          alerts={alerts} goals={goals} outside={outsideCard} wig20={wig20Card} dd={drawdownCard}
           sections={sections.visible} onCustomize={() => setCustomizing(true)}
         />
       ) : (
@@ -764,7 +775,7 @@ export default function Dashboard() {
           hint={t('cust_hint')}
           sections={sections}
           labels={{
-            kpi: t('cust_kpi'), day: t('cust_day'), chart: t('cust_chart'), movers: t('top_movers_today'), outside: t('dash_outside'),
+            kpi: t('cust_kpi'), day: t('cust_day'), chart: t('cust_chart'), movers: t('top_movers_today'), wig20: t('w20_title'), dd: t('dd_title'), outside: t('dash_outside'),
             goals: t('goals_title'), logos: t('logo_grid_title'), heatmap: t('heatmap_title'), unreal: t('unreal_pl_title'),
             alloc: t('sector_alloc'), winners: t('winners_losers'), quick: t('cust_quick'), stocks: t('dash_your_stocks'), nextdiv: t('cust_next_div'),
           }}

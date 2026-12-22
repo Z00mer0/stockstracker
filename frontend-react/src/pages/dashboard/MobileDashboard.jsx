@@ -40,7 +40,7 @@ function Fact({ label, value, valueClass, children, onClick }) {
 export default function MobileDashboard({
   kpi, dailyChange, valueHint, valueHintWarn, gainPLN, gainPct, irrLabel, nextDividend,
   positions, history, tf, setTf, tfOptions, blur, dispFx, currLabel, displayCurrency,
-  onOpenStock, onEditCash, onShare, canAdd, alerts, goals, outside,
+  onOpenStock, onEditCash, onShare, canAdd, alerts, goals, outside, wig20, dd,
   sections, onCustomize,
 }) {
   const t = useT();
@@ -145,6 +145,8 @@ export default function MobileDashboard({
           )}
         </Card>
     ),
+    wig20: wig20 && <div className="mb-4">{wig20}</div>,
+    dd: dd && <div className="mb-4">{dd}</div>,
     outside,
     alloc: held.length > 0 && (
         <Card className="mb-4" title={t('sector_alloc')}>
