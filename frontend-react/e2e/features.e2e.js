@@ -740,3 +740,17 @@ test('obligacje ROR i korporacyjne oraz PPK: dodanie, wycena, zapis na serwerze'
   expect(saved.bonds.map(b => b.type)).toEqual(['ROR', 'CORP']);
   expect(saved.otherAssets[0].pension).toEqual({ own: 4000, employer: 3000, state: 1000 });
 });
+
+test('Twoje spółki a indeks: porównanie i pominięte spółki bez historii', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {
+    holdings: [{ symbol: 'AAPL', qty: 10, avgPrice: 100, currency: 'USD' }, { symbol: 'MSFT', qty: 5, avgPrice: 300, currency: 'USD' }],
+    transactions: [{ id: 'pv1', type: 'BUY', symbol: 'AAPL', qty: 10, price: 100, currency: 'USD', date: day(-100) }],
+  });
+  await openApp(page, user, { portfolioId: p.id, path: '/analysis?tab=overview' });
+  const card = page.locator('.card', { hasText: 'Twoje spółki a indeks' });
+  // Kupno po 100 $, dziś 200 $, indeks przez 100 dni urósł o kilkanaście procent.
+  await expect(card).toContainText('Wybór spółek dał Ci więcej niż indeks');
+  await expect(card).toContainText('1 z 1');
+  await expect(card).toContainText('wobec S&P 500');
+  await expect(card).toContainText('Bez porównania: MSFT');
+});

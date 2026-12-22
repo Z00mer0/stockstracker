@@ -11,6 +11,7 @@ import { cx } from '../../components/ui/cx.js';
 import { sectorLabel } from '../../utils/sectors.js';
 import { useEtfHoldings } from '../../hooks/useSymbolProfiles.js';
 import { buildInsights } from './insights.js';
+import PicksVsIndexCard from './PicksVsIndexCard.jsx';
 
 const INSIGHT_TONE = {
   warn: { box: 'border-[color-mix(in_oklab,var(--warn),transparent_55%)] bg-warn-soft', icon: TriangleAlert, iconClass: 'text-warn' },
@@ -138,6 +139,8 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
           </Card>
         );
       })()}
+
+      <PicksVsIndexCard positions={enriched} histFx={histFx} />
 
       {insights.length > 0 && (
         <Card title={<span className="inline-flex items-center gap-2"><Sparkles size={15} aria-hidden className="text-accent-text" />{t('smart_insights')}</span>}>
