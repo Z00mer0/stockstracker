@@ -799,4 +799,9 @@ test('Start z samymi obligacjami i PPK: karta, wykres i Analiza zamiast „Brak 
   await expect(main).not.toContainText('Za mało danych historycznych');
   await page.goto('/analysis');
   await expect(main).toContainText('Cały majątek');
+  // FIRE liczy całość: 1000 + 12 000 + ok. 10 27x zł; bez PPK po odznaczeniu.
+  await main.getByLabel('Miesięczne wydatki').fill('5000');
+  await expect(main).toContainText(/Obecny majątek\s*23\s27\d zł/);
+  await main.getByRole('button', { name: /^PPK i PPE/ }).click();
+  await expect(main).toContainText(/Obecny majątek\s*11\s27\d zł/);
 });

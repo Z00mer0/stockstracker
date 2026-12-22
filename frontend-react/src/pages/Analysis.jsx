@@ -55,7 +55,7 @@ export default function Analysis() {
 
   if (loading && !portfolio.length) return <PageSkeleton />;
   // Same obligacje, PPK albo lokaty: bez zakładek o akcjach, ale podział majątku jest.
-  if (!portfolio.length && (bonds.length || otherAssets.length)) return <AssetClassesCard min={1} />;
+  if (!portfolio.length && (bonds.length || otherAssets.length)) return <div className="space-y-4"><AssetClassesCard positions={enriched} min={1} /><FireTab positions={enriched} /></div>;
   if (!portfolio.length) return <EmptyState icon={ChartPie} title={t('no_portfolio_data')} className="py-16" />;
 
   const tabs = [
@@ -76,7 +76,7 @@ export default function Analysis() {
         {tab === 'allocation' && <AllocationTab enriched={enriched} totalValue={totalValue} />}
         {tab === 'risk' && <RiskTab enriched={enriched} />}
         {tab === 'tax' && <TaxTab enriched={enriched} accountType={accountType} />}
-        {tab === 'fire' && <FireTab totalValue={totalValue} />}
+        {tab === 'fire' && <FireTab positions={enriched} />}
       </TabPanel>
     </div>
   );
