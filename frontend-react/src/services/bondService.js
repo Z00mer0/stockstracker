@@ -1,33 +1,69 @@
-// Wycena detalicznych obligacji skarbowych: EDO (10-letnie, kapitalizacja roczna)
-// i COI (4-letnie, odsetki wypłacane po każdym roku). Nominał: 100 zł / obligacja.
-// Od 2. okresu odsetkowego oprocentowanie = inflacja r/r (GUS) + marża emisji;
-// wskaźnikiem jest inflacja ogłaszana w miesiącu poprzedzającym początek okresu,
-// czyli dotycząca miesiąca o dwa wcześniejszego. Wycena ma charakter szacunkowy.
+// Wycena obligacji: detaliczne skarbowe (wszystkie rodzaje w sprzedaży, nominał
+// 100 zł) i korporacyjne (CORP — dane wpisuje się z arkusza emisji).
+//   index 'cpi' — od 2. okresu inflacja r/r (GUS) + marża; wskaźnikiem jest
+//                 inflacja ogłaszana w miesiącu poprzedzającym początek okresu,
+//                 czyli dotycząca miesiąca o dwa wcześniejszego,
+//   index 'nbp' — od 2. miesiąca stopa referencyjna NBP + marża,
+//   bez index   — oprocentowanie stałe.
+// capitalizes — odsetki dopisywane do kapitału; inaczej wypłacane co okres.
+// fees — opłata za przedterminowy wykup (zł/szt.): emisje do sierpnia 2024
+// i od września 2024. Przy obligacji można wpisać stawkę z listu emisyjnego.
+// Wycena ma charakter szacunkowy.
 
 export const BOND_NOMINAL = 100;
 export const BOND_TYPES = {
-  EDO: { years: 10, capitalizes: true },
-  COI: { years: 4,  capitalizes: false },
+  OTS: { months: 3,   period: 3,  term: '3M',  capitalizes: true,  loseInterest: true },
+  ROR: { months: 12,  period: 1,  term: '1L',  capitalizes: false, index: 'nbp', fees: [0.50, 0.50] },
+  DOR: { months: 24,  period: 1,  term: '2L',  capitalizes: false, index: 'nbp', fees: [0.70, 0.70] },
+  TOS: { months: 36,  period: 12, term: '3L',  capitalizes: true,  fees: [0.70, 1.00] },
+  COI: { months: 48,  period: 12, term: '4L',  capitalizes: false, index: 'cpi', fees: [0.70, 2.00] },
+  EDO: { months: 120, period: 12, term: '10L', capitalizes: true,  index: 'cpi', fees: [2.00, 3.00] },
+  ROS: { months: 72,  period: 12, term: '6L',  capitalizes: true,  index: 'cpi', fees: [0.70, 2.00] },
+  ROD: { months: 144, period: 12, term: '12L', capitalizes: true,  index: 'cpi', fees: [2.00, 3.00] },
 };
 
 // Podatek od odsetek (art. 30a ustawy o PIT); na IKE/IKZE nie ma go.
 export const BOND_TAX = 0.19;
 
-// Opłata za przedterminowy wykup (zł/szt.) zależy od emisji: od września 2024
-// EDO 3 zł (wcześniej 2 zł), COI 2 zł (wcześniej 0,70 zł). Domyślna wg daty
-// zakupu — przy obligacji można wpisać stawkę z listu emisyjnego.
 const FEE_CHANGE = '2024-09-01';
-const EARLY_FEES = { EDO: [2.00, 3.00], COI: [0.70, 2.00] };
 
 export function defaultEarlyFee(type, purchaseDate) {
-  const [before, after] = EARLY_FEES[type] ?? EARLY_FEES.EDO;
+  const [before, after] = BOND_TYPES[type]?.fees ?? [0, 0];
   return String(purchaseDate ?? '') >= FEE_CHANGE ? after : before;
+}
+
+// Stopa referencyjna NBP — zapas na wypadek braku odpowiedzi /api/nbp-ref.
+export const NBP_RATES = [
+  ['2022-05-06', 5.25], ['2022-06-09', 6], ['2022-07-08', 6.5], ['2022-09-08', 6.75], ['2023-09-07', 6],
+  ['2023-10-05', 5.75], ['2025-05-08', 5.25], ['2025-07-03', 5], ['2025-09-04', 4.75], ['2025-10-09', 4.5],
+  ['2025-11-06', 4.25], ['2025-12-04', 4], ['2026-03-05', 3.75],
+].map(([date, rate]) => ({ date, rate }));
+
+let _nbpPromise = null;
+function fetchNbpRates() {
+  _nbpPromise ??= fetch('/api/nbp-ref', { signal: AbortSignal.timeout(12000) })
+    .then(r => (r.ok ? r.json() : []))
+    .then(rows => (Array.isArray(rows) && rows.length ? rows : NBP_RATES))
+    .catch(() => NBP_RATES);
+  return _nbpPromise;
+}
+
+/** Wskaźniki do wyceny: { cpi: Map, nbp: [{date, rate}] } — pobierane tylko, gdy potrzebne. */
+export async function fetchBondIndexes(bonds) {
+  const needs = index => bonds.some(b => BOND_TYPES[b.type]?.index === index);
+  const [cpi, nbp] = await Promise.all([needs('cpi') ? fetchCpiSeries() : new Map(), needs('nbp') ? fetchNbpRates() : NBP_RATES]);
+  return { cpi, nbp };
+}
+
+function nbpRateOn(rates, date) {
+  const day = iso(date);
+  return rates.findLast(r => r.date <= day)?.rate ?? rates[0]?.rate ?? 0;
 }
 
 let _cpiPromise = null;
 
 /** Monthly CPI index level series: [{date:'YYYY-MM-01', price}] → Map('YYYY-MM' → level) */
-export function fetchCpiSeries() {
+function fetchCpiSeries() {
   if (!_cpiPromise) {
     const base = import.meta.env.VITE_API_URL ?? '';
     _cpiPromise = fetch(`${base}/api/cpi-pl`, { signal: AbortSignal.timeout(12000) })
@@ -63,80 +99,91 @@ function latestInflation(cpiMap) {
   return null;
 }
 
-function addYears(date, n) {
+const parse = s => new Date(`${s}T00:00:00`);
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+// n miesięcy później, najdalej ostatni dzień miesiąca (31.01 + 1 → 28.02).
+function addMonths(date, n) {
   const d = new Date(date);
-  d.setFullYear(d.getFullYear() + n);
+  const day = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + n);
+  d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
   return d;
 }
 
 function refMonthFor(periodStart) {
   // Miesiąc odniesienia inflacji: dwa miesiące przed początkiem okresu.
   const d = new Date(periodStart);
+  d.setDate(1);
   d.setMonth(d.getMonth() - 2);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
 /**
- * Values a single bond entry.
- * bond: { type:'EDO'|'COI', name, purchaseDate:'YYYY-MM-DD', count, firstYearRate(%), margin(%),
- *         earlyFee? (zł/szt., domyślnie wg daty), taxFree? (IKE/IKZE) }
- * Returns { valuePerBond, totalValue, totalNominal, currentRate, periodIndex,
- *           paidInterestTotal (COI, brutto), redeemTodayTotal (po opłacie i podatku),
- *           feeTotal, taxTotal, estimated (brak inflacji z miesiąca odniesienia),
- *           matured, maturityDate }
+ * Wycena jednej pozycji.
+ * Skarbowa: { type, name, purchaseDate:'RRRR-MM-DD', count, firstYearRate(% w skali roku,
+ *   1. okres), margin(%), earlyFee? (zł/szt., domyślnie wg daty), taxFree? (IKE/IKZE) }
+ * Korporacyjna: zob. valueCorpBond.
+ * Zwraca { valuePerBond, totalValue, totalNominal, currentRate, periodIndex,
+ *   paidInterestTotal (wypłacone, brutto), redeemTodayTotal (po opłacie i podatku),
+ *   feeTotal, taxTotal, estimated (brak inflacji z miesiąca odniesienia),
+ *   matured, maturityDate }
  */
-export function valueBond(bond, cpiMap, today = new Date()) {
+export function valueBond(bond, { cpi, nbp }, today = new Date()) {
+  if (bond.type === 'CORP') return valueCorpBond(bond, today);
   const spec = BOND_TYPES[bond.type] ?? BOND_TYPES.EDO;
   const count = Number(bond.count) || 0;
-  const buy = new Date(bond.purchaseDate);
-  const maturity = addYears(buy, spec.years);
+  const buy = parse(bond.purchaseDate);
+  const maturity = addMonths(buy, spec.months);
   const clampedToday = today > maturity ? maturity : today;
+  const margin = (Number(bond.margin) || 0) / 100;
+  const firstRate = (Number(bond.firstYearRate) || 0) / 100;
 
-  let capital = BOND_NOMINAL;      // EDO: rośnie po każdym roku; COI: stały nominał
-  let paidPerBond = 0;             // COI: odsetki już wypłacone (brutto)
-  let currentRate = (Number(bond.firstYearRate) || 0) / 100;
+  let capital = BOND_NOMINAL;      // rośnie przy kapitalizacji, inaczej stały nominał
+  let paidPerBond = 0;             // odsetki już wypłacone (brutto)
+  let currentRate = firstRate;
   let periodIndex = 0;
   let accruedPerBond = 0;
   let estimated = false;
 
-  for (let k = 0; k < spec.years; k++) {
-    const start = addYears(buy, k);
-    const end = addYears(buy, k + 1);
+  for (let k = 0; k < spec.months / spec.period; k++) {
+    const start = addMonths(buy, k * spec.period);
+    const end = addMonths(buy, (k + 1) * spec.period);
     if (clampedToday <= start) break;
 
-    let rate;
-    if (k === 0) {
-      rate = (Number(bond.firstYearRate) || 0) / 100;
-    } else {
-      let infl = yoyInflation(cpiMap, refMonthFor(start));
-      if (infl == null) { infl = latestInflation(cpiMap) ?? 0; estimated = true; }
-      rate = (Number(bond.margin) || 0) / 100 + Math.max(infl, 0);
-    }
-
-    if (clampedToday >= end) {
-      // pełny, zakończony okres
-      if (spec.capitalizes) capital *= 1 + rate;
-      else paidPerBond += BOND_NOMINAL * rate;
-    } else {
-      // okres bieżący — odsetki narosłe proporcjonalnie do dni
-      const frac = (clampedToday - start) / (end - start);
-      accruedPerBond = capital * rate * frac;
-      currentRate = rate;
-      periodIndex = k;
-      break;
+    let rate = firstRate;
+    if (k > 0 && spec.index === 'cpi') {
+      let infl = yoyInflation(cpi, refMonthFor(start));
+      if (infl == null) { infl = latestInflation(cpi) ?? 0; estimated = true; }
+      rate = margin + Math.max(infl, 0);
+    } else if (k > 0 && spec.index === 'nbp') {
+      rate = margin + Math.max(nbpRateOn(nbp, start), 0) / 100;
     }
     currentRate = rate;
     periodIndex = k;
+
+    const interest = capital * rate * spec.period / 12;
+    if (clampedToday < end) {
+      // okres bieżący — odsetki narosłe proporcjonalnie do dni
+      accruedPerBond = interest * (clampedToday - start) / (end - start);
+      break;
+    }
+    if (spec.capitalizes) capital += interest;
+    else paidPerBond += interest;
   }
 
   const valuePerBond = capital + accruedPerBond;
   const interestPerBond = valuePerBond - BOND_NOMINAL;   // jeszcze niewypłacone odsetki
   const matured = today >= maturity;
   const feeRate = bond.earlyFee != null && bond.earlyFee !== '' ? Number(bond.earlyFee) : defaultEarlyFee(bond.type, bond.purchaseDate);
-  // EDO: opłata nigdy nie przekracza narosłych odsetek. COI: ten limit działa
-  // tylko w 1. okresie odsetkowym, później opłata jest pobierana w całości.
+  // Z kapitalizacją opłata nigdy nie przekracza narosłych odsetek. Przy wypłacie
+  // odsetek ten limit działa tylko w 1. okresie, później opłata jest w całości.
+  // OTS przed terminem: przepadają całe odsetki.
   const capped = spec.capitalizes || periodIndex === 0;
-  const fee = matured ? 0 : capped ? Math.min(feeRate, Math.max(interestPerBond, 0)) : feeRate;
+  const fee = matured ? 0
+    : spec.loseInterest ? interestPerBond
+      : capped ? Math.min(feeRate, Math.max(interestPerBond, 0)) : feeRate;
   const tax = bond.taxFree ? 0 : BOND_TAX * Math.max(interestPerBond - fee, 0);
 
   return {
@@ -151,6 +198,63 @@ export function valueBond(bond, cpiMap, today = new Date()) {
     taxTotal: tax * count,
     estimated,
     matured,
-    maturityDate: maturity.toISOString().slice(0, 10),
+    maturityDate: iso(maturity),
   };
+}
+
+/**
+ * Obligacja korporacyjna: { purchaseDate, maturityDate, count, nominal (zł),
+ *   firstYearRate (bieżące oprocentowanie, % rocznie), couponsPerYear,
+ *   buyPrice, price (kurs zakupu i obecny, % nominału), taxFree? }
+ * Wartość = kurs × nominał + odsetki narosłe od ostatniej wypłaty (terminy
+ * liczone wstecz od wykupu). ytm — rentowność do wykupu przy obecnym kursie
+ * i oprocentowaniu.
+ */
+function valueCorpBond(bond, today) {
+  const count = Number(bond.count) || 0;
+  const nominal = Number(bond.nominal) || 0;
+  const maturity = parse(bond.maturityDate);
+  const matured = today >= maturity;
+  const rate = (Number(bond.firstYearRate) || 0) / 100;
+  const step = 12 / (Number(bond.couponsPerYear) || 2);
+  const coupon = nominal * rate * step / 12;
+
+  let left = 1;                    // wypłaty odsetek do wykupu
+  while (!matured && addMonths(maturity, -left * step) > today) left++;
+  const prev = addMonths(maturity, -left * step), next = addMonths(maturity, -(left - 1) * step);
+  const frac = matured ? 0 : (today - prev) / (next - prev);
+  const accrued = coupon * frac;
+  const clean = nominal * (matured ? 1 : (Number(bond.price) || 100) / 100);
+  const valuePerBond = clean + accrued;
+  // Podatek przy sprzedaży dziś: od zysku na kursie i narosłych odsetek.
+  const cost = nominal * (Number(bond.buyPrice) || 100) / 100;
+  const tax = bond.taxFree ? 0 : BOND_TAX * Math.max(valuePerBond - cost, 0);
+
+  return {
+    valuePerBond,
+    totalValue: valuePerBond * count,
+    totalNominal: nominal * count,
+    currentRate: rate,
+    paidInterestTotal: 0,
+    redeemTodayTotal: (valuePerBond - tax) * count,
+    feeTotal: 0,
+    taxTotal: tax * count,
+    plTotal: (clean - cost) * count,
+    ytm: matured || !nominal ? null : yieldToMaturity(valuePerBond, nominal, coupon, left, frac, 12 / step),
+    estimated: false,
+    matured,
+    maturityDate: iso(maturity),
+  };
+}
+
+// Rentowność do wykupu w skali roku (składana), metodą połowienia.
+function yieldToMaturity(price, nominal, coupon, left, frac, perYear) {
+  const pv = y => {
+    let sum = 0;
+    for (let i = 1; i <= left; i++) sum += (coupon + (i === left ? nominal : 0)) / (1 + y) ** ((i - frac) / perYear);
+    return sum;
+  };
+  let lo = -0.9, hi = 5;
+  for (let i = 0; i < 80; i++) { const mid = (lo + hi) / 2; if (pv(mid) > price) lo = mid; else hi = mid; }
+  return (lo + hi) / 2;
 }

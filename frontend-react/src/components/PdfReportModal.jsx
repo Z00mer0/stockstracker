@@ -4,7 +4,7 @@ import { useApp } from '../context/AppContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { Button, Field, FileDrop, Input, Modal, useToast } from './ui';
-import { fetchCpiSeries, valueBond } from '../services/bondService.js';
+import { fetchBondIndexes, valueBond } from '../services/bondService.js';
 import { downloadPdf } from '../services/pdf.js';
 import { buildReportDoc } from '../utils/reportPdf.js';
 import { monthRows } from '../utils/monthRows.js';
@@ -48,9 +48,9 @@ export default function PdfReportModal({ report, bench, period, periodLabel, ran
     const dispFx = fxRates[displayCurrency] ?? 1;
     const cashRows = Object.entries(cash ?? {}).filter(([, a]) => a > 0).map(([ccy, a]) => ({ symbol: `${t('type_cash')} ${ccy}`, cash: true, price: null, currency: ccy, value: a * (fxRates[ccy] ?? 1), gainPct: null }));
     const { start, end } = periodBounds(period);
-    const cpi = bonds.length ? await fetchCpiSeries() : null;
+    const indexes = await fetchBondIndexes(bonds);
     const outside = [
-      ...bonds.map(b => ({ symbol: b.name, sector: t('bonds_title'), currency: 'PLN', value: valueBond(b, cpi).totalValue })),
+      ...bonds.map(b => ({ symbol: b.name, sector: t('bonds_title'), currency: 'PLN', value: valueBond(b, indexes).totalValue })),
       ...otherAssets.map(a => ({ symbol: a.name, sector: t('other_assets'), currency: a.currency, value: (a.value || 0) * (fxRates[a.currency] ?? 1) })),
     ].filter(r => r.value > 0).map(r => ({ ...r, cash: true, price: null, gainPct: null }));
     const rows = [

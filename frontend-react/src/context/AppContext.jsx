@@ -969,7 +969,7 @@ export function AppProvider({ children }) {
     await api.post('/api/portfolios/save-snapshots', snapshotsMap);
   }
 
-  async function addOtherAsset({ name, category, value: val, currency, note, deposit, future }) {
+  async function addOtherAsset({ name, category, value: val, currency, note, deposit, future, pension }) {
     if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
     assertLoaded();
     const rd = rawDataRef.current;
@@ -980,6 +980,7 @@ export function AppProvider({ children }) {
       note: note || '',
       ...(deposit ? { deposit } : {}),
       ...(future ? { future } : {}),
+      ...(pension ? { pension } : {}),
       updatedAt: localDate(),
     };
     const updated = { ...rd, otherAssets: [...assets, newAsset] };
@@ -1029,20 +1030,12 @@ export function AppProvider({ children }) {
     await postUpdate(updated);
   }
 
-  async function addBond({ type, name, purchaseDate, count, firstYearRate, margin, earlyFee, taxFree }) {
+  async function addBond(bond) {
     if (!canWrite) throw new Error(tStatic('err_pick_portfolio'));
     assertLoaded();
     const rd = rawDataRef.current;
     const bonds = rd?.bonds ?? [];
-    const newBond = {
-      id: Math.random().toString(36).slice(2, 10),
-      type, name, purchaseDate,
-      count: parseInt(count, 10) || 0,
-      firstYearRate: parseFloat(firstYearRate) || 0,
-      margin: parseFloat(margin) || 0,
-      earlyFee: earlyFee ?? null,
-      taxFree: !!taxFree,
-    };
+    const newBond = { id: Math.random().toString(36).slice(2, 10), ...bond };
     const updated = { ...rd, bonds: [...bonds, newBond] };
     await postUpdate(updated);
   }

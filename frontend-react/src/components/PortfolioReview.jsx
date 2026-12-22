@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Compass, RefreshCw, Sparkles, TriangleAlert } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useLanguage, useT } from '../context/LanguageContext';
-import { valueBond, fetchCpiSeries } from '../services/bondService';
+import { valueBond, fetchBondIndexes } from '../services/bondService';
 import { buildReviewContext } from '../utils/reviewContext.js';
 import { Button, Callout, Card, Spinner } from './ui';
 import AiText from './shared/AiText';
@@ -22,14 +22,14 @@ export default function PortfolioReview() {
   const [started, setStarted]   = useState(false);
 
   async function buildContext() {
-    // Obligacje skarbowe (wycena CPI; bez CPI — nominał)
+    // Obligacje (wycena wg wskaźników; bez nich — nominał)
     let bondItems = [];
     if (bonds.length) {
       try {
-        const cpiMap = await fetchCpiSeries();
-        bondItems = bonds.map(b => { const v = valueBond(b, cpiMap); return { type: b.type, valuePLN: Math.round(v.totalValue), maturity: v.maturityDate }; });
+        const indexes = await fetchBondIndexes(bonds);
+        bondItems = bonds.map(b => { const v = valueBond(b, indexes); return { type: b.type, valuePLN: Math.round(v.totalValue), maturity: v.maturityDate }; });
       } catch {
-        bondItems = bonds.map(b => ({ type: b.type, valuePLN: (Number(b.count) || 0) * 100 }));
+        bondItems = bonds.map(b => ({ type: b.type, valuePLN: (Number(b.count) || 0) * (b.nominal || 100) }));
       }
     }
     return buildReviewContext({

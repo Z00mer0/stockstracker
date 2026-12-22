@@ -1,19 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
-import { fetchCpiSeries, valueBond } from '../services/bondService';
+import { fetchBondIndexes, valueBond } from '../services/bondService';
 
-// Wartość obligacji skarbowych (nominał + narosłe odsetki) w złotych — do
-// „Majątku łącznego”, tak jak inne aktywa. Do czasu wczytania inflacji 0,
-// żeby suma nie skakała między wyceną bez inflacji a z nią.
+// Wartość obligacji (z narosłymi odsetkami) w złotych — do
+// „Majątku łącznego”, tak jak inne aktywa. Do czasu wczytania wskaźników 0,
+// żeby suma nie skakała między wyceną bez nich a z nimi.
 export default function useBondsValue(bonds = []) {
-  const [cpiMap, setCpiMap] = useState(null);
+  const [indexes, setIndexes] = useState(null);
   useEffect(() => {
-    if (!bonds.length || cpiMap) return;
+    if (!bonds.length) return;
     let cancelled = false;
-    fetchCpiSeries().then(m => { if (!cancelled) setCpiMap(m); });
+    fetchBondIndexes(bonds).then(r => { if (!cancelled) setIndexes(r); });
     return () => { cancelled = true; };
-  }, [bonds.length, cpiMap]);
+  }, [bonds]);
   return useMemo(
-    () => (cpiMap ? bonds.reduce((s, b) => s + valueBond(b, cpiMap).totalValue, 0) : 0),
-    [bonds, cpiMap],
+    () => (indexes ? bonds.reduce((s, b) => s + valueBond(b, indexes).totalValue, 0) : 0),
+    [bonds, indexes],
   );
 }

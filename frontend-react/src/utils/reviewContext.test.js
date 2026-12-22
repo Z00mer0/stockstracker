@@ -18,7 +18,7 @@ describe('buildReviewContext', () => {
   it('wartości, alokacja i ekspozycja walutowa sumują się do 100%', () => {
     const ctx = buildReviewContext(base);
     expect(ctx.totalValuePLN).toBe(3000);
-    expect(ctx.allocation).toEqual({ stocks: '33.3%', treasuryBonds: '33.3%', cash: '23.3%', otherAssets: '10%' });
+    expect(ctx.allocation).toEqual({ stocks: '33.3%', bonds: '33.3%', cash: '23.3%', otherAssets: '10%' });
     // PLN: 600 + 500 + 1000 = 2100; USD: 400 + 200 + 300 (złoto w USD) = 900
     expect(ctx.currencyExposure).toEqual({ PLN: '70%', USD: '30%' });
     expect(ctx.positions.map(p => [p.symbol, p.valuePLN, p.plPct, p.weight])).toEqual([

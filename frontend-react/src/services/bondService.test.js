@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { valueBond, defaultEarlyFee, BOND_TAX } from './bondService.js';
+import { valueBond, defaultEarlyFee, BOND_TAX, NBP_RATES } from './bondService.js';
 
 // Inflacja r/r 5% we wszystkich miesiącach 2024–2025 względem roku wcześniej.
 function cpi(from = 2023, to = 2025, yoy = 0.05) {
@@ -7,7 +7,7 @@ function cpi(from = 2023, to = 2025, yoy = 0.05) {
   for (let y = from; y <= to; y++) {
     for (let mo = 1; mo <= 12; mo++) m.set(`${y}-${String(mo).padStart(2, '0')}`, 100 * (1 + yoy) ** (y - from));
   }
-  return m;
+  return { cpi: m, nbp: NBP_RATES };
 }
 
 describe('defaultEarlyFee', () => {
@@ -73,5 +73,61 @@ describe('valueBond', () => {
     expect(v.periodIndex).toBe(2);
     expect(v.currentRate).toBeCloseTo(0.07, 6);
     expect(v.estimated).toBe(true);
+  });
+
+  it('ROR: po 1. miesiącu stopa NBP, odsetki wypłacane co miesiąc', () => {
+    const ror = { type: 'ROR', purchaseDate: '2025-04-10', count: 100, firstYearRate: 5.75, margin: 0 };
+    const v = valueBond(ror, cpi(), new Date('2025-06-10T12:00:00'));
+    expect(v.periodIndex).toBe(2);
+    expect(v.currentRate).toBeCloseTo(0.0525, 6);              // 5,25% od 8.05.2025
+    expect(v.paidInterestTotal).toBeCloseTo(100 * 100 * (0.0575 + 0.0525) / 12, 6);
+    expect(v.maturityDate).toBe('2026-04-10');
+  });
+
+  it('DOR: marża ponad stopę NBP', () => {
+    const v = valueBond({ type: 'DOR', purchaseDate: '2026-04-01', count: 1, firstYearRate: 4.15, margin: 0.15 }, cpi(), new Date('2026-06-15T12:00:00'));
+    expect(v.currentRate).toBeCloseTo(0.039, 6);
+  });
+
+  it('TOS: stałe oprocentowanie z kapitalizacją, w terminie 3 lata', () => {
+    const v = valueBond({ type: 'TOS', purchaseDate: '2022-06-01', count: 1, firstYearRate: 5 }, cpi(), new Date('2026-01-01T12:00:00'));
+    expect(v.matured).toBe(true);
+    expect(v.valuePerBond).toBeCloseTo(100 * 1.05 ** 3, 6);
+  });
+
+  it('OTS przed terminem traci odsetki, w terminie dostaje 3/12 roku', () => {
+    const ots = { type: 'OTS', purchaseDate: '2026-10-01', count: 1, firstYearRate: 2 };
+    expect(valueBond(ots, cpi(), new Date('2026-11-15T12:00:00')).redeemTodayTotal).toBeCloseTo(100, 6);
+    expect(valueBond(ots, cpi(), new Date('2027-01-02T12:00:00')).valuePerBond).toBeCloseTo(100.5, 6);
+  });
+
+  it('zakup 31. dnia miesiąca nie gubi okresów', () => {
+    const v = valueBond({ type: 'ROR', purchaseDate: '2026-01-31', count: 1, firstYearRate: 4, margin: 0 }, cpi(), new Date('2026-03-01T12:00:00'));
+    expect(v.periodIndex).toBe(1);
+    expect(v.maturityDate).toBe('2027-01-31');
+  });
+});
+
+describe('valueBond — korporacyjne', () => {
+  const corp = { type: 'CORP', purchaseDate: '2025-06-15', maturityDate: '2027-06-15', count: 5, nominal: 1000, firstYearRate: 8, couponsPerYear: 2, buyPrice: 100, price: 101 };
+
+  it('kurs + odsetki narosłe od ostatniej wypłaty', () => {
+    const v = valueBond(corp, cpi(), new Date('2026-03-16T00:00:00'));   // połowa okresu 15.12–15.06
+    expect(v.valuePerBond).toBeCloseTo(1010 + 20, 0);
+    expect(v.plTotal).toBeCloseTo(50, 6);
+    expect(v.totalNominal).toBe(5000);
+    expect(v.redeemTodayTotal).toBeCloseTo(v.totalValue - 0.19 * (v.valuePerBond - 1000) * 5, 6);
+  });
+
+  it('rentowność: po nominale w dniu wypłaty = oprocentowanie złożone w roku', () => {
+    const v = valueBond({ ...corp, price: 100 }, cpi(), new Date('2025-12-15T00:00:00'));
+    expect(v.ytm).toBeCloseTo(1.04 ** 2 - 1, 4);
+  });
+
+  it('po terminie wykupu — nominał', () => {
+    const v = valueBond(corp, cpi(), new Date('2027-07-01T12:00:00'));
+    expect(v.matured).toBe(true);
+    expect(v.totalValue).toBe(5000);
+    expect(v.ytm).toBe(null);
   });
 });
