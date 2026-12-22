@@ -95,7 +95,7 @@ export default function InsightStrip({
             <div className="ins-text">
               <span className={'num ' + (dayUp ? 'up' : 'down') + blur}>{fmtMoney(dailyChangePLN)}</span>
               {dailyChangePct != null && (
-                <span className={isPrivate ? 'privacy-blur' : ''} style={{ fontSize: 11, color: dayUp ? 'var(--up)' : 'var(--down)', marginLeft: 4 }}>
+                <span className={isPrivate ? 'privacy-blur' : ''} style={{ fontSize: 12, color: dayUp ? 'var(--up)' : 'var(--down)', marginLeft: 4 }}>
                   {fmtPct(dailyChangePct, locale)}
                 </span>
               )}

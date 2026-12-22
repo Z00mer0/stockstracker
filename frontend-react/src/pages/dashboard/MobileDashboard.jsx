@@ -20,7 +20,7 @@ const ROWS = 5;
 
 function Quick({ icon: Icon, label, onClick }) {
   return (
-    <button type="button" onClick={onClick} className="flex min-w-0 flex-col items-center gap-1.5 text-[13px] leading-tight text-dim">
+    <button type="button" onClick={onClick} className="flex min-w-0 flex-col items-center gap-1.5 text-ui leading-tight text-dim">
       <span className="grid h-12 w-12 place-items-center rounded-2xl border border-line bg-panel text-accent-text transition active:bg-panel-hover"><Icon size={21} aria-hidden /></span>
       {label}
     </button>
@@ -29,7 +29,7 @@ function Quick({ icon: Icon, label, onClick }) {
 
 function Fact({ label, value, valueClass, children, onClick }) {
   return (
-    <button type="button" onClick={onClick} className="grid min-w-0 content-start gap-0.5 border-l border-line py-3 pl-3 text-left text-[13px] text-dim first:border-l-0 first:pl-0">
+    <button type="button" onClick={onClick} className="grid min-w-0 content-start gap-0.5 border-l border-line py-3 pl-3 text-left text-ui text-dim first:border-l-0 first:pl-0">
       <span className="truncate">{label}</span>
       <span className={cx('truncate text-[16px] font-bold tabular-nums', valueClass ?? 'text-fg')}>{value}</span>
       {children}
@@ -62,7 +62,7 @@ export default function MobileDashboard({
       <h1 className="sr-only">{t('nav_dashboard')}</h1>
 
       <button type="button" onClick={() => navigate('/portfolio')} className="block text-left">
-        <span className="block text-[13px] text-dim">{t('portfolio_value')}</span>
+        <span className="block text-ui text-dim">{t('portfolio_value')}</span>
         <span className={cx('block text-[38px] font-bold leading-tight tracking-tight tabular-nums text-fg', hide)}>{money(kpi.totalValue)}</span>
         {dailyChange.pln != null && !kpi.staleTotal && (
           <span className={cx('block text-[15px] text-dim', hide)}>
@@ -70,7 +70,7 @@ export default function MobileDashboard({
           </span>
         )}
         {(valueHintWarn || dailyChange.pln == null) && valueHint !== t('today') && (
-          <span className={cx('block text-[13px]', valueHintWarn ? 'text-warn' : 'text-dim')}>{valueHint}</span>
+          <span className={cx('block text-ui', valueHintWarn ? 'text-warn' : 'text-dim')}>{valueHint}</span>
         )}
       </button>
 
@@ -143,7 +143,7 @@ export default function MobileDashboard({
                       <TickerLogo symbol={p.symbol} size={38} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[15px] font-semibold text-fg">{p.symbol.replace('.WA', '')}</span>
-                        <span className="block truncate text-[13px] text-dim">{p.name || share}</span>
+                        <span className="block truncate text-ui text-dim">{p.name || share}</span>
                       </span>
                       <span className="shrink-0 text-right tabular-nums">
                         <span className={cx('block text-[15px] font-semibold text-fg', hide)}>{money(p.valuePLN)}</span>
@@ -173,7 +173,7 @@ export default function MobileDashboard({
           <span className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-card-sm bg-panel-2 text-accent-text"><CalendarDays size={18} aria-hidden /></span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[15px] font-semibold text-fg">{t('dash_next_div').replace('{sym}', nextDividend.symbol.replace('.WA', ''))}</span>
-            <span className="block text-[13px] text-dim">
+            <span className="block text-ui text-dim">
               {t('dash_ex_date').replace('{when}', new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(daysUntil(nextDividend.date), 'day'))}
             </span>
           </span>

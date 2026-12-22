@@ -29,7 +29,7 @@ function DividendTaxCard() {
                   className={cx('rounded-card-sm border px-3 py-2.5 text-left transition', active ? 'border-accent bg-panel-hover' : 'border-line bg-panel-2 hover:border-line-strong')}
                 >
                   <span className={cx('block text-[16px] font-bold', active ? 'text-accent-text' : 'text-fg')}>{opt.val}%</span>
-                  <span className="block text-[11px] text-dim">{opt.desc}</span>
+                  <span className="block text-tiny text-dim">{opt.desc}</span>
                 </button>
               );
             })}
@@ -49,7 +49,7 @@ function CurrencyRatesCard() {
         {['USD', 'EUR', 'GBP'].map(cur => (
           <Row key={cur} label={`${cur} / PLN`} value={`${fxRates[cur] != null ? formatNumber(fxRates[cur], 4) : '—'} zł`} />
         ))}
-        <p className="pt-2 text-[11px] text-faint">{t('currency_rates_info')}</p>
+        <p className="pt-2 text-tiny text-faint">{t('currency_rates_info')}</p>
       </div>
     </Card>
   );
@@ -70,7 +70,7 @@ function ApiKeyCard() {
             <Button variant={saved ? 'secondary' : 'primary'} icon={saved ? Check : undefined} onClick={save}>{saved ? t('saved_ok') : t('save_btn')}</Button>
           </div>
         </Row>
-        <p className="text-[11px] text-faint">{t('api_key_info')} {t('api_key_free')}</p>
+        <p className="text-tiny text-faint">{t('api_key_info')} {t('api_key_free')}</p>
       </div>
     </Card>
   );

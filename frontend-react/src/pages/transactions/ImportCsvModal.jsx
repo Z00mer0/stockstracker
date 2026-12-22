@@ -71,7 +71,7 @@ export default function ImportCsvModal({ onSave, onClose }) {
   }
 
   const columns = [
-    { key: 'date', header: t('col_date'), render: r => <span className="text-xs text-dim">{formatDate(r.date, locale)}</span> },
+    { key: 'date', header: t('col_date'), render: r => <span className="text-small text-dim">{formatDate(r.date, locale)}</span> },
     { key: 'type', header: t('col_type'), render: r => { const k = normalizeType(r.type); return <Badge tone={TYPE_TONE[k] ?? 'neutral'}>{TYPE_LABEL[k] ? t(TYPE_LABEL[k]) : r.type}</Badge>; } },
     { key: 'symbol', header: t('col_symbol'), mobile: 'title', render: r => <span className="font-semibold">{r.symbol}</span> },
     { key: 'qty', header: t('qty_short'), align: 'right', render: r => r.qty ?? '—' },
@@ -127,7 +127,7 @@ export default function ImportCsvModal({ onSave, onClose }) {
           </div>
           <details className="rounded-card-sm border border-line px-3 py-2" open={mappingOpen} onToggle={e => setMappingOpen(e.currentTarget.open)}>
             <summary className="cursor-pointer text-small font-semibold text-fg">{t('csv_mapping_title')}</summary>
-            <p className="mt-1 text-[11px] text-faint">{t('csv_mapping_hint')}</p>
+            <p className="mt-1 text-tiny text-faint">{t('csv_mapping_hint')}</p>
             <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
               {CSV_FIELDS.map(f => (
                 <Field key={f} label={t(FIELD_LABEL[f])}>
@@ -145,8 +145,8 @@ export default function ImportCsvModal({ onSave, onClose }) {
           <label className="flex cursor-pointer items-start gap-3">
             <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--accent)]" checked={apply} onChange={e => setApply(e.target.checked)} />
             <span>
-              <span className="block text-[13px] text-fg">{t('csv_apply')}</span>
-              <span className="block text-[11px] text-faint">{t('csv_apply_hint')}</span>
+              <span className="block text-ui text-fg">{t('csv_apply')}</span>
+              <span className="block text-tiny text-faint">{t('csv_apply_hint')}</span>
             </span>
           </label>
           {rows.length > 0 && (

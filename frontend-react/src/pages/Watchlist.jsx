@@ -172,7 +172,7 @@ export default function Watchlist() {
           <TickerLogo symbol={w.symbol} />
           <span className="min-w-0">
             <span className="block font-semibold text-fg">{w.symbol}</span>
-            {w.name && w.name !== w.symbol && <span className="block truncate text-[11px] text-faint">{w.name}</span>}
+            {w.name && w.name !== w.symbol && <span className="block truncate text-tiny text-faint">{w.name}</span>}
           </span>
         </span>
       ),
@@ -196,7 +196,7 @@ export default function Watchlist() {
               key={a.id} type="button"
               onClick={() => withUndo(removeAlertFromItems(watchItems, w.id, a.id), t('alerts_removed').replace('{sym}', w.symbol))}
               title={`${t(`alert_mode_${a.mode || 'once'}_hint`)} — ${t('click_to_remove')}`}
-              className={cx('rounded-full px-2 py-0.5 text-[11px] font-semibold', a.triggered ? 'bg-warn-soft text-warn line-through' : a.type === 'above' ? 'bg-up-soft text-up' : 'bg-down-soft text-down')}
+              className={cx('rounded-full px-2 py-0.5 text-tiny font-semibold', a.triggered ? 'bg-warn-soft text-warn line-through' : a.type === 'above' ? 'bg-up-soft text-up' : 'bg-down-soft text-down')}
             >
               {alertLabel(a, t)}
             </button>
@@ -233,7 +233,7 @@ export default function Watchlist() {
                     <button type="button" onMouseDown={() => pickSuggestion(s)} className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-panel-hover">
                       <span className="min-w-[72px] text-small font-bold text-accent-text">{s.symbol}</span>
                       <span className="flex-1 truncate text-small text-dim">{s.name}</span>
-                      {s.exchange && <span className="shrink-0 text-[10px] text-faint">{s.exchange}</span>}
+                      {s.exchange && <span className="shrink-0 text-tiny text-faint">{s.exchange}</span>}
                     </button>
                   </li>
                 ))}

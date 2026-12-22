@@ -130,16 +130,16 @@ export default function CsvImportModal({ existingHoldings, onSave, onClose }) {
 
         {!filePreview && (
           <>
-            <div className="flex items-center gap-2.5 text-[11px] text-faint">
+            <div className="flex items-center gap-2.5 text-tiny text-faint">
               <span className="h-px flex-1 bg-line" />{t('ci_or_paste_csv_short')}<span className="h-px flex-1 bg-line" />
             </div>
-            <pre className="overflow-x-auto rounded-card-sm bg-panel-2 px-3 py-2 font-mono text-[11px] text-faint">{csvExample(t)}</pre>
+            <pre className="overflow-x-auto rounded-card-sm bg-panel-2 px-3 py-2 font-mono text-tiny text-faint">{csvExample(t)}</pre>
             <textarea
               aria-label={t('ci_paste_csv')}
               placeholder={t('ci_paste_csv')}
               value={text}
               onChange={e => { setText(e.target.value); setError(''); }}
-              className="h-24 w-full resize-y rounded-card-sm border border-line bg-panel-2 px-3 py-2 font-mono text-[12px] text-fg placeholder:text-faint hover:border-line-strong focus:border-accent focus:outline-none"
+              className="h-24 w-full resize-y rounded-card-sm border border-line bg-panel-2 px-3 py-2 font-mono text-small text-fg placeholder:text-faint hover:border-line-strong focus:border-accent focus:outline-none"
             />
           </>
         )}

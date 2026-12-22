@@ -52,7 +52,7 @@ function NoteEditor({ symbol, initial, onSave, onCancel }) {
         onChange={e => setDraft(e.target.value)}
         placeholder={t('pf_note_ph').replace('{symbol}', symbol)}
         aria-label={t('pf_note_ph').replace('{symbol}', symbol)}
-        className="min-h-[80px] w-full resize-y rounded-card-sm border border-line bg-bg px-2.5 py-1.5 text-xs text-fg outline-none focus:border-accent"
+        className="min-h-[80px] w-full resize-y rounded-card-sm border border-line bg-bg px-2.5 py-1.5 text-small text-fg outline-none focus:border-accent"
       />
       <div className="mt-1.5 flex gap-2">
         <Button size="sm" variant="ghost" onClick={() => { setDraft(initial); onCancel(); }}>{t('cancel')}</Button>
@@ -211,7 +211,7 @@ export default function PositionsTable({
               value={editTicker.value}
               onChange={e => setEditTicker(tk => ({ ...tk, value: e.target.value.toUpperCase() }))}
               onKeyDown={e => e.key === 'Escape' && setEditTicker(null)}
-              className="w-24 rounded-md border border-accent bg-panel-2 px-1.5 py-0.5 text-xs text-fg outline-none"
+              className="w-24 rounded-md border border-accent bg-panel-2 px-1.5 py-0.5 text-small text-fg outline-none"
             />
             <IconButton icon={Check} size="sm" type="submit" label={t('save_btn')} className="h-6 w-6" />
             <IconButton icon={X} size="sm" label={t('cancel')} className="h-6 w-6" onClick={() => setEditTicker(null)} />
@@ -235,7 +235,7 @@ export default function PositionsTable({
             aria-label={t('ccy_mismatch').replace('{q}', pos.ccyMismatch).replace('{p}', pos.currency)}
             disabled={!onFixCurrency}
             onClick={e => { e.stopPropagation(); setCcyFix({ symbol: pos.symbol, currency: pos.ccyMismatch }); }}
-            className="shrink-0 rounded px-1 text-[10px] font-bold text-warn ring-1 ring-current hover:brightness-125"
+            className="shrink-0 rounded px-1 text-tiny font-bold text-warn ring-1 ring-current hover:brightness-125"
           >
             {pos.ccyMismatch}
           </button>
@@ -410,17 +410,17 @@ export default function PositionsTable({
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[13px] font-bold text-info">{pos.symbol}</span>
+                    <span className="text-ui font-bold text-info">{pos.symbol}</span>
                     {symbolBadges(pos)}
                   </div>
-                  {pos.name && pos.name !== pos.symbol && <div className="truncate text-[11px] text-faint">{pos.name}</div>}
+                  {pos.name && pos.name !== pos.symbol && <div className="truncate text-tiny text-faint">{pos.name}</div>}
                 </div>
-                <div className="shrink-0 text-right text-[13px]">
+                <div className="shrink-0 text-right text-ui">
                   <div className={blurCls('valuePLN')}>{renderCell('valuePLN', pos, fxRates, divBySymbol, locale, displayCurrency)}</div>
-                  <div className={cx('text-xs', blurCls('plPLN'))}>{renderCell('plPLN', pos, fxRates, divBySymbol, locale, displayCurrency)}</div>
+                  <div className={cx('text-small', blurCls('plPLN'))}>{renderCell('plPLN', pos, fxRates, divBySymbol, locale, displayCurrency)}</div>
                 </div>
               </div>
-              <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-0.5 text-xs">
+              <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-0.5 text-small">
                 {gridCols.map(key => (
                   <div key={key} className="flex min-w-0 justify-between gap-2">
                     <dt className="truncate text-faint">{getColLabel(key, t, { short: true })}</dt>
@@ -455,17 +455,17 @@ export default function PositionsTable({
             <TickerLogo symbol={pos.symbol} size={30} />
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-center gap-1.5">
-                <span className="truncate text-[13px] font-bold text-info">{pos.symbol}</span>
+                <span className="truncate text-ui font-bold text-info">{pos.symbol}</span>
                 {symbolBadges(pos)}
               </div>
-              <div className="mt-0.5 flex items-center gap-1.5 text-[11px]">
+              <div className="mt-0.5 flex items-center gap-1.5 text-tiny">
                 {pos.dailyChg != null && <Chip value={pos.dailyChg} />}
                 <span className={cx('whitespace-nowrap text-faint', isPrivate && 'privacy-blur')}>{fmt(shareOf(pos), 1, locale)}%</span>
               </div>
             </div>
-            <div className="shrink-0 text-right text-[13px] leading-tight">
+            <div className="shrink-0 text-right text-ui leading-tight">
               <div className={blurCls('valuePLN')}>{renderCell('valuePLN', pos, fxRates, divBySymbol, locale, displayCurrency)}</div>
-              <div className={cx('mt-1 text-xs', blurCls('plPLN'))}>{renderCell('plPLN', pos, fxRates, divBySymbol, locale, displayCurrency)}</div>
+              <div className={cx('mt-1 text-small', blurCls('plPLN'))}>{renderCell('plPLN', pos, fxRates, divBySymbol, locale, displayCurrency)}</div>
             </div>
           </div>
           {rowMenu(pos)}
@@ -480,7 +480,7 @@ export default function PositionsTable({
         {toolbar}
         {/* Suma pozycji (po filtrach) — odpowiednik wiersza „Razem” z tabeli na komputerze. */}
         {filteredSorted.length > 0 && (
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-y border-line bg-panel-2 px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-y border-line bg-panel-2 px-3 py-2 text-small">
             <span className="text-faint">{t('totals')} · {filteredSorted.length}</span>
             <span className={cx('font-semibold text-fg', isPrivate && 'privacy-blur')}>{fmt(portToDisp(tot.value), 2, locale)} {portCurrLabel}</span>
             <span className={cx('font-semibold', tot.pl >= 0 ? 'text-up' : 'text-down', isPrivate && 'privacy-blur')}>
@@ -523,10 +523,10 @@ export default function PositionsTable({
               <TickerLogo symbol={pos.symbol} />
               <div>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[13px] font-bold text-info">{pos.symbol}</span>
+                  <span className="text-ui font-bold text-info">{pos.symbol}</span>
                   {symbolBadges(pos)}
                 </div>
-                {pos.name && pos.name !== pos.symbol && <div className="text-[11px] text-faint">{pos.name}</div>}
+                {pos.name && pos.name !== pos.symbol && <div className="text-tiny text-faint">{pos.name}</div>}
               </div>
             </div>
           </td>
@@ -540,7 +540,7 @@ export default function PositionsTable({
               <div className="h-1.5 w-16 overflow-hidden rounded-full bg-panel-2">
                 <div className="h-full rounded-full bg-info" style={{ width: `${Math.min(share, 100)}%` }} />
               </div>
-              <span className="w-10 text-right text-xs text-dim">{fmt(share, 1, locale)}%</span>
+              <span className="w-10 text-right text-small text-dim">{fmt(share, 1, locale)}%</span>
             </div>
           </td>
           <td className="!px-2">{rowMenu(pos)}</td>

@@ -43,7 +43,9 @@ export default {
         mono: v('font-mono'),
       },
       fontSize: {
-        label:        [v('fs-label'), { lineHeight: '1.3', letterSpacing: '0.08em' }],
+        tiny:         [v('fs-tiny'),  { lineHeight: '1.4' }],
+        ui:           [v('fs-ui'),    { lineHeight: '1.45' }],
+        label:        [v('fs-label'), { lineHeight: '1.3', letterSpacing: '0.05em' }],
         small:        [v('fs-small'), { lineHeight: '1.45' }],
         body:         [v('fs-body'),  { lineHeight: '1.5' }],
         'card-title': [v('fs-title'), { lineHeight: '1.35', fontWeight: '600' }],
@@ -52,5 +54,7 @@ export default {
       },
     },
   },
-  plugins: [],
+  // Ekran dotykowy (touch:h-11) — rozmiary dla palca, nie dla myszy. Wariant,
+  // nie `screens`: ekran typu raw wyłącza w Tailwindzie wszystkie max-sm: itp.
+  plugins: [({ addVariant }) => addVariant('touch', '@media (pointer: coarse)')],
 };

@@ -354,12 +354,12 @@ export default function Dividends() {
           </form>
         ) : !fireGoal ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="max-w-xl text-[13px] text-dim">{t('div_goal_hint')}</p>
+            <p className="max-w-xl text-ui text-dim">{t('div_goal_hint')}</p>
             <Button variant="primary" icon={Target} onClick={() => { setGoalInput(''); setEditingGoal(true); }}>{t('div_goal_set')}</Button>
           </div>
         ) : (
           <>
-            <div className="mb-2.5 flex flex-wrap items-baseline gap-2 text-[13px] text-dim">
+            <div className="mb-2.5 flex flex-wrap items-baseline gap-2 text-ui text-dim">
               <span className={cx('text-[15px] font-bold text-warn', blur)}>{perMonth(monthlyPLN / dispFx, 2)}</span>
               <span className="text-faint">→</span>
               <span className={blur}>{t('div_goal_of').replace('{v}', fmt(fireGoal / dispFx, 0, locale)).replace('{curr}', dCurr)}</span>
@@ -377,11 +377,11 @@ export default function Dividends() {
                 style={{ width: `${Math.min(goalPct, 100)}%` }}
               />
             </div>
-            <p className="text-[13px] text-dim">
+            <p className="text-ui text-dim">
               <span className={cx('text-[17px] font-bold', goalPct >= 100 ? 'text-accent-text' : goalPct >= 50 ? 'text-up' : 'text-warn')}>{fmt(goalPct, 1, locale)}%</span>
               {' '}{t('of_monthly_goal')}
             </p>
-            {goalPct >= 100 && <p className="mt-2 text-[13px] font-semibold text-up">{t('goal_achieved')}</p>}
+            {goalPct >= 100 && <p className="mt-2 text-ui font-semibold text-up">{t('goal_achieved')}</p>}
           </>
         )}
       </div>
@@ -400,7 +400,7 @@ export default function Dividends() {
         return <span className={cx('font-semibold text-warn', blur)}>{amount != null ? `${fmt(amount, 2, locale)} ${CUR_SYMBOLS[ev.currency] ?? ev.currency ?? ''}` : '—'}</span>;
       },
     },
-    { key: 'source', header: t('col_source'), render: ev => <span className="text-[11px] text-faint">{ev.isManual ? t('manual_source') : t('auto_source')}</span> },
+    { key: 'source', header: t('col_source'), render: ev => <span className="text-tiny text-faint">{ev.isManual ? t('manual_source') : t('auto_source')}</span> },
     {
       key: 'actions', header: '', align: 'right',
       render: ev => ev.isManual && (
@@ -415,7 +415,7 @@ export default function Dividends() {
   const companyColumns = [
     {
       key: 'symbol', header: t('col_company'), sortable: true, mobile: 'title',
-      render: r => <span className="font-bold text-fg">{r.symbol}{r.name && r.name !== r.symbol && <span className="ml-2 text-[11px] font-normal text-faint">{r.name}</span>}</span>,
+      render: r => <span className="font-bold text-fg">{r.symbol}{r.name && r.name !== r.symbol && <span className="ml-2 text-tiny font-normal text-faint">{r.name}</span>}</span>,
     },
     { key: 'count', header: t('col_payments'), align: 'right', sortable: true, firstDir: 'desc', render: r => <span className="text-dim">{r.count}×</span> },
     {
@@ -426,14 +426,14 @@ export default function Dividends() {
       key: 'yoc', header: 'YoC', align: 'right', sortable: true, firstDir: 'desc', value: r => yocMap[r.symbol]?.yoc,
       render: r => {
         const yoc = yocMap[r.symbol]?.yoc;
-        return yoc != null ? <Chip value={yoc} /> : <span className="text-[11px] text-faint">{yocLoading ? '…' : '—'}</span>;
+        return yoc != null ? <Chip value={yoc} /> : <span className="text-tiny text-faint">{yocLoading ? '…' : '—'}</span>;
       },
     },
     {
       key: 'growth', header: t('div_growth_col'), align: 'right', sortable: true, firstDir: 'desc', value: r => trackMap[r.symbol]?.growth?.pct,
       render: r => {
         const g = trackMap[r.symbol]?.growth;
-        return g ? <span title={t('div_growth_title').replace('{n}', g.years)}><Chip value={g.pct} decimals={1} /></span> : <span className="text-[11px] text-faint">—</span>;
+        return g ? <span title={t('div_growth_title').replace('{n}', g.years)}><Chip value={g.pct} decimals={1} /></span> : <span className="text-tiny text-faint">—</span>;
       },
     },
     {
@@ -449,7 +449,7 @@ export default function Dividends() {
     { key: 'date', header: t('col_date'), sortable: true, firstDir: 'desc', render: d => <span className="text-dim">{formatDate(d.date, locale)}</span> },
     {
       key: 'symbol', header: t('col_company'), sortable: true, mobile: 'title',
-      render: d => <span className="font-bold text-fg">{d.symbol}{d.name && d.name !== d.symbol && <span className="ml-2 text-[11px] font-normal text-faint">{d.name}</span>}</span>,
+      render: d => <span className="font-bold text-fg">{d.symbol}{d.name && d.name !== d.symbol && <span className="ml-2 text-tiny font-normal text-faint">{d.name}</span>}</span>,
     },
     {
       key: 'perShare', header: t('div_per_share').replace('{mode}', modeLabel), align: 'right',
@@ -462,7 +462,7 @@ export default function Dividends() {
       key: 'approx', header: `≈ ${dCurr}`, align: 'right', sortable: true, firstDir: 'desc', mobile: 'aside', value: d => dispPLN(d),
       render: d => <span className={cx('font-semibold text-fg', blur)}>{fmt(dispPLN(d) / dispFx, 2, locale)} {dCurr}</span>,
     },
-    { key: 'note', header: t('col_note'), render: d => <span className="text-[11px] text-faint">{d.note || '—'}</span> },
+    { key: 'note', header: t('col_note'), render: d => <span className="text-tiny text-faint">{d.note || '—'}</span> },
   ];
 
   return (
@@ -561,14 +561,14 @@ export default function Dividends() {
         <Card title={`${t('div_by_year')} · ${modeLabel}`}>
           <Table
             columns={[
-              { key: 'year', header: t('col_year'), mobile: 'title', render: r => <span className="font-semibold text-fg">{r.year}{r.partial && <span className="ml-1.5 text-[11px] font-normal text-faint">{t('div_ytd')}</span>}</span> },
+              { key: 'year', header: t('col_year'), mobile: 'title', render: r => <span className="font-semibold text-fg">{r.year}{r.partial && <span className="ml-1.5 text-tiny font-normal text-faint">{t('div_ytd')}</span>}</span> },
               { key: 'total', header: t('col_value'), align: 'right', mobile: 'aside', render: r => <span className={cx('font-semibold', blur)}>{fmt(r.total / dispFx, 2, locale)} {dCurr}</span> },
               { key: 'growth', header: t('div_yoy'), align: 'right', render: r => <Chip value={r.growthPct} decimals={1} /> },
             ]}
             rows={[...divYears].reverse()}
             rowKey={r => r.year}
           />
-          <p className="px-4 pb-3 pt-2 text-[11px] text-faint">{t('div_yoy_note')}</p>
+          <p className="px-4 pb-3 pt-2 text-tiny text-faint">{t('div_yoy_note')}</p>
         </Card>
       )}
 
@@ -580,7 +580,7 @@ export default function Dividends() {
           <div className="px-5 pb-4 pt-3">
             <div className="mb-3.5 flex flex-wrap items-center gap-x-5 gap-y-2">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] text-dim">{t('drip_horizon_label')}</span>
+                <span className="text-tiny text-dim">{t('drip_horizon_label')}</span>
                 <SegmentedControl
                   options={[10, 20, 30].map(v => ({ value: v, label: `${v} ${t('drip_years_unit')}` }))}
                   value={dripYears}
@@ -588,7 +588,7 @@ export default function Dividends() {
                 />
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] text-dim">{t('drip_growth_label')}</span>
+                <span className="text-tiny text-dim">{t('drip_growth_label')}</span>
                 <SegmentedControl
                   options={[0, 3, 5, 8].map(v => ({ value: v, label: `${v}%` }))}
                   value={dripGrowth}
@@ -597,7 +597,7 @@ export default function Dividends() {
               </div>
             </div>
 
-            <p className="mb-3 text-[13px] text-dim">
+            <p className="mb-3 text-ui text-dim">
               {t('drip_now')}: <span className={cx('font-bold text-warn', blur)}>{perMonth(annualDivPLN / 12 / dispFx)}</span>
               {' '}→ {drip.last.year}: <span className={cx('font-bold text-warn', blur)}>{perMonth(drip.last.drip)}</span>
               {' '}{t('drip_with')} (<span className={blur}>{fmt(drip.last.noDrip, 0, locale)} {dCurr}</span> {t('drip_without')})
@@ -613,7 +613,7 @@ export default function Dividends() {
                     {...tooltipProps}
                     formatter={(v, name) => [perMonth(v), name === 'drip' ? t('drip_with') : t('drip_without')]}
                   />
-                  <Legend formatter={name => <span className="text-xs text-dim">{name === 'drip' ? t('drip_with') : t('drip_without')}</span>} />
+                  <Legend formatter={name => <span className="text-small text-dim">{name === 'drip' ? t('drip_with') : t('drip_without')}</span>} />
                   <Line type="monotone" dataKey="drip" stroke="var(--warn)" strokeWidth={2} dot={false} activeDot={{ r: 5 }} />
                   <Line type="monotone" dataKey="noDrip" stroke="var(--info)" strokeWidth={2} strokeDasharray="5 4" dot={false} activeDot={{ r: 5 }} />
                 </LineChart>
@@ -621,14 +621,14 @@ export default function Dividends() {
             </div>
 
             {fireGoal && (
-              <p className={cx('mt-2.5 text-[13px]', drip.goalYear ? 'font-semibold text-up' : 'text-dim')}>
+              <p className={cx('mt-2.5 text-ui', drip.goalYear ? 'font-semibold text-up' : 'text-dim')}>
                 {(drip.goalYear ? t('drip_goal_hit') : t('drip_goal_miss'))
                   .replace('{goal}', fmt(fireGoal / dispFx, 0, locale))
                   .replace('{curr}', dCurr)
                   .replace('{year}', String(drip.goalYear ?? ''))}
               </p>
             )}
-            <p className="mt-2.5 text-[11px] leading-relaxed text-faint">
+            <p className="mt-2.5 text-tiny leading-relaxed text-faint">
               {t('drip_assumptions')
                 .replace('{yield}', fmt(drip.yieldPct, 1, locale))
                 .replace('{growth}', fmt(dripGrowth, 0, locale))
@@ -688,17 +688,17 @@ export default function Dividends() {
                   {timeline.map(({ ym, items, totalPLN: monthTotal }) => (
                     <section key={ym} className="border-b border-line last:border-b-0">
                       <div className="flex items-center justify-between bg-bg-2 px-5 py-2">
-                        <span className="text-[11px] font-semibold uppercase tracking-wide text-dim">{fmtMonthYear(ym)}</span>
-                        <span className={cx('text-[11px] font-semibold text-warn', blur)}>{fmt(monthTotal / dispFx, 2, locale)} {dCurr} {modeLabel}</span>
+                        <span className="text-tiny font-semibold uppercase tracking-wide text-dim">{fmtMonthYear(ym)}</span>
+                        <span className={cx('text-tiny font-semibold text-warn', blur)}>{fmt(monthTotal / dispFx, 2, locale)} {dCurr} {modeLabel}</span>
                       </div>
                       {items.map(d => (
                         <div key={d.id ?? d.date + d.symbol} className="flex items-center justify-between gap-4 px-5 py-2">
                           <div className="flex min-w-0 items-center gap-3">
-                            <span className="shrink-0 text-[13px] font-bold text-fg">{d.symbol}</span>
-                            {d.name && d.name !== d.symbol && <span className="truncate text-[11px] text-faint">{d.name}</span>}
-                            <span className="shrink-0 text-[11px] text-faint">{formatDate(d.date, locale)}</span>
+                            <span className="shrink-0 text-ui font-bold text-fg">{d.symbol}</span>
+                            {d.name && d.name !== d.symbol && <span className="truncate text-tiny text-faint">{d.name}</span>}
+                            <span className="shrink-0 text-tiny text-faint">{formatDate(d.date, locale)}</span>
                           </div>
-                          <span className={cx('shrink-0 text-[13px] font-semibold text-warn', blur)}>{fmt(d.dispPLN / dispFx, 2, locale)} {dCurr}</span>
+                          <span className={cx('shrink-0 text-ui font-semibold text-warn', blur)}>{fmt(d.dispPLN / dispFx, 2, locale)} {dCurr}</span>
                         </div>
                       ))}
                     </section>

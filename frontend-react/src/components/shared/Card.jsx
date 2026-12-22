@@ -53,7 +53,7 @@ export default function Card({ title, actions, children, className = '', collaps
         <div
           className="card-head"
           onClick={collapsible ? toggle : undefined}
-          style={collapsible ? { cursor: 'pointer', userSelect: 'none', touchAction: 'manipulation' } : undefined}
+          style={collapsible ? { flexWrap: actions ? undefined : 'nowrap', cursor: 'pointer', userSelect: 'none', touchAction: 'manipulation' } : undefined}
         >
           <span className="card-title">{title}</span>
           <div className="flex items-center gap-2" onClick={e => collapsible && e.stopPropagation()}>
@@ -61,7 +61,7 @@ export default function Card({ title, actions, children, className = '', collaps
             {collapsible && (
               <span
                 onClick={toggle}
-                style={{ fontSize: 11, color: 'var(--text-faint)', cursor: 'pointer', transition: 'transform 0.2s', transform: collapsed ? 'rotate(0deg)' : 'rotate(180deg)', padding: '0 2px', touchAction: 'manipulation' }}
+                style={{ fontSize: 12, color: 'var(--text-faint)', cursor: 'pointer', transition: 'transform 0.2s', transform: collapsed ? 'rotate(0deg)' : 'rotate(180deg)', padding: '0 2px', touchAction: 'manipulation' }}
               >▼</span>
             )}
           </div>

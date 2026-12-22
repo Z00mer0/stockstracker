@@ -110,7 +110,7 @@ export default function Menu({ trigger, items, align = 'left', width = 208, labe
           {items.map((item, i) => {
             if (!item) return null;
             if (item.separator) return <div key={i} role="separator" className="mx-1 my-1 h-px bg-line" />;
-            if (item.heading) return <div key={i} className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-faint">{item.heading}</div>;
+            if (item.heading) return <div key={i} className="px-3 pb-1 pt-2 text-tiny font-semibold uppercase tracking-[0.1em] text-faint">{item.heading}</div>;
             const Icon = item.icon;
             const isCheck = item.checked !== undefined;
             return (
@@ -125,7 +125,7 @@ export default function Menu({ trigger, items, align = 'left', width = 208, labe
                 title={item.title}
                 onClick={() => { item.onSelect?.(); if (!item.keepOpen) close(true); }}
                 className={cx(
-                  'flex w-full items-center gap-2.5 rounded-[6px] px-3 py-2 text-left text-[13px] outline-none transition-colors',
+                  'flex w-full items-center gap-2.5 rounded-[6px] px-3 py-2 touch:min-h-11 text-left text-ui outline-none transition-colors',
                   'hover:bg-panel-hover focus:bg-panel-hover disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent',
                   item.danger ? 'text-down' : 'text-fg',
                 )}
@@ -134,7 +134,7 @@ export default function Menu({ trigger, items, align = 'left', width = 208, labe
                 {Icon && <Icon size={15} aria-hidden className={cx('shrink-0', !item.danger && 'text-dim')} />}
                 {item.swatch && <span aria-hidden className="h-2 w-2 shrink-0 rounded-sm" style={{ background: item.swatch }} />}
                 <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                {item.hint && <span className="shrink-0 text-[11px] text-faint">{item.hint}</span>}
+                {item.hint && <span className="shrink-0 text-tiny text-faint">{item.hint}</span>}
               </button>
             );
           })}

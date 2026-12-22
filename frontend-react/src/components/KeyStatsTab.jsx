@@ -63,7 +63,7 @@ function Tooltip({ text, children }) {
         <div style={{
           position: 'absolute', bottom: 'calc(100% + 6px)', left: 0,
           background: 'var(--panel-2)', color: 'var(--text-dim)',
-          fontSize: 10, lineHeight: 1.5, padding: '6px 10px', borderRadius: 6,
+          fontSize: 11.5, lineHeight: 1.5, padding: '6px 10px', borderRadius: 6,
           width: 220, zIndex: 200, border: '1px solid var(--border-strong)',
           boxShadow: 'var(--shadow-pop)', pointerEvents: 'none',
         }}>
@@ -92,7 +92,7 @@ function Row({ label, value, color, tooltip }) {
 function Section({ title, children, wide = false }) {
   return (
     <div className={wide ? 'ks-section ks-section-wide' : 'ks-section'} style={{ marginBottom: 18 }}>
-      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>
+      <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>
         {title}
       </div>
       {children}
@@ -116,7 +116,7 @@ function HealthBar({ label, score, tooltip }) {
           {label}
           {tooltip && (
             <Tooltip text={tooltip}>
-              <span style={{ fontSize: 10, color: 'var(--text-faint)', lineHeight: 1 }}>ⓘ</span>
+              <span style={{ fontSize: 11.5, color: 'var(--text-faint)', lineHeight: 1 }}>ⓘ</span>
             </Tooltip>
           )}
         </span>
@@ -168,7 +168,7 @@ function GrowthDrivers({ symbol, roic }) {
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(3, 1fr)', gap: 6 }}>
         {items.map(({ label, value, highlight }) => (
           <div key={label} style={{ background: 'var(--panel-2)', borderRadius: 8, padding: '8px 10px' }}>
-            <div style={{ fontSize: 9, color: 'var(--text-faint)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{label}</div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-faint)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{label}</div>
             <div style={{ fontSize: 13, fontWeight: 700, color: highlight ? 'var(--up)' : 'var(--text)', fontFamily: 'var(--font-mono)' }}>{value}</div>
           </div>
         ))}
@@ -209,7 +209,7 @@ function DuPontAnalysis({ netMargin, assetTurnover, leverage, roe }) {
         {boxes.map((box, i) => (
           <React.Fragment key={i}>
             <div style={{ flex: 1, background: 'var(--panel-2)', borderRadius: 8, padding: '7px 6px', textAlign: 'center' }}>
-              <div style={{ fontSize: 8, color: 'var(--text-faint)', marginBottom: 3, lineHeight: 1.2 }}>{box.label}</div>
+              <div style={{ fontSize: 11.5, color: 'var(--text-faint)', marginBottom: 3, lineHeight: 1.2 }}>{box.label}</div>
               <Tooltip text={box.tooltip}>
                 <span style={{ fontSize: 13, fontWeight: 700, color: box.color, fontFamily: 'var(--font-mono)', borderBottom: '1px dashed var(--border-strong)', paddingBottom: 1, cursor: 'help' }}>
                   {box.value}
@@ -224,13 +224,13 @@ function DuPontAnalysis({ netMargin, assetTurnover, leverage, roe }) {
           flex: 1, background: 'var(--up-soft)', border: '1px solid color-mix(in srgb, var(--up) 22%, transparent)',
           borderRadius: 8, padding: '7px 6px', textAlign: 'center',
         }}>
-          <div style={{ fontSize: 8, color: 'var(--text-faint)', marginBottom: 3 }}>ROE</div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-faint)', marginBottom: 3 }}>ROE</div>
           <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--up)', fontFamily: 'var(--font-mono)' }}>
             {roe != null ? `${formatNumber(roe, 1)}%` : '—'}
           </div>
         </div>
       </div>
-      <div style={{ fontSize: 9, color: 'var(--text-faint)' }}>{t('ks_dupont_title')}</div>
+      <div style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{t('ks_dupont_title')}</div>
     </Section>
   );
 }
@@ -283,27 +283,27 @@ function ValuationGauge({ currentPrice, dcfValue, dcfLow, dcfHigh, dcfBasis, ana
         {dcfX != null && (
           <div style={{ position: 'absolute', top: '50%', left: `${dcfX}%`, transform: 'translate(-50%, -50%)', zIndex: 3 }}>
             <div style={{ width: 0, height: 0, borderLeft: '5px solid transparent', borderRight: '5px solid transparent', borderBottom: '9px solid var(--up)' }} />
-            <div style={{ position: 'absolute', top: 14, left: '50%', transform: dcfShift, fontSize: 9, color: 'var(--up)', whiteSpace: 'nowrap', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
+            <div style={{ position: 'absolute', top: 14, left: '50%', transform: dcfShift, fontSize: 11.5, color: 'var(--up)', whiteSpace: 'nowrap', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
               DCF {dcfValue.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
           </div>
         )}
         <div style={{ position: 'absolute', top: '50%', left: `${priceX}%`, transform: 'translate(-50%, -50%)', zIndex: 4 }}>
           <div style={{ width: 12, height: 12, borderRadius: '50%', background: 'var(--text)', border: '2px solid var(--panel)' }} />
-          <div style={{ position: 'absolute', bottom: 14, left: '50%', transform: 'translateX(-50%)', fontSize: 9, color: 'var(--text)', whiteSpace: 'nowrap', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
+          <div style={{ position: 'absolute', bottom: 14, left: '50%', transform: 'translateX(-50%)', fontSize: 11.5, color: 'var(--text)', whiteSpace: 'nowrap', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
             {currentPrice.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
         </div>
         {targetX != null && (
           <div style={{ position: 'absolute', top: '50%', left: `${targetX}%`, transform: 'translate(-50%, -50%)', zIndex: 3 }}>
             <div style={{ width: 2, height: 14, background: 'var(--warn)', marginLeft: -1 }} />
-            <div style={{ position: 'absolute', top: 14, left: '50%', transform: tpShift, fontSize: 9, color: 'var(--warn)', whiteSpace: 'nowrap', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
+            <div style={{ position: 'absolute', top: 14, left: '50%', transform: tpShift, fontSize: 11.5, color: 'var(--warn)', whiteSpace: 'nowrap', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
               TP {analystTarget.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
           </div>
         )}
       </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, marginTop: -6 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, marginTop: -6 }}>
         <span style={{ color: 'var(--text-faint)' }}>{t(dcfBasis === 'ni' ? 'ks_dcf_note_ni' : 'ks_dcf_note')}</span>
         {dcfPremium != null && (
           <span style={{ color: isUndervalued ? 'var(--up)' : 'var(--down)', fontWeight: 600 }}>
@@ -466,7 +466,7 @@ function PeerComparison({ symbol, pe, netMargin }) {
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
         {t('ks_peer_title')}
         <span
-          style={{ fontSize: 11, color: 'var(--text-faint)', cursor: 'help', position: 'relative' }}
+          style={{ fontSize: 11.5, color: 'var(--text-faint)', cursor: 'help', position: 'relative' }}
           onMouseEnter={() => setTip(true)}
           onMouseLeave={() => setTip(false)}
         >
@@ -474,7 +474,7 @@ function PeerComparison({ symbol, pe, netMargin }) {
           {tip && (
             <div style={{
               position: 'absolute', bottom: 'calc(100% + 6px)', left: 0,
-              background: 'var(--panel-2)', color: 'var(--text-dim)', fontSize: 10, lineHeight: 1.5,
+              background: 'var(--panel-2)', color: 'var(--text-dim)', fontSize: 11.5, lineHeight: 1.5,
               padding: '6px 10px', borderRadius: 6, width: 240, zIndex: 200,
               border: '1px solid var(--border-strong)', boxShadow: 'var(--shadow-pop)', pointerEvents: 'none',
             }}>
@@ -484,7 +484,7 @@ function PeerComparison({ symbol, pe, netMargin }) {
         </span>
       </span>
     }>
-      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11.5 }}>
         <thead>
           <tr>
             <th style={{ textAlign: 'left',  color: 'var(--text-faint)', fontWeight: 500, padding: '3px 0 5px', borderBottom: '1px solid var(--border)' }}>{t('ks_company')}</th>
@@ -495,7 +495,7 @@ function PeerComparison({ symbol, pe, netMargin }) {
         <tbody>
           <tr style={{ background: 'color-mix(in srgb, var(--up) 6%, transparent)' }}>
             <td style={{ padding: '5px 0', color: 'var(--text)', fontWeight: 600 }}>
-              {companyName} <span style={{ fontSize: 9, color: 'var(--text-faint)', fontWeight: 400 }}>{symbol}</span>
+              {companyName} <span style={{ fontSize: 11.5, color: 'var(--text-faint)', fontWeight: 400 }}>{symbol}</span>
             </td>
             <td style={{ textAlign: 'right', padding: '5px 8px', color: 'var(--text)', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
               {pe != null ? `${formatNumber(pe, 1)}x` : '—'}
@@ -512,7 +512,7 @@ function PeerComparison({ symbol, pe, netMargin }) {
           {peers.map(p => (
             <tr key={p.ticker}>
               <td style={{ padding: '5px 0', color: 'var(--text-dim)' }}>
-                {p.name} <span style={{ fontSize: 9, color: 'var(--text-faint)' }}>{p.ticker}</span>
+                {p.name} <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>{p.ticker}</span>
               </td>
               <td style={{ textAlign: 'right', padding: '5px 8px', color: 'var(--text-dim)', fontFamily: 'var(--font-mono)' }}>
                 {p.pe != null ? `${formatNumber(p.pe, 1)}x` : '—'}
@@ -529,7 +529,7 @@ function PeerComparison({ symbol, pe, netMargin }) {
           ))}
         </tbody>
       </table>
-      <div style={{ fontSize: 9, color: 'var(--text-faint)', marginTop: 5 }}>{t('ks_peers_note')}</div>
+      <div style={{ fontSize: 11.5, color: 'var(--text-faint)', marginTop: 5 }}>{t('ks_peers_note')}</div>
     </Section>
   );
 }
@@ -783,13 +783,13 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
           {pct52 != null && (
             <div style={{ marginTop: 6 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>{fmtL(low52, { decimals: 2 })}</span>
-                <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>{fmtL(high52, { decimals: 2 })}</span>
+                <span style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{fmtL(low52, { decimals: 2 })}</span>
+                <span style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{fmtL(high52, { decimals: 2 })}</span>
               </div>
               <div style={{ height: 4, borderRadius: 2, background: 'var(--panel-2)', overflow: 'hidden' }}>
                 <div style={{ height: '100%', width: `${Math.min(100, Math.max(0, pct52))}%`, background: 'var(--accent)', borderRadius: 2 }} />
               </div>
-              <div style={{ textAlign: 'center', fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>
+              <div style={{ textAlign: 'center', fontSize: 11.5, color: 'var(--text-dim)', marginTop: 4 }}>
                 Kurs: {formatNumber(pct52, 0, locale)}% zakresu
               </div>
             </div>

@@ -168,7 +168,7 @@ export default function TaxTab({ enriched, accountType }) {
             </dl>
           </div>
 
-          <p className="text-[12px] text-faint">
+          <p className="text-small text-faint">
             {exact ? t('tax_pit38_basis') : t('tax_pit38_approx')}{' '}
             <Link to="/closed" className="font-semibold text-accent-text hover:underline">{t('tax_pit38_link')}</Link>
           </p>
@@ -211,7 +211,7 @@ export default function TaxTab({ enriched, accountType }) {
           <EmptyState icon={Sprout} title={side === 'gains' ? t('txo_no_gains') : t('tax_opt_no_losses')} className="py-8" />
         ) : (
           <div>
-            <div className="hidden grid-cols-[2rem_1fr_7rem_8rem_7rem] gap-3 border-b border-line px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-faint sm:grid">
+            <div className="hidden grid-cols-[2rem_1fr_7rem_8rem_7rem] gap-3 border-b border-line px-4 py-2 text-tiny font-semibold uppercase tracking-wide text-faint sm:grid">
               <span />
               <span>{t('txo_col_instrument')}</span>
               <span className="text-right">{t('txo_col_value')}</span>
@@ -248,7 +248,7 @@ export default function TaxTab({ enriched, accountType }) {
         items={plan.after.items} onSave={saveLosses}
       />
 
-      <p className="rounded-card-sm border border-line bg-panel-2 px-4 py-3 text-[11px] leading-relaxed text-faint">{t('txo_disclaimer')}</p>
+      <p className="rounded-card-sm border border-line bg-panel-2 px-4 py-3 text-tiny leading-relaxed text-faint">{t('txo_disclaimer')}</p>
     </div>
   );
 }
@@ -262,26 +262,28 @@ function PositionRow({ r, t, fmt, signed, fmtDate, blur, today, checked, open, o
   return (
     <li className="border-b border-line last:border-b-0">
       <div className="grid grid-cols-[2rem_1fr_auto] items-center gap-x-3 gap-y-1 px-4 py-3 sm:grid-cols-[2rem_1fr_7rem_8rem_7rem]">
-        <input
-          type="checkbox" className="h-5 w-5 accent-[var(--accent)]" checked={checked} onChange={onToggle}
-          aria-label={t('txo_select').replace('{symbol}', r.symbol)}
-        />
+        <label className="-m-1 grid min-h-11 cursor-pointer place-items-center justify-start p-1">
+          <input
+            type="checkbox" className="h-5 w-5 accent-[var(--accent)]" checked={checked} onChange={onToggle}
+            aria-label={t('txo_select').replace('{symbol}', r.symbol)}
+          />
+        </label>
         <button type="button" onClick={onOpen} aria-expanded={open} className="flex min-w-0 items-center gap-2 text-left"
           aria-label={t('txo_details').replace('{symbol}', r.symbol)}>
           <ChevronRight size={15} aria-hidden className={cx('shrink-0 text-faint transition', open && 'rotate-90')} />
           <TickerLogo symbol={r.symbol} size={30} />
           <span className="min-w-0">
             <span className="block truncate font-semibold text-fg">{r.name}</span>
-            <span className="block truncate text-[12px] text-faint">
+            <span className="block truncate text-small text-faint">
               {[r.name !== r.symbol && r.symbol, r.portfolioName].filter(Boolean).join(' · ')}
               {r.sellBy && <>{(r.name !== r.symbol || r.portfolioName) && ' · '}{late ? t('tax_opt_next_year') : t('txo_sell_by').replace('{date}', fmtDate(r.sellBy, false))}</>}
             </span>
           </span>
         </button>
         <span className={cx('hidden text-right tabular-nums text-fg sm:block', blur)}>{sale.value == null ? '—' : `${fmt(sale.value)} zł`}</span>
-        <span className={cx('text-right tabular-nums max-sm:col-start-2 max-sm:row-start-2 max-sm:text-left max-sm:text-[12px]', (sale.result ?? 0) < 0 ? 'text-down' : 'text-up', blur)}>
+        <span className={cx('text-right tabular-nums max-sm:col-start-2 max-sm:row-start-2 max-sm:text-left max-sm:text-small', (sale.result ?? 0) < 0 ? 'text-down' : 'text-up', blur)}>
           {sale.approx || r.rate == null ? '≈ ' : ''}{signed(sale.result)}
-          {partial && <span className="block text-[11px] text-faint">{t('txo_partial').replace('{q}', qtyStr(sale.qty)).replace('{all}', qtyStr(r.qty))}</span>}
+          {partial && <span className="block text-tiny text-faint">{t('txo_partial').replace('{q}', qtyStr(sale.qty)).replace('{all}', qtyStr(r.qty))}</span>}
         </span>
         <span className={cx('text-right font-semibold tabular-nums max-sm:col-start-3 max-sm:row-span-2 max-sm:row-start-1',
           r.taxDelta < 0 ? 'text-up' : r.taxDelta > 0 ? 'text-down' : 'text-faint', !checked && 'opacity-60', blur)}>
@@ -303,7 +305,7 @@ function PositionRow({ r, t, fmt, signed, fmtDate, blur, today, checked, open, o
                 aria-label={t('txo_qty_for').replace('{symbol}', r.symbol)}
               /></div>
             </label>
-            <span className="pb-2 text-[12px] text-faint">{t('txo_of').replace('{all}', qtyStr(r.qty))} · FIFO</span>
+            <span className="pb-2 text-small text-faint">{t('txo_of').replace('{all}', qtyStr(r.qty))} · FIFO</span>
             {r.lots.length > 1 && (
               <Button size="sm" variant="secondary" onClick={() => onSel(lotsMode
                 ? { qty: r.qty }
@@ -326,7 +328,7 @@ function PositionRow({ r, t, fmt, signed, fmtDate, blur, today, checked, open, o
                   )}
                   <span className="min-w-0 flex-1">
                     <span className="block text-fg">{l.date ? t('txo_lot').replace('{date}', fmtDate(l.date)) : t('txo_lot_unknown')}</span>
-                    <span className={cx('block text-[12px] text-faint', blur)}>
+                    <span className={cx('block text-small text-faint', blur)}>
                       {qtyStr(l.qty)} × {fmt(l.price)} {r.currency}{r.currency !== 'PLN' && l.rate ? ` · NBP ${l.rate.toFixed(4).replace('.', ',')}` : ''}
                     </span>
                   </span>
@@ -335,7 +337,7 @@ function PositionRow({ r, t, fmt, signed, fmtDate, blur, today, checked, open, o
               );
             })}
           </ul>
-          {lotsMode && <p className="text-[12px] text-faint">{t('txo_lots_note')}</p>}
+          {lotsMode && <p className="text-small text-faint">{t('txo_lots_note')}</p>}
         </div>
       )}
     </li>

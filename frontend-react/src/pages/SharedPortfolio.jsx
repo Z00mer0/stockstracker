@@ -31,7 +31,7 @@ function renderSliceLabel({ cx, cy, midAngle, innerRadius, outerRadius, percent,
   const y = cy + r * Math.sin(-midAngle * RADIAN);
   return (
     <text x={x} y={y} fill="#fff" textAnchor="middle" dominantBaseline="central"
-      style={{ fontSize: 11, fontWeight: 700, textShadow: '0 1px 2px rgba(0,0,0,0.55)' }}>
+      style={{ fontSize: 12, fontWeight: 700, textShadow: '0 1px 2px rgba(0,0,0,0.55)' }}>
       {payload.symbol} {formatNumber(pct, pct >= 10 ? 0 : 1)}%
     </text>
   );
@@ -142,7 +142,7 @@ export default function SharedPortfolio() {
           </>
         )}
 
-        <p className="text-center text-[11px] leading-relaxed text-faint">
+        <p className="text-center text-tiny leading-relaxed text-faint">
           {t('shared_footer')}
           <br />
           <a href="/" className="text-accent-text hover:underline">{t('shared_cta')}</a>

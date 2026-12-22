@@ -59,7 +59,7 @@ export default function PortfolioHeatmap({ positions, onOpen, height = 300 }) {
               {big && (
                 <>
                   <span className="max-w-full truncate px-1 font-bold" style={{ fontSize: Math.min(18, Math.max(12, Math.sqrt(w * h) / 7)) }}>{p.symbol.replace(/\.WA$/, '')}</span>
-                  <span className="text-[12px] font-semibold tabular-nums">{p.dailyChg != null ? pct(p.dailyChg, 2) : '—'}</span>
+                  <span className="text-small font-semibold tabular-nums">{p.dailyChg != null ? pct(p.dailyChg, 2) : '—'}</span>
                   {h >= 70 && <span className="text-[10px] tabular-nums opacity-75">{formatNumber(share, 1, locale)}%</span>}
                 </>
               )}
@@ -68,7 +68,7 @@ export default function PortfolioHeatmap({ positions, onOpen, height = 300 }) {
           );
         })}
       </div>
-      <div className="flex items-center justify-end gap-2 text-[11px] text-faint" aria-hidden>
+      <div className="flex items-center justify-end gap-2 text-tiny text-faint" aria-hidden>
         <span>−3%</span>
         <span className="h-2 w-28 rounded-full" style={{ background: 'linear-gradient(90deg, color-mix(in oklab, var(--down) 80%, var(--panel-2)), var(--panel-2), color-mix(in oklab, var(--up) 80%, var(--panel-2)))' }} />
         <span>+3%</span>

@@ -372,7 +372,7 @@ export default function Header({ theme, onThemeToggle, isMobile }) {
             title={t('cmd_title')}
             style={{
               position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)',
-              fontSize: 10, color: 'var(--text-faint)', background: 'var(--panel-2)',
+              fontSize: 12, color: 'var(--text-faint)', background: 'var(--panel-2)',
               border: '1px solid var(--border)', borderRadius: 4, padding: '1px 5px',
               fontFamily: 'var(--font-mono)', cursor: 'pointer',
             }}
@@ -386,7 +386,7 @@ export default function Header({ theme, onThemeToggle, isMobile }) {
           }}>
             {searchResults.length > 0 && (
               <>
-                {!query && <div style={{ padding: '6px 12px 4px', fontSize: 10, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{t('your_portfolio')}</div>}
+                {!query && <div style={{ padding: '6px 12px 4px', fontSize: 12, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{t('your_portfolio')}</div>}
                 {searchResults.map(item => (
                   <div key={item.symbol}
                     onMouseDown={() => handleSearchSelect(item)}
@@ -397,16 +397,16 @@ export default function Header({ theme, onThemeToggle, isMobile }) {
                     <span style={{ width: 28, height: 28, borderRadius: 6, background: 'var(--panel-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 700, color: 'var(--accent)', flexShrink: 0 }}>{item.symbol?.slice(0, 2)}</span>
                     <div style={{ flex: 1, overflow: 'hidden' }}>
                       <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.symbol}</div>
-                      {item.name && <div style={{ fontSize: 11, color: 'var(--text-faint)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.name}</div>}
+                      {item.name && <div style={{ fontSize: 12, color: 'var(--text-faint)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.name}</div>}
                     </div>
-                    <span className="mono" style={{ fontSize: 11, color: 'var(--text-dim)', flexShrink: 0 }}>{item.qty} szt.</span>
+                    <span className="mono" style={{ fontSize: 12, color: 'var(--text-dim)', flexShrink: 0 }}>{item.qty} szt.</span>
                   </div>
                 ))}
               </>
             )}
             {showExternal && (
               <>
-                <div style={{ padding: '6px 12px 4px', fontSize: 10, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: '0.06em', borderTop: searchResults.length > 0 ? '1px solid var(--border)' : 'none' }}>{t('search_exchange')}</div>
+                <div style={{ padding: '6px 12px 4px', fontSize: 12, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: '0.06em', borderTop: searchResults.length > 0 ? '1px solid var(--border)' : 'none' }}>{t('search_exchange')}</div>
                 {externalResults.map(item => (
                   <div key={item.symbol}
                     onMouseDown={() => handleExternalSelect(item)}
@@ -417,9 +417,9 @@ export default function Header({ theme, onThemeToggle, isMobile }) {
                     <span style={{ width: 28, height: 28, borderRadius: 6, background: 'var(--panel-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 700, color: 'var(--text-dim)', flexShrink: 0 }}>{item.symbol?.slice(0, 2)}</span>
                     <div style={{ flex: 1, overflow: 'hidden' }}>
                       <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.symbol}</div>
-                      {item.name && <div style={{ fontSize: 11, color: 'var(--text-faint)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.name}</div>}
+                      {item.name && <div style={{ fontSize: 12, color: 'var(--text-faint)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.name}</div>}
                     </div>
-                    <span style={{ fontSize: 10, color: 'var(--text-faint)', flexShrink: 0 }}>{item.exchange}</span>
+                    <span style={{ fontSize: 12, color: 'var(--text-faint)', flexShrink: 0 }}>{item.exchange}</span>
                   </div>
                 ))}
               </>
@@ -481,7 +481,7 @@ export default function Header({ theme, onThemeToggle, isMobile }) {
   const marketDots = (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
           {markets.map(m => (
-            <span key={m.label} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--text-faint)' }}>
+            <span key={m.label} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--text-faint)' }}>
               <span style={{ width: 6, height: 6, borderRadius: '50%', background: m.open ? 'var(--up)' : 'var(--text-faint)', display: 'inline-block' }} />
               {m.label}
             </span>

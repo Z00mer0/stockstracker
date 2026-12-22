@@ -11,7 +11,7 @@ const TONE = {
 export default function Badge({ tone = 'neutral', icon: Icon, className, children }) {
   return (
     <span className={cx(
-      'inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[11px] font-semibold',
+      'inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-tiny font-semibold',
       TONE[tone], className,
     )}>
       {Icon && <Icon size={12} aria-hidden />}

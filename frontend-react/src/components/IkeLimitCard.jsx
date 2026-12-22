@@ -34,7 +34,7 @@ export default function IkeLimitCard() {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span style={{
-            fontSize: 11, fontWeight: 700, letterSpacing: '0.08em',
+            fontSize: 12, fontWeight: 700, letterSpacing: '0.08em',
             padding: '3px 10px', borderRadius: 6,
             background: 'var(--up-soft)', color: 'var(--up)', border: '1px solid var(--accent)',
           }}>{type}</span>
@@ -55,7 +55,7 @@ export default function IkeLimitCard() {
           }} />
         </div>
       )}
-      <p style={{ fontSize: 11, color: over ? 'var(--down)' : 'var(--text-faint)', marginTop: 8, marginBottom: 0 }}>
+      <p style={{ fontSize: 12, color: over ? 'var(--down)' : 'var(--text-faint)', marginTop: 8, marginBottom: 0 }}>
         {over ? t('ike_limit_over') : t('ike_limit_note')}
         {selfLimit != null && ` ${t('ikze_self_note')} ${fmt(selfLimit)} zł.`}
       </p>

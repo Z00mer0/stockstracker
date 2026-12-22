@@ -80,7 +80,7 @@ function RevenueChart({ periods, currency }) {
 
   return (
     <div ref={containerRef} style={{ width: '100%', padding: '8px 10px 4px' }}>
-      <div style={{ fontSize: 10, color: 'var(--text-faint)', marginBottom: 2 }}>
+      <div style={{ fontSize: 12, color: 'var(--text-faint)', marginBottom: 2 }}>
         Przychody kwartalne · mln {currency}
       </div>
       <svg width={chartWidth} height={totalH}>
@@ -98,7 +98,7 @@ function RevenueChart({ periods, currency }) {
                 fillOpacity={0.45}
                 rx={1}
               />
-              <text x={xC(i)} y={totalH - 5} textAnchor="middle" fontSize={8} fill="var(--text-faint)">
+              <text x={xC(i)} y={totalH - 5} textAnchor="middle" fontSize={11} fill="var(--text-faint)">
                 {p.date
                   ? `Q${Math.ceil(parseInt(p.date.slice(5, 7)) / 3)} '${p.date.slice(2, 4)}`
                   : (p.label ?? '').slice(-5)}
@@ -148,7 +148,7 @@ function TableRow({ label, values, fmt, locale = 'pl-PL' }) {
           color: 'var(--text)',
           fontWeight: i === cols.length - 1 ? 700 : 400,
           fontFamily: 'var(--font-mono)',
-          fontSize: 11,
+          fontSize: 12,
           textAlign: 'right',
         }}>{fmtFn(v)}</span>
       ))}
@@ -167,7 +167,7 @@ function SubRow({ label, values, fmt = fmtPct }) {
       gridTemplateColumns: gridCols,
       gap: 2,
       padding: '2px 10px 3px',
-      fontSize: 10,
+      fontSize: 12,
       opacity: allEmpty ? 0.35 : 1,
     }}>
       <span style={{ color: 'var(--text-faint)' }}>{label}</span>
@@ -194,7 +194,7 @@ function ColumnHeaders({ periods }) {
       gridTemplateColumns: gridCols,
       gap: 2,
       padding: '5px 10px',
-      fontSize: 10,
+      fontSize: 12,
       color: 'var(--text-faint)',
       borderBottom: '1px solid var(--border)',
     }}>
@@ -228,7 +228,7 @@ function Accordion({ title, unit, defaultOpen, children }) {
         <span style={{ color: open ? 'var(--text)' : 'var(--text-dim)', fontWeight: 600, fontSize: 12 }}>
           {open ? '▾' : '▸'} {title}
         </span>
-        {unit && <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>{unit}</span>}
+        {unit && <span style={{ fontSize: 12, color: 'var(--text-faint)' }}>{unit}</span>}
       </div>
       {open && children}
     </div>
@@ -242,11 +242,11 @@ function ValuationCard({ label, value, sub }) {
       borderRadius: 8,
       padding: '10px 12px',
     }}>
-      <div style={{ fontSize: 10, color: 'var(--text-faint)', marginBottom: 4 }}>{label}</div>
+      <div style={{ fontSize: 12, color: 'var(--text-faint)', marginBottom: 4 }}>{label}</div>
       <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text)', fontFamily: 'var(--font-mono)' }}>
         {value}
       </div>
-      {sub && <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 3 }}>{sub}</div>}
+      {sub && <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 3 }}>{sub}</div>}
     </div>
   );
 }
@@ -606,7 +606,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
               onClick={() => setPeriod(k)}
               style={{
                 padding: '4px 12px',
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: 600,
                 border: 'none',
                 borderRadius: 6,
@@ -620,7 +620,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
           ))}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {sourceLabel && <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>{sourceLabel}</span>}
+          {sourceLabel && <span style={{ fontSize: 12, color: 'var(--text-faint)' }}>{sourceLabel}</span>}
           <button
             onClick={() => setUploadOpen(o => !o)}
             style={{
@@ -628,7 +628,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
               border: '1px solid var(--border)',
               borderRadius: 6,
               padding: '4px 8px',
-              fontSize: 10,
+              fontSize: 12,
               color: 'var(--text-dim)',
               cursor: 'pointer',
             }}
@@ -644,7 +644,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
           borderRadius: 8,
           padding: '10px 12px',
           marginBottom: 10,
-          fontSize: 11,
+          fontSize: 12,
         }}>
           {/* CSV — primary (free) */}
           <div style={{ marginBottom: 10 }}>
@@ -661,14 +661,14 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
               <button
                 onClick={() => csvRef.current?.click()}
                 disabled={uploading}
-                style={{ background: 'var(--info)', color: '#fff', border: 'none', borderRadius: 6, padding: '5px 14px', fontSize: 11, fontWeight: 600, cursor: uploading ? 'wait' : 'pointer' }}
+                style={{ background: 'var(--info)', color: '#fff', border: 'none', borderRadius: 6, padding: '5px 14px', fontSize: 12, fontWeight: 600, cursor: uploading ? 'wait' : 'pointer' }}
               >{uploading ? t('fin_reading') : t('fin_drop_csv')}</button>
-              <span style={{ color: 'var(--text-faint)', fontSize: 10 }}>{t('fin_currency')}</span>
+              <span style={{ color: 'var(--text-faint)', fontSize: 12 }}>{t('fin_currency')}</span>
               <select
                 value={csvCurrency}
                 onChange={e => setCsvCurrency(e.target.value)}
                 disabled={uploading}
-                style={{ background: 'var(--panel-2)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 4, padding: '3px 6px', fontSize: 11 }}
+                style={{ background: 'var(--panel-2)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 4, padding: '3px 6px', fontSize: 12 }}
               >
                 {['PLN','EUR','USD','GBP','CHF','CZK','SEK','NOK','DKK'].map(c => <option key={c}>{c}</option>)}
               </select>
@@ -677,19 +677,19 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
 
           {/* Screenshot — secondary (requires API) */}
           <div style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
-            <div style={{ color: 'var(--text-dim)', fontWeight: 600, marginBottom: 4, fontSize: 10 }}>{t('fin_from_shot')}</div>
+            <div style={{ color: 'var(--text-dim)', fontWeight: 600, marginBottom: 4, fontSize: 12 }}>{t('fin_from_shot')}</div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <button
                 onClick={() => fileRef.current?.click()}
                 disabled={uploading}
-                style={{ background: 'var(--panel-2)', color: 'var(--text-dim)', border: '1px solid var(--border)', borderRadius: 6, padding: '4px 12px', fontSize: 11, cursor: uploading ? 'wait' : 'pointer' }}
+                style={{ background: 'var(--panel-2)', color: 'var(--text-dim)', border: '1px solid var(--border)', borderRadius: 6, padding: '4px 12px', fontSize: 12, cursor: uploading ? 'wait' : 'pointer' }}
               >{t('fin_drop_image')}</button>
-              <span style={{ color: 'var(--text-faint)', fontSize: 10 }}>{t('fin_or_paste')}</span>
+              <span style={{ color: 'var(--text-faint)', fontSize: 12 }}>{t('fin_or_paste')}</span>
             </div>
           </div>
 
           {uploadError && (
-            <div style={{ color: 'var(--down)', fontSize: 11, marginTop: 6 }}>{uploadError}</div>
+            <div style={{ color: 'var(--down)', fontSize: 12, marginTop: 6 }}>{uploadError}</div>
           )}
           <input ref={csvRef} type="file" accept=".csv,.txt" style={{ display: 'none' }}
             onChange={e => { handleCsvUpload(e.target.files?.[0]); e.target.value = ''; }} />
@@ -829,7 +829,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
           {(analysisLoaded || analysisError) && !analysisLoading && (
             <button
               onClick={() => generateAnalysis(true)}
-              style={{ fontSize: 11, padding: '3px 10px', border: '1px solid var(--border)', borderRadius: 4, background: 'var(--card)', color: 'var(--text)', cursor: 'pointer' }}
+              style={{ fontSize: 12, padding: '3px 10px', border: '1px solid var(--border)', borderRadius: 4, background: 'var(--card)', color: 'var(--text)', cursor: 'pointer' }}
             >
               ↻ {t('ai_analysis_refresh')}
             </button>
@@ -858,7 +858,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
         {analysisError && !analysisLoading && (
           <>
             <p style={{ color: 'var(--down)', fontSize: 12, margin: '8px 0 0' }}>{t(analysisError) || analysisError}</p>
-            {analysisDebug && <p className="mt-1 break-words font-mono text-[11px] text-faint">{analysisDebug}</p>}
+            {analysisDebug && <p className="mt-1 break-words font-mono text-tiny text-faint">{analysisDebug}</p>}
           </>
         )}
       </div>

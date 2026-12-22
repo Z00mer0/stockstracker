@@ -167,7 +167,7 @@ export default function Calendar() {
           </div>
 
           <div className="grid grid-cols-7 gap-1">
-            {DAY_NAMES.map(n => <div key={n} className="py-0.5 text-center text-[11px] font-semibold uppercase text-faint">{n}</div>)}
+            {DAY_NAMES.map(n => <div key={n} className="py-0.5 text-center text-tiny font-semibold uppercase text-faint">{n}</div>)}
             {weeks.flat().map(date => {
               const dayEvs = byDate[date] ?? [];
               const isToday = date === today;
@@ -186,7 +186,7 @@ export default function Calendar() {
                       : isToday ? 'border-accent bg-panel-2' : 'border-transparent hover:bg-panel-hover',
                   )}
                 >
-                  <span className={cx('mb-1 block text-xs font-medium', isSelected ? 'text-accent-fg' : !inMonth ? 'text-faint opacity-40' : date < today ? 'text-faint' : 'text-fg')}>
+                  <span className={cx('mb-1 block text-small font-medium', isSelected ? 'text-accent-fg' : !inMonth ? 'text-faint opacity-40' : date < today ? 'text-faint' : 'text-fg')}>
                     {parseInt(date.slice(8), 10)}
                   </span>
                   <span className="flex min-h-2 flex-wrap justify-center gap-0.5">
@@ -197,7 +197,7 @@ export default function Calendar() {
             })}
           </div>
 
-          <div className="mt-3 flex flex-wrap gap-4 border-t border-line pt-3 text-xs text-faint">
+          <div className="mt-3 flex flex-wrap gap-4 border-t border-line pt-3 text-small text-faint">
             {[['bg-info', 'earn_legend'], ['bg-warn', 'div_macro_legend'], ['bg-down', 'macro_high_legend'], ['bg-faint', 'macro_low_legend']].map(([c, k]) => (
               <span key={k} className="flex items-center gap-1.5"><span className={cx('h-2 w-2 rounded-full', c)} />{t(k)}</span>
             ))}
@@ -245,17 +245,17 @@ export default function Calendar() {
                   {ev.type === 'EARN' ? (
                     <>
                       <BarChart3 size={18} aria-hidden className="mt-0.5 shrink-0 text-info" />
-                      <div className="text-[13px]"><span className="font-semibold text-fg">{ev.symbol}</span><span className="ml-2 text-xs text-dim">{t('financial_results')}</span></div>
+                      <div className="text-ui"><span className="font-semibold text-fg">{ev.symbol}</span><span className="ml-2 text-small text-dim">{t('financial_results')}</span></div>
                     </>
                   ) : ev.type === 'DIV' ? (
                     <>
                       <Coins size={18} aria-hidden className="mt-0.5 shrink-0 text-warn" />
-                      <div className="min-w-0 flex-1 text-[13px]">
+                      <div className="min-w-0 flex-1 text-ui">
                         <span className="font-semibold text-fg">{ev.symbol}</span>
-                        <span className="ml-2 text-xs text-dim">{t('ex_dividend')}</span>
-                        {ev.amount != null && <span className="ml-2 text-xs font-medium text-warn">{formatNumber(Number(ev.amount), 2)} {ev.currency ?? ''}</span>}
-                        {ev.projected && <span className="ml-2 text-xs text-faint">{t('forecast_approx')}</span>}
-                        {ev.isManual && <span className="ml-2 text-xs text-faint">{t('manual_source')}</span>}
+                        <span className="ml-2 text-small text-dim">{t('ex_dividend')}</span>
+                        {ev.amount != null && <span className="ml-2 text-small font-medium text-warn">{formatNumber(Number(ev.amount), 2)} {ev.currency ?? ''}</span>}
+                        {ev.projected && <span className="ml-2 text-small text-faint">{t('forecast_approx')}</span>}
+                        {ev.isManual && <span className="ml-2 text-small text-faint">{t('manual_source')}</span>}
                       </div>
                       {ev.isManual && <IconButton size="sm" icon={Trash2} label={`${t('delete_btn')} — ${ev.symbol}`} onClick={() => removeDividend(ev)} className="hover:text-down" />}
                     </>
@@ -263,15 +263,15 @@ export default function Calendar() {
                     <>
                       <span className={cx('mt-0.5 h-5 w-1 shrink-0 rounded-full', ev.impact === 'High' ? 'bg-down' : ev.impact === 'Medium' ? 'bg-warn' : 'bg-faint')} />
                       <div className="min-w-0 flex-1">
-                        <div className="text-[13px] text-fg">{ev.title}</div>
-                        <div className="mt-0.5 flex flex-wrap gap-2 text-xs text-faint">
+                        <div className="text-ui text-fg">{ev.title}</div>
+                        <div className="mt-0.5 flex flex-wrap gap-2 text-small text-faint">
                           {ev.currency && <span className="font-medium text-dim">{ev.currency}</span>}
                           {ev.time && <span>{ev.time}</span>}
                           {ev.forecast && <span>{t('forecast_colon')} <span className="text-fg">{ev.forecast}</span></span>}
                           {ev.previous && <span>{t('previous_colon')} <span className="text-dim">{ev.previous}</span></span>}
                         </div>
                       </div>
-                      {ev.actual && <span className="shrink-0 text-[13px] font-semibold text-fg">{ev.actual}</span>}
+                      {ev.actual && <span className="shrink-0 text-ui font-semibold text-fg">{ev.actual}</span>}
                     </>
                   )}
                 </div>

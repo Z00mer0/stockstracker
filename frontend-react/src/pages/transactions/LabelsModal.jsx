@@ -38,7 +38,7 @@ export default function LabelsModal({ tx, known = [], onSave, onClose }) {
         {tx.symbol && (
           <label className="flex cursor-pointer items-start gap-3">
             <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--accent)]" checked={whole} onChange={e => setWhole(e.target.checked)} />
-            <span className="text-[13px] text-fg">{t('lbl_whole_symbol').replace('{symbol}', tx.symbol)}</span>
+            <span className="text-ui text-fg">{t('lbl_whole_symbol').replace('{symbol}', tx.symbol)}</span>
           </label>
         )}
         {error && <p role="alert" className="text-small text-down">{error}</p>}

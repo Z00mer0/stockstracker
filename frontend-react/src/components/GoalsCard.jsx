@@ -96,7 +96,7 @@ export default function GoalsCard({ value, monthlyDividends, dispFx = 1, currLab
               <div className="h-2.5 overflow-hidden rounded-full bg-panel-2" role="progressbar" aria-valuenow={Math.round(p.pct)} aria-valuemin={0} aria-valuemax={100} aria-label={g.name}>
                 <div className={cx('h-full rounded-full', p.done ? 'bg-up' : 'bg-accent')} style={{ width: `${p.pct}%` }} />
               </div>
-              <p className={cx('text-[11px]', p.done ? 'text-up' : p.overdue ? 'text-warn' : 'text-faint', blur)}>{Math.round(p.pct)}% · {hint}</p>
+              <p className={cx('text-tiny', p.done ? 'text-up' : p.overdue ? 'text-warn' : 'text-faint', blur)}>{Math.round(p.pct)}% · {hint}</p>
             </div>
           );
         })}

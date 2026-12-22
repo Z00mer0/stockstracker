@@ -8,7 +8,7 @@ const VARIANTS = {
 
 export default function Badge({ children, variant = 'gray' }) {
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-bold border ${VARIANTS[variant]}`}>
+    <span className={`inline-flex items-center px-2 py-0.5 rounded text-small font-bold border ${VARIANTS[variant]}`}>
       {children}
     </span>
   );

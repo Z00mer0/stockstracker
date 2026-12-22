@@ -18,7 +18,7 @@ export default function Tabs({ id, tabs, value, onChange, className }) {
   }
 
   return (
-    <div role="tablist" className={cx('no-scrollbar flex gap-1 overflow-x-auto border-b border-line', className)}>
+    <div role="tablist" className={cx('no-scrollbar flex gap-1 max-sm:gap-0 overflow-x-auto border-b border-line', className)}>
       {tabs.map((tab, i) => {
         const selected = tab.value === value;
         const Icon = tab.icon;
@@ -35,14 +35,14 @@ export default function Tabs({ id, tabs, value, onChange, className }) {
             onClick={() => onChange(tab.value)}
             onKeyDown={e => onKeyDown(e, i)}
             className={cx(
-              '-mb-px inline-flex items-center gap-2 whitespace-nowrap border-b-2 px-3 pb-2.5 pt-1.5 text-[13px] font-medium transition',
+              '-mb-px inline-flex items-center gap-2 whitespace-nowrap border-b-2 px-3 max-sm:px-2.5 pb-2.5 pt-1.5 touch:min-h-11 text-ui font-medium transition',
               selected ? 'border-accent text-fg' : 'border-transparent text-dim hover:text-fg',
             )}
           >
             {Icon && <Icon size={15} aria-hidden />}
             {tab.label}
             {tab.count != null && (
-              <span className={cx('rounded-full px-1.5 text-[11px] font-semibold', selected ? 'bg-accent text-accent-fg' : 'bg-panel-2 text-faint')}>
+              <span className={cx('rounded-full px-1.5 text-tiny font-semibold', selected ? 'bg-accent text-accent-fg' : 'bg-panel-2 text-faint')}>
                 {tab.count}
               </span>
             )}

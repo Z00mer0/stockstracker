@@ -78,9 +78,9 @@ export default function SymbolInput({ id, label, hint, placeholder, value, onCha
               onMouseEnter={() => setActiveSug(i)}
               className={cx('flex cursor-pointer items-center gap-2.5 px-3 py-2', i === activeSug && 'bg-panel-hover')}
             >
-              <span className="min-w-[72px] font-mono text-[12px] font-bold text-accent-text">{s.symbol}</span>
-              <span className="min-w-0 flex-1 truncate text-[12px] text-dim">{s.name}</span>
-              {s.exchange && <span className="shrink-0 text-[10px] text-faint">{s.exchange}</span>}
+              <span className="min-w-[72px] font-mono text-small font-bold text-accent-text">{s.symbol}</span>
+              <span className="min-w-0 flex-1 truncate text-small text-dim">{s.name}</span>
+              {s.exchange && <span className="shrink-0 text-tiny text-faint">{s.exchange}</span>}
             </li>
           ))}
         </ul>

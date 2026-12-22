@@ -27,7 +27,7 @@ export default function IndicatorPanel({ indicators, onChange, label }) {
             aria-pressed={!!active}
             onClick={() => onChange(prev => ({ ...prev, [key]: !prev[key] }))}
             className={cx(
-              'flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium transition',
+              'flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-small font-medium transition',
               active ? 'border-line-strong bg-panel-hover text-fg' : 'border-line text-dim hover:border-line-strong hover:text-fg',
             )}
           >

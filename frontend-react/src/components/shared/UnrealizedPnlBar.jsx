@@ -39,7 +39,7 @@ export default function UnrealizedPnlBar({ rows, locale, onSymbolClick }) {
             dataKey="pl"
             position="right"
             formatter={v => `${v >= 0 ? '+' : ''}${Number(v).toLocaleString(locale, { maximumFractionDigits: 0 })}`}
-            style={{ fontSize: 11, fontWeight: 600, fontFamily: 'var(--font-mono)', fill: 'var(--text)' }}
+            style={{ fontSize: 12, fontWeight: 600, fontFamily: 'var(--font-mono)', fill: 'var(--text)' }}
           />
         </Bar>
       </BarChart>

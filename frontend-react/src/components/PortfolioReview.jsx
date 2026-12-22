@@ -96,7 +96,7 @@ export default function PortfolioReview() {
       <div className="grid gap-3 p-4">
         <p className="max-w-2xl text-small leading-relaxed text-faint">{t('review_intro')}</p>
         {meta?.cached && meta.createdAt && (
-          <p className="text-[11px] text-faint">
+          <p className="text-tiny text-faint">
             {t('review_cached_at')} {new Date(meta.createdAt).toLocaleDateString(locale)} · {t('review_cached_hint')}
           </p>
         )}

@@ -68,7 +68,7 @@ function BrokerImportCard() {
                 <span className="flex min-w-0 flex-wrap items-center gap-2 text-small text-dim">
                   <Badge tone={b.isStatement ? 'info' : 'neutral'}>{b.isStatement ? t('import_kind_statement') : 'CSV'}</Badge>
                   {b.when}
-                  <span className="text-[11px] text-faint">{b.count} {t('transactions_short')}</span>
+                  <span className="text-tiny text-faint">{b.count} {t('transactions_short')}</span>
                 </span>
                 <Button size="sm" variant="ghost" icon={Undo2} disabled={!canWrite} loading={clearingId === (b.importId || 'legacy')} onClick={() => setConfirm(b)} className="text-down">
                   {t('undo')}
@@ -251,7 +251,7 @@ function ShareLinkCard() {
             <Button size="sm" icon={copied ? Check : Copy} onClick={copy}>{copied ? t('rc_copied') : t('share_copy')}</Button>
           </div>
         )}
-        <p className="text-[11px] leading-relaxed text-faint">{t('share_note')}</p>
+        <p className="text-tiny leading-relaxed text-faint">{t('share_note')}</p>
       </div>
     </Card>
   );

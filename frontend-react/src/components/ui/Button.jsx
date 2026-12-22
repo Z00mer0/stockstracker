@@ -12,8 +12,8 @@ const VARIANT = {
 };
 
 const SIZE = {
-  sm: 'h-8 px-3 gap-1.5 text-small',
-  md: 'h-9 px-4 gap-2 text-[13px]',
+  sm: 'h-8 touch:h-10 px-3 gap-1.5 text-small',
+  md: 'h-9 touch:h-11 px-4 gap-2 text-ui',
   lg: 'h-11 px-5 gap-2 text-sm',
 };
 

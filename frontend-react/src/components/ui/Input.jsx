@@ -2,7 +2,7 @@ import { forwardRef } from 'react';
 import { cx } from './cx.js';
 
 export const controlClass = cx(
-  'h-9 w-full rounded-card-sm border border-line bg-panel-2 px-3 text-body text-fg',
+  'h-9 touch:h-11 w-full rounded-card-sm border border-line bg-panel-2 px-3 text-body text-fg',
   'placeholder:text-faint transition duration-100',
   'hover:border-line-strong focus:border-accent focus:outline-none',
   'disabled:cursor-not-allowed disabled:opacity-60',

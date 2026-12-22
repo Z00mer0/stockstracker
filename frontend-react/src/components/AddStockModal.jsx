@@ -84,7 +84,7 @@ export default function AddStockModal({ existingPortfolio, onSave, onClose, init
           onChange={setSymbol}
         >
           {existing && (
-            <p className="mt-1.5 text-[12px] text-warn">
+            <p className="mt-1.5 text-small text-warn">
               {t('already_own_prefix')} {existing.qty} {t('already_own_suffix')} {existing.avgPrice} {existing.currency} {t('will_average')}
             </p>
           )}

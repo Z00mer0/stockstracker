@@ -20,7 +20,7 @@ function tone(v) {
 function IndexCard({ idx, locale }) {
   return (
     <div className="card flex min-w-0 flex-col gap-1 p-4">
-      <span className="text-[13px] font-semibold text-dim">{idx.name}</span>
+      <span className="text-ui font-semibold text-dim">{idx.name}</span>
       <span className="text-xl font-bold tabular-nums text-fg">
         {idx.value == null ? '—' : idx.value.toLocaleString(locale, { maximumFractionDigits: 0 })}
       </span>
@@ -35,7 +35,7 @@ function IndexCard({ idx, locale }) {
 function MoverList({ title, icon: Icon, accent, items, locale }) {
   return (
     <div className="card min-w-0 overflow-hidden">
-      <div className={cx('flex items-center gap-2 border-b border-line px-4 py-2.5 text-[12px] font-bold uppercase tracking-wider', accent)}>
+      <div className={cx('flex items-center gap-2 border-b border-line px-4 py-2.5 text-small font-bold uppercase tracking-wider', accent)}>
         <Icon size={14} aria-hidden /> {title}
       </div>
       {items.length === 0
@@ -44,11 +44,11 @@ function MoverList({ title, icon: Icon, accent, items, locale }) {
           <div key={m.symbol} className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5 last:border-b-0">
             <div className="min-w-0">
               <div className="font-semibold text-fg">{m.symbol}</div>
-              <div className="truncate text-[11px] uppercase text-faint">{m.name}</div>
+              <div className="truncate text-tiny uppercase text-faint">{m.name}</div>
             </div>
             <div className="shrink-0 text-right tabular-nums">
               <div className="font-semibold text-fg">{m.price.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: m.price < 10 ? 3 : 2 })}</div>
-              <div className={cx('text-[12px] font-semibold', tone(m.changePct))}>{formatPercent(m.changePct, { locale })}</div>
+              <div className={cx('text-small font-semibold', tone(m.changePct))}>{formatPercent(m.changePct, { locale })}</div>
             </div>
           </div>
         ))}
@@ -134,7 +134,7 @@ export default function MarketSummary() {
           </div>
 
           <section className="card grid gap-3 p-4" aria-label={t('mkt_breadth')}>
-            <h3 className="text-[13px] font-bold uppercase tracking-wider text-dim">{t('mkt_breadth')}</h3>
+            <h3 className="text-ui font-bold uppercase tracking-wider text-dim">{t('mkt_breadth')}</h3>
             <div className="grid grid-cols-3 gap-2">
               {[
                 { n: b.up, label: t('mkt_up'), icon: ArrowUp, cls: 'text-up' },
@@ -145,7 +145,7 @@ export default function MarketSummary() {
                   <div className="flex flex-wrap items-baseline gap-x-1.5">
                     <Icon size={16} className={cx('self-center', cls)} aria-hidden />
                     <span className="text-xl font-bold tabular-nums text-fg">{n}</span>
-                    <span className="text-[11px] uppercase text-dim">{label}</span>
+                    <span className="text-tiny uppercase text-dim">{label}</span>
                   </div>
                   <div className={cx('text-small font-semibold tabular-nums', cls)}>{share(n)}</div>
                 </div>
@@ -164,14 +164,14 @@ export default function MarketSummary() {
             <div className="card flex items-center gap-3 p-4">
               <BarChart3 size={22} className="shrink-0 text-dim" aria-hidden />
               <div className="min-w-0">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-dim">{t('mkt_turnover')}</div>
+                <div className="text-tiny font-bold uppercase tracking-wider text-dim">{t('mkt_turnover')}</div>
                 <div className="text-base font-bold tabular-nums text-fg sm:text-lg">{compact(data.turnover)} {CUR[data.currency] ?? data.currency}</div>
               </div>
             </div>
             <div className="card flex items-center gap-3 p-4">
               <PieChart size={22} className="shrink-0 text-dim" aria-hidden />
               <div className="min-w-0">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-dim">{t('mkt_volume')}</div>
+                <div className="text-tiny font-bold uppercase tracking-wider text-dim">{t('mkt_volume')}</div>
                 <div className="text-base font-bold tabular-nums text-fg sm:text-lg">{compact(data.volume)} {t('mkt_shares')}</div>
               </div>
             </div>
@@ -183,7 +183,7 @@ export default function MarketSummary() {
             <MoverList title={t('mkt_active')} icon={CircleDot} accent="text-dim" items={data.active} locale={locale} />
           </div>
 
-          <p className="text-[11px] leading-relaxed text-faint">
+          <p className="text-tiny leading-relaxed text-faint">
             {t('mkt_note')
               .replace('{n}', data.universe.priced)
               .replace('{size}', data.universe.size)

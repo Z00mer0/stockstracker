@@ -149,6 +149,7 @@ export default {
   wrp_empty_desc: 'No trades or value records this year — nothing to sum up.',
   wrp_banner_title: 'Your {year} in myfund is ready',
   wrp_banner_desc: 'Trades, hits, misses and your investor status.',
+  wrp_banner_short: 'Trades, hits and your status',
   wrp_banner_open: 'Open',
   wrp_banner_dismiss: 'Hide',
   nav_news:             'News',

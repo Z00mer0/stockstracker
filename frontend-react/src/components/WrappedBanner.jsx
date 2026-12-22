@@ -24,7 +24,7 @@ export default function WrappedBanner({ compact = false }) {
           <Sparkles size={20} aria-hidden className="shrink-0 text-accent-text" />
           <span className="min-w-0 flex-1">
             <span className="block text-[15px] font-semibold leading-tight text-fg">{t('wrp_banner_title').replace('{year}', year)}</span>
-            <span className="mt-0.5 block truncate text-[13px] leading-tight text-dim">{t('wrp_banner_desc')}</span>
+            <span className="mt-0.5 block truncate text-ui leading-tight text-dim">{t('wrp_banner_short')}</span>
           </span>
         </button>
         <button type="button" onClick={dismiss} aria-label={t('wrp_banner_dismiss')} className="grid h-11 w-11 shrink-0 place-items-center text-dim"><X size={18} /></button>

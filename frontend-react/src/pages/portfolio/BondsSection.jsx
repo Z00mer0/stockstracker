@@ -82,7 +82,7 @@ function BondModal({ initial, onSave, onClose }) {
         </Field>
         <label className="flex cursor-pointer items-start gap-3 self-end pb-2">
           <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--accent)]" checked={taxFree} onChange={e => setTaxFree(e.target.checked)} />
-          <span className="text-[13px] text-fg">{t('bond_tax_free')}</span>
+          <span className="text-ui text-fg">{t('bond_tax_free')}</span>
         </label>
         {error && <p role="alert" className="text-small text-down sm:col-span-2">{error}</p>}
         <button type="submit" hidden />
@@ -196,13 +196,13 @@ export default function BondsSection() {
       title={
         <span>
           {t('bonds_title')}
-          {totalValue > 0 && <span className={`ml-2.5 text-xs font-normal text-faint ${blur ?? ''}`}>≈ {fmt(totalValue)} zł</span>}
+          {totalValue > 0 && <span className={`ml-2.5 text-small font-normal text-faint ${blur ?? ''}`}>≈ {fmt(totalValue)} zł</span>}
         </span>
       }
       actions={canWrite && <Button size="sm" icon={Plus} onClick={openAdd}>{t('add')}</Button>}
     >
       <Table columns={columns} rows={valued} rowKey={b => b.id} />
-      <p className="px-4 pb-3.5 pt-2.5 text-[11px] text-faint">{t('bonds_estimate_note')}</p>
+      <p className="px-4 pb-3.5 pt-2.5 text-tiny text-faint">{t('bonds_estimate_note')}</p>
       {modals}
     </Card>
   );

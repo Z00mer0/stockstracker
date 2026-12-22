@@ -43,7 +43,7 @@ export default function FileDrop({ accept, multiple = false, onFiles, buttonLabe
         )
       )}
       <Button size="sm" variant={fileName ? 'secondary' : 'primary'} disabled={busy} onClick={() => inputRef.current?.click()}>{buttonLabel}</Button>
-      {hint && <p className="text-[11px] text-faint">{hint}</p>}
+      {hint && <p className="text-tiny text-faint">{hint}</p>}
     </div>
   );
 }

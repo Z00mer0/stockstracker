@@ -143,7 +143,7 @@ export default function SellStockModal({ holding, onSave, onClose }) {
 
         {thesis && (
           <div className="grid gap-2 rounded-card-sm border border-line bg-panel-2 px-3 py-2.5">
-            <p className="flex items-center gap-1.5 text-[11px] text-faint"><BookOpen size={13} aria-hidden />{t('journal_thesis_label')}:</p>
+            <p className="flex items-center gap-1.5 text-tiny text-faint"><BookOpen size={13} aria-hidden />{t('journal_thesis_label')}:</p>
             <p className="max-h-16 overflow-auto whitespace-pre-wrap text-small italic text-dim">{thesis}</p>
             <p className="text-small font-semibold text-fg">{t('journal_verdict_q')}</p>
             <SegmentedControl

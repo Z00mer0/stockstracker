@@ -86,9 +86,9 @@ export default function ShareModal({ onClose }) {
               <Button icon={Download} disabled={!data} onClick={download}>{t('share_download')}</Button>
               <Button icon={copied ? Check : Copy} onClick={copy}>{copied ? t('rc_copied') : t('share_copy_link')}</Button>
             </div>
-            <p className="break-all text-center font-mono text-[11px] text-faint">{url}</p>
+            <p className="break-all text-center font-mono text-tiny text-faint">{url}</p>
             <div className="grid gap-2 rounded-card-sm border border-line p-3">
-              <p className="text-[13px] font-semibold text-fg">{t('pub_list_title')}</p>
+              <p className="text-ui font-semibold text-fg">{t('pub_list_title')}</p>
               <p className="text-small text-faint">{t('pub_list_desc')}</p>
               <div className="flex flex-wrap items-end gap-2">
                 <Field label={t('pub_name_label')} className="min-w-0 flex-1">

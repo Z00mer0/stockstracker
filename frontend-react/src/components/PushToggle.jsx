@@ -20,7 +20,7 @@ export default function PushToggle() {
   }, []);
 
   if (isIOS && !isStandalone) {
-    return <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>💡 {t('push_ios_hint')}</span>;
+    return <span style={{ fontSize: 12, color: 'var(--text-faint)' }}>💡 {t('push_ios_hint')}</span>;
   }
   if (!pushSupported) return null;
 
@@ -71,7 +71,7 @@ export default function PushToggle() {
 
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-      {msg && <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>{msg}</span>}
+      {msg && <span style={{ fontSize: 12, color: 'var(--text-faint)' }}>{msg}</span>}
       {subscribed && <Button size="sm" onClick={sendTest} disabled={busy}>{t('push_test')}</Button>}
       <Button size="sm" variant={subscribed ? 'secondary' : 'primary'} icon={subscribed ? BellOff : Bell} onClick={subscribed ? disable : enable} disabled={busy}>
         {subscribed ? t('push_disable') : t('push_enable')}

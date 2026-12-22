@@ -145,7 +145,7 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
             <g key={i}>
               <line x1={M.left} x2={svgWidth - M.right} y1={y} y2={y}
                 stroke="var(--border)" strokeDasharray="3,3" strokeWidth={0.5} />
-              <text x={svgWidth - M.right + 4} y={y + 4} fill="var(--text-faint)" fontSize={10} textAnchor="start" className={blurCls}>
+              <text x={svgWidth - M.right + 4} y={y + 4} fill="var(--text-faint)" fontSize={11} textAnchor="start" className={blurCls}>
                 {fmtVal(v)} {currLabel}
               </text>
             </g>
@@ -200,7 +200,7 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
       {/* Tooltip */}
       {tooltip && (
         <div
-          className="absolute z-10 bg-slate-900 border border-slate-600 rounded-lg p-2.5 text-xs pointer-events-none shadow-xl"
+          className="absolute z-10 bg-slate-900 border border-slate-600 rounded-lg p-2.5 text-small pointer-events-none shadow-xl"
           style={{
             left: tooltip.screenX > svgWidth / 2 ? tooltip.screenX - 185 : tooltip.screenX + 14,
             top:  Math.max(4, tooltip.y - 72),

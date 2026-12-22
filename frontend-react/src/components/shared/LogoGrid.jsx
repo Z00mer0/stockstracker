@@ -32,8 +32,8 @@ export default function LogoGrid({ positions, onOpen }) {
                 </span>
                 <span aria-hidden className={cx('absolute -bottom-1 -right-1 h-[30%] w-[30%] rounded-full ring-[3px] ring-panel', tone)} />
               </span>
-              <span className="w-full truncate text-[11px] font-semibold text-fg">{p.symbol.replace(/\.WA$/, '')}</span>
-              <span className={cx('-mt-1 text-[11px] tabular-nums', chg == null ? 'text-faint' : chg >= 0 ? 'text-up' : 'text-down')}>
+              <span className="w-full truncate text-tiny font-semibold text-fg">{p.symbol.replace(/\.WA$/, '')}</span>
+              <span className={cx('-mt-1 text-tiny tabular-nums', chg == null ? 'text-faint' : chg >= 0 ? 'text-up' : 'text-down')}>
                 {chg == null ? '—' : formatPercent(chg, { locale, decimals: 1 })}
               </span>
             </button>

@@ -153,7 +153,7 @@ function OtherAssetModal({ initial, onSave, onClose }) {
             )}
             <label className="flex cursor-pointer items-start gap-3 self-end pb-2">
               <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--accent)]" checked={belka} onChange={e => setBelka(e.target.checked)} />
-              <span className="text-[13px] text-fg">{t('dep_belka')}</span>
+              <span className="text-ui text-fg">{t('dep_belka')}</span>
             </label>
             <p className="text-small text-faint sm:col-span-2">{t('dep_auto_hint')}</p>
           </div>
@@ -198,7 +198,7 @@ function CloseFutureModal({ asset, onSave, onClose }) {
           <Input type="date" value={date} onChange={e => setDate(e.target.value)} />
         </Field>
         {res && (
-          <dl className="grid gap-1 text-[13px] sm:col-span-2">
+          <dl className="grid gap-1 text-ui sm:col-span-2">
             <div className="flex justify-between"><dt className="text-dim">{t('fut_close_result')}</dt><dd className={`font-semibold ${res.pl >= 0 ? 'text-up' : 'text-down'}`}>{res.pl >= 0 ? '+' : ''}{money(res.pl)}</dd></div>
             <div className="flex justify-between"><dt className="text-dim">{t('fut_close_to_cash')}</dt><dd className="font-semibold text-fg">{money(res.value)}</dd></div>
           </dl>
@@ -292,9 +292,9 @@ export default function OtherAssetsSection() {
             <Icon size={15} aria-hidden className="shrink-0 text-dim" />
             <span>
               <span className="block font-semibold text-fg">{a.name}</span>
-              {a.deposit && <span className={`block text-[11px] ${a.matured ? 'text-warn' : 'text-faint'}`}>{depositInfo(a)}</span>}
+              {a.deposit && <span className={`block text-tiny ${a.matured ? 'text-warn' : 'text-faint'}`}>{depositInfo(a)}</span>}
               {a.future && (
-                <span className="block text-[11px] text-faint">
+                <span className="block text-tiny text-faint">
                   {t(a.future.side === 'short' ? 'fut_short' : 'fut_long')} {a.future.contracts} × {a.future.code} @ {a.future.entryPrice.toLocaleString(locale)}
                   {a.futurePrice != null ? ` · ${t('fut_now')} ${a.futurePrice.toLocaleString(locale)}` : ` · ${t('fut_no_quote')}`}
                 </span>
@@ -310,8 +310,8 @@ export default function OtherAssetsSection() {
       render: a => (
         <span className={blur}>
           {fmtLocal(a.value)} {a.currency}
-          {a.deposit && a.interest > 0 && <span className="block text-[11px] text-up">{t('dep_interest').replace('{amount}', fmtLocal2(a.interest))}</span>}
-          {a.future && a.pl != null && <span className={`block text-[11px] ${a.pl >= 0 ? 'text-up' : 'text-down'}`}>{t('fut_pl').replace('{amount}', `${a.pl >= 0 ? '+' : ''}${fmtLocal2(a.pl)}`)}</span>}
+          {a.deposit && a.interest > 0 && <span className="block text-tiny text-up">{t('dep_interest').replace('{amount}', fmtLocal2(a.interest))}</span>}
+          {a.future && a.pl != null && <span className={`block text-tiny ${a.pl >= 0 ? 'text-up' : 'text-down'}`}>{t('fut_pl').replace('{amount}', `${a.pl >= 0 ? '+' : ''}${fmtLocal2(a.pl)}`)}</span>}
         </span>
       ),
     },
@@ -319,8 +319,8 @@ export default function OtherAssetsSection() {
       key: 'approx', header: `≈ ${displayCurrency}`, align: 'right', mobile: 'aside',
       render: a => <span className={blur}>{fmtLocal(((a.value || 0) * (fxRates[a.currency] ?? 1)) / fx)} {currLabel}</span>,
     },
-    { key: 'note', header: t('col_note'), render: a => <span className="text-[11px] text-faint">{a.note || '—'}</span> },
-    { key: 'updatedAt', header: t('col_last_updated'), render: a => <span className="text-[11px] text-faint">{formatDate(a.updatedAt, locale)}</span> },
+    { key: 'note', header: t('col_note'), render: a => <span className="text-tiny text-faint">{a.note || '—'}</span> },
+    { key: 'updatedAt', header: t('col_last_updated'), render: a => <span className="text-tiny text-faint">{formatDate(a.updatedAt, locale)}</span> },
   ];
   if (canWrite) {
     columns.push({
@@ -340,7 +340,7 @@ export default function OtherAssetsSection() {
       title={
         <span>
           {t('other_assets')}
-          {totalPLN > 0 && <span className={`ml-2.5 text-xs font-normal text-faint ${blur ?? ''}`}>≈ {fmtLocal(totalPLN / fx)} {currLabel} {t('total_approx')}</span>}
+          {totalPLN > 0 && <span className={`ml-2.5 text-small font-normal text-faint ${blur ?? ''}`}>≈ {fmtLocal(totalPLN / fx)} {currLabel} {t('total_approx')}</span>}
         </span>
       }
       actions={canWrite && <Button size="sm" icon={Plus} onClick={openAdd}>{t('add')}</Button>}
