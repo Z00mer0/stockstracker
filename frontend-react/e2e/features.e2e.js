@@ -770,6 +770,25 @@ test('Twoje spółki a indeks: porównanie i pominięte spółki bez historii', 
   await expect(card).toContainText('Bez porównania: MSFT');
 });
 
+test('kalendarz spółek: wyniki, dzień odcięcia i wypłaty, brak daty i awaria źródła', async ({ page, context, user }) => {
+  const soon = day(2), later = day(4);
+  await context.route(/\/api\/calendar\/earnings/, route => route.fulfill({ json: {
+    events: [{ symbol: 'AAPL', date: soon, estimated: true }], noDate: ['PKO.WA'], failed: ['CDR.WA'],
+  } }));
+  await context.route(/\/api\/dividends\/upcoming/, route => route.fulfill({ json: [{ symbol: 'PKO.WA', exDate: soon, payDate: later, amount: 5.48, amountApprox: true, currency: 'PLN' }] }));
+  const p = await seedPortfolio(context.request, { holdings: ['PKO.WA', 'CDR.WA', 'AAPL'].map(symbol => ({ symbol, qty: 5, avgPrice: 50, currency: symbol === 'AAPL' ? 'USD' : 'PLN' })) });
+  await openApp(page, user, { portfolioId: p.id, path: '/calendar' });
+  const main = page.locator('main');
+  const go = async iso => { if (iso.slice(0, 7) !== day(0).slice(0, 7)) await page.getByRole('button', { name: 'Następny miesiąc' }).click(); };
+  await go(soon);
+  await expect(main).toContainText(/AAPL\s*Wyniki finansowe\s*termin orientacyjny/);
+  await expect(main).toContainText(/PKO\.WA\s*dzień odcięcia dywidendy\s*≈ 5,48 PLN/);
+  await expect(main).toContainText('Źródło nie podało dat wyników dla: CDR.WA.');
+  await expect(main).toContainText('Bez podanej daty wyników: PKO.WA.');
+  if (later.slice(0, 7) !== soon.slice(0, 7)) await page.getByRole('button', { name: 'Następny miesiąc' }).click();
+  await expect(main).toContainText(/PKO\.WA\s*wypłata dywidendy\s*≈ 5,48 PLN/);
+});
+
 test('kalendarz pokazuje odsetki i wykup obligacji', async ({ page, context, user }) => {
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' });
   const p = await seedPortfolio(context.request, {
