@@ -1404,6 +1404,9 @@ export default {
   cal_impact_low:        'niski',
   cal_prev_month:        'Poprzedni miesiąc',
   cal_next_month:        'Następny miesiąc',
+  cal_bond_legend: 'Obligacje',
+  cal_bond_interest: 'odsetki na konto (po podatku)',
+  cal_bond_maturity: 'wykup z odsetkami (po podatku)',
   cal_div_removed:       'Usunięto dywidendę {sym}',
 
   // ── Watchlist ────────────────────────────────────────────────
@@ -2191,6 +2194,8 @@ export default {
   cli_leave: 'Zrezygnuj z dostępu',
   cli_leave_confirm: 'Zrezygnować z dostępu do portfela „{name}”?',
   cli_leave_detail: 'Portfel zniknie z Twojej listy. Właściciel może wysłać nowe zaproszenie.',
+  inv_heading: 'Zaproszenie',
+  page_sub_invite: 'Ktoś chce pokazać Ci swój portfel',
   inv_title: '{owner} udostępnia Ci portfel „{name}”',
   inv_desc_viewer: 'Zobaczysz pozycje, kwoty i transakcje, ale nic nie zmienisz. Portfel pojawi się w menu pod Twoimi portfelami.',
   inv_desc_editor: 'Zobaczysz wszystko i możesz zmieniać transakcje oraz pozycje. Każda zmiana zapisze się w historii z Twoją nazwą.',

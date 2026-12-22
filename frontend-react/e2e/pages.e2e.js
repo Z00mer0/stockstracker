@@ -3,7 +3,7 @@
 import { test, expect, seedPortfolio, openApp, closeOverlays, day, wizardHandler } from './fixtures.js';
 
 const ROUTES = ['/', '/portfolio', '/history', '/transactions', '/closed', '/dividends', '/calendar', '/market', '/watchlist',
-  '/moves', '/public', '/report', '/alerts', '/scenario', '/oki', '/analysis', '/ai', '/news', '/settings'];
+  '/moves', '/public', '/clients', '/invite', '/report', '/alerts', '/scenario', '/oki', '/analysis', '/ai', '/news', '/settings'];
 const BAD = /\b(NaN|undefined|Infinity)\b|\[object Object\]|null zł|null%/;
 
 async function seedFull(request) {

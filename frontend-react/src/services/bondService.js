@@ -120,6 +120,15 @@ function refMonthFor(periodStart) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
+// Oprocentowanie okresu k (w skali roku) — estimated, gdy brak inflacji z miesiąca odniesienia.
+function periodRate(bond, spec, k, start, { cpi, nbp }) {
+  const margin = (Number(bond.margin) || 0) / 100;
+  if (k === 0 || !spec.index) return { rate: (Number(bond.firstYearRate) || 0) / 100, estimated: false };
+  if (spec.index === 'nbp') return { rate: margin + Math.max(nbpRateOn(nbp, start), 0) / 100, estimated: false };
+  const infl = yoyInflation(cpi, refMonthFor(start));
+  return { rate: margin + Math.max(infl ?? latestInflation(cpi) ?? 0, 0), estimated: infl == null };
+}
+
 /**
  * Wycena jednej pozycji.
  * Skarbowa: { type, name, purchaseDate:'RRRR-MM-DD', count, firstYearRate(% w skali roku,
@@ -130,19 +139,17 @@ function refMonthFor(periodStart) {
  *   feeTotal, taxTotal, estimated (brak inflacji z miesiąca odniesienia),
  *   matured, maturityDate }
  */
-export function valueBond(bond, { cpi, nbp }, today = new Date()) {
+export function valueBond(bond, indexes, today = new Date()) {
   if (bond.type === 'CORP') return valueCorpBond(bond, today);
   const spec = BOND_TYPES[bond.type] ?? BOND_TYPES.EDO;
   const count = Number(bond.count) || 0;
   const buy = parse(bond.purchaseDate);
   const maturity = addMonths(buy, spec.months);
   const clampedToday = today > maturity ? maturity : today;
-  const margin = (Number(bond.margin) || 0) / 100;
-  const firstRate = (Number(bond.firstYearRate) || 0) / 100;
 
   let capital = BOND_NOMINAL;      // rośnie przy kapitalizacji, inaczej stały nominał
   let paidPerBond = 0;             // odsetki już wypłacone (brutto)
-  let currentRate = firstRate;
+  let currentRate = (Number(bond.firstYearRate) || 0) / 100;
   let periodIndex = 0;
   let accruedPerBond = 0;
   let estimated = false;
@@ -152,14 +159,8 @@ export function valueBond(bond, { cpi, nbp }, today = new Date()) {
     const end = addMonths(buy, (k + 1) * spec.period);
     if (clampedToday <= start) break;
 
-    let rate = firstRate;
-    if (k > 0 && spec.index === 'cpi') {
-      let infl = yoyInflation(cpi, refMonthFor(start));
-      if (infl == null) { infl = latestInflation(cpi) ?? 0; estimated = true; }
-      rate = margin + Math.max(infl, 0);
-    } else if (k > 0 && spec.index === 'nbp') {
-      rate = margin + Math.max(nbpRateOn(nbp, start), 0) / 100;
-    }
+    const { rate, estimated: guessed } = periodRate(bond, spec, k, start, indexes);
+    if (guessed) estimated = true;
     currentRate = rate;
     periodIndex = k;
 
@@ -245,6 +246,42 @@ function valueCorpBond(bond, today) {
     matured,
     maturityDate: iso(maturity),
   };
+}
+
+/**
+ * Wypłaty jeszcze przed nami: [{ date, kind: 'interest'|'maturity', amount }] rosnąco.
+ * Kwoty po podatku od odsetek; przyszłe okresy według ostatniej znanej inflacji
+ * i stopy NBP. Przy wykupie: kapitał z ostatnimi odsetkami.
+ */
+export function bondPayments(bond, indexes, today = new Date()) {
+  const count = Number(bond.count) || 0;
+  const net = bond.taxFree ? 1 : 1 - BOND_TAX;
+  const from = iso(today);
+  const out = [];
+  const add = (date, kind, amount) => { if (iso(date) >= from) out.push({ date: iso(date), kind, amount: amount * count }); };
+
+  if (bond.type === 'CORP') {
+    const maturity = parse(bond.maturityDate), buy = parse(bond.purchaseDate);
+    const nominal = Number(bond.nominal) || 0;
+    const step = 12 / (Number(bond.couponsPerYear) || 2);
+    const coupon = nominal * (Number(bond.firstYearRate) || 0) / 100 * step / 12 * net;
+    add(maturity, 'maturity', nominal + coupon);
+    for (let k = 1, d; (d = addMonths(maturity, -k * step)) > buy && iso(d) >= from; k++) add(d, 'interest', coupon);
+    return out.reverse();
+  }
+
+  const spec = BOND_TYPES[bond.type] ?? BOND_TYPES.EDO;
+  const buy = parse(bond.purchaseDate);
+  const periods = spec.months / spec.period;
+  let capital = BOND_NOMINAL;
+  for (let k = 0; k < periods; k++) {
+    const interest = capital * periodRate(bond, spec, k, addMonths(buy, k * spec.period), indexes).rate * spec.period / 12;
+    const end = addMonths(buy, (k + 1) * spec.period);
+    if (spec.capitalizes) capital += interest;
+    if (k === periods - 1) add(end, 'maturity', spec.capitalizes ? BOND_NOMINAL + (capital - BOND_NOMINAL) * net : BOND_NOMINAL + interest * net);
+    else if (!spec.capitalizes) add(end, 'interest', interest * net);
+  }
+  return out;
 }
 
 // Rentowność do wykupu w skali roku (składana), metodą połowienia.

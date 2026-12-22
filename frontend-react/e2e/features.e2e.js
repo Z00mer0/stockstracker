@@ -754,3 +754,14 @@ test('Twoje spółki a indeks: porównanie i pominięte spółki bez historii', 
   await expect(card).toContainText('wobec S&P 500');
   await expect(card).toContainText('Bez porównania: MSFT');
 });
+
+test('kalendarz pokazuje odsetki i wykup obligacji', async ({ page, context, user }) => {
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' });
+  const p = await seedPortfolio(context.request, {
+    holdings: [{ symbol: 'PKO.WA', qty: 1, avgPrice: 50, currency: 'PLN' }],
+    extra: { bonds: [{ id: 'k1', type: 'CORP', name: 'KRU0628', purchaseDate: day(-100), maturityDate: today, count: 5, nominal: 1000, firstYearRate: 8, couponsPerYear: 2, buyPrice: 100, price: 101 }] },
+  });
+  await openApp(page, user, { portfolioId: p.id, path: '/calendar' });
+  // 5 × (1000 + 40 × 0,81) = 5162 zł w dniu wykupu
+  await expect(page.locator('main')).toContainText(/KRU0628\s*wykup z odsetkami \(po podatku\)\s*≈ 5\s162,00 PLN/);
+});
