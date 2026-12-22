@@ -454,6 +454,87 @@ def _yf_quotesummary(symbol, modules):
         results = data.get('quoteSummary', {}).get('result') or []
         return results[0] if results else None
 
+
+# ── Wskaźniki konkurentów (karta spółki) ─────────────────────────────────────
+_PEER_CACHE = _BoundedCache(256)   # symbol → (ważne do, {'pe', 'netMargin', 'asOf'})
+_PEER_TYPES = ('trailingPeRatio', 'trailingNetIncome', 'trailingTotalRevenue')
+
+
+def _ttm(periods, field, n):
+    """Suma pola z n okresów (4 kwartały albo 1 rok). None, gdy któregoś brakuje —
+    suma trzech kwartałów podana jako rok zawyżała C/Z o jedną trzecią."""
+    vals = [p.get(field) for p in periods[:n]]
+    return sum(vals) if len(vals) == n and None not in vals else None
+
+
+def _peer_from_timeseries(payload, today):
+    """C/Z i marża netto z ostatnich 12 miesięcy z Yahoo fundamentals-timeseries.
+    Dane starsze niż 400 dni pomijamy (spółka zdjęta z giełdy)."""
+    last = {}
+    oldest = (today - datetime.timedelta(days=400)).isoformat()
+    for r in ((payload or {}).get('timeseries') or {}).get('result') or []:
+        for kind in _PEER_TYPES:
+            for v in r.get(kind) or []:
+                raw = ((v or {}).get('reportedValue') or {}).get('raw')
+                if raw is not None and v.get('asOfDate', '') >= max(oldest, last.get(kind, ('',))[0]):
+                    last[kind] = (v['asOfDate'], float(raw), v.get('currencyCode'))
+    pe, ni, rev = (last.get(k) for k in _PEER_TYPES)
+    same = ni and rev and ni[0] == rev[0] and ni[2] == rev[2] and rev[1] > 0
+    return {'pe': pe[1] if pe and pe[1] > 0 else None,
+            'netMargin': ni[1] / rev[1] * 100 if same else None,
+            'asOf': (ni[0] if same else None) or (pe[0] if pe else None)}
+
+
+def _peer_from_financials(fin, price, today):
+    """To samo ze sprawozdań zapisanych na serwerze. price: kurs w walucie
+    sprawozdania albo None (wtedy bez C/Z)."""
+    n = 4 if fin.get('period') == 'quarterly' else 1
+    periods = sorted(fin.get('periods') or [], key=lambda p: p.get('date') or '', reverse=True)
+    if not periods or (periods[0].get('date') or '') < (today - datetime.timedelta(days=500)).isoformat():
+        return None
+    ni, rev = _ttm(periods, 'netIncome', n), _ttm(periods, 'revenue', n)
+    if ni is None or not rev or rev <= 0:
+        return None
+    shares = (fin.get('valuation') or {}).get('sharesOutstanding')
+    return {'pe': price * shares / ni if price and shares and ni > 0 else None,
+            'netMargin': ni / rev * 100, 'asOf': periods[0]['date'][:10]}
+
+
+def _peer_metrics(symbol):
+    """{'pe', 'netMargin' (%), 'asOf'} — None, gdy nie wiadomo. Pamiętane 12 godzin
+    (bez danych — godzinę)."""
+    hit = _PEER_CACHE.get(symbol)
+    if hit and time.time() < hit[0]:
+        return hit[1]
+    today, now, out = datetime.date.today(), int(time.time()), {'pe': None, 'netMargin': None, 'asOf': None}
+    try:
+        url = (f'https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/{urllib.parse.quote(symbol)}'
+               f'?type={",".join(_PEER_TYPES)}&merge=false&period1={now - 2 * 366 * 86400}&period2={now}')
+        req = urllib.request.Request(url, headers={'User-Agent': _YF_UA, 'Accept': 'application/json'})
+        with urllib.request.urlopen(req, timeout=12) as r:
+            out = _peer_from_timeseries(json.loads(r.read()), today)
+    except Exception as e:
+        log.warning(f'[peers/yahoo] {symbol}: {type(e).__name__}')
+    if out['netMargin'] is None and DATABASE_URL and (symbol.endswith('.WA') or '.' not in symbol):
+        # Zapas tylko dla GPW i USA: tam wiemy, w jakiej walucie jest kurs.
+        try:
+            _refresh_financials_background([symbol])
+            with _conn() as c, c.cursor() as cur:
+                cur.execute("SELECT data_json FROM financials WHERE symbol=%s ORDER BY period DESC", (symbol,))
+                stored = [json.loads(r[0]) for r in cur.fetchall()]      # quarterly przed annual
+            home = 'PLN' if symbol.endswith('.WA') else 'USD'
+            for fin in stored:
+                price = (_fetch_quote(symbol) or {}).get('price') if (fin.get('currency') or home) == home else None
+                found = _peer_from_financials(fin, price, today)
+                if found:
+                    out = {**found, 'pe': out['pe'] or found['pe']}
+                    break
+        except Exception as e:
+            log.warning(f'[peers/db] {symbol}: {type(e).__name__}')
+    _PEER_CACHE[symbol] = (time.time() + (43200 if out['asOf'] else 3600), out)
+    return out
+
+
 # ── WIG20 QUOTE CACHE (public, used on login screen) ──────────────────────────
 _WIG20_QUOTE_CACHE = {}   # { 'wig20': {'data': {...}, 'ts': float} }
 _WIG20_QUOTE_TTL   = 300  # 5 minutes
@@ -6481,26 +6562,21 @@ class Handler(SimpleHTTPRequestHandler):
                         if periods:
                             # Sort newest-first — handles Yahoo (already newest-first) and CSV/Biznesradar sources
                             sorted_p = sorted(periods, key=lambda p: p.get('date', '') or '', reverse=True)
-                            last4 = sorted_p[:4] if actual_period == 'quarterly' else sorted_p[:1]
-                            def _ttm(field):
-                                vals = [p[field] for p in last4 if p.get(field) is not None]
-                                return sum(vals) if vals else None
-                            out.setdefault('ttmNetIncome', _ttm('netIncome'))
-                            out.setdefault('ttmRevenue',   _ttm('revenue'))
-                            out.setdefault('ttmEbitda',    _ttm('ebitda'))
-                            fcf_vals = []
-                            for p in last4:
-                                f = p.get('fcf')
-                                if (f is None or f == 0) and p.get('operatingCashFlow') is not None and p.get('capex') is not None:
-                                    f = p['operatingCashFlow'] - abs(p['capex'])
-                                if f is not None:
-                                    fcf_vals.append(f)
-                            out.setdefault('ttmFcf', sum(fcf_vals) if fcf_vals else None)
+                            n = 4 if actual_period == 'quarterly' else 1
+                            for p in sorted_p[:n]:
+                                if not p.get('fcf') and p.get('operatingCashFlow') is not None and p.get('capex') is not None:
+                                    p['fcf'] = p['operatingCashFlow'] - abs(p['capex'])
                             last = sorted_p[0]  # most recent period
-                            out.setdefault('totalDebt',           last.get('totalDebt'))
-                            out.setdefault('cashAndEquivalents',  last.get('cashAndEquivalents'))
                             equity = last.get('equity')
-                            out.setdefault('equity', equity)
+                            # Braki z kwartałów uzupełnia sprawozdanie roczne (następny obrót pętli).
+                            for key, value in (
+                                ('ttmNetIncome', _ttm(sorted_p, 'netIncome', n)), ('ttmRevenue', _ttm(sorted_p, 'revenue', n)),
+                                ('ttmEbitda', _ttm(sorted_p, 'ebitda', n)), ('ttmFcf', _ttm(sorted_p, 'fcf', n)),
+                                ('totalDebt', last.get('totalDebt')), ('cashAndEquivalents', last.get('cashAndEquivalents')),
+                                ('equity', equity), ('totalAssets', last.get('totalAssets')),
+                            ):
+                                if value is not None and out.get(key) is None:
+                                    out[key] = value
                             if last.get('totalAssets') and last.get('totalLiabilities') is not None:
                                 out.setdefault('_liabRatio', last['totalLiabilities'] / last['totalAssets'])
                             # Book per share (use most recently resolved shares)
@@ -6510,9 +6586,8 @@ class Handler(SimpleHTTPRequestHandler):
                             # Revenue growth YoY (TTM vs prior year TTM)
                             if actual_period == 'quarterly' and len(sorted_p) >= 8:
                                 prev4 = sorted_p[4:8]
-                                ttm_curr = _ttm('revenue')
-                                prev_vals = [p['revenue'] for p in prev4 if p.get('revenue') is not None]
-                                ttm_prev = sum(prev_vals) if len(prev_vals) == 4 else None
+                                ttm_curr = _ttm(sorted_p, 'revenue', 4)
+                                ttm_prev = _ttm(prev4, 'revenue', 4)
                                 if ttm_curr and ttm_prev:
                                     out.setdefault('revenueGrowthYoY', (ttm_curr - ttm_prev) / ttm_prev)
             except Exception as e:
@@ -6577,6 +6652,17 @@ class Handler(SimpleHTTPRequestHandler):
                 log.warning(f'[keystats/yf] {symbol}: {e}')
 
             self.send_json(200, out)
+
+        elif path == '/api/financials/peers':
+            if not get_username(self):
+                self.send_json(401, {'error': 'unauthorized'}); return
+            qs = dict(urllib.parse.parse_qsl(self.path.split('?', 1)[1] if '?' in self.path else ''))
+            symbols = list(dict.fromkeys(qs.get('symbols', '').upper().split(',')))
+            if len(symbols) > 4 or not all(re.fullmatch(r'[A-Z0-9.\-]{1,15}', s) for s in symbols):
+                self.send_json(400, {'error': 'invalid symbols'}); return
+            import concurrent.futures as _cf
+            with _cf.ThreadPoolExecutor(max_workers=len(symbols)) as pool:
+                self.send_json(200, dict(zip(symbols, pool.map(_peer_metrics, symbols))))
 
         elif path == '/api/financials/summary':
             username = get_username(self)

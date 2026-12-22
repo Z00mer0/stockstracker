@@ -24,6 +24,11 @@ korekt samego backlogu (dwa punkty były źle policzone — patrz niżej):
 
 ## Dług techniczny — do wzięcia w dowolnej kolejności
 
+### Kalendarz makro — terminy na 2028 (pod koniec 2027)
+`MACRO_FALLBACK` w `frontend-react/src/hooks/useCalendarData.js` kończy się na
+grudniu 2027. Źródła: federalreserve.gov (FOMC), ecb.europa.eu (Governing
+Council), nbp.pl (harmonogram RPP), bls.gov (CPI).
+
 ### Ostrzeżenia lintera
 104 ostrzeżenia przepuszczane przez CI: nieużywane zmienne i brakujące
 zależności w `useEffect`. Do przerobienia stopniowo — blokowanie na nich

@@ -5,8 +5,10 @@ import { localDate } from '../utils/localDate.js';
 
 const CACHE_TTL_MS  = 6 * 60 * 60 * 1000;  // 6h dla makro
 
-// Hardcoded fallback gdy Finnhub nie odpowie
-const MACRO_FALLBACK = [
+// Gdy Finnhub nie odpowie. 2027 z oficjalnych kalendarzy (22.12.2026): BLS, Fed (po zmianie
+// z 12.11.2026: bez grudnia, październik bez decyzji), EBC i NBP (sierpień bez decyzji).
+// Terminy na 2028 dopisać pod koniec 2027 — zob. BACKLOG.md.
+export const MACRO_FALLBACK = [
   { date: '2026-05-13', title: 'US CPI (kwiecień)',      currency: 'USD', impact: 'High',   type: 'MACRO' },
   { date: '2026-05-14', title: 'US PPI MoM',             currency: 'USD', impact: 'Medium', type: 'MACRO' },
   { date: '2026-05-14', title: 'US Retail Sales MoM',    currency: 'USD', impact: 'Medium', type: 'MACRO' },
@@ -31,6 +33,44 @@ const MACRO_FALLBACK = [
   { date: '2026-12-10', title: 'EBC – posiedzenie',      currency: 'EUR', impact: 'High',   type: 'MACRO' },
   { date: '2026-12-10', title: 'US CPI (listopad)',      currency: 'USD', impact: 'High',   type: 'MACRO' },
   { date: '2026-12-16', title: 'Fed FOMC',               currency: 'USD', impact: 'High',   type: 'MACRO' },
+  { date: '2027-01-13', title: 'RPP – decyzja o stopach', currency: 'PLN', impact: 'High', type: 'MACRO' },
+  { date: '2027-01-13', title: 'US CPI (grudzień)', currency: 'USD', impact: 'High', type: 'MACRO' },
+  { date: '2027-01-27', title: 'Fed FOMC', currency: 'USD', impact: 'High', type: 'MACRO' },
+  { date: '2027-02-03', title: 'RPP – decyzja o stopach', currency: 'PLN', impact: 'High', type: 'MACRO' },
+  { date: '2027-02-04', title: 'EBC – posiedzenie', currency: 'EUR', impact: 'High', type: 'MACRO' },
+  { date: '2027-02-11', title: 'US CPI (styczeń)', currency: 'USD', impact: 'High', type: 'MACRO' },
+  { date: '2027-03-03', title: 'RPP – decyzja o stopach', currency: 'PLN', impact: 'High', type: 'MACRO' },
+  { date: '2027-03-10', title: 'US CPI (luty)', currency: 'USD', impact: 'High', type: 'MACRO' },
+  { date: '2027-03-17', title: 'Fed FOMC', currency: 'USD', impact: 'High', type: 'MACRO' },
+  { date: '2027-03-18', title: 'EBC – posiedzenie', currency: 'EUR', impact: 'High', type: 'MACRO' },
+  { date: '2027-04-07', title: 'RPP – decyzja o stopach', currency: 'PLN', impact: 'High', type: 'MACRO' },
+  { date: '2027-04-13', title: 'US CPI (marzec)', currency: 'USD', impact: 'High', type: 'MACRO' },
+  { date: '2027-04-28', title: 'Fed FOMC', currency: 'USD', impact: 'High', type: 'MACRO' },
+  { date: '2027-04-29', title: 'EBC – posiedzenie', currency: 'EUR', impact: 'High', type: 'MACRO' },
+  { date: '2027-05-06', title: 'RPP – decyzja o stopach', currency: 'PLN', impact: 'High', type: 'MACRO' },
+  { date: '2027-05-12', title: 'US CPI (kwiecień)', currency: 'USD', impact: 'High', type: 'MACRO' },
+  { date: '2027-06-02', title: 'RPP – decyzja o stopach', currency: 'PLN', impact: 'High', type: 'MACRO' },
+  { date: '2027-06-09', title: 'Fed FOMC', currency: 'USD', impact: 'High', type: 'MACRO' },
+  { date: '2027-06-10', title: 'EBC – posiedzenie', currency: 'EUR', impact: 'High', type: 'MACRO' },
+  { date: '2027-06-10', title: 'US CPI (maj)', currency: 'USD', impact: 'High', type: 'MACRO' },
+  { date: '2027-07-07', title: 'RPP – decyzja o stopach', currency: 'PLN', impact: 'High', type: 'MACRO' },
+  { date: '2027-07-14', title: 'US CPI (czerwiec)', currency: 'USD', impact: 'High', type: 'MACRO' },
+  { date: '2027-07-22', title: 'EBC – posiedzenie', currency: 'EUR', impact: 'High', type: 'MACRO' },
+  { date: '2027-07-28', title: 'Fed FOMC', currency: 'USD', impact: 'High', type: 'MACRO' },
+  { date: '2027-08-11', title: 'US CPI (lipiec)', currency: 'USD', impact: 'High', type: 'MACRO' },
+  { date: '2027-09-08', title: 'RPP – decyzja o stopach', currency: 'PLN', impact: 'High', type: 'MACRO' },
+  { date: '2027-09-09', title: 'EBC – posiedzenie', currency: 'EUR', impact: 'High', type: 'MACRO' },
+  { date: '2027-09-14', title: 'US CPI (sierpień)', currency: 'USD', impact: 'High', type: 'MACRO' },
+  { date: '2027-09-15', title: 'Fed FOMC', currency: 'USD', impact: 'High', type: 'MACRO' },
+  { date: '2027-10-06', title: 'RPP – decyzja o stopach', currency: 'PLN', impact: 'High', type: 'MACRO' },
+  { date: '2027-10-14', title: 'US CPI (wrzesień)', currency: 'USD', impact: 'High', type: 'MACRO' },
+  { date: '2027-10-28', title: 'EBC – posiedzenie', currency: 'EUR', impact: 'High', type: 'MACRO' },
+  { date: '2027-11-04', title: 'RPP – decyzja o stopach', currency: 'PLN', impact: 'High', type: 'MACRO' },
+  { date: '2027-11-10', title: 'US CPI (październik)', currency: 'USD', impact: 'High', type: 'MACRO' },
+  { date: '2027-11-17', title: 'Fed FOMC', currency: 'USD', impact: 'High', type: 'MACRO' },
+  { date: '2027-12-08', title: 'RPP – decyzja o stopach', currency: 'PLN', impact: 'High', type: 'MACRO' },
+  { date: '2027-12-10', title: 'US CPI (listopad)', currency: 'USD', impact: 'High', type: 'MACRO' },
+  { date: '2027-12-16', title: 'EBC – posiedzenie', currency: 'EUR', impact: 'High', type: 'MACRO' },
 ];
 
 const COUNTRY_TO_CUR = { US: 'USD', EU: 'EUR', GB: 'GBP', PL: 'PLN', CA: 'CAD', JP: 'JPY', CN: 'CNY' };
