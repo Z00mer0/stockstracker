@@ -30,6 +30,7 @@ const ScenarioLab     = React.lazy(() => import('./pages/ScenarioLab'));
 const OkiCalculator   = React.lazy(() => import('./pages/OkiCalculator'));
 const Analysis        = React.lazy(() => import('./pages/Analysis'));
 const AiInsights      = React.lazy(() => import('./pages/AiInsights'));
+const Espi            = React.lazy(() => import('./pages/Espi'));
 const News            = React.lazy(() => import('./pages/News'));
 const ClosedPositions = React.lazy(() => import('./pages/ClosedPositions'));
 const Settings        = React.lazy(() => import('./pages/Settings'));
@@ -94,6 +95,7 @@ function AppRoutes() {
           <Route path="analysis"    element={<Analysis />} />
           <Route path="ai"          element={<AiInsights />} />
           <Route path="news"        element={<News />} />
+          <Route path="espi"        element={<Espi />} />
           <Route path="clients"     element={<Clients />} />
           <Route path="invite"      element={<Invite />} />
           <Route path="settings"    element={<Settings />} />

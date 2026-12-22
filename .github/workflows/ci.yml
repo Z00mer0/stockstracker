@@ -124,6 +124,7 @@ jobs:
       - run: python test_peers.py
       - run: python test_company_calendar.py
       - run: python test_gpw_calendar.py
+      - run: python test_gpw_reports.py
       - run: python test_data_check.py
       - run: python test_aggregate.py
       - run: python test_crypto.py
