@@ -1130,3 +1130,14 @@ test('historia wartości PPK: nowa i dawna kwota, poprawianie, bez zmiany obecne
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect.poll(async () => (await serverData(context.request, p.id)).otherAssets[0].history.map(h => h.value)).toEqual([10000, 11000]);
 });
+
+test('krypto kupione za złotówki wycenione z kursu w dolarach', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {
+    holdings: [{ symbol: 'BTC', qty: 0.1, avgPrice: 300000, currency: 'PLN', assetType: 'crypto' }],
+    transactions: [{ id: 'k1', type: 'BUY', symbol: 'BTC', qty: 0.1, price: 300000, currency: 'PLN', date: day(-40) }],
+  });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  // 0,1 × 90 000 $ × 3,6 = 32 400 zł, koszt 30 000 zł
+  await expect(page.getByText(/32\s400/).first()).toBeVisible();
+  await expect(page.getByText(/9\s000,00/)).toHaveCount(0);
+});

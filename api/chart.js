@@ -1,4 +1,5 @@
 import { rateLimited } from './_rateLimit.js';
+import { yahooSymbol } from './_crypto.js';
 // Vercel serverless — proxies Yahoo Finance chart data (no auth required)
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -17,7 +18,7 @@ export default async function handler(req, res) {
 
   const iv  = INTERVALS.has(interval) ? interval : '1d';
   const rng = RANGES.has(range) ? range : '3mo';
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${iv}&range=${rng}`;
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(symbol))}?interval=${iv}&range=${rng}`;
 
   try {
     const r = await fetch(url, {

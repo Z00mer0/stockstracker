@@ -1,6 +1,8 @@
 // Podpowiedzi przy wpisywaniu transakcji: waluta po symbolu i kurs
 // zamknięcia z dnia transakcji (Yahoo przez /api/proxy, jak wykres spółki).
 
+import { yahooSymbol } from './crypto.js';
+
 const CURRENCIES = new Set(['PLN', 'USD', 'EUR', 'GBP']);
 const EUR_SUFFIX = /\.(DE|F|PA|AS|MI|MC|BR|VI|HE|LS|IR)$/;
 
@@ -44,7 +46,7 @@ export async function fetchPriceOnDate(symbol, date) {
   const end = Math.floor(Date.parse(`${date}T23:59:59Z`) / 1000);
   // Tydzień wstecz wystarczy na weekend i święta.
   const start = end - 8 * 86400;
-  const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&period1=${start}&period2=${end}`;
+  const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(symbol))}?interval=1d&period1=${start}&period2=${end}`;
   const res = await fetch(`/api/proxy?url=${encodeURIComponent(url)}`, { signal: AbortSignal.timeout(10000) });
   if (!res.ok) return null;
   const out = closeOnOrBefore(await res.json(), date);

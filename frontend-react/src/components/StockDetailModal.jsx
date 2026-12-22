@@ -11,6 +11,7 @@ import { useChart } from '../context/ChartContext';
 import { getThesis, setThesis } from '../services/journalService';
 import { alignBenchmark } from '../utils/benchmark.js';
 import { positionStats } from '../utils/positionStats.js';
+import { yahooSymbol } from '../utils/crypto.js';
 import { Button, IconButton, Modal, SegmentedControl, Spinner, Tabs, TabPanel } from './ui';
 import { cx } from './ui/cx.js';
 
@@ -314,7 +315,7 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, onClos
 
   useEffect(() => {
     setChartLoading(true);
-    const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(item.symbol)}?interval=1d&range=1y`;
+    const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(item.symbol))}?interval=1d&range=1y`;
     fetch(`/api/proxy?url=${encodeURIComponent(url)}`, {
       signal: AbortSignal.timeout(10000),
       })
@@ -341,7 +342,7 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, onClos
     setIntradayLoading(true);
     const range    = chartPeriod === '1W' ? '5d' : '1mo';
     const interval = chartPeriod === '1W' ? '30m' : '1h';
-    const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(item.symbol)}?interval=${interval}&range=${range}&includePrePost=true`;
+    const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(item.symbol))}?interval=${interval}&range=${range}&includePrePost=true`;
     fetch(`/api/proxy?url=${encodeURIComponent(url)}`, {
       signal: AbortSignal.timeout(12000),
       })

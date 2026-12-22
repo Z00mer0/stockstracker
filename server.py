@@ -3278,6 +3278,36 @@ def _send_push(username, title, body, url='/'):
     return sent
 
 
+# Kryptowaluty mają w aplikacji krótkie symbole (BTC, ETH). Na giełdzie to
+# zupełnie inne instrumenty — „BTC” to fundusz Grayscale po ok. 40 $, „LINK”
+# i „UNI” to spółki — więc Yahoo pytamy o parę z dolarem. Ta sama lista:
+# api/_crypto.js i frontend-react/src/utils/crypto.js (pilnuje crypto.test.js).
+_CRYPTO_YAHOO = {s: f'{s}-USD' for s in (
+    'BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'ADA', 'DOGE', 'MATIC', 'DOT', 'SHIB',
+    'AVAX', 'LINK', 'UNI', 'LTC', 'BCH', 'ATOM', 'XLM', 'NEAR', 'APT', 'ARB',
+    'OP', 'INJ', 'SUI', 'TRX', 'TON', 'PEPE', 'WIF')}
+_CRYPTO_YAHOO.update(UNI='UNI7083-USD', APT='APT21794-USD', ARB='ARB11841-USD',
+                     SUI='SUI20947-USD', TON='TON11419-USD', PEPE='PEPE24478-USD')
+
+
+def _yahoo_symbol(symbol):
+    return _CRYPTO_YAHOO.get(str(symbol or '').upper(), symbol)
+
+
+def _is_crypto(symbol):
+    return str(symbol or '').upper() in _CRYPTO_YAHOO or bool(_CRYPTO_RE.search(symbol or ''))
+
+
+def _price_in(symbol, price, currency, rates):
+    """Kurs w walucie pozycji. Krypto notowane jest w dolarach (para ETH-EUR —
+    w euro), a pozycja bywa zapisana w złotych. None, gdy brakuje kursu waluty."""
+    if price is None or not _is_crypto(symbol):
+        return price
+    pair = re.search(r'-(EUR|PLN)$', symbol)
+    quote_fx, own_fx = rates.get(pair.group(1) if pair else 'USD'), rates.get(currency or 'PLN')
+    return price * quote_fx / own_fx if quote_fx and own_fx else None
+
+
 QUOTES_BASE = os.environ.get('QUOTES_URL', 'https://myfund-app.vercel.app').rstrip('/')
 
 
@@ -3400,7 +3430,7 @@ def _fetch_quote(symbol):
     except Exception as e:
         log.warning(f'[push] price quotes {symbol}: {e}')
     # zapas dla US — finnhub (c=cena, dp=zmiana dzienna %)
-    if not symbol.endswith('.WA'):
+    if not symbol.endswith('.WA') and not _is_crypto(symbol):
         try:
             token = os.environ.get('FINNHUB_TOKEN', '')
             if token:
@@ -3655,9 +3685,10 @@ def _portfolio_market_value(username, price_cache, rates):
         if q is None:
             return None
         fx = rates.get(curr or 'PLN')
-        if fx is None:
+        price = _price_in(sym, q['price'], curr, rates)
+        if fx is None or price is None:
             return None
-        total += float(qty) * q['price'] * fx
+        total += float(qty) * price * fx
     for curr, amount in cash:
         fx = rates.get(curr or 'PLN')
         if fx is None:
@@ -3785,7 +3816,7 @@ def _widget_summary_from(holdings, cash, quotes, rates):
             missing += 1
             value += p['cost'] * fx
             continue
-        v = p['qty'] * q['price'] * fx
+        v = p['qty'] * (_price_in(sym, q['price'], p['ccy'], rates) or 0) * fx
         value += v
         chg = q.get('changePct')
         if chg is not None and chg > -100:
@@ -4142,7 +4173,7 @@ def _build_shared_payload(username, portfolio_id):
         avg = float(h.get('avgPrice') or 0)
         if qty <= 0:
             continue
-        price = _share_price(h.get('symbol') or '')
+        price = _price_in(h.get('symbol'), _share_price(h.get('symbol') or ''), h.get('currency'), fx)
         live = (price or 0) > 0
         eff_price = price if live else avg
         rate = fx.get(h.get('currency') or 'PLN', 1.0)
@@ -4285,7 +4316,7 @@ def _fetch_company_calendar(symbol, yahoo=True):
 
 def _company_calendar(symbols):
     """{symbol: wpis | None (źródło nie odpowiedziało)}, pamiętane 12 godzin."""
-    symbols = [s for s in dict.fromkeys(symbols) if s and not _NO_COMPANY.search(s)]
+    symbols = [s for s in dict.fromkeys(symbols) if s and not _NO_COMPANY.search(s) and not _is_crypto(s)]
     fresh = lambda s: (_COMPANY_CAL.get(s) or (0,))[0] > time.time()
     if not all(map(fresh, symbols)):
         with _COMPANY_CAL_LOCK:                  # Kalendarz i dywidendy pytają naraz o te same spółki
@@ -4392,9 +4423,10 @@ def _holding_values(username, price_cache, rates):
         if sym not in price_cache:
             price_cache[sym] = _fetch_quote(sym)
         q, fx = price_cache[sym], rates.get(curr or 'PLN')
-        if q is None or fx is None:
+        price = _price_in(sym, q['price'], curr, rates) if q else None
+        if price is None or fx is None:
             return None
-        values[sym] = values.get(sym, 0.0) + float(qty) * q['price'] * fx
+        values[sym] = values.get(sym, 0.0) + float(qty) * price * fx
     cash_pln = 0.0
     for curr, amount in cash:
         fx = rates.get(curr or 'PLN')
@@ -4665,7 +4697,7 @@ def _change_over_days(points, days=7):
 
 def _fetch_week_change(symbol):
     url = (f'https://query1.finance.yahoo.com/v8/finance/chart/'
-           f'{urllib.parse.quote(symbol)}?interval=1d&range=1mo')
+           f'{urllib.parse.quote(_yahoo_symbol(symbol))}?interval=1d&range=1mo')
     req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'})
     try:
         with urllib.request.urlopen(req, timeout=12) as r:
@@ -5069,10 +5101,12 @@ def _run_push_checks():
                         if kind == 'fromCost':
                             if avg_costs is None:
                                 with _conn() as c, c.cursor() as cur:
-                                    cur.execute("""SELECT h.symbol, h.qty, h.avg_price FROM portfolio_holdings h
+                                    cur.execute("""SELECT h.symbol, h.qty, h.avg_price, h.currency FROM portfolio_holdings h
                                                    JOIN portfolio_list p ON h.portfolio_id = p.id
                                                    WHERE p.user_id=%s""", (username,))
-                                    avg_costs = _avg_costs(cur.fetchall())
+                                    # krypto kupione za złotówki porównujemy z kursem w dolarach
+                                    avg_costs = _avg_costs([(s, q, float(a or 0) / (_price_in(s, 1.0, ccy, fx_rates) or 1))
+                                                            for s, q, a, ccy in cur.fetchall()])
                             avg_cost = avg_costs.get(sym)
                         hit = _alert_hit(alert, quote, avg_cost)
                         if hit is None:
@@ -5460,7 +5494,7 @@ def _run_push_checks():
                         held = cur.fetchall()
                 if sold:
                     for sym, avg in held[:60]:
-                        if not sym or not avg:
+                        if not sym or not avg or _is_crypto(sym):   # krypto rozlicza się osobno
                             continue
                         if sym not in price_cache:
                             price_cache[sym] = _fetch_quote(sym)
@@ -9118,33 +9152,6 @@ def local_ip():
 
 # ── DAILY SNAPSHOT SCHEDULER ──────────────────────────────────────────────────
 
-def _fetch_prices_batch(symbols):
-    """Batch price fetch via YF v7/finance/quote. Works for US/global stocks."""
-    if not symbols:
-        return {}
-    url = ('https://query1.finance.yahoo.com/v7/finance/quote'
-           f'?symbols={urllib.parse.quote(",".join(symbols))}'
-           '&fields=regularMarketPrice')
-    req = urllib.request.Request(url, headers={
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        'Accept': 'application/json',
-        'Accept-Language': 'en-US,en;q=0.9',
-    })
-    try:
-        with urllib.request.urlopen(req, timeout=20) as r:
-            data = json.loads(r.read().decode())
-        result = {}
-        for q in data.get('quoteResponse', {}).get('result', []):
-            sym = q.get('symbol', '')
-            price = q.get('regularMarketPrice')
-            if sym and price is not None:
-                result[sym] = float(price)
-        return result
-    except Exception as e:
-        log.warning(f'[snapshot] v7/quote batch error: {e}')
-        return {}
-
-
 _ETF_CACHE = {}
 # Klucze sectorWeightings z Yahoo → nazwy sektorów, których używa reszta aplikacji.
 _ETF_SECTORS = {
@@ -9223,7 +9230,7 @@ def _fetch_splits(symbol):
     if hit and time.time() - hit[0] < 12 * 3600:
         return hit[1]
     url = (f'https://query1.finance.yahoo.com/v8/finance/chart/'
-           f'{urllib.parse.quote(symbol)}?range=10y&interval=1mo&events=split')
+           f'{urllib.parse.quote(_yahoo_symbol(symbol))}?range=10y&interval=1mo&events=split')
     req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'})
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
@@ -9238,7 +9245,7 @@ def _fetch_splits(symbol):
 def _fetch_price_chart(symbol):
     """Single price via YF v8/chart — works for .WA stocks from Render IP."""
     url = (f'https://query1.finance.yahoo.com/v8/finance/chart/'
-           f'{urllib.parse.quote(symbol)}?interval=1d&range=1d')
+           f'{urllib.parse.quote(_yahoo_symbol(symbol))}?interval=1d&range=1d')
     req = urllib.request.Request(url, headers={
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
         'Accept': 'application/json',
@@ -9248,7 +9255,7 @@ def _fetch_price_chart(symbol):
             data = json.loads(r.read().decode())
         meta = (data.get('chart', {}).get('result') or [{}])[0].get('meta', {})
         price = meta.get('regularMarketPrice') or meta.get('chartPreviousClose')
-        return float(price) if price else None
+        return _pence_to_pounds({'price': float(price), 'currency': meta.get('currency')})['price'] if price else None
     except Exception as e:
         log.warning(f'[snapshot] chart price error {symbol}: {e}')
         return None
@@ -9256,13 +9263,14 @@ def _fetch_price_chart(symbol):
 
 def _fetch_all_prices(symbols):
     """
-    Fetch prices for all symbols.
-    Step 1: batch v7/quote (fast, handles US/global).
-    Step 2: individual v8/chart fallback for any still missing (handles .WA).
+    Ceny do nocnego zapisu — z tego samego źródła co wycena w aplikacji
+    (/api/quotes: Londyn w funtach, krypto w dolarach, fundusze TFI ze stooq),
+    a brakujące prosto z v8/chart. Wcześniej szły z v7/quote, bez przeliczenia
+    pensów i bez krypto, więc zapis dnia nie zgadzał się z tym, co widać w aplikacji.
     """
-    prices = {}
-    for i in range(0, len(symbols), 20):
-        prices.update(_fetch_prices_batch(symbols[i:i + 20]))
+    quotes = {}
+    _prefill_quotes(symbols, quotes)
+    prices = {s: q['price'] for s, q in quotes.items()}
 
     missing = [s for s in symbols if s not in prices]
     if missing:
@@ -9386,6 +9394,7 @@ def _run_daily_snapshots():
             if not holdings:
                 skipped.append(pid)
                 continue
+            pid_prices, at_cost = prices, set()
             missing = [h['symbol'] for h in holdings if h['symbol'] not in prices]
             if missing:
                 ratio = len(missing) / len(holdings)
@@ -9409,13 +9418,15 @@ def _run_daily_snapshots():
                     else:
                         fill[sym] = float(h['avg_price'])
                         from_cost.append(sym)
-                prices = {**prices, **fill}
+                pid_prices, at_cost = {**prices, **fill}, set(from_cost)
                 partial.append((pid, missing))
                 log.info(f'[snapshot] PARTIAL pid={pid}: {len(missing)}/{len(holdings)} '
                       f'symboli bez ceny — cache: {from_cache}, avgPrice: {from_cost}')
             # Sprawdź czy mamy fx dla WSZYSTKICH walut w portfelu (holdings + cash)
             all_currs = set([h.get('currency') or 'PLN' for h in holdings])
             all_currs.update([c.get('currency') or 'PLN' for c in pid_cash.get(pid, [])])
+            if any(_is_crypto(h['symbol']) for h in holdings):
+                all_currs.add('USD')
             missing_fx = [c for c in all_currs if fx_rates.get(c) is None]
             if missing_fx:
                 log.info(f'[snapshot] SKIP pid={pid}: brak fx dla walut {missing_fx}')
@@ -9423,7 +9434,9 @@ def _run_daily_snapshots():
                 continue
             # Total = holdings + cash (spójnie z Dashboard.jsx klienta,
             # który dolicza cash * fx do totalValue).
-            total_holdings = sum(float(h['qty']) * prices[h['symbol']] * fx_rates.get(h.get('currency') or 'PLN', 1.0)
+            price_of = lambda h: (pid_prices[h['symbol']] if h['symbol'] in at_cost   # średnia cena jest już w walucie pozycji
+                                  else _price_in(h['symbol'], pid_prices[h['symbol']], h.get('currency'), fx_rates))
+            total_holdings = sum(float(h['qty']) * price_of(h) * fx_rates.get(h.get('currency') or 'PLN', 1.0)
                                  for h in holdings)
             total_cash = sum(float(c['amount']) * fx_rates.get(c.get('currency') or 'PLN', 1.0)
                              for c in pid_cash.get(pid, []))

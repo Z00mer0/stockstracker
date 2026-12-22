@@ -62,7 +62,7 @@ export async function mockMarket(context) {
     }
     if (p === '/api/bench-pl') return json(route, chart('WIG').chart.result[0].timestamp.map((t, i) => ({ date: new Date(t * 1000).toISOString().slice(0, 10), price: 80000 + i * 20 })));
     if (p === '/api/financials/keystats') return json(route, KEYSTATS);
-    if (p === '/api/crypto-price') return json(route, { 'BTC-USD': { price: 90000, change24h: 2 } });
+    if (p === '/api/crypto-price') return json(route, u.searchParams.get('symbols') === 'BTC' ? { BTC: { usd: 90000, pln: 324000, eur: 77400, change24h: 2 } } : {});
     if (p === '/api/finnhub-batch') return json(route, {});
     if (p === '/api/wig20-quote') return json(route, { changePct: 0.4 });
     return json(route, p === '/api/cpi-pl' || p === '/api/nbp-ref' || p === '/api/splits' ? [] : {});
