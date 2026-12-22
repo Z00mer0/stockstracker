@@ -142,7 +142,7 @@ function PortfolioSwitch() {
 }
 
 export default function Header({ theme, onThemeToggle, isMobile }) {
-  const { refresh, portfolio, addPosition } = useApp();
+  const { refresh, portfolio, addPosition, viewOnly } = useApp();
   const { isPrivate, toggle: togglePrivacy } = usePrivacy();
   const { language, locale, toggle: toggleLanguage } = useLanguage();
   const t = useT();
@@ -545,7 +545,7 @@ export default function Header({ theme, onThemeToggle, isMobile }) {
       <NotificationBell buttonStyle={iconBtn} />
 
       {/* Add transaction CTA — tylko na Portfelu */}
-      {isPortfolioPage && (
+      {isPortfolioPage && !viewOnly && (
         <button className="btn btn-primary" onClick={() => setShowAdd(true)} style={{ fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}>
           {isMobile ? '+' : t('add_transaction')}
         </button>

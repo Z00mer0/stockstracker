@@ -49,7 +49,7 @@ export default function Portfolio() {
     portfolio, transactions, snapshots, loading, error, fxRates, fxStale,
     saveHoldings, saveTransactions, addTransaction, renameSymbol, setSymbolCurrency, addPosition, editPosition, applySplit, removePosition, sellPosition,
     refresh, displayCurrency, activePortfolioId, watchlistMigrationPending, cash,
-    canWrite,
+    canWrite, viewOnly,
   } = useApp();
   const t = useT();
   const { locale } = useLanguage();
@@ -393,8 +393,8 @@ export default function Portfolio() {
         <EmptyState
           icon={Briefcase}
           title={t('pf_empty_title')}
-          description={t('add_first_stock_hint')}
-          action={
+          description={viewOnly ? undefined : t('add_first_stock_hint')}
+          action={!viewOnly &&
             <div className="flex flex-wrap justify-center gap-2">
               <Button variant="primary" icon={Plus} onClick={() => setShowAdd(true)}>{t('pf_add_first')}</Button>
               <Button icon={Upload} onClick={() => setShowImport(true)}>{t('pf_import_file')}</Button>

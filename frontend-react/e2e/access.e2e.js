@@ -89,6 +89,11 @@ test('zaproszenie przez aplikację: link, przyjęcie, podgląd bez edycji, histo
   await expect(g.locator('main')).toContainText(`${user.username} udostępnia Ci portfel „Emerytura”`);
   await g.getByRole('button', { name: 'Przyjmij' }).click();
   await expect(g.locator('main')).toContainText(`${user.username} · tylko podgląd`);
+  // Podgląd: bez dodawania, publicznego linku i edycji gotówki.
+  await expect(g.locator('main').getByRole('button', { name: 'Sesja GPW' })).toBeVisible();
+  for (const name of ['Dodaj', 'Udostępnij']) await expect(g.locator('main').getByRole('button', { name, exact: true })).toHaveCount(0);
+  await g.locator('main').getByRole('button', { name: /^Gotówka/ }).click();
+  await expect(g.getByRole('dialog')).toHaveCount(0);
   await g.goto('/transactions');
   await expect(g.locator('main')).toContainText('PKO.WA');
   await expect(g.getByRole('button', { name: 'Dodaj', exact: true })).toBeDisabled();

@@ -51,7 +51,7 @@ function fmt(n, decimals = 2, locale = 'pl-PL') {
 const DISMISSED_KEY = 'myfund_div_missing_dismissed';
 
 export default function Dividends() {
-  const { transactions, loading, fxRates, portfolio, addTransaction, activePortfolio, displayCurrency, canWrite } = useApp();
+  const { transactions, loading, fxRates, portfolio, addTransaction, activePortfolio, displayCurrency, canWrite, viewOnly } = useApp();
   const accountType = activePortfolio?.accountType;
   // Kwoty liczone są wewnętrznie w PLN — wyświetlamy w walucie portfela
   const dispFx = fxRates[displayCurrency] ?? 1;
@@ -475,7 +475,7 @@ export default function Dividends() {
           value={isNet ? 'net' : 'gross'}
           onChange={v => { setIsNet(v === 'net'); lsSet(DIV_MODE_KEY, v); }}
         />
-        <Button variant="primary" icon={Plus} onClick={openAdd}>{t('div_add')}</Button>
+        {!viewOnly && <Button variant="primary" icon={Plus} onClick={openAdd}>{t('div_add')}</Button>}
       </div>
 
       {hasGpw && <Callout tone="info" icon={Info}>{t('div_gpw_note')}</Callout>}
@@ -666,7 +666,7 @@ export default function Dividends() {
             icon={Sprout}
             title={t('div_empty_title')}
             description={t('no_div_hint')}
-            action={<Button variant="primary" icon={Plus} onClick={openAdd}>{t('div_add')}</Button>}
+            action={!viewOnly && <Button variant="primary" icon={Plus} onClick={openAdd}>{t('div_add')}</Button>}
           />
         ) : (
           <>
