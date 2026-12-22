@@ -7,6 +7,7 @@ it('mergeSections: bez zapisu wszystko widać; nowa karta na domyślnym miejscu,
   expect(show(mergeSections(null, ['a', 'b', 'c']))).toBe('a b c');
   expect(show(mergeSections([{ id: 'c', on: true }, { id: 'old', on: true }, { id: 'a', on: false }], ['a', 'b', 'c']))).toBe('c -a b');
   expect(show(mergeSections([{ id: 'b', on: true }], ['a', 'b']))).toBe('a b');
+  expect(show(mergeSections([{ id: 'c', on: true }], ['b', 'c', 'd'], ['c', 'd']))).toBe('b c -d');   // domyślnie ukryta, ale włączona zostaje
   expect(show(mergeSections('zepsute', ['a']))).toBe('a');
   expect(show(mergeSections([null, { id: 'a' }, { id: 'a', on: false }], ['a']))).toBe('a');
 });

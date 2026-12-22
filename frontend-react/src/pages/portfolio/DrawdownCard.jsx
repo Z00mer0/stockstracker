@@ -1,17 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { TrendingDown } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { EmptyState, SegmentedControl } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { axisProps, gridProps, tooltipProps } from '../../components/charts/theme.js';
-import { snapshotRows } from '../../utils/capital.js';
-import { drawdownSeries, maxDrawdown, twrSeries } from '../../utils/historyStats.js';
+import { periodStart, TWR_PERIODS, useTwrSeries } from '../../hooks/useTwrSeries.js';
+import { drawdownSeries, maxDrawdown } from '../../utils/historyStats.js';
 import { formatDate, formatPercent } from '../../utils/format.js';
-
-const DAYS = { '3M': 90, '6M': 180, '1R': 365 };
-const OPTIONS = ['3M', '6M', '1R', 'MAX'];
 
 // Obsunięcie: o ile portfel jest poniżej swojego szczytu. Akcje i gotówka bez
 // wpłat i wypłat — ta sama seria co „Największy spadek” w Analizie → Ryzyko.
@@ -19,20 +15,15 @@ const OPTIONS = ['3M', '6M', '1R', 'MAX'];
 export default function DrawdownCard({ headClass }) {
   const t = useT();
   const { locale } = useLanguage();
-  const { snapshots, transactions, fxRates, cash } = useApp();
   const [period, setPeriod] = useState('MAX');
 
-  const { series, dd } = useMemo(() => {
-    const cashPLN = Object.entries(cash ?? {}).reduce((s, [c, a]) => s + (a || 0) * (fxRates[c] ?? 1), 0);
-    const twr = twrSeries(snapshotRows(snapshots, { transactions, fxRates, cashPLN }).filter(r => r.total > 0));
-    return { series: twr, dd: drawdownSeries(twr) };
-  }, [snapshots, transactions, fxRates, cash]);
-
-  const from = period === 'MAX' ? '' : new Date(Date.now() - DAYS[period] * 86400000).toISOString().slice(0, 10);
+  const series = useTwrSeries();
+  const dd = useMemo(() => drawdownSeries(series), [series]);
+  const from = periodStart(period);
   const rows = dd.filter(p => p.date >= from);
-  // Równa podziałka: co 1, 5, 10 albo 20 punktów, do pierwszego kroku poniżej dna.
+  // Równa podziałka: co 1, 2, 5, 10 albo 20 punktów, do pierwszego kroku poniżej dna.
   const depth = Math.max(1, ...rows.map(r => -r.dd));
-  const step = depth <= 4 ? 1 : depth <= 20 ? 5 : depth <= 40 ? 10 : 20;
+  const step = [1, 2, 5, 10].find(s => depth <= s * 5) ?? 20;
   const ticks = Array.from({ length: Math.ceil(depth / step) + 1 }, (_, i) => (i ? -i * step : 0));
   const now = dd.at(-1);
   const worst = maxDrawdown(series);
@@ -53,7 +44,7 @@ export default function DrawdownCard({ headClass }) {
             </div>
           )}
         </div>
-        <SegmentedControl aria-label={t('dd_title')} options={OPTIONS} value={period} onChange={setPeriod} />
+        <SegmentedControl aria-label={t('dd_title')} options={TWR_PERIODS} value={period} onChange={setPeriod} />
       </div>
       <div className="min-h-0 flex-1 px-2 pb-3 pt-1">
         {rows.length < 2 ? (
@@ -63,7 +54,7 @@ export default function DrawdownCard({ headClass }) {
             <AreaChart data={rows} margin={{ top: 8, right: 16, bottom: 4, left: 0 }}>
               <CartesianGrid {...gridProps} />
               <XAxis dataKey="date" {...axisProps} minTickGap={48} tickFormatter={d => new Date(`${d}T12:00:00`).toLocaleDateString(locale, { day: 'numeric', month: 'short' })} />
-              <YAxis {...axisProps} width={52} ticks={ticks} domain={[ticks.at(-1), 0]} tickFormatter={v => formatPercent(v, { locale, decimals: 0, showSign: false })} />
+              <YAxis {...axisProps} width={52} interval={0} ticks={ticks} domain={[ticks.at(-1), 0]} tickFormatter={v => formatPercent(v, { locale, decimals: 0, showSign: false })} />
               <Tooltip {...tooltipProps} labelFormatter={day} formatter={v => [pct(v), t('dd_below_peak')]} />
               <Area type="linear" dataKey="dd" baseValue={0} stroke="var(--down)" strokeWidth={2} fill="var(--down)" fillOpacity={0.16} isAnimationActive={false} activeDot={{ r: 4 }} />
             </AreaChart>

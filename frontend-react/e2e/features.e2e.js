@@ -871,6 +871,8 @@ test('Start i Portfel pod siebie: ukrycie, kolejność, zapis i powrót do domy�
   const p = await seedPortfolio(context.request, {
     cash: { PLN: 1000 },
     holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }, { symbol: 'AAPL', qty: 2, avgPrice: 150, currency: 'USD' }],
+    snapshots: { [day(-40)]: 3000, [day(-20)]: 3300, [day(-1)]: 3150 },
+    extra: { snapshotsCapital: { [day(-40)]: 2800, [day(-20)]: 2800, [day(-1)]: 2800 } },
   });
   const main = page.locator('main');
   const title = text => main.locator('.card-title', { hasText: text });
@@ -879,9 +881,11 @@ test('Start i Portfel pod siebie: ukrycie, kolejność, zapis i powrót do domy�
   await openApp(page, user, { portfolioId: p.id, path: '/' });
   await expect(title('Mapa portfela')).toBeVisible();
   expect(await above('Mapa portfela', 'Alokacja sektorowa')).toBe(true);
+  await expect(main.locator('.card', { hasText: 'Ty i WIG20' })).toContainText(/Portfel \+\d+,\d% · WIG20 \+\d+,\d%/);
+  await expect(title('Obsunięcie od szczytu')).toBeVisible();
   await page.getByRole('button', { name: 'Dostosuj', exact: true }).click();
   await dialog.getByRole('checkbox', { name: 'Mapa portfela' }).uncheck();
-  for (let i = 0; i < 9; i++) await dialog.getByRole('button', { name: 'W górę: Alokacja sektorowa' }).click();
+  for (let i = 0; i < 11; i++) await dialog.getByRole('button', { name: 'W górę: Alokacja sektorowa' }).click();
   await expect(dialog.getByRole('button', { name: 'W górę: Alokacja sektorowa' })).toBeDisabled();
   await dialog.getByRole('button', { name: 'Gotowe' }).click();
   await page.reload();
@@ -897,9 +901,12 @@ test('Start i Portfel pod siebie: ukrycie, kolejność, zapis i powrót do domy�
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   await page.getByRole('button', { name: 'Dostosuj Start' }).click();
+  await expect(title('Ty i WIG20')).toHaveCount(0);                       // na telefonie domyślnie ukryte
   await dialog.getByRole('checkbox', { name: 'Alokacja sektorowa' }).uncheck();
+  await dialog.getByRole('checkbox', { name: 'Ty i WIG20' }).check();
   await dialog.getByRole('button', { name: 'Gotowe' }).click();
   await expect(title('Alokacja sektorowa')).toHaveCount(0);
+  await expect(title('Ty i WIG20')).toBeVisible();
   await expect(title('Twoje spółki')).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.reload();

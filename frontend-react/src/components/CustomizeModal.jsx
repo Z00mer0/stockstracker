@@ -5,12 +5,12 @@ import { loadSections, mergeSections, moveSection, saveSections } from '../utils
 import { Button, IconButton, Modal } from './ui';
 
 /** Układ kart strony zapisany na tym urządzeniu: { list, visible, save, reset }. */
-export function useSections(key, ids) {
+export function useSections(key, ids, off) {
   // Klucz obok listy: ta sama strona ma inny układ na telefonie niż na komputerze.
-  const [state, setState] = useState(() => ({ key, list: loadSections(key, ids) }));
-  const list = state.key === key ? state.list : loadSections(key, ids);
+  const [state, setState] = useState(() => ({ key, list: loadSections(key, ids, off) }));
+  const list = state.key === key ? state.list : loadSections(key, ids, off);
   const save = next => { saveSections(key, next); setState({ key, list: next }); };
-  return { list, visible: list.filter(s => s.on).map(s => s.id), save, reset: () => save(mergeSections(null, ids)) };
+  return { list, visible: list.filter(s => s.on).map(s => s.id), save, reset: () => save(mergeSections(null, ids, off)) };
 }
 
 // Wybór kart: ptaszek pokazuje, strzałki zmieniają kolejność (movable). Zmiany
