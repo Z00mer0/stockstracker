@@ -1,13 +1,13 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BarChart3, CalendarDays, ChevronRight, LineChart, Plus, Share2 } from 'lucide-react';
+import { BarChart3, CalendarDays, ChevronRight, LineChart, Plus, Share2, SlidersHorizontal } from 'lucide-react';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import HistoryChart from '../../components/HistoryChart';
 import PortfolioHeatmap from '../../components/shared/PortfolioHeatmap';
 import StackedAllocation from '../../components/shared/StackedAllocation';
 import TickerLogo from '../../components/shared/TickerLogo';
 import WrappedBanner from '../../components/WrappedBanner';
-import { Card, EmptyState, SegmentedControl } from '../../components/ui';
+import { Button, Card, EmptyState, SegmentedControl } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { formatNumber, formatPercent } from '../../utils/format.js';
 import { topRows, daysUntil } from './mobileRows.js';
@@ -41,6 +41,7 @@ export default function MobileDashboard({
   kpi, dailyChange, valueHint, valueHintWarn, gainPLN, gainPct, irrLabel, nextDividend,
   positions, history, tf, setTf, tfOptions, blur, dispFx, currLabel, displayCurrency,
   onOpenStock, onEditCash, onShare, canAdd, alerts, goals, outside,
+  sections, onCustomize,
 }) {
   const t = useT();
   const { locale } = useLanguage();
@@ -57,25 +58,11 @@ export default function MobileDashboard({
   const rows = topRows(held, view, ROWS);
   const divPos = nextDividend && held.find(p => p.symbol === nextDividend.symbol);
 
-  return (
-    <>
-      <h1 className="sr-only">{t('nav_dashboard')}</h1>
-
-      <button type="button" onClick={() => navigate('/portfolio')} className="block text-left">
-        <span className="block text-ui text-dim">{t('portfolio_value')}</span>
-        <span className={cx('block text-[38px] font-bold leading-tight tracking-tight tabular-nums text-fg', hide)}>{money(kpi.totalValue)}</span>
-        {dailyChange.pln != null && !kpi.staleTotal && (
-          <span className={cx('block text-[15px] text-dim', hide)}>
-            <b className={tone(dailyChange.pln)}>{signed(dailyChange.pln)}{dailyChange.pct != null && ` (${pct(dailyChange.pct)})`}</b> {t('today')}
-          </span>
-        )}
-        {(valueHintWarn || dailyChange.pln == null) && valueHint !== t('today') && (
-          <span className={cx('block text-ui', valueHintWarn ? 'text-warn' : 'text-dim')}>{valueHint}</span>
-        )}
-      </button>
-
-      {/* Pusty portfel: bez wykresu, od razu skróty i zachęta poniżej. */}
-      {(held.length > 0 || history.length >= 2) && (
+  // Karty w kolejności z „Dostosuj Start”. Alerty stoją pod górą strony
+  // (wykres, skróty, liczby), przed pierwszą zwykłą kartą.
+  const blocks = {
+    // Pusty portfel: bez wykresu, od razu skróty i zachęta poniżej.
+    chart: (held.length > 0 || history.length >= 2) && (
         <>
           <div className="-mx-4 mt-2">
             {history.length >= 2
@@ -86,16 +73,17 @@ export default function MobileDashboard({
             <SegmentedControl block aria-label={t('portfolio_value_tf')} options={tfOptions} value={tf} onChange={setTf} />
           </div>
         </>
-      )}
-
-      {/* W cudzym portfelu bez dodawania (podgląd) i bez publicznego linku. */}
+    ),
+    // W cudzym portfelu bez dodawania (podgląd) i bez publicznego linku.
+    quick: (
       <div className="mt-4 grid auto-cols-fr grid-flow-col gap-2">
         {canAdd && <Quick icon={Plus} label={t('add')} onClick={() => navigate('/?action=add')} />}
         <Quick icon={BarChart3} label={t('dash_session_gpw')} onClick={() => navigate('/market/gpw')} />
         <Quick icon={BarChart3} label={t('dash_session_us')} onClick={() => navigate('/market/us')} />
         {onShare && <Quick icon={Share2} label={t('dash_share')} onClick={onShare} />}
       </div>
-
+    ),
+    kpi: (
       <div className="my-4 grid grid-cols-[1fr_1.1fr_1fr] gap-x-1 border-y border-line">
         <Fact label={t('dash_gain')} value={<span className={hide || undefined}>{signed(gainPLN)}</span>} valueClass={tone(gainPLN)} onClick={() => navigate('/closed')}>
           {gainPct != null && <span className={cx(tone(gainPct), hide)}>{pct(gainPct)}</span>}
@@ -108,11 +96,8 @@ export default function MobileDashboard({
           {kpi.totalValue > 0 && <span className="truncate">{t('dash_of_total').replace('{n}', formatNumber(kpi.cashValue / kpi.totalValue * 100, 0, locale))}</span>}
         </Fact>
       </div>
-
-      {alerts}
-      {held.length > 0 && <WrappedBanner compact />}
-
-      {held.length > 0 && (
+    ),
+    stocks: held.length > 0 && (
         <Card
           className="mb-4"
           title={t('dash_your_stocks')}
@@ -159,19 +144,16 @@ export default function MobileDashboard({
             </ul>
           )}
         </Card>
-      )}
-
-      {outside}
-
-      {held.length > 0 && (
+    ),
+    outside,
+    alloc: held.length > 0 && (
         <Card className="mb-4" title={t('sector_alloc')}>
           <div className="p-4">
             <StackedAllocation compact positions={positions} totalValue={kpi.positionsValue} currency={displayCurrency} fxRate={dispFx} />
           </div>
         </Card>
-      )}
-
-      {nextDividend && (
+    ),
+    nextdiv: nextDividend && (
         <button type="button" onClick={() => navigate('/dividends')} className="card mb-4 flex min-h-[64px] w-full items-center gap-3 px-4 py-3 text-left">
           <span className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-card-sm bg-panel-2 text-accent-text"><CalendarDays size={18} aria-hidden /></span>
           <span className="min-w-0 flex-1">
@@ -186,9 +168,40 @@ export default function MobileDashboard({
             </span>
           )}
         </button>
-      )}
+    ),
+    goals: (held.length > 0 || kpi.totalValue > 0) && goals,
+  };
+  const show = id => <Fragment key={id}>{blocks[id]}</Fragment>;
+  const first = sections.findIndex(id => !['chart', 'quick', 'kpi'].includes(id));
+  const top = first < 0 ? sections.length : first;
 
-      {(held.length > 0 || kpi.totalValue > 0) && goals}
+  return (
+    <>
+      <h1 className="sr-only">{t('nav_dashboard')}</h1>
+
+      <button type="button" onClick={() => navigate('/portfolio')} className="block text-left">
+        <span className="block text-ui text-dim">{t('portfolio_value')}</span>
+        <span className={cx('block text-[38px] font-bold leading-tight tracking-tight tabular-nums text-fg', hide)}>{money(kpi.totalValue)}</span>
+        {dailyChange.pln != null && !kpi.staleTotal && (
+          <span className={cx('block text-[15px] text-dim', hide)}>
+            <b className={tone(dailyChange.pln)}>{signed(dailyChange.pln)}{dailyChange.pct != null && ` (${pct(dailyChange.pct)})`}</b> {t('today')}
+          </span>
+        )}
+        {(valueHintWarn || dailyChange.pln == null) && valueHint !== t('today') && (
+          <span className={cx('block text-ui', valueHintWarn ? 'text-warn' : 'text-dim')}>{valueHint}</span>
+        )}
+      </button>
+
+      {sections.slice(0, top).map(show)}
+      {alerts}
+      {held.length > 0 && <WrappedBanner compact />}
+      {sections.slice(top).map(show)}
+
+      {held.length > 0 && (
+        <div className="mb-4 text-center">
+          <Button size="sm" variant="ghost" icon={SlidersHorizontal} onClick={onCustomize}>{t('cust_home_title')}</Button>
+        </div>
+      )}
     </>
   );
 }

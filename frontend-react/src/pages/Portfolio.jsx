@@ -35,6 +35,7 @@ import PositionsTable from './portfolio/PositionsTable.jsx';
 import OtherAssetsSection from './portfolio/OtherAssetsSection.jsx';
 import BondsSection from './portfolio/BondsSection.jsx';
 import BrokerCheckCard from './portfolio/BrokerCheckCard.jsx';
+import CustomizeModal, { useSections } from '../components/CustomizeModal.jsx';
 import AddCryptoModal from './portfolio/AddCryptoModal.jsx';
 import AddFundModal from './portfolio/AddFundModal.jsx';
 import { toggleWatchlist } from './portfolio/watchlistLocal.js';
@@ -43,6 +44,9 @@ import { isAggregateView } from '../utils/portfolioView.js';
 
 // Modal importu ciągnie za sobą parser xlsx — ładujemy go dopiero po otwarciu.
 const CsvImportModal = lazy(() => import('../components/CsvImportModal'));
+
+// Karty do ukrycia („Edytuj układ” → „Karty”); tabela pozycji jest zawsze.
+const SECTION_IDS = ['chart', 'stats', 'dd', 'pie', 'alloc', 'realytd', 'other', 'bonds', 'broker'];
 
 export default function Portfolio() {
   const {
@@ -55,6 +59,8 @@ export default function Portfolio() {
   const { locale } = useLanguage();
   const { showToast } = useToast();
 
+  const sections = useSections('myfund_sections_portfolio', SECTION_IDS);
+  const [customizing, setCustomizing] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [showAddCrypto, setShowAddCrypto] = useState(false);
@@ -457,6 +463,8 @@ export default function Portfolio() {
         portCurrLabel={portCurrLabel}
         portFx={portFx}
         onOpen={setSelectedItem}
+        sections={sections}
+        onCustomize={() => setCustomizing(true)}
       />
 
       {/* Tabela pozycji od razu pod przeglądem — to po nią wchodzi się na tę
@@ -485,10 +493,10 @@ export default function Portfolio() {
         alertDisabled={watchlistMigrationPending}
       />
 
-      <OtherAssetsSection />
-      <BondsSection />
+      {sections.visible.includes('other') && <OtherAssetsSection />}
+      {sections.visible.includes('bonds') && <BondsSection />}
 
-      {!isAggregateView(activePortfolioId) && (
+      {sections.visible.includes('broker') && !isAggregateView(activePortfolioId) && (
         <BrokerCheckCard
           key={activePortfolioId}
           portfolioId={activePortfolioId}
@@ -502,6 +510,19 @@ export default function Portfolio() {
         />
       )}
 
+      {customizing && (
+        <CustomizeModal
+          title={t('cust_portfolio_title')}
+          hint={t('cust_portfolio_hint')}
+          sections={sections}
+          movable={false}
+          labels={{
+            chart: t('cust_chart'), stats: t('stats_section'), dd: t('dd_title'), pie: t('pie_section'), alloc: t('alloc_section'),
+            realytd: t('cust_results'), other: t('other_assets'), bonds: t('bonds_title'), broker: t('broker_check_title'),
+          }}
+          onClose={() => setCustomizing(false)}
+        />
+      )}
       {modals}
     </div>
   );

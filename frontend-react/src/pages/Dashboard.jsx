@@ -1,8 +1,8 @@
-import { useMemo, useState, useEffect } from 'react';
+import { Fragment, useMemo, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Activity, TrendingUp, Coins, Wallet, TriangleAlert, WifiOff, Briefcase, Scale,
-  ArrowUp, ArrowDown, MoonStar, RefreshCw, LineChart, CalendarClock, BarChart3, ListChecks, Share2,
+  ArrowUp, ArrowDown, MoonStar, RefreshCw, LineChart, CalendarClock, BarChart3, ListChecks, Share2, SlidersHorizontal,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import StockDetailModal from '../components/StockDetailModal';
@@ -21,6 +21,7 @@ import OutsideCard from './dashboard/OutsideCard.jsx';
 import useMissingDividends from '../hooks/useMissingDividends';
 import GoalsCard from '../components/GoalsCard';
 import ShareModal from '../components/ShareModal';
+import CustomizeModal, { useSections } from '../components/CustomizeModal.jsx';
 import { useSplitDetector } from '../hooks/useSplitDetector';
 import { formatNumber, formatPercent } from '../utils/format.js';
 import InsightStrip from '../components/shared/InsightStrip';
@@ -121,6 +122,30 @@ function MoverGroup({ tone, label, items, ...rowProps }) {
   );
 }
 
+const HOME_KEY = 'myfund_sections_home';
+const HOME_IDS = ['kpi', 'day', 'chart', 'movers', 'outside', 'goals', 'logos', 'heatmap', 'unreal', 'alloc', 'winners'];
+const HOME_IDS_MOBILE = ['chart', 'quick', 'kpi', 'stocks', 'outside', 'alloc', 'nextdiv', 'goals'];
+// Karty, które stoją obok siebie, gdy są w układzie jedna po drugiej.
+const HOME_PAIRS = {
+  chart: ['movers', 'lg:grid-cols-[minmax(0,1fr)_360px]'],
+  alloc: ['winners', 'lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]'],
+};
+
+function HomeBlocks({ ids, blocks }) {
+  const shown = ids.filter(id => blocks[id]);
+  const out = [];
+  for (let i = 0; i < shown.length; i++) {
+    const id = shown[i], [partner, cols] = HOME_PAIRS[id] ?? [];
+    if (partner && shown[i + 1] === partner) {
+      out.push(<div key={id} className={cx('mb-4 grid gap-4', cols)}>{blocks[id]}{blocks[partner]}</div>);
+      i++;
+    } else if (id === 'chart' || id === 'movers' || id === 'alloc' || id === 'winners') {
+      out.push(<div key={id} className="mb-4">{blocks[id]}</div>);
+    } else out.push(<Fragment key={id}>{blocks[id]}</Fragment>);
+  }
+  return out;
+}
+
 export default function Dashboard() {
   const { portfolio, transactions, snapshots, loading, stale, error, fxRates, fxStale, cash, saveCash, invested, saveSnapshot, saveBatchSnapshots, activePortfolioId, portfolios, displayName, displayCurrency, refresh, applySplit, canWrite, shared, viewOnly } = useApp();
   const currLabel = displayCurrency === 'PLN' ? 'zł' : displayCurrency;
@@ -130,6 +155,8 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const fmtN = (n, decimals = 2) => fmt(n, decimals, locale);
   const isMobile = useIsMobile();
+  const sections = useSections(isMobile ? `${HOME_KEY}_m` : HOME_KEY, isMobile ? HOME_IDS_MOBILE : HOME_IDS);
+  const [customizing, setCustomizing] = useState(false);
   const [tf, setTf] = useState('MAX');
   const [selectedStock, setSelectedStock] = useState(null);
   const [showCashModal, setShowCashModal] = useState(false);
@@ -516,36 +543,9 @@ export default function Dashboard() {
   const outsideCard = <OutsideCard rows={outside.rows} dispFx={dispFx} currLabel={currLabel} blur={blur} />;
   const editCash = viewOnly ? undefined : () => { setCashEdit({ ...cash }); setShowCashModal(true); };
 
-  return (
-    <div>
-      {isMobile ? (
-        <MobileDashboard
-          kpi={kpi} dailyChange={dailyChange} valueHint={valueHint} valueHintWarn={valueHintWarn}
-          gainPLN={currentGainPLN} gainPct={currentGainPct} irrLabel={irrChipVal} nextDividend={nextDividend}
-          positions={allPositions} history={snapshotsFiltered} tf={tf} setTf={setTf} tfOptions={TF_OPTIONS}
-          blur={blur} dispFx={dispFx} currLabel={currLabel} displayCurrency={displayCurrency}
-          onOpenStock={setSelectedStock} onEditCash={editCash} onShare={shared ? undefined : () => setShowShare(true)} canAdd={!viewOnly}
-          alerts={alerts} goals={goals} outside={outsideCard}
-        />
-      ) : (
-      <>
-      <PageHeader
-        title={`${t('greeting')}, ${displayName ?? t('investor_fallback')}`}
-        subtitle={new Date().toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })}
-        actions={(
-          <>
-            <Button size="sm" icon={BarChart3} onClick={() => navigate('/market/gpw')}>{t('dash_session_gpw')}</Button>
-            <Button size="sm" icon={BarChart3} onClick={() => navigate('/market/us')}>{t('dash_session_us')}</Button>
-            {!shared && <Button size="sm" icon={Share2} onClick={() => setShowShare(true)}>{t('share_show_friends')}</Button>}
-          </>
-        )}
-      />
-
-      <WrappedBanner />
-
-      {alerts}
-
-      {/* KPI */}
+  // Karty Startu na komputerze; kolejność i widoczność ustawia się w „Dostosuj”.
+  const blocks = isMobile ? {} : {
+    kpi: (
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat
           hero
@@ -596,9 +596,9 @@ export default function Dashboard() {
           onClick={editCash}
         />
       </div>
-
-      {/* Pasek dnia pod liczbami — najpierw ile mam, potem co się dziś działo. */}
-      {allPositions.length > 0 && (
+    ),
+    // Pasek dnia: co się dziś działo.
+    day: allPositions.length > 0 && (
         <InsightStrip
           positions={allPositions}
           dailyChangePLN={dailyChange.pln}
@@ -607,11 +607,9 @@ export default function Dashboard() {
           displayCurrency={displayCurrency}
           fxRate={dispFx}
         />
-      )}
-
-      {/* Wykres + top ruchy */}
-      <div className="mb-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <Card>
+    ),
+    chart: (
+      <Card>
           <div className="flex flex-wrap items-start justify-between gap-3 px-5 pb-1 pt-4">
             <div className="min-w-0">
               <div className="text-label font-semibold uppercase text-faint">{t('portfolio_value_tf')} · {tf}</div>
@@ -628,8 +626,9 @@ export default function Dashboard() {
               : <EmptyState icon={LineChart} title={t('not_enough_history')} className="py-8" />}
           </div>
         </Card>
-
-        <Card
+    ),
+    movers: (
+      <Card
           title={t('top_movers_today')}
           actions={
             <span className="flex items-center gap-1.5 text-tiny text-dim">
@@ -647,14 +646,11 @@ export default function Dashboard() {
               </div>
             )}
         </Card>
-      </div>
-
-      {outsideCard}
-
-      {goals}
-
-      {/* Spółki jako kafelki z logo; kropka = kierunek zmiany dnia */}
-      {allPositions.some(p => p.qty > 0) && (
+    ),
+    outside: outsideCard,
+    goals,
+    // Spółki jako kafelki z logo; kropka = kierunek zmiany dnia.
+    logos: allPositions.some(p => p.qty > 0) && (
         <Card
           className="mb-4"
           title={t('logo_grid_title')}
@@ -668,19 +664,16 @@ export default function Dashboard() {
             <LogoGrid positions={allPositions} onOpen={setSelectedStock} />
           </div>
         </Card>
-      )}
-
-      {/* Mapa portfela: wielkość = wartość, kolor = zmiana dnia */}
-      {allPositions.some(p => p.valuePLN > 0) && (
+    ),
+    // Mapa portfela: wielkość = wartość, kolor = zmiana dnia.
+    heatmap: allPositions.some(p => p.valuePLN > 0) && (
         <Card className="mb-4" title={t('heatmap_title')}>
           <div className="px-4 pb-4 pt-3">
             <PortfolioHeatmap positions={allPositions} onOpen={setSelectedStock} height={320} />
           </div>
         </Card>
-      )}
-
-      {/* Niezrealizowany zysk per pozycja */}
-      {unrealRows.length > 0 && (
+    ),
+    unreal: unrealRows.length > 0 && (
         <Card className="mb-4">
           <div className="card-head items-start">
             <div>
@@ -703,17 +696,16 @@ export default function Dashboard() {
             />
           </div>
         </Card>
-      )}
-
-      {/* Alokacja + wygrani/przegrani */}
-      {allPositions.length > 0 && (
-        <div className="mb-4 grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-          <Card title={t('sector_alloc')}>
+    ),
+    alloc: allPositions.length > 0 && (
+      <Card title={t('sector_alloc')}>
             <div className="px-5 py-4">
               <StackedAllocation positions={allPositions} totalValue={kpi.positionsValue} currency={displayCurrency} fxRate={dispFx} />
             </div>
           </Card>
-          <Card
+    ),
+    winners: allPositions.length > 0 && (
+      <Card
             title={t('winners_losers')}
             actions={
               <SegmentedControl
@@ -727,13 +719,58 @@ export default function Dashboard() {
               <WinnersLosers positions={allPositions} onSymbolClick={setSelectedStock} mode={wlMode} fxRate={dispFx} currLabel={currLabel} locale={locale} />
             </div>
           </Card>
-        </div>
-      )}
+    ),
+  };
 
+  return (
+    <div>
+      {isMobile ? (
+        <MobileDashboard
+          kpi={kpi} dailyChange={dailyChange} valueHint={valueHint} valueHintWarn={valueHintWarn}
+          gainPLN={currentGainPLN} gainPct={currentGainPct} irrLabel={irrChipVal} nextDividend={nextDividend}
+          positions={allPositions} history={snapshotsFiltered} tf={tf} setTf={setTf} tfOptions={TF_OPTIONS}
+          blur={blur} dispFx={dispFx} currLabel={currLabel} displayCurrency={displayCurrency}
+          onOpenStock={setSelectedStock} onEditCash={editCash} onShare={shared ? undefined : () => setShowShare(true)} canAdd={!viewOnly}
+          alerts={alerts} goals={goals} outside={outsideCard}
+          sections={sections.visible} onCustomize={() => setCustomizing(true)}
+        />
+      ) : (
+      <>
+      <PageHeader
+        title={`${t('greeting')}, ${displayName ?? t('investor_fallback')}`}
+        subtitle={new Date().toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })}
+        actions={(
+          <>
+            <Button size="sm" icon={BarChart3} onClick={() => navigate('/market/gpw')}>{t('dash_session_gpw')}</Button>
+            <Button size="sm" icon={BarChart3} onClick={() => navigate('/market/us')}>{t('dash_session_us')}</Button>
+            {!shared && <Button size="sm" icon={Share2} onClick={() => setShowShare(true)}>{t('share_show_friends')}</Button>}
+            <Button size="sm" icon={SlidersHorizontal} onClick={() => setCustomizing(true)}>{t('cust_btn')}</Button>
+          </>
+        )}
+      />
+
+      <WrappedBanner />
+
+      {alerts}
+
+      <HomeBlocks ids={sections.visible} blocks={blocks} />
       </>
       )}
 
       {showShare && <ShareModal onClose={() => setShowShare(false)} />}
+      {customizing && (
+        <CustomizeModal
+          title={t('cust_home_title')}
+          hint={t('cust_hint')}
+          sections={sections}
+          labels={{
+            kpi: t('cust_kpi'), day: t('cust_day'), chart: t('cust_chart'), movers: t('top_movers_today'), outside: t('dash_outside'),
+            goals: t('goals_title'), logos: t('logo_grid_title'), heatmap: t('heatmap_title'), unreal: t('unreal_pl_title'),
+            alloc: t('sector_alloc'), winners: t('winners_losers'), quick: t('cust_quick'), stocks: t('dash_your_stocks'), nextdiv: t('cust_next_div'),
+          }}
+          onClose={() => setCustomizing(false)}
+        />
+      )}
 
       {!portfolio.length && !outside.rows.length && !loading && (
         <EmptyState

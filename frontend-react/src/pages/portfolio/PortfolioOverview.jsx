@@ -4,7 +4,7 @@ import GridLayout, { verticalCompactor } from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
-import { LayoutGrid, Check, RotateCcw, LineChart } from 'lucide-react';
+import { LayoutGrid, Check, RotateCcw, LineChart, SlidersHorizontal } from 'lucide-react';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { lsSet } from '../../utils/safeStorage.js';
 import HistoryChart from '../../components/HistoryChart';
@@ -82,8 +82,9 @@ export default function PortfolioOverview({
   activePortfolioId, snapshots, displayCurrency, fxRates, fxStale,
   totalValuePLN, staleTotal, metricsLoading, anyPriceLoaded, partialPrices, dailyChangePLN,
   totalCostPLN, positionsCount, positions, positionsValuePLN, ytdChartData, unrealizedData,
-  portToDisp, portCurrLabel, portFx, onOpen,
+  portToDisp, portCurrLabel, portFx, onOpen, sections, onCustomize,
 }) {
+  const on = id => sections.visible.includes(id);
   const t = useT();
   const { locale } = useLanguage();
   const year = new Date().getFullYear();
@@ -156,10 +157,11 @@ export default function PortfolioOverview({
       {/* Przyciski układu w wierszu nagłówka strony (portal), a nie w osobnym, pustym rzędzie. */}
       {headerSlot && createPortal(<>
         {editMode && (
-          <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => { setDashLayout(defaultLayout); saveLayout(defaultLayout); }}>
+          <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => { setDashLayout(defaultLayout); saveLayout(defaultLayout); sections.reset(); }}>
             {t('pf_layout_reset')}
           </Button>
         )}
+        {editMode && <Button size="sm" icon={SlidersHorizontal} onClick={onCustomize}>{t('cust_cards')}</Button>}
         <Button
           size="sm"
           variant={editMode ? 'primary' : 'secondary'}
@@ -181,10 +183,15 @@ export default function PortfolioOverview({
             dragConfig={{ enabled: editMode, handle: '.card-head', bounded: false, threshold: 5 }}
             resizeConfig={{ enabled: editMode, handles: isMobile ? ['s'] : ['se', 'sw', 'ne', 'nw', 'e', 's'] }}
             compactor={verticalCompactor}
-            onLayoutChange={newLayout => { if (editMode) { setDashLayout(newLayout); saveLayout(newLayout); } }}
+            onLayoutChange={shown => {
+              if (!editMode) return;
+              // Ukryte karty zachowują swoje miejsce w zapisie — wrócą po włączeniu.
+              const next = [...shown, ...dashLayout.filter(i => !on(i.i))];
+              setDashLayout(next); saveLayout(next);
+            }}
           >
             {/* Wartość portfela + wykres */}
-            <div key="chart">
+            {on('chart') && (<div key="chart">
               <div className="card h-full">
                 <div className={head('items-start !px-5 !pb-1 !pt-3.5')}>
                   <div className="min-w-0">
@@ -210,10 +217,10 @@ export default function PortfolioOverview({
                     : <EmptyState icon={LineChart} title={t('not_enough_history')} className="py-8" />}
                 </div>
               </div>
-            </div>
+            </div>)}
 
             {/* Statystyki */}
-            <div key="stats">
+            {on('stats') && (<div key="stats">
               <div className="card flex h-full flex-col">
                 <div className={head()}><div className="card-title">{t('stats_section')}</div></div>
                 <div className="flex flex-1 flex-col px-5 pb-2 pt-1">
@@ -260,13 +267,13 @@ export default function PortfolioOverview({
                   </div>
                 </div>
               </div>
-            </div>
+            </div>)}
 
             {/* Obsunięcie od szczytu */}
-            <div key="dd"><DrawdownCard headClass={head()} /></div>
+            {on('dd') && <div key="dd"><DrawdownCard headClass={head()} /></div>}
 
             {/* Skład portfela */}
-            <div key="pie">
+            {on('pie') && (<div key="pie">
               <div className="card flex h-full flex-col">
                 <div className={head()}><div className="card-title">{t('pie_section')}</div></div>
                 {/* „safe center", nie samo „center": zwykłe wyśrodkowanie przy
@@ -281,10 +288,10 @@ export default function PortfolioOverview({
                     : <span className="text-ui text-faint">{t('no_data')}</span>}
                 </div>
               </div>
-            </div>
+            </div>)}
 
             {/* Alokacja sektorowa */}
-            <div key="alloc">
+            {on('alloc') && (<div key="alloc">
               <div className="card flex h-full flex-col">
                 <div className={head()}><div className="card-title">{t('alloc_section')}</div></div>
                 {/* Ta sama historia co przy „Składzie portfela": overflow: auto
@@ -298,10 +305,10 @@ export default function PortfolioOverview({
                     : <span className="text-ui text-faint">{t('no_data')}</span>}
                 </div>
               </div>
-            </div>
+            </div>)}
 
             {/* Zysk zrealizowany YTD / niezrealizowany */}
-            <div key="realytd">
+            {on('realytd') && (<div key="realytd">
               <div className="card flex h-full flex-col">
                 <div className={head('items-start')}>
                   <div>
@@ -380,7 +387,7 @@ export default function PortfolioOverview({
                   )}
                 </div>
               </div>
-            </div>
+            </div>)}
           </GridLayout>
         )}
       </div>

@@ -867,6 +867,59 @@ test('Portfel: wykres obsunięcia od szczytu, wpłata nie jest nowym szczytem', 
   await expect(card.locator('.recharts-area-curve')).toBeVisible();
 });
 
+test('Start i Portfel pod siebie: ukrycie, kolejność, zapis i powrót do domyślnych', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {
+    cash: { PLN: 1000 },
+    holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }, { symbol: 'AAPL', qty: 2, avgPrice: 150, currency: 'USD' }],
+  });
+  const main = page.locator('main');
+  const title = text => main.locator('.card-title', { hasText: text });
+  const above = async (a, b) => (await title(a).boundingBox()).y < (await title(b).boundingBox()).y;
+  const dialog = page.getByRole('dialog');
+  await openApp(page, user, { portfolioId: p.id, path: '/' });
+  await expect(title('Mapa portfela')).toBeVisible();
+  expect(await above('Mapa portfela', 'Alokacja sektorowa')).toBe(true);
+  await page.getByRole('button', { name: 'Dostosuj', exact: true }).click();
+  await dialog.getByRole('checkbox', { name: 'Mapa portfela' }).uncheck();
+  for (let i = 0; i < 9; i++) await dialog.getByRole('button', { name: 'W górę: Alokacja sektorowa' }).click();
+  await expect(dialog.getByRole('button', { name: 'W górę: Alokacja sektorowa' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Gotowe' }).click();
+  await page.reload();
+  await expect(title('Alokacja sektorowa')).toBeVisible();
+  await expect(title('Mapa portfela')).toHaveCount(0);
+  expect(await above('Alokacja sektorowa', 'Top ruchy dzisiaj')).toBe(true);
+  await page.getByRole('button', { name: 'Dostosuj', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Przywróć domyślne' }).click();
+  await dialog.getByRole('button', { name: 'Gotowe' }).click();
+  await expect(title('Mapa portfela')).toBeVisible();
+
+  // Telefon ma własny układ.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await page.getByRole('button', { name: 'Dostosuj Start' }).click();
+  await dialog.getByRole('checkbox', { name: 'Alokacja sektorowa' }).uncheck();
+  await dialog.getByRole('button', { name: 'Gotowe' }).click();
+  await expect(title('Alokacja sektorowa')).toHaveCount(0);
+  await expect(title('Twoje spółki')).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.reload();
+  await expect(title('Alokacja sektorowa')).toBeVisible();
+
+  await page.goto('/portfolio');
+  await page.getByRole('button', { name: 'Edytuj układ' }).click();
+  await page.getByRole('button', { name: 'Karty', exact: true }).click();
+  await dialog.getByRole('checkbox', { name: 'Skład portfela' }).uncheck();
+  await dialog.getByRole('checkbox', { name: 'Obligacje' }).uncheck();
+  await dialog.getByRole('button', { name: 'Gotowe' }).click();
+  await page.reload();
+  await expect(title('Statystyki')).toBeVisible();
+  await expect(title('Skład portfela')).toHaveCount(0);
+  await expect(main.getByText('Skarbowe (wycena z inflacją')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edytuj układ' }).click();
+  await page.getByRole('button', { name: 'Resetuj układ' }).click();
+  await expect(title('Skład portfela')).toBeVisible();
+});
+
 test('Historia i Raporty: cały majątek albo same akcje i gotówka', async ({ page, context, user }) => {
   const dates = Array.from({ length: 60 }, (_, i) => day(-60 + i));
   const flat = v => Object.fromEntries(dates.map(d => [d, v]));
