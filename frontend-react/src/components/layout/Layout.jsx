@@ -46,6 +46,7 @@ const PAGE_HEADINGS = {
   '/market/us':    ['nav_market',       'page_sub_market'],
   '/watchlist':    ['nav_watchlist',    'page_sub_watchlist'],
   '/clients':      ['nav_clients',      'page_sub_clients'],
+  '/invite':       ['inv_heading',      'page_sub_invite'],
   '/public':       ['nav_public',       'page_sub_public'],
   '/alerts':       ['nav_alerts',       'page_sub_alerts'],
   '/analysis':     ['nav_analysis',     'page_sub_analysis'],

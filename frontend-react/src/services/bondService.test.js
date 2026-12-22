@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { valueBond, defaultEarlyFee, BOND_TAX, NBP_RATES } from './bondService.js';
+import { bondPayments, valueBond, defaultEarlyFee, BOND_TAX, NBP_RATES } from './bondService.js';
 
 // Inflacja r/r 5% we wszystkich miesiącach 2024–2025 względem roku wcześniej.
 function cpi(from = 2023, to = 2025, yoy = 0.05) {
@@ -129,5 +129,39 @@ describe('valueBond — korporacyjne', () => {
     expect(v.matured).toBe(true);
     expect(v.totalValue).toBe(5000);
     expect(v.ytm).toBe(null);
+  });
+});
+
+describe('bondPayments', () => {
+  const now = new Date('2026-06-15T12:00:00');
+
+  it('COI: odsetki co rok i wykup z ostatnimi odsetkami, po podatku', () => {
+    const coi = { type: 'COI', purchaseDate: '2025-01-10', count: 10, firstYearRate: 6, margin: 1 };
+    const p = bondPayments(coi, cpi(), now);
+    expect(p.map(x => [x.date, x.kind])).toEqual([['2027-01-10', 'interest'], ['2028-01-10', 'interest'], ['2029-01-10', 'maturity']]);
+    expect(p[0].amount).toBeCloseTo(10 * 100 * 0.06 * 0.81, 6);             // inflacja 5% + 1%
+    expect(p[2].amount).toBeCloseTo(1000 + 10 * 100 * 0.06 * 0.81, 6);
+  });
+
+  it('EDO: tylko wykup, zgodny z wyceną w dniu wykupu', () => {
+    const edo = { type: 'EDO', purchaseDate: '2024-01-15', count: 1, firstYearRate: 6.9, margin: 2 };
+    const [only, ...rest] = bondPayments(edo, cpi(), now);
+    expect(rest).toEqual([]);
+    expect(only.date).toBe('2034-01-15');
+    expect(only.amount).toBeCloseTo(valueBond(edo, cpi(), new Date('2034-01-16T12:00:00')).redeemTodayTotal, 6);
+  });
+
+  it('ROR: wypłata w dniu dzisiejszym jeszcze widoczna', () => {
+    const p = bondPayments({ type: 'ROR', purchaseDate: '2026-05-15', count: 1, firstYearRate: 4, margin: 0 }, cpi(), now);
+    expect(p).toHaveLength(12);
+    expect(p[0]).toMatchObject({ date: '2026-06-15', kind: 'interest' });
+  });
+
+  it('korporacyjna: terminy wstecz od wykupu, bez tych sprzed zakupu; po wykupie nic', () => {
+    const corp = { type: 'CORP', purchaseDate: '2026-02-01', maturityDate: '2027-06-30', count: 2, nominal: 1000, firstYearRate: 8, couponsPerYear: 2, taxFree: true };
+    expect(bondPayments(corp, cpi(), now)).toEqual([
+      { date: '2026-06-30', kind: 'interest', amount: 80 }, { date: '2026-12-30', kind: 'interest', amount: 80 }, { date: '2027-06-30', kind: 'maturity', amount: 2080 },
+    ]);
+    expect(bondPayments(corp, cpi(), new Date('2028-01-01T12:00:00'))).toEqual([]);
   });
 });

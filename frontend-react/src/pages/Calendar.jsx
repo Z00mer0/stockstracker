@@ -1,10 +1,12 @@
-import { useState, useMemo } from 'react';
-import { ChevronLeft, ChevronRight, CalendarDays, BarChart3, Coins, Trash2, X } from 'lucide-react';
+import { useEffect, useState, useMemo } from 'react';
+import { ChevronLeft, ChevronRight, CalendarDays, BarChart3, Coins, Landmark, Trash2, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useLanguage, useT } from '../context/LanguageContext';
+import { usePrivacy } from '../context/PrivacyContext';
 import { useToast } from '../context/ToastContext';
 import useCalendarData from '../hooks/useCalendarData';
 import useDividendEvents from '../hooks/useDividendEvents';
+import { bondPayments, fetchBondIndexes } from '../services/bondService.js';
 import { PageSkeleton } from '../components/RouteFallback';
 import { Button, Card, EmptyState, IconButton, Select, Skeleton, Spinner } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
@@ -33,6 +35,7 @@ function addDays(date, n) {
 function dotClass(ev) {
   if (ev.type === 'EARN') return 'bg-info';
   if (ev.type === 'DIV') return 'bg-warn';
+  if (ev.type === 'BOND') return 'bg-up';
   if (ev.impact === 'High') return 'bg-down';
   if (ev.impact === 'Medium') return 'bg-warn';
   return 'bg-faint';
@@ -47,15 +50,25 @@ export default function Calendar() {
   const { showToast } = useToast();
   const DAY_NAMES  = t('day_names');
   const MONTH_NAMES = t('months');
-  const { portfolio, loading: appLoading } = useApp();
+  const { portfolio, bonds, loading: appLoading } = useApp();
+  const { isPrivate } = usePrivacy();
   const symbols = useMemo(() => [...new Set(portfolio.map(p => p.symbol))], [portfolio]);
   const { events: calEvents, loading: calLoading, earningsFailed } = useCalendarData(symbols);
   const { allCalendarEvents: divEvents, manualDividends, loading: divLoading, deleteDividend, addDividend } = useDividendEvents(symbols);
 
-  // Połącz makro+earnings z dywidendami, posortuj po dacie
+  const [bondEvents, setBondEvents] = useState([]);
+  useEffect(() => {
+    let cancelled = false;
+    fetchBondIndexes(bonds).then(indexes => {
+      if (!cancelled) setBondEvents(bonds.flatMap(b => bondPayments(b, indexes).map(p => ({ ...p, type: 'BOND', symbol: b.name }))));
+    });
+    return () => { cancelled = true; };
+  }, [bonds]);
+
+  // Połącz makro+earnings z dywidendami i obligacjami, posortuj po dacie
   const events = useMemo(() =>
-    [...calEvents, ...divEvents].sort((a, b) => a.date.localeCompare(b.date)),
-    [calEvents, divEvents]
+    [...calEvents, ...divEvents, ...bondEvents].sort((a, b) => a.date.localeCompare(b.date)),
+    [calEvents, divEvents, bondEvents]
   );
   const loading = calLoading || divLoading;
   const [selectedDay, setSelectedDay] = useState(null);
@@ -107,7 +120,7 @@ export default function Calendar() {
     let base = selectedDay
       ? events.filter(e => e.date === selectedDay)
       : events.filter(e => e.date >= minDate && e.date <= maxDate);
-    const isPortfolioEvent = e => e.type === 'EARN' || e.type === 'DIV';
+    const isPortfolioEvent = e => ['EARN', 'DIV', 'BOND'].includes(e.type);
     if (filterImpact !== 'All')
       base = base.filter(e => isPortfolioEvent(e) || e.impact === filterImpact);
     if (filterCountry)
@@ -198,7 +211,7 @@ export default function Calendar() {
           </div>
 
           <div className="mt-3 flex flex-wrap gap-4 border-t border-line pt-3 text-small text-faint">
-            {[['bg-info', 'earn_legend'], ['bg-warn', 'div_macro_legend'], ['bg-down', 'macro_high_legend'], ['bg-faint', 'macro_low_legend']].map(([c, k]) => (
+            {[['bg-info', 'earn_legend'], ['bg-warn', 'div_macro_legend'], ...(bonds.length ? [['bg-up', 'cal_bond_legend']] : []), ['bg-down', 'macro_high_legend'], ['bg-faint', 'macro_low_legend']].map(([c, k]) => (
               <span key={k} className="flex items-center gap-1.5"><span className={cx('h-2 w-2 rounded-full', c)} />{t(k)}</span>
             ))}
           </div>
@@ -246,6 +259,15 @@ export default function Calendar() {
                     <>
                       <BarChart3 size={18} aria-hidden className="mt-0.5 shrink-0 text-info" />
                       <div className="text-ui"><span className="font-semibold text-fg">{ev.symbol}</span><span className="ml-2 text-small text-dim">{t('financial_results')}</span></div>
+                    </>
+                  ) : ev.type === 'BOND' ? (
+                    <>
+                      <Landmark size={18} aria-hidden className="mt-0.5 shrink-0 text-up" />
+                      <div className="min-w-0 flex-1 text-ui">
+                        <span className="font-semibold text-fg">{ev.symbol}</span>
+                        <span className="ml-2 text-small text-dim">{t(`cal_bond_${ev.kind}`)}</span>
+                        <span className={cx('ml-2 text-small font-medium text-up', isPrivate && 'privacy-blur')}>≈ {formatNumber(ev.amount, 2)} PLN</span>
+                      </div>
                     </>
                   ) : ev.type === 'DIV' ? (
                     <>

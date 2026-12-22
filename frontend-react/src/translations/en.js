@@ -1404,6 +1404,9 @@ export default {
   cal_impact_low:        'low',
   cal_prev_month:        'Previous month',
   cal_next_month:        'Next month',
+  cal_bond_legend: 'Bonds',
+  cal_bond_interest: 'interest paid (after tax)',
+  cal_bond_maturity: 'redemption with interest (after tax)',
   cal_div_removed:       'Removed dividend {sym}',
 
   // ── Watchlist ────────────────────────────────────────────────
@@ -2191,6 +2194,8 @@ export default {
   cli_leave: 'Give up access',
   cli_leave_confirm: 'Give up access to “{name}”?',
   cli_leave_detail: 'The portfolio will disappear from your list. The owner can send a new invitation.',
+  inv_heading: 'Invitation',
+  page_sub_invite: 'Someone wants to share a portfolio with you',
   inv_title: '{owner} is sharing the portfolio “{name}” with you',
   inv_desc_viewer: 'You will see holdings, amounts and transactions but cannot change anything. The portfolio will appear in the menu below your own.',
   inv_desc_editor: 'You will see everything and can change transactions and holdings. Every change is recorded in the history with your name.',
