@@ -1,13 +1,14 @@
 import { parseLabels } from '../../utils/labels.js';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { RefreshCw, LogOut, KeyRound, Download, Upload, Copy, Check, ShieldCheck, ShieldOff, Smartphone, Trash2, Plus } from 'lucide-react';
+import { RefreshCw, LogOut, KeyRound, Download, Upload, Copy, Check, ShieldCheck, ShieldOff, Smartphone, Trash2, Plus, UserPlus } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { api } from '../../hooks/useApi';
 import { Button, Card, Field, Input, Modal, SegmentedControl, Select, useToast } from '../../components/ui';
 import { ACCOUNT_TYPES } from '../../utils/accounts.js';
 import { Row, Note, download } from './common.jsx';
+import AccessModal from '../../components/AccessModal';
 import ConfirmModal from '../../components/ConfirmModal';
 import { buildBackup, parseBackup } from '../../utils/backup.js';
 import { localDate } from '../../utils/localDate.js';
@@ -380,6 +381,7 @@ function PortfoliosCard() {
   const { portfolios, deletePortfolio, updatePortfolio, refresh } = useApp();
   const { showToast } = useToast();
   const [target, setTarget] = useState(null);
+  const [access, setAccess] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
   const last = portfolios.length <= 1;
@@ -425,6 +427,7 @@ function PortfoliosCard() {
             >
               {ACCOUNT_TYPES.map(at => <option key={at} value={at}>{at || t('account_type_standard')}</option>)}
             </Select>
+            <Button size="sm" icon={UserPlus} aria-label={`${t('acc_btn')}: ${p.name}`} onClick={() => setAccess(p)}>{t('acc_btn')}</Button>
             <Button
               size="sm" variant="danger" icon={Trash2}
               loading={busy === p.id}
@@ -439,6 +442,7 @@ function PortfoliosCard() {
         {last && <p className="text-small text-faint">{t('pfl_delete_last')}</p>}
         <p className="text-small text-faint">{t('pfl_type_hint')}</p>
       </div>
+      {access && <AccessModal portfolio={access} onClose={() => setAccess(null)} />}
       {target && (
         <ConfirmModal
           message={t('pfl_delete_confirm').replace('{name}', target.name)}

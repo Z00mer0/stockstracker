@@ -1,5 +1,5 @@
 // src/components/layout/navItems.jsx
-import { Activity, ArrowLeftRight, BarChart3, Bell, Briefcase, Calculator, CalendarDays, CalendarRange, ChartPie, Coins, Eye, FlaskConical, Gift, LayoutGrid, Newspaper, Settings, Sparkles, SquareCheckBig, TrendingUpDown, Users } from 'lucide-react';
+import { Activity, ArrowLeftRight, BarChart3, Bell, Briefcase, Calculator, CalendarDays, CalendarRange, ChartPie, Coins, Eye, FlaskConical, Gift, LayoutGrid, Newspaper, Settings, Sparkles, SquareCheckBig, TrendingUpDown, Users, UsersRound } from 'lucide-react';
 
 // Jeden rozmiar i grubość dla całej nawigacji (docs/REDESIGN-PLAN.md).
 const ICON = { size: 18, strokeWidth: 2, 'aria-hidden': true };
@@ -11,6 +11,7 @@ export function getNavItems(t) {
     { to: '/transactions', icon: <ArrowLeftRight {...ICON} />, group: 'portfolio', label: t('nav_transactions'), section: 'nav_transactions' },
     { to: '/closed',       icon: <SquareCheckBig {...ICON} />, group: 'portfolio', label: t('nav_closed'), section: 'nav_transactions', short: t('nav_closed_short') },
     { to: '/dividends',    icon: <Coins {...ICON} />, group: 'portfolio', label: t('nav_dividends') },
+    { to: '/clients',      icon: <UsersRound {...ICON} />, group: 'portfolio', label: t('nav_clients') },
     { to: '/history',      icon: <Activity {...ICON} />, group: 'portfolio', label: t('nav_history'), section: 'nav_results' },
     { to: '/report',       icon: <CalendarRange {...ICON} />, group: 'portfolio', label: t('nav_reports'), section: 'nav_results' },
     { to: '/wrapped',      icon: <Gift {...ICON} />, group: 'portfolio', label: t('nav_wrapped'), section: 'nav_results' },

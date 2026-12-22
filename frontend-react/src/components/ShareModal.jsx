@@ -5,7 +5,6 @@ import { useLanguage, useT } from '../context/LanguageContext';
 import useShareLink from '../hooks/useShareLink';
 import { drawShareImage } from '../utils/shareImage.js';
 import { Button, Field, Input, Modal, Select } from './ui';
-import { isAggregateView } from '../utils/portfolioView.js';
 import { localDate } from '../utils/localDate.js';
 
 // „Pokaż znajomym”: publiczny link (same procenty) i obrazek z wynikami
@@ -14,7 +13,7 @@ export default function ShareModal({ onClose }) {
   const t = useT();
   const { locale } = useLanguage();
   const { portfolios, activePortfolioId } = useApp();
-  const [pid, setPid] = useState(!isAggregateView(activePortfolioId) ? activePortfolioId : portfolios[0]?.id ?? '');
+  const [pid, setPid] = useState(portfolios.some(p => p.id === activePortfolioId) ? activePortfolioId : portfolios[0]?.id ?? '');
   const { token, url, busy, generate, revoke, listing, saveListing } = useShareLink(pid);
   const [pubName, setPubName] = useState('');
   const [pubError, setPubError] = useState('');

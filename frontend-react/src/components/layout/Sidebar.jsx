@@ -49,9 +49,9 @@ function SectionLabel({ collapsed, children }) {
 const initials = name => (name || '?').replace(/[^\p{L}\p{N} ]/gu, '').trim().slice(0, 2).toUpperCase() || '?';
 
 export default function Sidebar({ isMobile, isOpen, onClose, onNewPortfolio, collapsed = false, onToggleCollapse, theme, onToggleTheme }) {
-  const { displayName, logout, portfolios, groups = [], activePortfolioId, switchPortfolio } = useApp();
+  const { displayName, logout, portfolios, sharedPortfolios, groups = [], activePortfolioId, switchPortfolio } = useApp();
   const t = useT();
-  const NAV_ITEMS = getMenu(t);
+  const NAV_ITEMS = getMenu(t).filter(i => i.to !== '/clients' || sharedPortfolios.length > 0);
   const NAV_BOTTOM = getNavBottom(t);
   const [portfolioOpen, setPortfolioOpen] = useState(false);
   const rail = collapsed && !isMobile;
@@ -59,7 +59,7 @@ export default function Sidebar({ isMobile, isOpen, onClose, onNewPortfolio, col
   const allLabel = t('nav_all');
   // Grupy portfeli (Ustawienia → Konto → Portfele) — pod „Wszystkie”.
   const groupItems = groups.map(g => ({ id: `group:${g.id}`, name: g.name, currency: '', group: true }));
-  const allItems = [{ id: 'all', name: allLabel, currency: '' }, ...groupItems, ...portfolios];
+  const allItems = [{ id: 'all', name: allLabel, currency: '' }, ...groupItems, ...portfolios, ...sharedPortfolios];
   const activePortfolio = allItems.find(p => p.id === activePortfolioId) || { name: allLabel, currency: '' };
 
   // Esc zamyka szufladę na telefonie.
@@ -132,7 +132,7 @@ export default function Sidebar({ isMobile, isOpen, onClose, onNewPortfolio, col
                 )}
               >
                 <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                {p.currency && <span className="shrink-0 text-tiny text-faint">{p.currency}</span>}
+                {(p.owner || p.currency) && <span className="max-w-[45%] shrink-0 truncate text-tiny text-faint">{p.owner || p.currency}</span>}
                 {p.group && <span className="shrink-0 text-tiny text-faint">{t('group_badge')}</span>}
               </button>
             ))}

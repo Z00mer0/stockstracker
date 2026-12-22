@@ -1,6 +1,6 @@
 // src/pages/Transactions.jsx
 import { useMemo, useState } from 'react';
-import { ShoppingCart, HandCoins, Coins, Wallet, Download, Upload, Plus, ArrowLeftRight, Info, Trash2, TriangleAlert, Tag, Ellipsis } from 'lucide-react';
+import { ShoppingCart, HandCoins, Coins, Wallet, Download, Upload, Plus, ArrowLeftRight, Info, Trash2, TriangleAlert, Tag, Ellipsis, History } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useLanguage, useT } from '../context/LanguageContext';
@@ -15,6 +15,7 @@ import { exportTransactions } from '../utils/exporters.js';
 import { positionMismatches } from '../utils/ledger.js';
 import AddTransactionModal from './transactions/AddTransactionModal.jsx';
 import ImportCsvModal from './transactions/ImportCsvModal.jsx';
+import ChangeLogModal from '../components/ChangeLogModal';
 import { isAggregateView } from '../utils/portfolioView.js';
 import { allLabels } from '../utils/labels.js';
 import LabelsModal from './transactions/LabelsModal.jsx';
@@ -34,12 +35,13 @@ function fmt(n, decimals, locale) {
 }
 
 export default function Transactions() {
-  const { transactions = [], portfolio = [], loading, importTransactions, addTransaction, deleteTransaction, setTransactionLabels, activePortfolioId, displayCurrency, fxRates, canWrite } = useApp();
+  const { transactions = [], portfolio = [], loading, importTransactions, addTransaction, deleteTransaction, setTransactionLabels, activePortfolioId, displayCurrency, fxRates, canWrite, shared, activePortfolio } = useApp();
   const { isPrivate } = usePrivacy();
   const { locale } = useLanguage();
   const t = useT();
   const [filter, setFilter] = useState('all');
   // true albo wstępne wypełnienie formularza (uzupełnianie historii).
+  const [showLog, setShowLog] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [confirmDel, setConfirmDel] = useState(null);
   const { showToast } = useToast();
@@ -225,7 +227,7 @@ export default function Transactions() {
       {/* W widoku „Wszystkie" zapis i tak jest zablokowany (AppContext) —
           wcześniej użytkownik dowiadywał się o tym dopiero po wypełnieniu
           formularza. */}
-      {!canWrite && <Callout tone="info" icon={Info}>{t('tx_pick_portfolio')}</Callout>}
+      {!canWrite && !shared && <Callout tone="info" icon={Info}>{t('tx_pick_portfolio')}</Callout>}
 
       {mismatches.length > 0 && (
         <Callout tone="warn" icon={TriangleAlert} title={t('tx_mismatch_title')}>
@@ -248,6 +250,7 @@ export default function Transactions() {
         title={`${t('transactions_label')} · ${sorted.length}`}
         actions={
           <div className="flex flex-wrap gap-2">
+            {activePortfolio && <Button size="sm" icon={History} onClick={() => setShowLog(true)}>{t('chg_title')}</Button>}
             <Button size="sm" icon={Download} disabled={!sorted.length} onClick={() => exportTransactions(sorted, t, 'csv')}>{t('tx_export_csv')}</Button>
             <Button size="sm" icon={Upload} disabled={!canWrite} title={canWrite ? undefined : t('tx_pick_portfolio')} onClick={() => setShowImport(true)}>{t('tx_import_csv')}</Button>
             <Button size="sm" variant="primary" icon={Plus} disabled={!canWrite} title={canWrite ? undefined : t('tx_pick_portfolio')} onClick={() => setShowAdd(true)}>{t('add')}</Button>
@@ -278,6 +281,7 @@ export default function Transactions() {
         </TabPanel>
       </Card>
 
+      {showLog && <ChangeLogModal portfolio={activePortfolio} onClose={() => setShowLog(false)} />}
       {showAdd && (
         <AddTransactionModal
           initial={showAdd === true ? null : showAdd}

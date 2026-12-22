@@ -10,6 +10,7 @@ import Sidebar from './Sidebar';
 import Header from './Header';
 import BottomNav from './BottomNav';
 import OfflineBanner from './OfflineBanner.jsx';
+import SharedBanner from './SharedBanner.jsx';
 import SectionNav from './SectionNav.jsx';
 import WakingBanner from './WakingBanner.jsx';
 import useViewportReset from '../../hooks/useViewportReset.js';
@@ -44,6 +45,7 @@ const PAGE_HEADINGS = {
   '/market/gpw':   ['nav_market',       'page_sub_market'],
   '/market/us':    ['nav_market',       'page_sub_market'],
   '/watchlist':    ['nav_watchlist',    'page_sub_watchlist'],
+  '/clients':      ['nav_clients',      'page_sub_clients'],
   '/public':       ['nav_public',       'page_sub_public'],
   '/alerts':       ['nav_alerts',       'page_sub_alerts'],
   '/analysis':     ['nav_analysis',     'page_sub_analysis'],
@@ -62,7 +64,7 @@ export default function Layout() {
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
   const [showNewPortfolio, setShowNewPortfolio] = useState(false);
 
-  const { portfolios, isAuthenticated, loading, error, portfolio, addPosition, refresh } = useApp();
+  const { portfolios, sharedPortfolios, isAuthenticated, loading, error, portfolio, addPosition, refresh } = useApp();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteStock, setPaletteStock] = useState(null);
   const [paletteAdd, setPaletteAdd] = useState(false);
@@ -108,10 +110,10 @@ export default function Layout() {
     return () => window.removeEventListener(WIZARD_DONE_EVENT, onDone);
   }, []);
   useEffect(() => {
-    if (isAuthenticated && !loading && !error && portfolios.length === 0 && !wizardPending()) {
+    if (isAuthenticated && !loading && !error && portfolios.length === 0 && !sharedPortfolios.length && location.pathname !== '/invite' && !wizardPending()) {
       setShowNewPortfolio(true);
     }
-  }, [isAuthenticated, loading, error, portfolios.length, wizardTick]);
+  }, [isAuthenticated, loading, error, portfolios.length, sharedPortfolios.length, location.pathname, wizardTick]);
 
   useEffect(() => { lsSet(COLLAPSE_KEY, collapsed ? '1' : '0'); }, [collapsed]);
 
@@ -191,6 +193,7 @@ export default function Layout() {
                 szkielet od razu (po 180 ms, patrz RouteFallback). */}
             <Suspense key={location.pathname} fallback={<RouteFallback />}>
               <SectionNav />
+              <SharedBanner />
               {heading && <PageHeader title={t(heading[0])} subtitle={t(heading[1])} />}
               <Outlet />
             </Suspense>

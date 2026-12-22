@@ -13,7 +13,7 @@ import { cx } from './ui/cx.js';
 export default function CommandPalette({ onClose, onOpenStock, onAddPosition, onNewPortfolio, onToggleTheme }) {
   const t = useT();
   const navigate = useNavigate();
-  const { portfolio = [], portfolios = [], switchPortfolio, activePortfolioId } = useApp();
+  const { portfolio = [], portfolios = [], sharedPortfolios = [], switchPortfolio, activePortfolioId } = useApp();
   const { toggle: togglePrivacy } = usePrivacy();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -49,9 +49,9 @@ export default function CommandPalette({ onClose, onOpenStock, onAddPosition, on
       { id: 'act:theme', group: 'actions', label: t('cmd_toggle_theme'), keywords: ['dark', 'light', 'ciemny', 'jasny'], icon: I(Moon), run: onToggleTheme },
       { id: 'act:privacy', group: 'actions', label: t('cmd_toggle_privacy'), keywords: ['ukryj', 'hide', 'privacy'], icon: I(EyeOff), run: togglePrivacy },
     ];
-    const pfs = [{ id: 'all', name: t('nav_all') }, ...portfolios]
+    const pfs = [{ id: 'all', name: t('nav_all') }, ...portfolios, ...sharedPortfolios]
       .filter(p => p.id !== activePortfolioId)
-      .map(p => ({ id: `pf:${p.id}`, group: 'portfolios', label: p.name, hint: p.currency, icon: I(Briefcase), run: () => switchPortfolio(p.id) }));
+      .map(p => ({ id: `pf:${p.id}`, group: 'portfolios', label: p.name, hint: p.owner || p.currency, icon: I(Briefcase), run: () => switchPortfolio(p.id) }));
     const held = [...new Map(portfolio.map(p => [p.symbol, p])).values()].map(p => ({
       id: `stock:${p.symbol}`, group: 'stocks', label: p.symbol, hint: p.name || undefined, keywords: [p.name].filter(Boolean),
       icon: I(TrendingUp), run: () => onOpenStock(p),
@@ -63,7 +63,7 @@ export default function CommandPalette({ onClose, onOpenStock, onAddPosition, on
       run: () => onOpenStock({ symbol: r.symbol, name: r.name, qty: 0, currency: r.exchange?.includes('Warsaw') || r.symbol.endsWith('.WA') ? 'PLN' : 'USD' }),
     }));
     return { base: [...held, ...pages, ...actions, ...pfs], market };
-  }, [t, navigate, portfolio, portfolios, activePortfolioId, switchPortfolio, remote, onOpenStock, onAddPosition, onNewPortfolio, onToggleTheme, togglePrivacy]);
+  }, [t, navigate, portfolio, portfolios, sharedPortfolios, activePortfolioId, switchPortfolio, remote, onOpenStock, onAddPosition, onNewPortfolio, onToggleTheme, togglePrivacy]);
 
   // Bez zapytania: strony, akcje, portfele (spółki dopiero po wpisaniu).
   const results = useMemo(() => {

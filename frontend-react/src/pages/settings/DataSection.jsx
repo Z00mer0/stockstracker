@@ -22,7 +22,7 @@ function fmtDate(iso) {
 function BrokerImportCard() {
   const t = useT();
   const { locale } = useLanguage();
-  const { transactions, portfolio, cash, importBrokerTransactions, clearBrokerImport, saveHoldings, canWrite } = useApp();
+  const { transactions, portfolio, cash, importBrokerTransactions, clearBrokerImport, saveHoldings, canWrite, shared } = useApp();
   const [showBroker, setShowBroker] = useState(false);
   const [showStatement, setShowStatement] = useState(false);
   const [clearingId, setClearingId] = useState(null);
@@ -55,7 +55,7 @@ function BrokerImportCard() {
     <Card title={t('broker_import')}>
       <div className="grid gap-3 p-4">
         <p className="text-small text-dim">{t('import_csv')}</p>
-        {!canWrite && <Callout tone="info" icon={Info}>{t('settings_pick_portfolio')}</Callout>}
+        {!canWrite && !shared && <Callout tone="info" icon={Info}>{t('settings_pick_portfolio')}</Callout>}
         <div className="flex flex-wrap gap-2">
           <Button variant="primary" icon={Upload} disabled={!canWrite} onClick={() => setShowBroker(true)}>{t('import_csv_btn').replace(/^↑\s*/, '')}</Button>
           <Button icon={FileText} disabled={!canWrite} onClick={() => setShowStatement(true)}>{t('import_statement_btn')}</Button>
@@ -115,7 +115,7 @@ function BrokerImportCard() {
 function SnapshotManagerCard() {
   const t = useT();
   const { locale } = useLanguage();
-  const { snapshots, setSnapshot, deleteSnapshot, displayCurrency, fxRates, canWrite } = useApp();
+  const { snapshots, setSnapshot, deleteSnapshot, displayCurrency, fxRates, canWrite, shared } = useApp();
   const currSymbol = { PLN: 'zł', USD: '$', EUR: '€', GBP: '£' }[displayCurrency] || displayCurrency;
   const today = localDate();
   const empty = { date: today, total: '', invested: '' };
@@ -163,7 +163,7 @@ function SnapshotManagerCard() {
   return (
     <Card title={t('portfolio_snapshots')}>
       <div className="grid gap-3 p-4">
-        {!canWrite && <Callout tone="info" icon={Info}>{t('settings_pick_portfolio')}</Callout>}
+        {!canWrite && !shared && <Callout tone="info" icon={Info}>{t('settings_pick_portfolio')}</Callout>}
         <p className="text-small text-dim">{editing ? `${t('editing_snapshot')} ${fmtDate(editing.date)}` : t('add_new_snapshot')}</p>
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label={t('col_date')}>
