@@ -29,22 +29,5 @@ export function ratios({ price, shares, fx = 1, revenue, netIncome, ebitda, fcf,
   };
 }
 
-const DAY = 86400000;
-
-// Suma czterech KOLEJNYCH kwartałów (periods od najnowszego) albo ostatni rok.
-// Wcześniej przy brakach sumowało się tyle, ile było — trzy kwartały zysku
-// zawyżały C/Z o jedną trzecią. Ta sama reguła: fundamentals.py (ttm, last12).
-export function ttm(periods, field, quarterly, given = null) {
-  const rows = periods.slice(0, quarterly ? 4 : 1);
-  const whole = rows.length === (quarterly ? 4 : 1) && rows.every(p => p[field] != null)
-    && rows.slice(1).every((p, i) => { const d = (Date.parse(rows[i].date) - Date.parse(p.date)) / DAY; return d >= 75 && d <= 110; });
-  if (whole) return rows.reduce((s, p) => s + p[field], 0);
-  // gotowa suma ze źródła (spółki raportujące co pół roku)
-  return given && given.date >= (periods[0]?.date ?? '') ? given[field] ?? null : null;
-}
-
 // Liczba akcji zgodna z kursem: kapitalizacja / kurs z chwili pobrania.
 export const sharesForPrice = v => (pos(v?.marketCap) && pos(v?.price) ? v.marketCap / v.price : v?.sharesOutstanding ?? null);
-
-// Bank, broker, ubezpieczyciel — FCF, EV i dług do EBITDA nic tu nie znaczą.
-export const isFinancial = p => p?.totalAssets > 0 && p.totalLiabilities / p.totalAssets >= 0.75;

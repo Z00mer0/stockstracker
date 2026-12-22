@@ -4,7 +4,7 @@ import { Button, Field, Input, Modal, Select } from '../../components/ui';
 import { localDate } from '../../utils/localDate.js';
 
 const CRYPTO_OPTIONS = [
-  'BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'ADA', 'DOGE', 'MATIC', 'DOT', 'AVAX',
+  'BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'ADA', 'DOGE', 'POL', 'DOT', 'AVAX',
   'LINK', 'UNI', 'LTC', 'BCH', 'ATOM', 'NEAR', 'TON', 'PEPE', 'SUI', 'ARB',
 ];
 

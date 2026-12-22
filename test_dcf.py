@@ -22,9 +22,9 @@ check(30 < fast < 40, f'wzrost 25%: {fast:.1f}×')
 check(V(1.0, None, 0.60, 1.0)['base'] == fast, 'wzrost obcięty do 25%')
 check(V(1.0, None, -0.3, 1.0)['base'] == flat, 'ujemny wzrost jak zerowy')
 # Instytucja finansowa (zobowiązania ≥ 75% aktywów): zysk netto mimo ujemnego FCF
-f = V(-5.0, 2.0, 0.1, 1.0, liab_ratio=0.83)
+f = V(-5.0, 2.0, 0.1, 1.0, financial=True)
 check(f and f['basis'] == 'ni', f'finansowa: {f}')
-check(V(-5.0, 2.0, 0.1, 1.0, liab_ratio=0.3) is None, 'ujemny FCF zwykłej spółki → brak wyceny')
+check(V(-5.0, 2.0, 0.1, 1.0) is None, 'ujemny FCF zwykłej spółki → brak wyceny')
 check(V(None, 2.0, 0.1, 1.0)['basis'] == 'ni', 'bez FCF → zysk netto')
 check(V(5.0, 2.0, 0.1, 0) is None and V(0, 0, 0.1, 1.0) is None, 'brak akcji / zerowa podstawa')
 # Zysk netto 4× większy niż FCF (duże inwestycje) → wycena od FCF, czyli niższa

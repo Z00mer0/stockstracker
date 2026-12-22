@@ -146,18 +146,19 @@ async function fetchMacroEvents() {
 }
 
 // ── Daty wyników spółek z portfela (GPW i USA) ───────────────────────────────
-// noDate — spółki bez podanej daty, failed — źródło nie odpowiedziało.
-const NO_EARNINGS = { events: [], noDate: [], failed: [] };
+// noDate — spółki bez podanej daty, noSource — giełdy, dla których nie mamy
+// źródła terminów, failed — źródło nie odpowiedziało.
+const NO_EARNINGS = { events: [], noDate: [], noSource: [], failed: [] };
 async function fetchEarnings(symbols) {
   if (!symbols.length) return NO_EARNINGS;
-  const cacheKey = `cal_earn_v2_${[...symbols].sort().join(',')}`;
+  const cacheKey = `cal_earn_v3_${[...symbols].sort().join(',')}`;
   const cached = fromCache(cacheKey, CACHE_TTL_MS);
   if (cached) return cached;
   try {
     const res = await fetch(`/api/calendar/earnings?symbols=${encodeURIComponent(symbols.join(','))}`, { signal: AbortSignal.timeout(45000), headers: authHeader() });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    const out = { events: data.events.map(e => ({ ...e, type: 'EARN' })), noDate: data.noDate, failed: data.failed };
+    const out = { events: data.events.map(e => ({ ...e, type: 'EARN' })), noDate: data.noDate, noSource: data.noSource ?? [], failed: data.failed };
     if (!out.failed.length) toCache(cacheKey, out);
     return out;
   } catch (err) {
@@ -189,5 +190,5 @@ export default function useCalendarData(symbols) {
   }, [symbolKey]);
 
   const events = useMemo(() => [...macro, ...earnings.events], [macro, earnings]);
-  return { events, loading, noDate: earnings.noDate, failed: earnings.failed };
+  return { events, loading, noDate: earnings.noDate, noSource: earnings.noSource, failed: earnings.failed };
 }

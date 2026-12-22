@@ -108,6 +108,21 @@ def _():
     return f"zysk 12 mies. {s['ttmNetIncome'] / 1e9:,.1f} mld", s['asOf']
 
 
+@check('kalendarz GPW (Bankier)')
+def _():
+    e = server._fetch_gpw_calendar('KGH.WA', '2000-01-01')      # od dawna: cokolwiek jest na stronie
+    rows = server.gpw_calendar.dividend_table(server._bankier_page('dywidendy'))
+    assert e['earnings'] and len(rows) > 20, (e, len(rows))
+    return f"KGHM {e['earnings']}, tabela dywidend: {len(rows)} spółek"
+
+
+@check('wyszukiwarka funduszy')
+def _():
+    rows = get(f'{BASE}/api/search?type=fund&q=pko')['results']
+    assert rows and rows[0]['price'] > 0, rows[:1]
+    return f'{len(rows)} wyników'
+
+
 for ok, name, text in results:
     print('OK  ' if ok else 'BŁĄD', name, '—', text)
 if not all(ok for ok, *_ in results):

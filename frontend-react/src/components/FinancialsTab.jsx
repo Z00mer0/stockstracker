@@ -3,7 +3,7 @@ import AiText from './shared/AiText';
 import { useState, useEffect, useRef } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { useIsMobile } from '../hooks/useIsMobile.js';
-import { ratios, ttm, sharesForPrice, isFinancial } from '../utils/valuation.js';
+import { ratios, sharesForPrice } from '../utils/valuation.js';
 import { parseFinancialsCsv } from '../utils/financialsCsv.js';
 
 
@@ -433,18 +433,13 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
   // Kurs jest w walucie notowań, sprawozdanie bywa w innej (Pepco: euro) — fx.
   const storedVal = data?.valuation ?? {};
   const isQuarterly = period === 'quarterly';
-  const hasQuarterlyData = data?.period === 'quarterly';
-  const dated = sortedPeriods.filter(p => p.date);
-  const lastPeriod = dated[0] ?? null;
   const fx = data?.fxToPrice === undefined ? 1 : data.fxToPrice;
-  const financial = isFinancial(lastPeriod);
-  const year = field => ttm(dated, field, hasQuarterlyData, data?.ttm);
+  const sum = data?.summary ?? {};          // sumy za 12 miesięcy liczy serwer (fundamentals.snapshot)
   const r = ratios({
     price: livePrice, shares: sharesForPrice(storedVal), fx,
-    revenue: year('revenue'), netIncome: year('netIncome'), ebitda: year('ebitda'), fcf: financial ? null : year('fcf'),
-    totalDebt: financial ? null : lastPeriod?.totalDebt, cash: lastPeriod?.cashAndEquivalents,
+    revenue: sum.ttmRevenue, netIncome: sum.ttmNetIncome, ebitda: sum.ttmEbitda, fcf: sum.ttmFcf,
+    totalDebt: sum.totalDebt, cash: sum.cashAndEquivalents,
   });
-  const ttmFcf = year('fcf');
   const val = {
     peRatio: r.pe, loss: r.loss, ps: r.ps, pfcf: r.pfcf, evEbitda: r.evEbitda,
     // prognozowane C/Z pobrane przy innym kursie — przeliczone na dzisiejszy
@@ -453,7 +448,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
     sharesOutstanding: sharesForPrice(storedVal),
     ev: r.ev,
     netDebtLatest: r.netDebt,
-    ttmFcf: financial || ttmFcf == null || fx == null ? null : ttmFcf * fx,
+    ttmFcf: sum.ttmFcf == null || fx == null ? null : sum.ttmFcf * fx,
   };
   const priceCurrency = storedVal.priceCurrency ?? (fx === 1 ? currency : '');
   const SOURCES = { yahoo: 'Yahoo Finance', sec: 'SEC', bankier: 'Bankier.pl', biznesradar: 'BiznesRadar' };

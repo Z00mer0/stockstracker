@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ratios, ttm, sharesForPrice, isFinancial } from './valuation.js';
+import { ratios, sharesForPrice } from './valuation.js';
 
 describe('ratios', () => {
   it('KGHM: C/Z zgodne z zyskiem na akcję', () => {
@@ -21,24 +21,8 @@ describe('ratios', () => {
   });
 });
 
-describe('ttm', () => {
-  const q = [['2026-09-30', 4], ['2026-06-30', 3], ['2026-03-31', 2], ['2025-12-31', 1], ['2025-09-30', 9]].map(([date, revenue]) => ({ date, revenue }));
-  it('cztery kolejne kwartały', () => {
-    expect(ttm(q, 'revenue', true)).toBe(10);
-    expect(ttm(q.slice(0, 3), 'revenue', true)).toBeNull();
-    expect(ttm([...q.slice(0, 3), q[4]], 'revenue', true)).toBeNull();
-    expect(ttm(q, 'revenue', false)).toBe(4);
-  });
-  it('bez kompletu — gotowa suma ze źródła, o ile świeża', () => {
-    expect(ttm(q.slice(0, 2), 'revenue', true, { date: '2026-09-30', revenue: 11 })).toBe(11);
-    expect(ttm(q.slice(0, 2), 'revenue', true, { date: '2026-06-30', revenue: 11 })).toBeNull();
-  });
-});
-
 it('ADR i klasy akcji: liczba akcji z kapitalizacji', () => {
   expect(sharesForPrice({ marketCap: 1000, price: 200, sharesOutstanding: 25 })).toBe(5);
   expect(sharesForPrice({ sharesOutstanding: 25 })).toBe(25);
   expect(sharesForPrice(undefined)).toBeNull();
-  expect(isFinancial({ totalAssets: 100, totalLiabilities: 90 })).toBe(true);
-  expect(isFinancial({ totalAssets: 100 })).toBe(false);
 });

@@ -27,11 +27,11 @@ FACTS = {
     ('CashAndCashEquivalentsAtCarryingValue', 'USD'): [lvl('2025-12-31', 20)], ('ShortTermInvestments', 'USD'): [lvl('2025-12-31', 10)],
     ('CommonStockSharesOutstanding', 'shares'): [lvl('2025-12-31', 7)],
 }
-sec = f.from_sec(lambda c, u: FACTS.get((c, u), []), 'quarterly', share_ratio=2)
+sec = f.from_sec(lambda c, u: FACTS.get((c, u), []), 'quarterly')
 q4 = next(p for p in sec['periods'] if p['date'] == '2025-12-31')
 assert q4['revenue'] == 900 and q4['fcf'] == 24 and q4['totalDebt'] == 55 and q4['netDebt'] == 25, q4
 assert next(p for p in sec['periods'] if p['date'] == '2025-03-31')['revenue'] == 600      # nie część „z umów z klientami”
-assert sec['valuation']['sharesOutstanding'] == 14
+assert sec['valuation']['sharesOutstanding'] == 7
 
 # ── 12 miesięcy: tylko cztery kolejne kwartały ───────────────────────────────
 Q = lambda d, v: {'date': d, 'revenue': v}
@@ -93,4 +93,31 @@ assert f.shares_for_price(tsm) == 5
 eur = f.convert({'currency': 'EUR', 'ttmNetIncome': 100, 'ttmFcf': None, 'sharesOutstanding': 7}, 'PLN', {'EUR': 4.4, 'PLN': 1.0})
 assert near(eur['ttmNetIncome'], 440) and eur['ttmFcf'] is None and eur['sharesOutstanding'] == 7 and eur['statementCurrency'] == 'EUR'
 assert f.convert({'currency': 'TWD', 'ttmNetIncome': 100}, 'USD', {'USD': 4.0})['ttmNetIncome'] is None
+
+# ── Porównanie z Yahoo i Bankierem z 22.12.2026: co wtedy wyszło źle ─────────
+fin = lambda shares, ccy='USD': {'currency': ccy, 'valuation': {'sharesOutstanding': shares}}
+assert f.listed_shares('TSM', fin(25932, 'TWD'), True) == 25932 / 5 and near(f.listed_shares('BRK-B', fin(1.4189), True), 2128.35)
+assert f.listed_shares('NOWA', fin(10, 'EUR'), True) is None and f.listed_shares('AAPL', fin(10), True) == 10
+assert f.listed_shares('KGH.WA', fin(200, 'PLN'), False) == 200 and f.listed_shares('INPST.AS', fin(5, 'EUR'), False) == 5
+# PZU: opis mówi „tys. szt.”, a liczba jest w sztukach
+pzu = f.from_bankier(table(['N', 'Wrz 2026'], [['Zysk (strata) netto', '1 000'], ['Liczba akcji (tys. szt.)', '863 523 000']]))
+assert pzu['valuation']['sharesOutstanding'] == 863523000
+assert f.from_bankier(table(['N', 'Wrz 2026'], [['Przychody netto ze sprzedaży', '0'], ['Zysk (strata) netto', '-- --']])) is None
+# LPP: Bankier ma nowszy kwartał niż Yahoo
+P = lambda d, ni, **k: {'date': d, 'revenue': ni * 10, 'netIncome': ni, **k}
+old = {'period': 'quarterly', 'currency': 'PLN', 'valuation': {}, 'periods': [P('2026-07-31', 768, totalDebt=7, cashAndEquivalents=1), P('2026-04-30', 475), P('2026-01-31', 714), P('2025-10-31', -18)]}
+new = {'currency': 'PLN', 'periods': [P('2026-10-31', 1205), P('2026-07-31', 769)]}
+joined = f.with_newer(old, new)
+assert joined['periods'][0]['date'] == '2026-10-31' and f.last12(joined)['netIncome'] == 1205 + 768 + 475 + 714
+assert f.snapshot([joined])['totalDebt'] == 7                                        # bilans sprzed kwartału
+assert f.with_newer(old, {**new, 'periods': [P('2026-10-31', 1205), P('2026-07-31', 300)]}) is old      # inne dane — bez mieszania
+assert f.with_newer(old, {**new, 'currency': 'EUR'}) is old and f.with_newer(old, None) is old
+# Nvidia: suma 12 miesięcy nowsza niż ostatni kwartał
+fresh = {**old, 'ttm': {'date': '2026-10-31', 'netIncome': 5000, 'revenue': None}}
+assert f.last12(fresh)['netIncome'] == 5000 and f.last12(fresh)['revenue'] == 19390 and f.snapshot([fresh])['asOf'] == '2026-10-31'
+# Bank i broker tak, a spółka z dużym leasingiem albo długiem — nie
+def kind(**k):
+    return f.snapshot([{'period': 'annual', 'currency': 'PLN', 'periods': [{'date': '2025-12-31', 'netIncome': 1, 'totalAssets': 100, 'totalLiabilities': 85, **k}]}]).get('financial')
+assert kind(revenue=5) and kind(revenue=20, ebitda=10, totalCurrentAssets=95)
+assert not kind(revenue=90, ebitda=20, totalCurrentAssets=40) and not kind(revenue=30, ebitda=9, totalCurrentAssets=15) and not kind(revenue=90, ebitda=20)
 print('ok')

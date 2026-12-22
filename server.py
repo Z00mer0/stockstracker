@@ -30,6 +30,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 import market_summary as _ms
 import fundamentals
+import gpw_calendar
 import outside_assets
 
 # Harmonogram snapshotów liczył offset Warszawy z miesiąca (`2 if 4 <= month <= 10`).
@@ -692,7 +693,7 @@ def _fetch_calendar(week):
         stale = _CAL_CACHE.get(week, {}).get('data')
         return stale if stale is not None else []
 
-def _dcf_valuation(ttm_fcf, ttm_net_income, growth_rate, shares, liab_ratio=None,
+def _dcf_valuation(ttm_fcf, ttm_net_income, growth_rate, shares, financial=False,
                    terminal_growth=0.03, years=10):
     """Uproszczony DCF w trzech wariantach → {'low','base','high','basis','growth'} albo None.
 
@@ -700,14 +701,13 @@ def _dcf_valuation(ttm_fcf, ttm_net_income, growth_rate, shares, liab_ratio=None
     inwestycyjne). Wcześniej zysk netto przez 5 lat ze stałym wzrostem
     przychodów (obciętym do 20%) — w praktyce mnożnik 13-29× zysku, ślepy na
     inwestycje (META) i identyczny dla każdej szybko rosnącej spółki.
-    - Instytucje finansowe (zobowiązania ≥ 75% aktywów: banki, brokerzy) —
+    - Instytucje finansowe (banki, brokerzy, ubezpieczyciele) —
       zysk netto, bo FCF banku nie mówi nic o jego wartości.
     - Ujemny FCF zwykłej spółki → brak wyceny zamiast liczby z kosmosu.
     - Wzrost: od wzrostu przychodów (0-25%) liniowo wygasa do 3% przez 10 lat.
     - Warianty: pesymistyczny (dyskonto 11%, połowa wzrostu), bazowy (10%),
       optymistyczny (9%, wzrost ×1,25, maks. 30%).
     """
-    financial = liab_ratio is not None and liab_ratio >= 0.75
     if financial or ttm_fcf is None:
         base_cf, basis = ttm_net_income, 'ni'
     else:
@@ -951,7 +951,7 @@ def _fetch_sec_edgar_financials(symbol, period):
         return None
     usgaap = _SecConcepts(cik)
     return fundamentals.from_sec(lambda concept, unit: (usgaap.get(concept) or {}).get('units', {}).get(unit) or [],
-                                 period, share_ratio=1500 if symbol.upper() == 'BRK-B' else 1)
+                                 period)
 
 
 def _home_currency(symbol):
@@ -985,17 +985,32 @@ def _fetch_financials(symbol, period):
                     ('bankier/rok', lambda: fundamentals.quarters_to_years(_fetch_bankier_financials(symbol) or {}))]
     elif us:
         sources += [('sec/rok', lambda: _fetch_sec_edgar_financials(symbol, 'annual'))]
-    data = None
+    data = partial = None
     for name, fetch in sources:
+        data = None
         try:
             data = fetch()
         except Exception as e:
             log.warning(f'[financials/{name}] {symbol}: {type(e).__name__} {getattr(e, "code", "")}')
         if data and data.get('periods'):
-            break
+            if fundamentals.last12(data)['netIncome'] is not None:
+                break
+            partial = partial or data        # same strzępy (Pepco u Bankiera) — szukamy dalej
         data = None
+    data = data or partial
     if not data:
         return None
+    if data['origin'] == 'yahoo' and data['period'] == 'quarterly':
+        # Nowe raporty Yahoo dostaje z opóźnieniem — brakujący kwartał z Bankiera albo SEC.
+        late = (datetime.date.today() - datetime.date.fromisoformat(data['periods'][0]['date'])).days > 100
+        try:
+            if wa:
+                data = fundamentals.with_newer(data, _fetch_bankier_financials(symbol))
+            elif us and late and data['currency'] == 'USD':
+                data = fundamentals.with_newer(data, _fetch_sec_edgar_financials(symbol, period))
+        except Exception as e:
+            log.warning(f'[financials/nowszy kwartał] {symbol}: {type(e).__name__}')
+    data['valuation']['sharesOutstanding'] = fundamentals.listed_shares(symbol, data, us)
     try:
         data['valuation'].update({k: v for k, v in _market_valuation(symbol).items() if v is not None})
     except Exception as e:
@@ -1004,8 +1019,6 @@ def _fetch_financials(symbol, period):
     val.setdefault('priceCurrency', _home_currency(symbol))
     if wa and not val.get('marketCap') and not val.get('sharesOutstanding'):
         val.update(_fetch_biznesradar_valuation(symbol))
-    if us and not val.get('marketCap') and data['currency'] != 'USD':
-        val['sharesOutstanding'] = None      # ADR: nie wiadomo, ile akcji przypada na kwit
     return data
 
 
@@ -1066,6 +1079,22 @@ def _fundamental_snapshot(symbol, username=None):
         return {}
     quote_ccy = next((c for f in stored if (c := (f.get('valuation') or {}).get('priceCurrency'))), None) or _home_currency(symbol)
     return fundamentals.convert(snap, quote_ccy, _fx_rates_for(snap['currency'], quote_ccy) if quote_ccy != snap['currency'] else {})
+
+
+def _fin_for_view(symbol, fin):
+    """Sprawozdanie dla aplikacji: z przelicznikiem na walutę kursu (`fxToPrice`)
+    i sumami za 12 miesięcy (`summary`) — tymi samymi, z których liczą się Wskaźniki."""
+    own, quote = fin.get('currency'), (fin.get('valuation') or {}).get('priceCurrency') or _home_currency(symbol)
+    fin['fxToPrice'] = 1
+    if own and quote and own != quote:
+        rates = _fx_rates_for(own, quote)
+        fin['fxToPrice'] = rates[own] / rates[quote] if rates.get(own) and rates.get(quote) else None
+    try:
+        fin['summary'] = fundamentals.snapshot([fin])
+    except Exception as e:                       # plik wgrany ręcznie z nietypowymi polami
+        log.warning(f'[financials/summary] {symbol}: {type(e).__name__}')
+        fin['summary'] = {}
+    return fin
 
 
 def _refresh_financials_background(symbols=None):
@@ -2847,11 +2876,12 @@ def _send_push(username, title, body, url='/'):
 # i „UNI” to spółki — więc Yahoo pytamy o parę z dolarem. Ta sama lista:
 # api/_crypto.js i frontend-react/src/utils/crypto.js (pilnuje crypto.test.js).
 _CRYPTO_YAHOO = {s: f'{s}-USD' for s in (
-    'BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'ADA', 'DOGE', 'MATIC', 'DOT', 'SHIB',
+    'BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'ADA', 'DOGE', 'MATIC', 'POL', 'DOT', 'SHIB',
     'AVAX', 'LINK', 'UNI', 'LTC', 'BCH', 'ATOM', 'XLM', 'NEAR', 'APT', 'ARB',
     'OP', 'INJ', 'SUI', 'TRX', 'TON', 'PEPE', 'WIF')}
 _CRYPTO_YAHOO.update(UNI='UNI7083-USD', APT='APT21794-USD', ARB='ARB11841-USD',
-                     SUI='SUI20947-USD', TON='TON11419-USD', PEPE='PEPE24478-USD')
+                     SUI='SUI20947-USD', TON='TON11419-USD', PEPE='PEPE24478-USD',
+                     POL='POL28321-USD', MATIC='POL28321-USD')      # MATIC zamieniony 1:1 na POL
 
 
 def _yahoo_symbol(symbol):
@@ -3852,7 +3882,7 @@ _COMPANY_CAL = _BoundedCache(1024)       # symbol → (ważne do, wpis)
 _COMPANY_CAL_LOCK = __import__('threading').Lock()
 _MAX_CAL_SYMBOLS = 150                   # cały portfel, nie pierwsze 30 spółek
 _COMPANY_CAL_WAIT = 22                   # s; reszta dociąga się w tle na następne wejście
-_NO_COMPANY = re.compile(r'^STOOQ:|^\d+\.N$|\.TFI$|-(USD|EUR|PLN|USDT)$|=|^\^')   # fundusze, kontrakty, krypto, waluty, indeksy
+_NO_COMPANY = re.compile(r'^STOOQ:|^ETF\w*\.WA$|^\d+\.N$|\.TFI$|-(USD|EUR|PLN|USDT)$|=|^\^')   # fundusze, ETF-y z GPW, kontrakty, krypto, waluty, indeksy
 
 
 def _iso_utc(ts):
@@ -3884,9 +3914,34 @@ def _company_calendar_entry(result, today):
             'currency': currency, 'equity': price.get('quoteType') in (None, 'EQUITY')}
 
 
+_GPW_DIVS = {'until': 0, 'rows': {}}     # wspólna tabela dywidend Bankiera
+
+
+def _bankier_page(path):
+    req = urllib.request.Request(f'https://www.bankier.pl/gielda/{path}', headers={'User-Agent': _APP_UA, 'Accept-Language': 'pl-PL,pl;q=0.9'})
+    with urllib.request.urlopen(req, timeout=12) as r:
+        return r.read().decode('utf-8', errors='replace')
+
+
+def _fetch_gpw_calendar(symbol, today):
+    """Wpis spółki z GPW z Bankiera (gpw_calendar.py)."""
+    name, events = gpw_calendar.company_page(_bankier_page(f'notowania/akcje/{symbol[:-3]}/kalendarium'), _WARSAW)
+    if not name and not events:
+        raise ValueError('nieznany układ strony')
+    entry = gpw_calendar.entry(events, _GPW_DIVS['rows'].get(name, []), today)
+    first = entry['dividends'][0] if entry['dividends'] else {}
+    return {**entry, **{k: first.get(k) for k in ('exDate', 'payDate', 'amount', 'currency')}, 'amountApprox': False, 'equity': True}
+
+
 def _fetch_company_calendar(symbol, yahoo=True):
-    """Wpis spółki albo None przy awarii źródeł. USA: wyniki w zapasie z Finnhuba."""
+    """Wpis spółki albo None przy awarii źródeł. GPW: Bankier. USA: wyniki
+    w zapasie z Finnhuba. Inne giełdy bez Yahoo: wpis bez dat (noSource)."""
     today = datetime.datetime.now(_WARSAW).date()
+    if symbol.endswith('.WA'):
+        try:
+            return _fetch_gpw_calendar(symbol, today.isoformat())
+        except Exception as e:
+            log.warning(f'[calendar/bankier] {symbol}: {type(e).__name__} {getattr(e, "code", "")}')
     if yahoo:
         try:
             return _company_calendar_entry(_yf_quotesummary(symbol, 'calendarEvents,defaultKeyStatistics,price'), today.isoformat())
@@ -3896,6 +3951,8 @@ def _fetch_company_calendar(symbol, yahoo=True):
             log.warning(f'[calendar] {symbol}: HTTP {e.code}')
         except Exception as e:
             log.warning(f'[calendar] {symbol}: {type(e).__name__}')
+    if '.' in symbol and not symbol.endswith('.WA'):
+        return {**_company_calendar_entry(None, today.isoformat()), 'noSource': True, 'partial': True}
     token = os.environ.get('FINNHUB_TOKEN', '')
     if not token or '.' in symbol:
         return None
@@ -3919,10 +3976,18 @@ def _company_calendar(symbols):
             missing = [s for s in symbols if not fresh(s)]
             if missing:
                 import concurrent.futures as _cf
+                yahoo = time.time() >= _YF_REFUSED['until'] and not all(s.endswith('.WA') for s in missing)
                 try:
-                    _get_yf_opener(); yahoo = True   # jedna sesja dla wszystkich; bez niej nie pytamy po kolei
+                    if yahoo:
+                        _get_yf_opener()         # jedna sesja dla wszystkich; bez niej nie pytamy po kolei
                 except Exception as e:
                     log.warning(f'[calendar] sesja Yahoo: {type(e).__name__}'); yahoo = False
+                    _YF_REFUSED['until'] = time.time() + _YF_REFUSED_TTL
+                if any(s.endswith('.WA') for s in missing) and time.time() > _GPW_DIVS['until']:
+                    try:
+                        _GPW_DIVS.update(until=time.time() + 12 * 3600, rows=gpw_calendar.dividend_table(_bankier_page('dywidendy')))
+                    except Exception as e:       # terminy uchwalone i tak są na stronach spółek
+                        log.warning(f'[calendar/dywidendy] {type(e).__name__} {getattr(e, "code", "")}')
                 def load(sym):
                     entry = _fetch_company_calendar(sym, yahoo)
                     if entry is not None:
@@ -3935,9 +4000,9 @@ def _company_calendar(symbols):
 
 def _upcoming_dividends(symbols):
     """Ogłoszone dywidendy: dzień odcięcia albo wypłaty jeszcze przed nami."""
-    return [{'symbol': s, 'exDate': e['exDate'], 'payDate': e['payDate'], 'amount': e['amount'],
-             'amountApprox': e['amountApprox'], 'currency': e['currency'] or ('PLN' if s.endswith('.WA') else 'USD'), 'isManual': False}
-            for s, e in _company_calendar(symbols).items() if e and e['exDate']]
+    return [{'symbol': s, 'exDate': d['exDate'], 'payDate': d['payDate'], 'amount': d['amount'], 'proposed': d.get('proposed', False),
+             'amountApprox': e['amountApprox'], 'currency': d['currency'] or ('PLN' if s.endswith('.WA') else 'USD'), 'isManual': False}
+            for s, e in _company_calendar(symbols).items() if e and e['exDate'] for d in e.get('dividends') or [e]]
 
 
 _EARN_CACHE = {}   # dzień → [{symbol, hour}] z kalendarza wyników Finnhub
@@ -5150,7 +5215,7 @@ def _run_push_checks():
             tomorrow = (today + datetime.timedelta(days=1)).isoformat()
             user_events = [ev for s in held for ev in div_cache.get(s, [])]
             for ev in user_events:
-                if ev.get('exDate') == tomorrow:
+                if ev.get('exDate') == tomorrow and not ev.get('proposed'):
                     key = f"div:{ev['symbol']}:{ev['exDate']}"
                     if _already_sent(username, key):
                         continue
@@ -6122,21 +6187,11 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(400, {'error': 'invalid symbol'}); return
             if period not in ('quarterly', 'annual'):
                 self.send_json(400, {'error': 'invalid period'}); return
-            def with_fx(fin):
-                """Przelicznik waluty sprawozdania na walutę kursu — do C/Z i spółki."""
-                own, quote = fin.get('currency'), (fin.get('valuation') or {}).get('priceCurrency') or _home_currency(symbol)
-                if own and quote and own != quote:
-                    rates = _fx_rates_for(own, quote)
-                    fin['fxToPrice'] = rates[own] / rates[quote] if rates.get(own) and rates.get(quote) else None
-                else:
-                    fin['fxToPrice'] = 1
-                return fin
-
             cached = None
             try:
                 own = _own_financials(username, symbol).get(period)
                 if own:
-                    self.send_json(200, with_fx(own)); return
+                    self.send_json(200, _fin_for_view(symbol, own)); return
                 with _conn() as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                     cur.execute("SELECT data_json, source, fetched_at FROM financials WHERE symbol=%s AND period=%s", (symbol, period))
                     row = cur.fetchone()
@@ -6147,13 +6202,13 @@ class Handler(SimpleHTTPRequestHandler):
                     if cached.get('period', period) != period:
                         cached = None                       # pod kluczem kwartałów leżą dane roczne
                     elif not force and (age < 90 if by_hand else age < 14 and cached.get('version') == fundamentals.VERSION):
-                        self.send_json(200, with_fx(cached)); return
+                        self.send_json(200, _fin_for_view(symbol, cached)); return
             except Exception as e:
                 log.warning(f'[financials] db read error: {e}')
             data = _fetch_financials(symbol, period)
             if not data:
                 if cached:                                  # źródła nie odpowiadają — lepsze starsze niż nic
-                    self.send_json(200, with_fx(cached)); return
+                    self.send_json(200, _fin_for_view(symbol, cached)); return
                 self.send_json(404, {'error': 'no_data'}); return
             try:
                 with _conn() as conn, conn.cursor() as cur:
@@ -6169,7 +6224,7 @@ class Handler(SimpleHTTPRequestHandler):
                 log.warning(f'[financials] db write error: {e}')
             data['source']    = 'yahoo'
             data['fetchedAt'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
-            self.send_json(200, with_fx(data))
+            self.send_json(200, _fin_for_view(symbol, data))
 
         elif path == '/api/financials/keystats':
             username = get_username(self)
@@ -6233,7 +6288,7 @@ class Handler(SimpleHTTPRequestHandler):
 
             # Uproszczony DCF (FCF, 10 lat, 3 warianty) — zob. _dcf_valuation.
             dcf = _dcf_valuation(out.get('ttmFcf'), out.get('ttmNetIncome'), out.get('revenueGrowthYoY'),
-                                 out.get('sharesOutstanding'), out.get('liabRatio'))
+                                 out.get('sharesOutstanding'), out.get('financial'))
             out['dcfFairValue'] = dcf['base'] if dcf else None
             if dcf:
                 out.update(dcfLow=dcf['low'], dcfHigh=dcf['high'], dcfBasis=dcf['basis'], dcfGrowth=dcf['growth'])
@@ -6354,7 +6409,7 @@ class Handler(SimpleHTTPRequestHandler):
                 snap = _fundamental_snapshot(symbol, username)
                 m = {'revenue': snap.get('ttmRevenue'), 'netIncome': snap.get('ttmNetIncome'), 'ebitda': snap.get('ttmEbitda'), 'fcf': snap.get('ttmFcf'),
                      'equity': snap.get('equity'), 'totalDebt': snap.get('totalDebt'), 'cash': snap.get('cashAndEquivalents'),
-                     'shares': snap.get('sharesOutstanding'), 'liabRatio': snap.get('liabRatio'), 'revGrowth': snap.get('revenueGrowthYoY'),
+                     'shares': snap.get('sharesOutstanding'), 'financial': snap.get('financial'), 'revGrowth': snap.get('revenueGrowthYoY'),
                      'currency': snap.get('currency')}
             except Exception as e:
                 log.warning(f'[summary/db] {e}')
@@ -6437,7 +6492,7 @@ class Handler(SimpleHTTPRequestHandler):
             if m.get('epsUp') is not None or m.get('epsDown') is not None:
                 lines.append(f'- Rewizje EPS 30d: ↑{m.get("epsUp") or 0} ↓{m.get("epsDown") or 0}')
             has_fin = len(lines) > 1   # kurs i porównania nie są danymi finansowymi
-            dcf = _dcf_valuation(m.get('fcf'), m.get('netIncome'), m.get('revGrowth'), m.get('shares'), m.get('liabRatio'))
+            dcf = _dcf_valuation(m.get('fcf'), m.get('netIncome'), m.get('revGrowth'), m.get('shares'), m.get('financial'))
             if live_price:
                 lines.append(f'- Aktualny kurs: {live_price:.2f}')
             if dcf:
@@ -6544,7 +6599,7 @@ class Handler(SimpleHTTPRequestHandler):
             raw_syms = [s.strip().upper() for s in qs.get('symbols', '').split(',') if s.strip()]
             _COINGECKO_IDS = {
                 'BTC': 'bitcoin', 'ETH': 'ethereum', 'SOL': 'solana', 'BNB': 'binancecoin',
-                'XRP': 'ripple', 'ADA': 'cardano', 'DOGE': 'dogecoin', 'MATIC': 'matic-network',
+                'XRP': 'ripple', 'ADA': 'cardano', 'DOGE': 'dogecoin', 'MATIC': 'polygon-ecosystem-token', 'POL': 'polygon-ecosystem-token',
                 'DOT': 'polkadot', 'SHIB': 'shiba-inu', 'AVAX': 'avalanche-2', 'LINK': 'chainlink',
                 'UNI': 'uniswap', 'LTC': 'litecoin', 'BCH': 'bitcoin-cash', 'ATOM': 'cosmos',
                 'XLM': 'stellar', 'NEAR': 'near', 'APT': 'aptos', 'ARB': 'arbitrum',
@@ -6557,7 +6612,8 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(200, {}); return
             ids_str = ','.join(sym_to_id.values())
             # Cache check
-            cache_entry = _CRYPTO_CACHE.get(ids_str)
+            cache_key = ','.join(sym_to_id)          # MATIC i POL to ten sam identyfikator
+            cache_entry = _CRYPTO_CACHE.get(cache_key)
             if cache_entry and time.time() - cache_entry['ts'] < _CRYPTO_TTL:
                 self.send_json(200, cache_entry['data']); return
             try:
@@ -6570,19 +6626,17 @@ class Handler(SimpleHTTPRequestHandler):
                 })
                 with urllib.request.urlopen(req, timeout=10) as resp:
                     cg_data = json.loads(resp.read())
-                # Build id→symbol reverse map
-                id_to_sym = {v: k for k, v in sym_to_id.items()}
                 result = {}
-                for cg_id, vals in cg_data.items():
-                    sym = id_to_sym.get(cg_id)
-                    if sym:
+                for sym, cg_id in sym_to_id.items():
+                    vals = cg_data.get(cg_id)
+                    if vals:
                         result[sym] = {
                             'usd':      vals.get('usd'),
                             'pln':      vals.get('pln'),
                             'eur':      vals.get('eur'),
                             'change24h': vals.get('usd_24h_change'),
                         }
-                _CRYPTO_CACHE[ids_str] = {'data': result, 'ts': time.time()}
+                _CRYPTO_CACHE[cache_key] = {'data': result, 'ts': time.time()}
                 self.send_json(200, result)
             except Exception as e:
                 log.warning(f'[crypto-price] {e}')
@@ -6618,7 +6672,8 @@ class Handler(SimpleHTTPRequestHandler):
             found = _company_calendar(symbols)
             self.send_json(200, {
                 'events': [{'symbol': s, 'date': e['earnings'], 'estimated': e['estimated']} for s, e in found.items() if e and e['earnings']],
-                'noDate': [s for s, e in found.items() if e and not e['earnings'] and e['equity']],
+                'noDate': [s for s, e in found.items() if e and not e['earnings'] and e['equity'] and not e.get('noSource')],
+                'noSource': [s for s, e in found.items() if e and e.get('noSource')],
                 'failed': [s for s, e in found.items() if e is None],
             })
 
@@ -8087,7 +8142,7 @@ async function doRecover() {
                 log.warning(f'[financials/upload] db write error: {e}')
             data['source']    = 'screenshot'
             data['fetchedAt'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
-            self.send_json(200, data)
+            self.send_json(200, _fin_for_view(symbol, data))
 
         elif path == '/api/financials/manual':
             username = get_username(self)
@@ -8113,7 +8168,7 @@ async function doRecover() {
                 self.send_json(500, {'error': 'db_error'}); return
             data['source']    = 'manual'
             data['fetchedAt'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
-            self.send_json(200, data)
+            self.send_json(200, _fin_for_view(symbol, data))
 
         elif path == '/api/analyze':
             username = get_username(self)

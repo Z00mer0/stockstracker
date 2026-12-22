@@ -10,7 +10,7 @@ Same obliczenia, bez sieci i bazy (te są w server.py). Zasady wspólne:
 import datetime
 import re
 
-VERSION = 2          # zapisane sprawozdania ze starszą wersją pobieramy od nowa
+VERSION = 3          # zapisane sprawozdania ze starszą wersją pobieramy od nowa
 KEEP = {'quarterly': 12, 'annual': 6}
 
 _day = datetime.date.fromisoformat
@@ -131,17 +131,32 @@ def from_yahoo(payload, period):
 
 def last12(fin):
     """{'revenue', 'netIncome', 'ebitda', 'fcf', …} za ostatnie 12 miesięcy: suma
-    czterech kwartałów, a gdy się nie da — gotowa suma ze źródła."""
+    czterech kwartałów, a gdy się nie da albo źródło ma już nowszą — gotowa suma."""
     periods = sorted(fin.get('periods') or [], key=lambda p: p.get('date') or '', reverse=True)
     quarterly = fin.get('period') == 'quarterly'
     periods = [p for p in periods if p.get('date')]
-    given = fin.get('ttm') or {}
+    given, last = fin.get('ttm') or {}, periods[0]['date'] if periods else ''
     out = {}
     for f in _TTM_FIELDS:
         v = ttm(periods, f, quarterly) if periods else None
-        fresh = given.get('date', '') >= (periods[0]['date'] if periods else '')
-        out[f] = given.get(f) if v is None and fresh else v
+        use = given.get(f) is not None and (given['date'] > last or v is None and given['date'] == last)
+        out[f] = given[f] if use else v
     return out
+
+
+def with_newer(fin, other):
+    """Dokłada do `fin` kwartały, których w nim nie ma, z drugiego źródła (Yahoo
+    dostaje nowe raporty z GPW nawet miesiąc później niż Bankier). Tylko gdy
+    wspólny kwartał ma w obu ten sam zysk — inaczej to nie te same dane."""
+    if not other or fin.get('currency') != other.get('currency'):
+        return fin
+    have = {p['date'][:7]: p for p in fin['periods']}
+    both = [(have[p['date'][:7]].get('netIncome'), p.get('netIncome')) for p in other['periods'] if p['date'][:7] in have]
+    both = [(a, b) for a, b in both if a is not None and b is not None]
+    if not both or any(abs(a - b) > 0.05 * max(abs(a), abs(b)) for a, b in both[:2]):
+        return fin
+    extra = [p for p in other['periods'] if p['date'][:7] not in have]
+    return {**fin, 'periods': finish(fin['periods'] + extra, fin['period'])} if extra else fin
 
 
 # ── SEC (XBRL) ───────────────────────────────────────────────────────────────
@@ -183,9 +198,8 @@ def sec_levels(facts):
     return {d: v for d, (v, _) in best.items()}
 
 
-def from_sec(facts, period, share_ratio=1):
-    """facts(pojęcie, jednostka) → lista faktów SEC. share_ratio: ile akcji tej
-    klasy przypada na jedną z raportu (Berkshire B: 1500)."""
+def from_sec(facts, period):
+    """facts(pojęcie, jednostka) → lista faktów SEC."""
     annual = period == 'annual'
     memo = {}
 
@@ -260,7 +274,7 @@ def from_sec(facts, period, share_ratio=1):
             if v > 0:
                 shares.setdefault(d, v)
     return {'period': period, 'currency': 'USD', 'periods': finish(periods, period), 'version': VERSION, 'origin': 'sec',
-            'valuation': {'sharesOutstanding': shares[max(shares)] * share_ratio if shares else None}}
+            'valuation': {'sharesOutstanding': shares[max(shares)] if shares else None}}
 
 
 # ── Bankier.pl (kwartały spółek z GPW) ───────────────────────────────────────
@@ -309,13 +323,12 @@ def from_bankier(html):
     for i, d in enumerate(dates):
         at = lambda vals: vals[i] * 1000 if d and i < len(vals) and vals[i] is not None else None
         p = {'date': d, **{f: at(v) for f, v in fields.items()}}
-        if d and (p['revenue'] is not None or p['netIncome'] is not None):
+        if d and (p['revenue'] or p['netIncome']):
             p['totalLiabilities'] = p['totalAssets'] - p['equity'] if p['totalAssets'] is not None and p['equity'] is not None else None
             periods.append(p)
     if not periods:
         return None
-    unit = 1000 if any(k.startswith('liczba akcji') and 'tys' in k for k in data) else 1      # ubezpieczyciele: w tysiącach
-    shares = [v * unit for v in row('liczba akcji') if v]
+    shares = [v for v in row('liczba akcji') if v]      # w sztukach, także gdy opis mówi „tys. szt.” (PZU)
     return {'period': 'quarterly', 'currency': 'PLN', 'periods': finish(periods, 'quarterly'), 'version': VERSION, 'origin': 'bankier',
             'valuation': {'sharesOutstanding': shares[-1] if shares else None}}
 
@@ -337,6 +350,25 @@ def quarters_to_years(fin):
 
 
 # ── Wspólny zestaw do wskaźników, DCF i opisów AI ────────────────────────────
+# Ile akcji z raportu przypada na jeden papier notowany w USA (kwity ADR) albo
+# na akcję tej klasy. Sprawdzone 22.12.2026 z kapitalizacją u Yahoo.
+SHARES_PER_LISTED = {
+    'TSM': 5, 'BABA': 8, 'TM': 10, 'PDD': 4, 'JD': 2, 'SHEL': 2, 'BP': 6, 'HSBC': 5, 'BHP': 2, 'GSK': 2, 'DEO': 4, 'PBR': 2,
+    'HDB': 3, 'NTES': 5, 'LI': 2, 'XPEV': 2, 'BIDU': 8, 'HMC': 3, 'E': 2, 'SNY': 0.5, 'BRK-B': 1 / 1500,
+    **dict.fromkeys(('ASML', 'SAP', 'NVO', 'NVS', 'SPOT', 'SONY', 'UL', 'AZN', 'RIO', 'TTE', 'INFY', 'VALE', 'BTI', 'NIO', 'ITUB',
+                     'SAN', 'BBVA', 'ING', 'MUFG', 'ARM', 'STLA', 'RACE'), 1),
+}
+
+
+def listed_shares(symbol, fin, us):
+    """Liczba papierów w obrocie z liczby akcji w raporcie. None, gdy spółka z USA
+    raportuje w obcej walucie, a nie wiemy, ile akcji przypada na kwit."""
+    shares, ratio = (fin.get('valuation') or {}).get('sharesOutstanding'), SHARES_PER_LISTED.get(symbol)
+    if not shares or (us and ratio is None and fin.get('currency') != 'USD'):
+        return None
+    return shares / (ratio or 1)
+
+
 def shares_for_price(fin):
     """Liczba akcji zgodna z notowanym kursem: kapitalizacja / kurs. Sama liczba
     ze sprawozdania myli się przy ADR-ach (TSMC: 1 ADR = 5 akcji) i spółkach
@@ -345,6 +377,18 @@ def shares_for_price(fin):
     if val.get('marketCap') and val.get('price'):
         return val['marketCap'] / val['price']
     return val.get('sharesOutstanding')
+
+
+def _is_financial(periods, liab_ratio, revenue):
+    """Bank, broker, ubezpieczyciel. Same wysokie zobowiązania to za mało — Apple,
+    H&M czy InPost też je mają. Bank nie dzieli bilansu na obrotowy i trwały ani
+    nie ma EBITDA; u brokera prawie cały majątek to pieniądze klientów."""
+    if liab_ratio < 0.75:
+        return False
+    p = next((p for p in periods if p.get('totalCurrentAssets') is not None), None)
+    if p is None:
+        return all(q.get('ebitda') is None for q in periods[:4])
+    return p['totalCurrentAssets'] > 0.8 * (p.get('totalAssets') or 0) and (p.get('totalAssets') or 0) > 2 * (revenue or 0)
 
 
 def snapshot(stored):
@@ -360,7 +404,7 @@ def snapshot(stored):
         if out and (fin.get('currency') != out['currency'] or _gap(out['asOf'], last['date']) > 460):
             continue
         out.setdefault('currency', fin.get('currency'))
-        out.setdefault('asOf', last['date'])
+        out.setdefault('asOf', max(last['date'], (fin.get('ttm') or {}).get('date', '')))
         fill = {'ttmRevenue': year['revenue'], 'ttmNetIncome': year['netIncome'], 'ttmEbitda': year['ebitda'], 'ttmFcf': year['fcf'],
                 'equity': last.get('equity'), 'totalAssets': last.get('totalAssets'), 'sharesOutstanding': shares_for_price(fin)}
         if last.get('totalAssets') and last.get('totalLiabilities') is not None:
@@ -371,13 +415,16 @@ def snapshot(stored):
         for k, v in fill.items():
             if out.get(k) is None:
                 out[k] = v
-        # dług i gotówka zawsze z tego samego bilansu
-        if out.get('totalDebt') is None and last.get('totalDebt') is not None and last.get('cashAndEquivalents') is not None:
-            out['totalDebt'], out['cashAndEquivalents'] = last['totalDebt'], last['cashAndEquivalents']
-    if (out.get('liabRatio') or 0) >= 0.75:
+        # dług i gotówka zawsze z tego samego bilansu, najwyżej dwa kwartały wstecz
+        sheet = next((p for p in periods if p.get('totalDebt') is not None and p.get('cashAndEquivalents') is not None
+                      and _gap(p['date'], last['date']) <= 190), None)
+        if out.get('totalDebt') is None and sheet:
+            out['totalDebt'], out['cashAndEquivalents'] = sheet['totalDebt'], sheet['cashAndEquivalents']
+        if 'financial' not in out and last.get('totalAssets') and 'liabRatio' in fill:
+            out['financial'] = _is_financial(periods, fill['liabRatio'], out.get('ttmRevenue'))
+    if out.get('financial'):
         # Bank, broker, ubezpieczyciel: wpływy klientów są w przepływach, a dług
         # to surowiec — FCF, EV i dług do EBITDA nic tu nie znaczą.
-        out['financial'] = True
         out['ttmFcf'] = out['totalDebt'] = out['cashAndEquivalents'] = None
     return out
 
