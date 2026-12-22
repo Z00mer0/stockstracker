@@ -42,7 +42,7 @@ def test_wykup_obligacji():
 def test_te_same_okresy_co_w_aplikacji():
     import re
     js = (Path(__file__).parent / 'frontend-react/src/services/bondService.js').read_text()
-    assert {k: int(v) for k, v in re.findall(r'^  ([A-Z]{3}): \{ months: (\d+)', js, re.M)} == server.BOND_MONTHS
+    assert {k: int(v) for k, v in re.findall(r'^  ([A-Z]{3}): \{ months: (\d+)', js, re.M)} == {k: v[0] for k, v in server.outside_assets.BOND_TYPES.items()}
 
 
 def test_pensy_z_londynu_w_funtach():

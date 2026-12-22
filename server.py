@@ -29,6 +29,7 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import market_summary as _ms
+import outside_assets
 
 # Harmonogram snapshotów liczył offset Warszawy z miesiąca (`2 if 4 <= month <= 10`).
 # Polska przestawia zegar w ostatnią niedzielę marca i października, więc dwa
@@ -1804,6 +1805,8 @@ if DATABASE_URL:
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                     last_used  TIMESTAMPTZ
                 )""")
+            # Widget: same akcje i gotówka (domyślnie) albo cały majątek.
+            cur.execute("ALTER TABLE widget_tokens ADD COLUMN IF NOT EXISTS whole_wealth BOOLEAN NOT NULL DEFAULT FALSE")
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS sessions (
                     token      TEXT PRIMARY KEY,
@@ -3728,7 +3731,7 @@ def _widget_summary_from(holdings, cash, quotes, rates):
     }
 
 
-def _widget_history(snapshots, today, value_now):
+def _widget_history(snapshots, today, value_now, extra=None):
     """Wykres 30 dni i zyski z dziennych zapisów wartości portfeli.
     snapshots: [(portfolio_id, data, wartość PLN, kapitał PLN | None)].
     Kilka portfeli: wartości sumowane dzień po dniu, brakujący dzień portfela —
@@ -3768,7 +3771,10 @@ def _widget_history(snapshots, today, value_now):
         return {'gain': round(gain, 2), 'pct': round(gain / base * 100, 2) if base > 0 else None}
 
     start30 = today - datetime.timedelta(days=30)
-    chart = [round(daily[d][0], 2) for d in sorted(daily) if d >= start30] + [round(value_now, 2)]
+    # extra(dzień) — obligacje i inne aktywa, gdy widget pokazuje cały majątek
+    # (tylko na wykresie; zyski dotyczą akcji, jak „Zysk” na Start).
+    more = extra or (lambda d: 0)
+    chart = [round(daily[d][0] + more(d), 2) for d in sorted(daily) if d >= start30] + [round(value_now + more(today), 2)]
     total = None
     if cap_now is not None and cap_now > 0:
         total = {'gain': round(value_now - cap_now, 2), 'pct': round((value_now - cap_now) / cap_now * 100, 2)}
@@ -3807,6 +3813,39 @@ def _widget_market():
     return out
 
 
+_BOND_INDEXES = {'ts': 0, 'cpi': {}, 'nbp': []}
+
+
+def _bond_indexes():
+    """Inflacja i stopa NBP do wyceny obligacji (funkcje Vercel), raz na 12 godzin.
+    Gdy źródło nie odpowie, zostają ostatnie znane; ponowna próba po 5 minutach."""
+    if time.time() < _BOND_INDEXES['ts']:
+        return _BOND_INDEXES['cpi'], _BOND_INDEXES['nbp']
+    ok = True
+    for key, path, parse in (
+        ('cpi', 'cpi-pl', lambda rows: {r['date'][:7]: float(r['price']) for r in rows}),
+        ('nbp', 'nbp-ref', lambda rows: [(r['date'], float(r['rate'])) for r in rows]),
+    ):
+        try:
+            req = urllib.request.Request(f'{QUOTES_BASE}/api/{path}', headers={'User-Agent': _YF_UA, 'Accept': 'application/json'})
+            with urllib.request.urlopen(req, timeout=8) as r:
+                _BOND_INDEXES[key] = parse(json.loads(r.read())) or _BOND_INDEXES[key]
+        except Exception as e:
+            ok = False
+            log.warning(f'[widget] {path}: {type(e).__name__}')
+    _BOND_INDEXES['ts'] = time.time() + (12 * 3600 if ok else 300)
+    return _BOND_INDEXES['cpi'], _BOND_INDEXES['nbp']
+
+
+def _widget_outside(cur, pids):
+    """(obligacje, inne aktywa) wybranych portfeli — surowe wpisy z bazy."""
+    cur.execute("SELECT bonds_json FROM portfolio_bonds WHERE portfolio_id = ANY(%s)", (pids,))
+    bonds = [b for r in cur.fetchall() for b in json.loads(r[0] or '[]')]
+    cur.execute("SELECT value, currency, extra_json FROM portfolio_other_assets WHERE portfolio_id = ANY(%s)", (pids,))
+    assets = [{**json.loads(r[2] or '{}'), 'value': float(r[0] or 0), 'currency': r[1]} for r in cur.fetchall()]
+    return bonds, assets
+
+
 def _widget_pick_portfolio(portfolios, wanted):
     """Portfel po id albo nazwie (bez wielkości liter i spacji na brzegach).
     wanted pusty → None (wszystkie). Nie znaleziono → KeyError."""
@@ -3843,14 +3882,27 @@ def _widget_summary(username, wanted=''):
                        WHERE portfolio_id = ANY(%s) AND date >= %s""",
                     (pids, datetime.date(datetime.date.today().year - 1, 12, 1)))
         snaps = cur.fetchall()
+        cur.execute("SELECT whole_wealth FROM widget_tokens WHERE username=%s", (username,))
+        whole = bool((cur.fetchone() or (False,))[0])
+        bonds, assets = _widget_outside(cur, pids) if whole else ([], [])
     quotes = {}
     syms = sorted({h[0] for h in holdings if h[0] and float(h[1] or 0) > 0})
-    _prefill_quotes(syms, quotes)
+    futures = [s for s in map(outside_assets.future_symbol, assets) if s]
+    _prefill_quotes(syms + futures, quotes)
     for sym in syms:
         if sym not in quotes:
             quotes[sym] = _fetch_quote(sym)
-    out = _widget_summary_from(holdings, cash, quotes, _nbp_rates())
-    out.update(_widget_history(snaps, datetime.datetime.now(_WARSAW).date(), out['value']))
+    rates, today, extra = _nbp_rates(), datetime.datetime.now(_WARSAW).date(), None
+    out = _widget_summary_from(holdings, cash, quotes, rates)
+    if bonds or assets:
+        cpi, nbp = _bond_indexes() if bonds else ({}, [])
+        prices = {s: (quotes.get(s) or {}).get('price') for s in futures}
+        extra = lambda d: outside_assets.outside_value(bonds, assets, d, cpi, nbp, rates, prices)
+    out.update(_widget_history(snaps, today, out['value'], extra))
+    if extra:
+        out['value'] = round(out['value'] + extra(today), 2)
+        prev = out['value'] - out['dayChange']
+        out['dayChangePct'] = round(out['dayChange'] / prev * 100, 2) if prev > 0 else None
     out['market'] = _widget_market()
     out['portfolio'] = {'id': picked[0], 'name': picked[1]} if picked else None
     out['portfolios'] = [{'id': pid, 'name': name} for pid, name in portfolios]
@@ -4178,10 +4230,6 @@ def _earnings_for_held(events, held):
     return [e for e in events if e['symbol'] in us]
 
 
-# Ile miesięcy trwa obligacja skarbowa — jak BOND_TYPES w bondService.js.
-BOND_MONTHS = {'OTS': 3, 'ROR': 12, 'DOR': 24, 'TOS': 36, 'COI': 48, 'EDO': 120, 'ROS': 72, 'ROD': 144}
-
-
 def _bond_maturity(bond):
     """Data wykupu 'RRRR-MM-DD' albo None. Korporacyjna ma ją wpisaną, skarbowa:
     data zakupu + czas trwania, najdalej ostatni dzień miesiąca (31.01 + 3 → 30.04)."""
@@ -4189,10 +4237,7 @@ def _bond_maturity(bond):
         if bond.get('type') == 'CORP':
             return datetime.date.fromisoformat(bond['maturityDate']).isoformat()
         buy = datetime.date.fromisoformat(bond['purchaseDate'])
-        m = buy.month - 1 + BOND_MONTHS[bond['type']]
-        year, month = buy.year + m // 12, m % 12 + 1
-        last = (datetime.date(year + month // 12, month % 12 + 1, 1) - datetime.timedelta(days=1)).day
-        return datetime.date(year, month, min(buy.day, last)).isoformat()
+        return outside_assets.add_months(buy, outside_assets.BOND_TYPES[bond['type']][0]).isoformat()
     except (KeyError, TypeError, ValueError, AttributeError):
         return None
 
@@ -5773,10 +5818,11 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(200, {'enabled': False}); return
             try:
                 with _conn() as c, c.cursor() as cur:
-                    cur.execute("SELECT created_at, last_used FROM widget_tokens WHERE username=%s", (username,))
+                    cur.execute("SELECT created_at, last_used, whole_wealth FROM widget_tokens WHERE username=%s", (username,))
                     row = cur.fetchone()
                 self.send_json(200, {'enabled': bool(row), 'createdAt': row[0].isoformat() if row else None,
-                                     'lastUsed': row[1].isoformat() if row and row[1] else None})
+                                     'lastUsed': row[1].isoformat() if row and row[1] else None,
+                                     'wholeWealth': bool(row and row[2])})
             except Exception as e:
                 self.send_server_error(e)
 
@@ -7506,22 +7552,29 @@ async function doRecover() {
             if not DATABASE_URL:
                 self.send_json(503, {'error': 'widget wymaga bazy danych'}); return
             try:
-                action = (self.read_json(512) or {}).get('action')
+                body = self.read_json(512) or {}
+                action = body.get('action')
             except ValueError:
                 self.send_json(400, {'error': 'bad request'}); return
+            def forget():
+                for k in [k for k in list(_WIDGET_CACHE) if k[0] == username]:
+                    _WIDGET_CACHE.pop(k, None)
             try:
                 with _conn() as c, c.cursor() as cur:
+                    if action == 'options':
+                        cur.execute("UPDATE widget_tokens SET whole_wealth=%s WHERE username=%s", (body.get('wholeWealth') is True, username))
+                        c.commit(); forget()
+                        self.send_json(200, {'ok': True}); return
                     if action == 'delete':
                         cur.execute("DELETE FROM widget_tokens WHERE username=%s", (username,))
                         self.send_json(200, {'ok': True}); return
                     if action != 'create':
-                        self.send_json(400, {'error': 'action must be create or delete'}); return
+                        self.send_json(400, {'error': 'action must be create, options or delete'}); return
                     token = 'mfw_' + secrets.token_urlsafe(24)
                     cur.execute("""INSERT INTO widget_tokens (username, token_hash) VALUES (%s, %s)
                                    ON CONFLICT (username) DO UPDATE SET token_hash=EXCLUDED.token_hash,
                                    created_at=NOW(), last_used=NULL""", (username, _widget_token_hash(token)))
-                for k in [k for k in list(_WIDGET_CACHE) if k[0] == username]:
-                    _WIDGET_CACHE.pop(k, None)
+                forget()
                 self.send_json(200, {'ok': True, 'token': token})
             except Exception as e:
                 self.send_server_error(e)

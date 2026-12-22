@@ -119,6 +119,8 @@ jobs:
       - run: python test_data_version.py
       # Historia zmian: co trafia do wpisu, a co nie (np. sama wartość dnia).
       - run: python test_portfolio_changes.py
+      # Obligacje i lokaty w widgecie: te same kwoty co w aplikacji.
+      - run: python test_outside_assets.py
 
   # Testy E2E całej aplikacji w przeglądarce: prawdziwy server.py na Postgresie
   # i Vite, kursy i źródła zewnętrzne podstawione w e2e/fixtures.js.

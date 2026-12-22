@@ -569,6 +569,13 @@ function WidgetCard() {
       setError(e.response?.data?.error ?? e.message);
     } finally { setBusy(false); }
   }
+  // Zapisane na koncie, więc działa bez wklejania skryptu od nowa.
+  async function setWhole(value) {
+    const wholeWealth = value === 'all';
+    setError(null); setState(s => ({ ...s, wholeWealth }));
+    try { await api.post('/api/widget-token', { action: 'options', wholeWealth }); }
+    catch { setError(t('save_error')); load(); }
+  }
   // Skrypt z kluczem i wybranym portfelem — zmiana portfela go przelicza.
   useEffect(() => {
     if (!token) { setScript(''); return; }
@@ -598,6 +605,18 @@ function WidgetCard() {
               {portfolios.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>
           </Field>
+        )}
+        {state?.enabled && (
+          <div className="grid gap-2">
+            <p className="text-label font-semibold uppercase text-dim">{t('wdg_amount')}</p>
+            <SegmentedControl
+              aria-label={t('wdg_amount')}
+              options={[{ value: 'listed', label: t('wdg_amount_listed') }, { value: 'all', label: t('wdg_amount_all') }]}
+              value={state.wholeWealth ? 'all' : 'listed'}
+              onChange={setWhole}
+            />
+            <p className="text-small text-faint">{t('wdg_amount_hint')}</p>
+          </div>
         )}
         {state?.enabled && !script && (
           <p className="text-small text-fg">{t('wdg_enabled').replace('{created}', fmt(state.createdAt)).replace('{used}', fmt(state.lastUsed))}</p>
