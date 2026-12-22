@@ -7,6 +7,7 @@ sposób 22.12.2026 wyszły złe liczby akcji TSMC, Berkshire i PZU oraz brak
 najnowszego kwartału LPP. Rozjazd = nieudany przebieg i e-mail z GitHuba.
 """
 import datetime
+import functools
 import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -94,8 +95,15 @@ def check_stock(symbol):
     return out
 
 
+@functools.cache
+def coingecko():
+    """Jedno pytanie o wszystkie — przy osobnych CoinGecko odmawia po kilku."""
+    return fetch(f"{server.QUOTES_BASE}/api/crypto-price?symbols={','.join(CRYPTO)}")
+
+
 def check_crypto(symbol):
-    a, b = quote(symbol).get('regularMarketPrice') or quote(symbol).get('price'), fetch(f'{server.QUOTES_BASE}/api/crypto-price?symbols={symbol}')[symbol]['usd']
+    q = quote(symbol)
+    a, b = q.get('regularMarketPrice') or q.get('price'), coingecko()[symbol]['usd']
     return [f'kurs {a}, CoinGecko {b}'] if far(a, b, 0.05) else []
 
 
@@ -114,6 +122,10 @@ def main():
             return name, check(name), None
         except Exception as e:
             return name, [], f'{type(e).__name__}: {str(e)[:120]}'
+    try:
+        coingecko()                  # przed wątkami, żeby poszło raz
+    except Exception as e:
+        print('CoinGecko:', type(e).__name__)
     with ThreadPoolExecutor(4) as pool:
         done = list(pool.map(run, jobs))
     for name, problems, error in done:
