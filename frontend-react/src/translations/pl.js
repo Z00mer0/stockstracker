@@ -37,7 +37,7 @@ export default {
   nav_calculators: 'Kalkulatory',
   tx_actions: 'Działania',
   col_pl: 'Zysk/strata',
-  col_pl_pct: 'Zysk/strata %',
+  col_pl_pct_short: 'Zysk/strata %',
   ath_label: 'Najwyższa wartość',
   cagr_label: 'Średnio rocznie',
   rolling_too_short: 'Za krótka historia — wykres pojawi się po co najmniej 10 zapisanych dniach',

@@ -43,7 +43,7 @@ export default {
   nav_calculators: 'Calculators',
   tx_actions: 'Actions',
   col_pl: 'P&L',
-  col_pl_pct: 'P&L %',
+  col_pl_pct_short: 'P&L %',
   ath_label: 'All-time high',
   cagr_label: 'CAGR',
   rolling_too_short: 'Not enough history — the chart appears after at least 10 recorded days',
