@@ -1,10 +1,10 @@
 // src/components/layout/Sidebar.jsx
 import { Fragment, useEffect, useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import { TrendingUp, LogOut, X, ChevronDown, Plus, PanelLeftClose, PanelLeftOpen, Sun, Moon } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useT } from '../../context/LanguageContext';
-import { getNavItems, getNavBottom } from './navItems.jsx';
+import { getMenu, getNavBottom } from './navItems.jsx';
 import IconButton from '../ui/IconButton.jsx';
 import { cx } from '../ui/cx.js';
 
@@ -14,7 +14,10 @@ import { cx } from '../ui/cx.js';
 
 const NAV_GROUPS = ['portfolio', 'market', 'tools'];
 
-function NavItem({ to, icon, label, collapsed, onClick }) {
+function NavItem({ to, icon, label, pages, collapsed, onClick }) {
+  // Pozycja świeci też na pozostałych stronach swojej sekcji (np. Alerty → Obserwowane).
+  const { pathname } = useLocation();
+  const inSection = pages?.some(p => p.to !== '/' && pathname.startsWith(p.to));
   return (
     <NavLink
       to={to}
@@ -25,7 +28,7 @@ function NavItem({ to, icon, label, collapsed, onClick }) {
       className={({ isActive }) => cx(
         'relative flex items-center gap-2.5 rounded-card-sm py-[7px] touch:min-h-11 text-ui font-medium transition-colors duration-100',
         collapsed ? 'justify-center px-0' : 'px-2.5',
-        isActive
+        isActive || inSection
           ? 'bg-panel text-fg shadow-card before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-accent'
           : 'text-dim hover:bg-panel-hover hover:text-fg',
       )}
@@ -48,7 +51,7 @@ const initials = name => (name || '?').replace(/[^\p{L}\p{N} ]/gu, '').trim().sl
 export default function Sidebar({ isMobile, isOpen, onClose, onNewPortfolio, collapsed = false, onToggleCollapse, theme, onToggleTheme }) {
   const { displayName, logout, portfolios, groups = [], activePortfolioId, switchPortfolio } = useApp();
   const t = useT();
-  const NAV_ITEMS = getNavItems(t);
+  const NAV_ITEMS = getMenu(t);
   const NAV_BOTTOM = getNavBottom(t);
   const [portfolioOpen, setPortfolioOpen] = useState(false);
   const rail = collapsed && !isMobile;

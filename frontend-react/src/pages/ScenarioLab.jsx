@@ -68,9 +68,9 @@ const STRIKE2_LABELS = {
 };
 
 const PREMIUM_LABELS = {
-  'bull-call-spread': 'Net Debit ($)',
-  'bear-put-spread':  'Net Debit ($)',
-  'iron-condor':      'Net Credit ($)',
+  'bull-call-spread': 'scenario_net_debit',
+  'bear-put-spread':  'scenario_net_debit',
+  'iron-condor':      'scenario_net_credit',
 };
 
 function fmtDollar(n) {
@@ -405,7 +405,7 @@ export default function ScenarioLab() {
                 {num(wing, setWing, 5, { min: '0.5', step: '0.5' })}
               </Field>
             )}
-            <Field label={PREMIUM_LABELS[strategy] || 'Premium ($ / option)'}>
+            <Field label={t(PREMIUM_LABELS[strategy] ?? 'scenario_premium')}>
               {num(premium, setPremium, 0, { min: '0', step: '0.01' })}
             </Field>
             <Field label={t('scenario_expiry_date').replace('{dte}', dte)}>
@@ -416,7 +416,7 @@ export default function ScenarioLab() {
                 onChange={e => { setExpiryDate(e.target.value); setDte(dateStrToDte(e.target.value)); }}
               />
             </Field>
-            <Field label="IV — Implied Volatility (%)">
+            <Field label={t('scenario_iv')}>
               {num(iv, setIv, 30, { min: '1', max: '500', step: '1' })}
             </Field>
           </div>
@@ -427,7 +427,7 @@ export default function ScenarioLab() {
       {kpis && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {kpis.breakevens.length === 1 ? (
-            <Stat label="Break-even" value={fmtDollar(kpis.breakevens[0])} />
+            <Stat label={t('scenario_be')} value={fmtDollar(kpis.breakevens[0])} />
           ) : (
             <>
               <Stat label={t('scenario_be_lower')} value={fmtDollar(kpis.breakevens[0])} />
@@ -436,14 +436,14 @@ export default function ScenarioLab() {
           )}
           <Stat label={t('scenario_max_profit')} value={fmtDollar(kpis.maxProfit)} tone={kpis.maxProfit >= 0 ? 'up' : 'down'} />
           <Stat label={t('scenario_max_loss')} value={fmtDollar(kpis.maxLoss)} tone={kpis.maxLoss >= 0 ? 'up' : 'down'} />
-          <Stat label="PoP" value={formatNumber(kpis.pop * 100, 1) + '%'} />
+          <Stat label={t('scenario_pop')} value={formatNumber(kpis.pop * 100, 1) + '%'} />
           {kpis.bpe > 0 && <Stat label={t('scenario_bpe')} value={fmtDollar(kpis.bpe)} />}
           {kpis.moic != null && <Stat label="MOIC" value={formatNumber(kpis.moic, 2) + 'x'} />}
           {isFinite(kpis.maxProfit) && isFinite(kpis.maxLoss) && kpis.maxLoss !== 0 && (
-            <Stat label="R/R Ratio" value={formatNumber(Math.abs(kpis.maxProfit) / Math.abs(kpis.maxLoss), 2) + ' : 1'} />
+            <Stat label={t('scenario_rr')} value={formatNumber(Math.abs(kpis.maxProfit) / Math.abs(kpis.maxLoss), 2) + ' : 1'} />
           )}
           {kpis.bpe > 0 && isFinite(kpis.maxProfit) && (
-            <Stat label="Return on Capital" value={formatNumber((kpis.maxProfit / kpis.bpe) * 100, 1) + '%'} tone={kpis.maxProfit >= 0 ? 'up' : 'down'} />
+            <Stat label={t('scenario_roc')} value={formatNumber((kpis.maxProfit / kpis.bpe) * 100, 1) + '%'} tone={kpis.maxProfit >= 0 ? 'up' : 'down'} />
           )}
           {sigma != null && <Stat label={t('scenario_sigma_range')} value={'±$' + formatNumber(sigma, 2)} />}
         </div>
@@ -460,7 +460,7 @@ export default function ScenarioLab() {
                 label={{ value: t('scenario_pnl_axis'), angle: -90, position: 'insideLeft', fill: 'var(--text-faint)', fontSize: 12, dx: -2 }} />
               <Tooltip {...tooltipProps} labelFormatter={v => '$' + formatNumber(Number(v), 2)} formatter={(v, name) => [fmtDollar(v), name]} />
               <Legend {...legendProps} />
-              <ReferenceLine x={entry} stroke="var(--text-faint)" strokeDasharray="2 4" label={refLabel('Entry', 'var(--text)')} />
+              <ReferenceLine x={entry} stroke="var(--text-faint)" strokeDasharray="2 4" label={refLabel(t('scenario_entry_ref'), 'var(--text)')} />
               {sigma > 0 && entry - sigma > priceDomain[0] && (
                 <ReferenceLine x={entry - sigma} stroke="var(--info)" strokeDasharray="4 4" label={refLabel('-1σ', 'var(--info)')} />
               )}

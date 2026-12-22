@@ -50,7 +50,7 @@ test('watchlista z alertem cenowym; alert widoczny na stronie Alerty', async ({ 
   await page.goto('/alerts'); await closeOverlays(page);
   await expect(page.locator('main')).toContainText('MRVL');
   await page.goto('/watchlist'); await closeOverlays(page);
-  await page.locator('table tbody tr').filter({ hasText: 'MRVL' }).getByRole('button', { name: /Usuń z watchlisty — MRVL/ }).click();
+  await page.locator('table tbody tr').filter({ hasText: 'MRVL' }).getByRole('button', { name: /Usuń z obserwowanych — MRVL/ }).click();
   await expect(page.locator('table tbody tr').filter({ hasText: 'MRVL' })).toHaveCount(0);
 });
 

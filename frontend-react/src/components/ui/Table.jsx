@@ -18,13 +18,14 @@ import Button from './Button.jsx';
 //   mobile?: 'title' | 'aside' | 'hide'  — na karcie: tytuł po lewej,
 //            wartość po prawej, reszta w siatce „etykieta: wartość"
 // }
+// mobileRow — row => własny, zwarty wiersz na telefonie zamiast siatki pól.
 // pageSize — pokazuj tyle wierszy (po sortowaniu) i przycisk „Pokaż kolejne";
 //            przy setkach transakcji cała lista na raz mieliła telefon.
 
 const valueOf = (col, row) => (col.value ? col.value(row) : row[col.key]);
 const cellOf = (col, row) => (col.render ? col.render(row) : valueOf(col, row));
 
-export default function Table({ columns, rows, rowKey, onRowClick, defaultSort = null, empty, pageSize, className }) {
+export default function Table({ columns, rows, rowKey, onRowClick, defaultSort = null, empty, pageSize, mobileRow, className }) {
   const t = useT();
   const isMobile = useIsMobile();
   const [sort, setSort] = useState(defaultSort);
@@ -69,6 +70,7 @@ export default function Table({ columns, rows, rowKey, onRowClick, defaultSort =
             className={cx('px-4 py-3', onRowClick && 'cursor-pointer active:bg-panel-hover')}
             {...rowProps(row)}
           >
+            {mobileRow ? mobileRow(row) : (<>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0 font-semibold text-fg">{cellOf(title, row)}</div>
               {aside && <div className="shrink-0 text-right font-semibold text-fg">{cellOf(aside, row)}</div>}
@@ -83,6 +85,7 @@ export default function Table({ columns, rows, rowKey, onRowClick, defaultSort =
                 ))}
               </dl>
             )}
+            </>)}
           </li>
         ))}
       </ul>

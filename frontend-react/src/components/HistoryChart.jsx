@@ -214,7 +214,7 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
               <>
                 <span>{t('invested_label_short')}</span>
                 <span className={`text-slate-400 text-right${isPrivate ? ' privacy-blur' : ''}`}>{fmtVal(tooltip.invested)} {currLabel}</span>
-                <span>P&L</span>
+                <span>{t('col_pl')}</span>
                 <span className={`text-right font-semibold ${tooltip.pl >= 0 ? 'text-emerald-400' : 'text-rose-400'}${isPrivate ? ' privacy-blur' : ''}`}>
                   {tooltip.pl >= 0 ? '+' : ''}{fmtVal(tooltip.pl)} {currLabel}
                 </span>

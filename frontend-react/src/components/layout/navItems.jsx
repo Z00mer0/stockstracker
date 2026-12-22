@@ -1,5 +1,5 @@
 // src/components/layout/navItems.jsx
-import { Activity, ArrowLeftRight, BarChart3, Bell, Briefcase, Calculator, CalendarDays, ChartPie, Coins, Eye, FlaskConical, Gift, LayoutGrid, Newspaper, Settings, Sparkles, SquareCheckBig, Users } from 'lucide-react';
+import { Activity, ArrowLeftRight, BarChart3, Bell, Briefcase, Calculator, CalendarDays, CalendarRange, ChartPie, Coins, Eye, FlaskConical, Gift, LayoutGrid, Newspaper, Settings, Sparkles, SquareCheckBig, TrendingUpDown, Users } from 'lucide-react';
 
 // Jeden rozmiar i grubość dla całej nawigacji (docs/REDESIGN-PLAN.md).
 const ICON = { size: 18, strokeWidth: 2, 'aria-hidden': true };
@@ -8,22 +8,37 @@ export function getNavItems(t) {
   return [
     { to: '/',             icon: <LayoutGrid {...ICON} />, group: 'portfolio', label: t('nav_dashboard') },
     { to: '/portfolio',    icon: <Briefcase {...ICON} />, group: 'portfolio', label: t('nav_portfolio') },
-    { to: '/history',      icon: <Activity {...ICON} />, group: 'portfolio', label: t('nav_history') },
-    { to: '/transactions', icon: <ArrowLeftRight {...ICON} />, group: 'portfolio', label: t('nav_transactions') },
-    { to: '/closed',       icon: <SquareCheckBig {...ICON} />, group: 'portfolio', label: t('nav_closed') },
+    { to: '/transactions', icon: <ArrowLeftRight {...ICON} />, group: 'portfolio', label: t('nav_transactions'), section: 'nav_transactions' },
+    { to: '/closed',       icon: <SquareCheckBig {...ICON} />, group: 'portfolio', label: t('nav_closed'), section: 'nav_transactions', short: t('nav_closed_short') },
     { to: '/dividends',    icon: <Coins {...ICON} />, group: 'portfolio', label: t('nav_dividends') },
-    { to: '/market',       icon: <BarChart3 {...ICON} />, group: 'market', label: t('nav_market') },
-    { to: '/calendar',     icon: <CalendarDays {...ICON} />, group: 'market', label: t('nav_calendar') },
-    { to: '/watchlist',    icon: <Eye {...ICON} />, group: 'market', label: t('nav_watchlist') },
-    { to: '/alerts',       icon: <Bell {...ICON} />, group: 'market', label: t('nav_alerts') },
-    { to: '/news',         icon: <Newspaper {...ICON} />, group: 'market', label: t('nav_news') },
+    { to: '/history',      icon: <Activity {...ICON} />, group: 'portfolio', label: t('nav_history'), section: 'nav_results' },
+    { to: '/report',       icon: <CalendarRange {...ICON} />, group: 'portfolio', label: t('nav_reports'), section: 'nav_results' },
+    { to: '/wrapped',      icon: <Gift {...ICON} />, group: 'portfolio', label: t('nav_wrapped'), section: 'nav_results' },
+    { to: '/market',       icon: <BarChart3 {...ICON} />, group: 'market', label: t('nav_market'), section: 'nav_market_section', short: t('nav_market_short') },
+    { to: '/moves',        icon: <TrendingUpDown {...ICON} />, group: 'market', label: t('nav_moves'), section: 'nav_market_section' },
+    { to: '/calendar',     icon: <CalendarDays {...ICON} />, group: 'market', label: t('nav_calendar'), section: 'nav_market_section' },
+    { to: '/news',         icon: <Newspaper {...ICON} />, group: 'market', label: t('nav_news'), section: 'nav_market_section' },
+    { to: '/watchlist',    icon: <Eye {...ICON} />, group: 'market', label: t('nav_watchlist'), section: 'nav_watchlist' },
+    { to: '/alerts',       icon: <Bell {...ICON} />, group: 'market', label: t('nav_alerts'), section: 'nav_watchlist' },
     { to: '/public',       icon: <Users {...ICON} />, group: 'market', label: t('nav_public') },
-    { to: '/scenario',     icon: <FlaskConical {...ICON} />, group: 'tools', label: t('nav_scenario') },
-    { to: '/oki',          icon: <Calculator {...ICON} />, group: 'tools', label: t('nav_oki') },
     { to: '/analysis',     icon: <ChartPie {...ICON} />, group: 'tools', label: t('nav_analysis') },
     { to: '/ai',           icon: <Sparkles {...ICON} />, group: 'tools', label: t('nav_ai') },
-    { to: '/wrapped',      icon: <Gift {...ICON} />, group: 'tools', label: t('nav_wrapped') },
+    { to: '/oki',          icon: <Calculator {...ICON} />, group: 'tools', label: t('nav_oki'), section: 'nav_calculators', short: 'OKI' },
+    { to: '/scenario',     icon: <FlaskConical {...ICON} />, group: 'tools', label: t('nav_scenario'), section: 'nav_calculators' },
   ];
+}
+
+// Menu boczne: strony z tym samym `section` to jedna pozycja (prowadzi do
+// pierwszej z nich), a przełącza się między nimi zakładkami (SectionNav).
+// Pełna lista zostaje w getNavItems — korzysta z niej wyszukiwarka.
+export function getMenu(t) {
+  const menu = [];
+  for (const item of getNavItems(t)) {
+    const same = item.section && menu.find(m => m.section === item.section);
+    if (same) same.pages.push(item);
+    else menu.push({ ...item, label: item.section ? t(item.section) : item.label, pages: [item] });
+  }
+  return menu;
 }
 
 export function getNavBottom(t) {
