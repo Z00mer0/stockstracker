@@ -85,6 +85,27 @@ _AI_FORMAT_RULES = (
 )
 
 
+def _company_name(symbol):
+    """Nazwa spółki dla AI, gdy aplikacja jej nie podała. Z samego symbolu model zgaduje
+    (ALE.WA opisał jako producenta alkoholu). '' = nie wiadomo."""
+    try:
+        if not symbol.endswith('.WA'):
+            return _sec_company_title(symbol) or ''
+        isin = _gpw_isins().get(symbol[:-3])
+        if not isin:
+            return ''
+        for attempt in range(2):
+            with _conn() as c, c.cursor() as cur:
+                cur.execute('SELECT company FROM gpw_reports WHERE isin=%s ORDER BY at DESC LIMIT 1', (isin,))
+                row = cur.fetchone()
+            if row or attempt:
+                return row[0] if row else ''
+            _refresh_reports(isin)          # nie mamy jeszcze żadnego raportu tej spółki
+    except Exception as e:
+        log.warning(f'[nazwa] {symbol}: {type(e).__name__}')
+        return ''
+
+
 def _sec_company_title(symbol):
     """Nazwa spółki z listy tickerów SEC (USA) albo None."""
     if '.' in symbol or not _sec_get_cik(symbol):
@@ -6893,6 +6914,7 @@ class Handler(SimpleHTTPRequestHandler):
                 with _conn() as conn, conn.cursor() as cur:
                     cur.execute(
                         """SELECT summary FROM stock_summaries WHERE symbol=%s AND created_at > NOW() - INTERVAL '7 days'
+                           AND created_at > '2026-12-23 14:00+00'   -- starsze mogły powstać bez nazwy spółki
                            AND created_at > COALESCE((SELECT MAX(fetched_at) FROM financials WHERE symbol=%s), '-infinity')""",
                         (symbol, symbol))
                     row = cur.fetchone()
@@ -6923,12 +6945,13 @@ class Handler(SimpleHTTPRequestHandler):
 
             # Best-effort: fetch company profile + analyst targets + forward estimates
             try:
-                yf_res = _yf_quotesummary(symbol, 'assetProfile,financialData,earningsTrend')
+                yf_res = _yf_quotesummary(symbol, 'assetProfile,financialData,earningsTrend,price')
                 if yf_res:
                     def _gv2(d, k):
                         v = d.get(k); return v.get('raw') if isinstance(v, dict) else v
                     ap2 = yf_res.get('assetProfile', {})
                     m['bizSummary'] = ap2.get('longBusinessSummary', '')
+                    co_name = co_name or (yf_res.get('price') or {}).get('longName') or ''
                     m['sector']     = ap2.get('sector', '')
                     m['industry']   = ap2.get('industry', '')
                     m['country']    = ap2.get('country', '')
@@ -6952,11 +6975,8 @@ class Handler(SimpleHTTPRequestHandler):
                 'strong_buy': 'Silne kupno', 'buy': 'Kupno', 'hold': 'Trzymaj',
                 'underperform': 'Sprzedaj', 'sell': 'Silna sprzedaż',
             }
-            if not co_name:
-                try:
-                    co_name = _sec_company_title(symbol) or ''
-                except Exception:
-                    co_name = ''
+            co_name = co_name or _company_name(symbol)
+            known = bool(co_name or m.get('bizSummary'))
             # Build company context block
             ctx_lines = [f'Spółka: {co_name} (ticker {symbol})'] if co_name else []
             if m.get('bizSummary'):
@@ -7006,6 +7026,8 @@ class Handler(SimpleHTTPRequestHandler):
                 lines.append(f'- Porównanie (przepisz to zdanie): Średni cel analityków ({m["targetPrice"]:.2f}) jest o {abs(td):.1f}% '
                              f'{"wyższy" if td >= 0 else "niższy"} niż aktualny kurs.')
 
+            if not known and not has_fin:
+                self.send_json(200, {'summary': f'Brak wystarczających danych o spółce {symbol} — wczytaj dane finansowe w zakładce Analiza.'}); return
             if not has_fin and len(ctx_lines) <= 1:
                 # No stored financials or Yahoo profile — fall back to a knowledge-based
                 # brief so every portfolio company still gets an AI summary.
@@ -7025,7 +7047,8 @@ class Handler(SimpleHTTPRequestHandler):
                     f'{ctx_block}{fin_block}\n\n'
                     'Napisz po polsku konkretną analizę fundamentalną tej spółki (8-10 zdań), '
                     'strukturyzując ją w 3 akapity:\n'
-                    '1. Kim jest spółka, czym konkretnie się zajmuje, jaka jest jej pozycja rynkowa i przewagi konkurencyjne.\n'
+                    + ('1. Kim jest spółka, czym konkretnie się zajmuje, jaka jest jej pozycja rynkowa i przewagi konkurencyjne.\n' if known else
+                       '1. Jedno zdanie: „Nie znamy profilu tej spółki, więc opis dotyczy tylko liczb.” Nie zgaduj z symbolu, czym się zajmuje.\n') +
                     '2. Kluczowe wyniki finansowe: przychody, marże, FCF, zadłużenie — podaj konkretne liczby z danych powyżej.\n'
                     '3. Wycena vs rynek, rekomendacje analityków, główne katalizatory wzrostu lub ryzyka.\n\n'
                     'ZASADY: Używaj wyłącznie faktów z dostarczonych danych. '
@@ -7050,7 +7073,7 @@ class Handler(SimpleHTTPRequestHandler):
                 text = resp.choices[0].message.content or ''
                 if resp.choices[0].finish_reason == 'length':
                     self.send_json(200, {'summary': text + _AI_TRUNCATED_NOTE}); return
-                if own_data:
+                if own_data or not known:
                     self.send_json(200, {'summary': text}); return
                 try:
                     with _conn() as conn, conn.cursor() as cur:
@@ -7265,7 +7288,7 @@ class Handler(SimpleHTTPRequestHandler):
                     prof  = fd.get('assetProfile', {})
                     trend = fd.get('earningsTrend', {}).get('trend', [])
 
-                    lines = [f'## {sym}']
+                    lines = [f'## {sym}', f'Nazwa spółki: {_company_name(sym) or "nieznana — nie zgaduj, czym się zajmuje"}']
                     if prof.get('industry'):
                         lines.append(f'Branża: {prof["industry"]}')
                     desc = prof.get('longBusinessSummary', '')
