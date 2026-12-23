@@ -118,21 +118,23 @@ assert title == '🟢 Pozytywne · MRB: Podpisanie umowy na zaprojektowanie i bu
 # Limit głównego modelu AI → mniejszy; inny błąd nie zużywa drugiego modelu
 class RateLimitError(Exception):
     pass
-used, orig = [], server._report_ai_with
-def fake_ai(model, source, error=RateLimitError):
-    used.append(model)
-    if model == server.GROQ_TEXT_MODEL:
-        raise error('limit')
-    return 'Tekst', 'positive'
-server._report_ai_with = fake_ai
-assert server._report_ai('x') == ('Tekst', 'positive') and used == [server.GROQ_TEXT_MODEL, server.GROQ_SMALL_MODEL]
-used.clear()
-server._report_ai_with = lambda m, s: fake_ai(m, s, ValueError)
+class FakeGroq:
+    def __init__(self, error):
+        self.chat = self.completions = self
+        self.error, self.used = error, []
+
+    def create(self, model, **kwargs):
+        self.used.append(model)
+        if model == server.GROQ_TEXT_MODEL:
+            raise self.error('limit')
+        return 'odpowiedź'
+groq = FakeGroq(RateLimitError)
+assert server._groq_text(groq, max_tokens=5) == 'odpowiedź' and groq.used == [server.GROQ_TEXT_MODEL, server.GROQ_SMALL_MODEL]
+groq = FakeGroq(ValueError)
 try:
-    server._report_ai('x')
+    server._groq_text(groq)
     raise AssertionError('błąd nie doszedł')
 except ValueError:
-    assert used == [server.GROQ_TEXT_MODEL]
-server._report_ai_with = orig
+    assert groq.used == [server.GROQ_TEXT_MODEL]
 
 print('raporty GPW: OK')

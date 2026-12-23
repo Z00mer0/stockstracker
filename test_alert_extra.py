@@ -51,6 +51,16 @@ def test_raporty_espi_blad_kroku_nie_zatrzymuje_powiadomien():
             setattr(server, n, fn)
 
 
+def test_jak_dlugo_ufac_sprawozdaniom():
+    import datetime
+    ago = lambda days: (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
+    fin = lambda days, period='quarterly', **k: {'period': period, 'periods': [{'date': ago(days), **k}, {'date': ago(days + 91)}]}
+    assert server._financials_days(fin(85)) == 14
+    assert server._financials_days(fin(176)) == 2                  # Allegro: źródło chwilowo bez trzeciego kwartału
+    assert server._financials_days(fin(300, 'annual')) == 14
+    assert server._financials_days(fin(85, espi=True)) == 3 and server._financials_days({}) == 14
+
+
 def test_wykup_obligacji():
     m = server._bond_maturity
     assert m({'type': 'EDO', 'purchaseDate': '2016-12-23'}) == '2026-12-23'
