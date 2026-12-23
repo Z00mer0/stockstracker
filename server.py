@@ -6949,7 +6949,7 @@ class Handler(SimpleHTTPRequestHandler):
                 with _conn() as conn, conn.cursor() as cur:
                     cur.execute(
                         """SELECT summary FROM stock_summaries WHERE symbol=%s AND created_at > NOW() - INTERVAL '7 days'
-                           AND created_at > '2026-12-23 14:25+00'   -- starsze mogły powstać bez faktów o spółce
+                           AND created_at > '2026-12-23 14:40+00'   -- starsze mogły powstać bez faktów o spółce albo z „bln” zamiast „mld”
                            AND created_at > COALESCE((SELECT MAX(fetched_at) FROM financials WHERE symbol=%s), '-infinity')""",
                         (symbol, symbol))
                     row = cur.fetchone()
@@ -6971,11 +6971,11 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 log.warning(f'[summary/db] {e}')
 
-            def _b(v):
+            def _b(v):   # polskie jednostki: „3.52 B” model przepisywał jako „3,52 bln”
                 if v is None: return 'N/A'
-                if abs(v) >= 1e12: return f'{v/1e12:.2f} T'
-                if abs(v) >= 1e9:  return f'{v/1e9:.2f} B'
-                if abs(v) >= 1e6:  return f'{v/1e6:.2f} M'
+                if abs(v) >= 1e12: return f'{v/1e12:.2f} bln'
+                if abs(v) >= 1e9:  return f'{v/1e9:.2f} mld'
+                if abs(v) >= 1e6:  return f'{v/1e6:.2f} mln'
                 return f'{v:.2f}'
 
             # Best-effort: fetch company profile + analyst targets + forward estimates
@@ -7074,7 +7074,7 @@ class Handler(SimpleHTTPRequestHandler):
                     'Napisz po polsku zwięzłe omówienie tej spółki (4-6 zdań): czym się zajmuje, '
                     'w jakim sektorze działa, jaki ma model biznesowy i pozycję rynkową. '
                     'Korzystaj wyłącznie z ogólnej wiedzy o tej spółce i nie podawaj żadnych liczb '
-                    'ani danych finansowych. Jeśli nie rozpoznajesz tego tickera, napisz dokładnie jedno zdanie: '
+                    'ani danych finansowych, dat, nazwisk, siedziby ani giełdy, na której jest notowana. Jeśli nie rozpoznajesz tego tickera, napisz dokładnie jedno zdanie: '
                     f'"Brak wystarczających danych o spółce {symbol} — wczytaj dane finansowe w zakładce Analiza." '
                     'Pisz w trybie oznajmującym, bez wypunktowań i nagłówków.'
                 )
@@ -7315,8 +7315,8 @@ class Handler(SimpleHTTPRequestHandler):
                 def _bfmt(v):
                     if v is None: return None
                     av = abs(v)
-                    if av >= 1e9: return f'{v/1e9:.2f}B'
-                    if av >= 1e6: return f'{v/1e6:.1f}M'
+                    if av >= 1e9: return f'{v/1e9:.2f} mld'
+                    if av >= 1e6: return f'{v/1e6:.1f} mln'
                     return f'{v:.2f}'
 
                 prompt_parts = []
@@ -7425,13 +7425,13 @@ class Handler(SimpleHTTPRequestHandler):
                             'Napisz dla każdej z poniższych spółek GPW profesjonalne, '
                             'samodzielne podsumowanie inwestycyjne w języku polskim.\n\n'
                             'ZASADY (przestrzegaj ściśle):\n'
-                            '1. Każde podsumowanie: 5-6 zdań, SAMODZIELNE — nie odwołuj się do innych spółek z listy.\n'
-                            '2. Obowiązkowa struktura: (a) model biznesowy i pozycja rynkowa, '
-                            '(b) przewagi konkurencyjne lub moat, '
+                            '1. Każde podsumowanie: 3-6 zdań, SAMODZIELNE — nie odwołuj się do innych spółek z listy.\n'
+                            '2. Struktura: (a) czym zajmuje się spółka, '
+                            '(b) przewagi konkurencyjne — tylko jeśli wynikają z danych poniżej, '
                             '(c) kondycja finansowa lub perspektywy wzrostu, '
                             '(d) główna szansa, (e) główne ryzyko.\n'
-                            '3. UŻYWAJ swojej wiedzy ogólnej o spółkach GPW: historia, produkty, '
-                            'segment, konkurencja, otoczenie branżowe — to jest pożądane.\n'
+                            '3. O działalności, produktach i klientach pisz WYŁĄCZNIE to, co wynika z danych poniżej. '
+                            'Nie dopisuj niczego z pamięci; gdy danych brakuje, napisz krócej.\n'
                             '4. ZAKAZ podawania konkretnych liczb (cena akcji, P/E, przychody, '
                             'EBITDA, marże) — chyba że są podane wprost w danych poniżej.\n'
                             '5. Jeśli podano dane finansowe — odnieś się do nich i skomentuj '
