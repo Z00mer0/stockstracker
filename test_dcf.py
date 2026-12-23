@@ -30,6 +30,13 @@ check(V(5.0, 2.0, 0.1, 0) is None and V(0, 0, 0.1, 1.0) is None, 'brak akcji / z
 S = lambda price: server._snapshot_dcf({'avgFcf': 1.0, 'avgNetIncome': 1.0, 'steadyGrowth': 0.0, 'sharesOutstanding': 1.0}, price)
 check(S(None) and S(flat) and S(flat / 2.9) and not S(flat / 3.1) and not S(flat * 3.1), 'wycena dalej niż 3× od kursu znika')
 
+# Shell: raport w dolarach, kurs w funtach, Yahoo nie podało waluty kursu
+check([server._home_currency(x) for x in ('SHEL.L', 'SAP.DE', 'NESN.SW', 'PKO.WA', 'AAPL', 'X.ZZ')] == ['GBP', 'EUR', 'CHF', 'PLN', 'USD', None], 'waluta notowań')
+server._stored_financials = lambda *a: [{'period': 'annual', 'currency': 'USD', 'valuation': {'sharesOutstanding': 10}, 'periods': [{'date': '2026-06-30', 'netIncome': 100.0, 'equity': 1000.0}]}]
+server._fx_rates_for = lambda *a: {'USD': 4.0, 'GBP': 5.0}
+shell = server._fundamental_snapshot('SHEL.L')
+check(shell['currency'] == 'GBP' and shell['equity'] == 800 and shell['avgNetIncome'] == 80, f'Shell w funtach: {shell}')
+
 # Opis od AI: zostają tylko zdania z liczbami, które dostał
 O = server._only_sourced
 src = 'Spółka: XTB S.A.\nPrzychody TTM: 1.03 mld\nMarża netto: 6.4%\nDług netto: -58.70 mln\nDCF, wartość JEDNEJ akcji: pesymistycznie 244.08 PLN'

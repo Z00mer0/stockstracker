@@ -21,6 +21,7 @@ assert c.shorten('Zdanie pierwsze . Zdanie drugie jest długie.', 30) == 'Zdanie
 
 assert c.page_text('<div>Producent gier</div>') == ['Producent gier']
 
+assert c.tidy('Orlen – polski koncern. W 2022 roku zatrudnionych było 65 tysięcy osób. W 2022 koncern był na 155. pozycji na świecie.') == 'Orlen – polski koncern.'
 nokia = 'Nokia – fińskie, międzynarodowe przedsiębiorstwo działające w branży telekomunikacyjnej. Założona w 1865 roku jako fabryka masy papierniczej. Główna siedziba znajduje się w Espoo.'
 assert c.tidy(nokia) == 'Nokia – fińskie, międzynarodowe przedsiębiorstwo działające w branży telekomunikacyjnej.'
 assert c.tidy('Shell plc (wym. [ʃɛl], wcześniej Royal Dutch Shell plc) – brytyjski koncern petrochemiczny.') == 'Shell plc – brytyjski koncern petrochemiczny.'
