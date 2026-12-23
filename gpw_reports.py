@@ -80,6 +80,20 @@ def book_value(html):
     return _number(m.group(1)) * 1e6 if m else None
 
 
+
+def listed(html):
+    """Wskaźniki spółki na GPW → liczba wyemitowanych akcji."""
+    m = re.search(r'Liczba wyemitowanych akcji (\d[\d ]*)(?: |$)', _text(html))
+    return _number(m.group(1)) if m else None
+
+
+
+def profit(html):
+    """Wskaźniki spółki na GPW → zysk netto za 12 miesięcy w złotych, z kapitalizacji i C/Z."""
+    m = re.search(r'Wartość rynkowa \(mln zł\) ([\d ]+,\d+).*?C/Z (-?[\d ]+,\d+)', _text(html))
+    return _number(m.group(1)) / _number(m.group(2)) * 1e6 if m and _number(m.group(2)) else None
+
+
 def _factor(rows, header, book):
     """Mnożnik kwot. Spółki mylą nagłówek (pod „w tys.” KGHM i LPP podają miliony, a 11 bit
     złote), więc kapitał z raportu porównujemy z wartością księgową z GPW."""

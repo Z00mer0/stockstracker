@@ -163,4 +163,23 @@ years = {'period': 'annual', 'currency': 'PLN', 'valuation': {}, 'periods': [{'d
 snt = f.with_report(years, {'span': ['2025-10-01', '2026-09-30'], 'figures': [fig('Przychód razem', 898.7e6, 681.6e6), fig('Zysk (strata) netto', 415.1e6, 102.9e6)]})
 assert [q['date'] for q in snt['periods']] == ['2026-09-30', '2025-09-30'] and snt['periods'][0]['netIncome'] == 415.1e6
 
+# Orlen 2025: czwarty kwartał z danych wstępnych, rok po odpisach
+Q = lambda d, ni, rev: {'date': d, 'netIncome': ni * 1e6, 'revenue': rev * 1e6}
+orlen = {'period': 'quarterly', 'currency': 'PLN', 'valuation': {}, 'periods': [Q('2026-09-30', 5581, 80140), Q('2026-06-30', 7680, 76471), Q('2026-03-31', 8079, 75769),
+         Q('2025-12-31', 3129, 72128), Q('2025-09-30', 2139, 61130), Q('2025-06-30', 1428, 60791), Q('2025-03-31', 4159, 73650)]}
+rok = {'period': 'annual', 'currency': 'PLN', 'valuation': {}, 'periods': [Q('2025-12-31', 2531, 267827), Q('2024-12-31', 2826, 294886), Q('2023-12-31', 20922, 371916)]}
+fit = f.quarter_with_final(orlen, rok)
+assert round(f.last12(fit)['netIncome'] / 1e6) == 16145 and orlen['periods'][3]['netIncome'] == 3129e6                # wejście bez zmian
+assert f.quarter_with_final(orlen, {**rok, 'periods': [Q('2025-12-31', 2531, 90000)]}) is orlen                       # inne przychody — nie ta sama miara
+assert f.quarter_with_final(orlen, {**rok, 'periods': [Q('2025-12-31', 10900, 267827)]}) is orlen                     # zgodne
+# przeciętny rok do DCF: 12 miesięcy i trzy pełne lata
+avg = f.snapshot([fit, rok])
+assert round(avg['avgNetIncome'] / 1e6) == round((16145 + 2531 + 2826 + 20922) / 4) and avg['avgFcf'] is None and avg['steadyGrowth'] < 0
+assert 'avgNetIncome' in f.convert(avg, 'EUR', {'PLN': 1, 'EUR': 4}) and round(f.convert(avg, 'EUR', {'PLN': 1, 'EUR': 4})['avgNetIncome'] / avg['avgNetIncome'], 2) == .25
+# liczba akcji kontra GPW
+W = f.with_listed
+assert W({'sharesOutstanding': 550e6}, 639e6)['sharesOutstanding'] == 550e6                                           # akcje własne Polsatu
+assert W({'sharesOutstanding': 12e6, 'price': 2.0}, 225e6) == {'sharesOutstanding': 225e6, 'price': 2.0, 'marketCap': 450e6}
+assert W({'sharesOutstanding': 567e6}, 526e6)['sharesOutstanding'] == 526e6 and W({'sharesOutstanding': 5}, None) == {'sharesOutstanding': 5}
+
 print('ok')

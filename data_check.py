@@ -13,6 +13,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 import fundamentals
+import gpw_reports
 import server
 
 # Różne przypadki: banki, ubezpieczyciel, broker, ADR-y, klasy akcji, inny rok
@@ -79,6 +80,8 @@ def check_stock(symbol):
     found = [f for f in (server._fetch_financials(symbol, p) for p in ('quarterly', 'annual')) if f]
     if not found:
         raise ValueError('brak sprawozdań')
+    if len(found) == 2:
+        found[0] = fundamentals.quarter_with_final(*found)
     out, us, snap = [], '.' not in symbol, fundamentals.snapshot(found)
     if found[0]['period'] == 'quarterly' and (us or symbol.endswith('.WA')):
         other = server._fetch_sec_edgar_financials(symbol, 'quarterly') if us else server._fetch_bankier_financials(symbol)
@@ -93,6 +96,39 @@ def check_stock(symbol):
     if far(now['price'], second, 0.07):
         out.append(f"kurs {now['price']}, BiznesRadar {second}")
     return out
+
+
+def compare_gpw(snap, page):
+    """Akcje, kapitał i zysk spółki kontra jej strona na GPW → lista rozjazdów."""
+    if snap.get('currency') != 'PLN':
+        return []                                    # GPW przelicza raporty w euro kursem z innego dnia
+    pairs = (('akcje', 'sharesOutstanding', gpw_reports.listed(page), 0.5), ('kapitał własny', 'equity', gpw_reports.book_value(page), 0.12),
+             ('zysk za 12 miesięcy', 'ttmNetIncome', gpw_reports.profit(page), 0.2))
+    return [f'{name} {snap[k]:,.0f}, GPW {theirs:,.0f}' for name, k, theirs, tol in pairs if far(snap.get(k), theirs, tol)]
+
+
+GPW_SAMPLE = 40
+
+
+def check_gpw(_):
+    """Co tydzień inne spółki, więc cała giełda w ok. dwa miesiące. Pojedyncze rozjazdy wypisujemy
+    (GPW też miewa opóźnienia), błędem są dopiero więcej niż trzy."""
+    listed = sorted(server._gpw_isins().items())
+    start = datetime.date.today().isocalendar().week * GPW_SAMPLE
+    out = []
+    for i in range(GPW_SAMPLE):
+        ticker, isin = listed[(start + i) % len(listed)]
+        try:
+            quarterly, annual = (server._fetch_financials(f'{ticker}.WA', p) for p in ('quarterly', 'annual'))
+            if not quarterly:
+                continue
+            page = server._gpw_page(f'ajaxindex.php?start=indicatorsTab&format=html&action=GPWListaSp&gls_isin={isin}&lang=PL')
+            snap = fundamentals.snapshot([f for f in (fundamentals.quarter_with_final(quarterly, annual), annual) if f])
+            out += [f'{ticker}: {p}' for p in compare_gpw(snap, page)]
+        except Exception as e:
+            print('GPW', ticker, type(e).__name__)
+    print('GPW:', '; '.join(out) or f'{GPW_SAMPLE} spółek zgodnych')
+    return out if len(out) > 3 else []
 
 
 @functools.cache
@@ -114,7 +150,7 @@ def check_fx(_):
 
 
 def main():
-    jobs = [(s, check_stock) for s in STOCKS] + [(c, check_crypto) for c in CRYPTO] + [('waluty', check_fx)]
+    jobs = [(s, check_stock) for s in STOCKS] + [(c, check_crypto) for c in CRYPTO] + [('waluty', check_fx), ('spółki z GPW', check_gpw)]
 
     def run(job):
         name, check = job

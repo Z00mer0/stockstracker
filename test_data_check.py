@@ -18,4 +18,9 @@ assert d.compare_ratios({**snap, 'sharesOutstanding': 500}, 9, 10) == ['EV/EBITD
 assert 'C/Z' in d.compare_ratios({**snap, 'sharesOutstanding': 0.07}, 9, None)[0]                              # Berkshire B
 assert d.compare_ratios({**snap, 'ttmNetIncome': -5}, 9, 10) == []                                             # strata to nie błąd
 assert d.compare_ratios({**snap, 'ttmNetIncome': None}, 9, 10)                                                 # brak danych (Pepco)
+page = '<td>Liczba wyemitowanych akcji</td><td>1 160 942 049</td><td>Wartość rynkowa (mln zł)</td><td>144 653,38</td><td>Wartość księgowa (mln zł)</td><td>148 088,00</td><td>C/WK</td><td>0,98</td><td>C/Z</td><td>9,00</td>'
+pkn = {'currency': 'PLN', 'sharesOutstanding': 1160942049, 'equity': 148.1e9, 'ttmNetIncome': 16.145e9}
+assert d.compare_gpw(pkn, page) == [] and d.compare_gpw(pkn, '') == []
+assert 'zysk' in d.compare_gpw({**pkn, 'ttmNetIncome': 24.469e9}, page)[0]                                     # Orlen: czwarty kwartał sprzed odpisów
+assert 'akcje' in d.compare_gpw({**pkn, 'sharesOutstanding': 12e6}, page)[0]                                   # MQR sprzed emisji
 print('OK test_data_check')

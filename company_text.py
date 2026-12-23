@@ -71,7 +71,7 @@ def valuation(s, dcf, price, day, target=None, rating=None):
         out.append(f'Kurs **{_pl(price)}{ccy}** ({day}) to {_pl(price / book, 1)}× wartość księgowa na akcję ({_pl(book)}{ccy}).')
     if dcf:
         lo, base, hi = dcf['low'], dcf['base'], dcf['high']
-        out.append(f'Uproszczony model DCF, liczony z {"wolnych przepływów" if dcf["basis"] == "fcf" else "zysku netto"}, '
+        out.append(f'Uproszczony model DCF, liczony ze średniego {"zysku i wolnych przepływów" if dcf["basis"] == "fcf" else "zysku"} z ostatnich lat, '
                    f'daje {_pl(lo)}–{_pl(hi)}{ccy} za akcję (wariant bazowy {_pl(base)}{ccy}).')
         if price:
             gap = (price / base - 1) * 100
