@@ -17,7 +17,7 @@ assert g.isins('<td class="left col3" >PLOPTTC00011</td><td class="left col4" >C
 
 for title, want in (('Projekty uchwał na Walne Zgromadzenie w sprawie dywidendy', 'meeting'), ('Podjęcie decyzji dot. zaliczki na poczet dywidendy', 'dividend'),
                     ('Informacja o transakcjach osoby pełniącej obowiązki zarządcze', 'holders'), ('Podsumowanie subskrypcji akcji serii E', 'capital'),
-                    ('Skup akcji własnych', 'capital'), ('Wstępne wyniki produkcyjne i sprzedażowe', 'results'), ('Zgoda Zarządu na zawarcie umowy kredytu', 'contracts'), ('Informacja o zawarciu istotnej umowy sprzedaży', 'contracts'),
+                    ('Skup akcji własnych', 'capital'), ('Rekomendacja w sprawie pokrycia ujemnego kapitału i podziału zysku netto', 'dividend'), ('Wstępne wyniki produkcyjne i sprzedażowe', 'results'), ('Zgoda Zarządu na zawarcie umowy kredytu', 'contracts'), ('Informacja o zawarciu istotnej umowy sprzedaży', 'contracts'),
                     ('Rezygnacja członka Rady Nadzorczej', 'board'), ('Rejestracja zmiany Statutu', 'other')):
     assert g.category(title) == want, (title, g.category(title))
 assert g.category('', 'annual') == 'results'
@@ -98,6 +98,11 @@ assert rev['period'] == 'quarter' and rev['figures'] == [{'label': 'Przychody ze
 
 rb = g.detail(page('RB-W', [('RAPORT BIEŻĄCY', tr('Temat') + tr('Wstępne wyniki') + tr('Podstawa prawna') + tr('Art. 17 MAR') + tr('Treść raportu:') + tr('Zarząd przekazuje wyniki.') + tr('Załączniki') + tr('Plik', 'Opis'))]))
 assert rb == {'period': None, 'consolidated': None, 'span': None, 'title': 'Wstępne wyniki', 'text': 'Zarząd przekazuje wyniki.', 'figures': [], 'files': []}, rb
+assert g.short_amounts('kapitał 304.489.905,30 zł, dywidenda 12,00 zł na akcję, umowa 1.599.000.000,00 zł i 145 974 690,00 CZK') == (
+    'kapitał 304,5 mln zł, dywidenda 12,00 zł na akcję, umowa 1,60 mld zł i 146,0 mln CZK')
+assert g.short_amounts('8 529 129 akcji, w 2026 450 000 000 USD') == '8 529 129 akcji, w 2026 450,0 mln USD'
+assert g._brackets('w sposób: a_ kwotę 43 zł _słownie: trzy_ pokryć; b_ kwotę') == 'w sposób: a) kwotę 43 zł (słownie: trzy) pokryć; b) kwotę'
+
 # Powiadomienia: do trzech osobno (ze streszczeniem), więcej razem
 rep = lambda i, sym, **k: {'id': i, 'symbol': sym, 'company': sym[:3], 'title': '', 'period': None, 'consolidated': None, 'summary': None, 'sentiment': None, **k}
 one = server._report_pushes([rep(1, 'SNT.WA', period='annual', consolidated=True, summary='Zysk wzrósł.', sentiment='positive'), rep(2, 'KGH.WA', title='Budżet na 2027')])

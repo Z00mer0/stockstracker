@@ -8,8 +8,8 @@ import math
 import re
 
 _text = lambda s: re.sub(r'\s+', ' ', _html.unescape(re.sub(r'<[^>]+>', ' ', s)).replace('\xa0', ' ')).strip()
-# GPW zamienia nawiasy na podkreślenia: „Zysk _ strata_ netto”.
-_brackets = lambda s: re.sub(r'_\s*([^_]*?)\s*_', r'(\1)', s)
+# GPW zamienia nawiasy na podkreślenia: „Zysk _ strata_ netto”, a w wyliczeniach „a_ kwotę”.
+_brackets = lambda s: re.sub(r'_\s*([^_]*?)\s*_', r'(\1)', re.sub(r'(?<!\S)([a-z]|\d{1,2})_(?=\s)', r'\1)', s))
 
 
 def isins(html):
@@ -36,7 +36,7 @@ def listing(html):
 
 _CATEGORIES = (
     ('meeting',   r'walne|zgromadzen|\b[zn]wza\b'),
-    ('dividend',  r'dywidend'),
+    ('dividend',  r'dywidend|podział\w* zysku'),
     ('holders',   r'art\. ?19|obowiązki zarządcze|transakcj\w* (?:osob|osób|na akcjach)|znaczn\w* pakiet|stan\w* posiadania|(?:zmian|zmniejszen|zwiększen|przekroczen)\w* .*(?:udział|głos)'),
     ('capital',   r'skup|akcji własnych|akcje własne|emisj|subskrypc|prospekt|obligacj|podział\w* akcji|scaleni\w* akcji|kapitał\w* zakładow|dopuszczeni|wprowadzeni\w* .*akcji'),
     ('contracts', r'umow|umów|kontrakt|zamówie|przetarg|ofert|kredyt|pożycz|porozumie|gwaranc|list\w* intencyjn'),
@@ -210,6 +210,14 @@ def period_summary(figures):
         text += f". Bez działalności wydzielonej, sprzedanej lub zaniechanej: {result('netContinuing', ('netto', 'netto'))}"
     moves = [key[k]['now'] - key[k]['prev'] for k in ('operating', 'netContinuing' if 'netContinuing' in key else 'net') if k in key]
     return text + '.', 'positive' if min(moves) > 0 else 'negative' if max(moves) < 0 else 'neutral'
+
+
+def short_amounts(text):
+    """„304.489.905,30 zł” → „304,5 mln zł”. Kwoty od miliona, z walutą."""
+    def short(m):
+        v = float(re.sub(r'\D', '', m[1]))
+        return f'{_pl(v / 1e9, 2)} mld' if v >= 1e9 else f'{_pl(v / 1e6, 1)} mln'
+    return re.sub(r'(?<![\d.,])(\d{1,3}(?:[. \xa0\u202f]\d{3}){2,})(?:,\d+)?(?=\s*(?:zł|PLN|USD|EUR|CZK|GBP|CHF|euro)\b)', short, text)
 
 
 def ai_source(company, title, d):
