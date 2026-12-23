@@ -59,6 +59,19 @@ log = logging.getLogger('myfund')
 GROQ_TEXT_MODEL = 'openai/gpt-oss-120b'
 GROQ_SMALL_MODEL = 'openai/gpt-oss-20b'
 
+
+def _groq_text(client, **kwargs):
+    """Odpowiedź modelu tekstowego. Limity Groq są osobne dla każdego modelu, więc gdy główny
+    swój wyczerpie, pisze mniejszy."""
+    try:
+        return client.chat.completions.create(model=GROQ_TEXT_MODEL, reasoning_effort='low', **kwargs)
+    except Exception as e:
+        if type(e).__name__ != 'RateLimitError':
+            raise
+        log.info('[groq] limit głównego modelu — pisze mniejszy')
+        return client.chat.completions.create(model=GROQ_SMALL_MODEL, reasoning_effort='low', **kwargs)
+
+
 # Tekst od AI czytany jest głównie na telefonie: tabele, <br> i linie poziome
 # pokazywały się dosłownie albo jako nieczytelne, szerokie bloki.
 # Dopisywane, gdy model skończył na limicie długości (finish_reason == 'length').
@@ -1089,6 +1102,17 @@ def _fundamental_snapshot(symbol, username=None):
         return {}
     quote_ccy = next((c for f in stored if (c := (f.get('valuation') or {}).get('priceCurrency'))), None) or _home_currency(symbol)
     return fundamentals.convert(snap, quote_ccy, _fx_rates_for(snap['currency'], quote_ccy) if quote_ccy != snap['currency'] else {})
+
+
+def _financials_days(fin):
+    """Ile dni ufać zapisanym sprawozdaniom: krócej, gdy najnowszy okres jest z ESPI (zastąpi go źródło)
+    albo gdy dawno powinien być nowszy kwartał, a źródło go akurat nie podało."""
+    periods = fin.get('periods') or []
+    if any(p.get('espi') for p in periods):
+        return 3
+    overdue = fin.get('period') == 'quarterly' and periods and \
+        (datetime.date.today() - datetime.date.fromisoformat(max(p['date'] for p in periods)[:10])).days > 150
+    return 2 if overdue else 14
 
 
 def _fin_for_view(symbol, fin):
@@ -4137,21 +4161,10 @@ def _refresh_reports(isin=None):
 
 
 def _report_ai(source):
-    """Streszczenie i wydźwięk. Limity Groq są osobne dla każdego modelu, więc gdy główny
-    (wspólny z resztą aplikacji) go wyczerpie, pisze mniejszy."""
-    try:
-        return _report_ai_with(GROQ_TEXT_MODEL, source)
-    except Exception as e:
-        if type(e).__name__ != 'RateLimitError':
-            raise
-        return _report_ai_with(GROQ_SMALL_MODEL, source)
-
-
-def _report_ai_with(model, source):
-    """Tekst z liczbą spoza raportu jest odrzucany."""
+    """Streszczenie i wydźwięk. Tekst z liczbą spoza raportu jest odrzucany."""
     from groq import Groq as _GroqClient
-    resp = _GroqClient(api_key=os.environ['GROQ_API_KEY'].strip(), timeout=40, max_retries=0).chat.completions.create(
-        model=model, reasoning_effort='low', max_tokens=1000, temperature=0.2, response_format={'type': 'json_object'},
+    resp = _groq_text(
+        _GroqClient(api_key=os.environ['GROQ_API_KEY'].strip(), timeout=40, max_retries=0), max_tokens=1000, temperature=0.2, response_format={'type': 'json_object'},
         messages=[{'role': 'user', 'content': (
             'Streszczasz raport spółki giełdowej dla inwestora indywidualnego. Odpowiedz WYŁĄCZNIE JSON-em: {"shareholder": "…", "summary": "…", "sentiment": "positive|negative|neutral"}.\n'
             'shareholder: kilka słów, co akcjonariusz na tym zyskuje lub traci (np. „dywidenda 12 zł na akcję”, „nic, sprawa formalna”).\n'
@@ -6688,7 +6701,7 @@ class Handler(SimpleHTTPRequestHandler):
                     by_hand = row['source'] in ('manual', 'screenshot')
                     if cached.get('period', period) != period:
                         cached = None                       # pod kluczem kwartałów leżą dane roczne
-                    elif not force and (age < 90 if by_hand else age < (3 if any(p.get('espi') for p in cached['periods']) else 14) and cached.get('version') == fundamentals.VERSION):
+                    elif not force and (age < 90 if by_hand else age < _financials_days(cached) and cached.get('version') == fundamentals.VERSION):
                         self.send_json(200, _fin_for_view(symbol, cached)); return
             except Exception as e:
                 log.warning(f'[financials] db read error: {e}')
@@ -7029,8 +7042,8 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 from groq import Groq as _GroqClient
                 client = _GroqClient(api_key=api_key)
-                resp = client.chat.completions.create(
-                    model=GROQ_TEXT_MODEL, reasoning_effort='low',
+                resp = _groq_text(
+                    client,
                     max_tokens=2000,
                     messages=[{'role': 'user', 'content': prompt}],
                 )
@@ -7365,8 +7378,8 @@ class Handler(SimpleHTTPRequestHandler):
                             'Bez numeracji, bez gwiazdek, bez nagłówków markdown.\n\n'
                             + '\n\n'.join(prompt_parts)
                         )
-                        resp = client.chat.completions.create(
-                            model=GROQ_TEXT_MODEL, reasoning_effort='low',
+                        resp = _groq_text(
+                            client,
                             max_tokens=4000,
                             messages=[{'role': 'user', 'content': prompt}],
                         )
@@ -7691,8 +7704,8 @@ class Handler(SimpleHTTPRequestHandler):
                             '{"items": [{"i": 0, "relevance": 2, "sentiment": "positive", "summary": "…"}, ...]}\n\n'
                             'Dane wejściowe:\n' + json.dumps(ai_input, ensure_ascii=False, separators=(',', ':'))
                         )
-                        resp = client.chat.completions.create(
-                            model=GROQ_TEXT_MODEL, reasoning_effort='low',
+                        resp = _groq_text(
+                            client,
                             max_tokens=4000,
                             temperature=0.3,
                             response_format={'type': 'json_object'},
@@ -8816,12 +8829,12 @@ async function doRecover() {
             try:
                 from groq import Groq as _GroqClient, RateLimitError as _RateLimitError
                 client = _GroqClient(api_key=api_key)
-                stream = client.chat.completions.create(
+                stream = _groq_text(
+                    client,
                     messages=[
                         {'role': 'system', 'content': system_prompt},
                         {'role': 'user', 'content': user_prompt},
                     ],
-                    model=GROQ_TEXT_MODEL, reasoning_effort='low',
                     # 2000 nie wystarczało: tokeny rozumowania gpt-oss też się
                     # w to liczą i analiza urywała się w pół słowa.
                     max_tokens=4000,
@@ -8949,12 +8962,12 @@ async function doRecover() {
             try:
                 from groq import Groq as _GroqClient, RateLimitError as _RateLimitError
                 client = _GroqClient(api_key=api_key)
-                stream = client.chat.completions.create(
+                stream = _groq_text(
+                    client,
                     messages=[
                         {'role': 'system', 'content': system_prompt},
                         {'role': 'user', 'content': user_prompt},
                     ],
-                    model=GROQ_TEXT_MODEL, reasoning_effort='low',
                     max_tokens=3000,
                     stream=True,
                 )
