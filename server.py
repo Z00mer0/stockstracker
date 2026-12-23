@@ -160,8 +160,9 @@ def _company_facts(symbol, limit=8, sector=True):
         log.warning(f'[branża] {symbol}: {type(e).__name__}')
     if isin:
         with _conn() as c, c.cursor() as cur:
-            cur.execute("SELECT title, summary FROM gpw_reports WHERE isin=%s AND title<>'' ORDER BY (summary IS NULL), at DESC LIMIT %s", (isin, limit))
-            lines += [f'Komunikat spółki: {(summary or title)[:220]}' for title, summary in cur.fetchall()]
+            cur.execute("SELECT title, summary FROM gpw_reports WHERE isin=%s AND title<>'' ORDER BY (summary IS NULL), at DESC LIMIT %s", (isin, limit * 3))
+            # sprawy formalne AI podawało jako ryzyka (literówka w protokole, transakcje osób z zarządu)
+            lines += [f'Komunikat spółki: {(summary or title)[:220]}' for title, summary in cur.fetchall() if not company_text.FORMAL.search(title)][:limit]
     return lines
 
 
@@ -7073,7 +7074,7 @@ class Handler(SimpleHTTPRequestHandler):
                 with _conn() as conn, conn.cursor() as cur:
                     cur.execute(
                         """SELECT summary FROM stock_summaries WHERE symbol=%s AND created_at > NOW() - INTERVAL '7 days'
-                           AND created_at > '2026-12-23 16:30+00'   -- starsze miały wnioski z liczb pisane przez AI
+                           AND created_at > '2026-12-23 17:15+00'   -- starsze mogły mieć zmyślone nowości
                            AND created_at > COALESCE((SELECT MAX(fetched_at) FROM financials WHERE symbol=%s), '-infinity')
                            AND created_at > COALESCE((SELECT checked_at FROM company_profiles WHERE symbol=%s AND about IS NOT NULL), '-infinity')""",
                         (symbol, symbol, symbol))
@@ -7121,6 +7122,7 @@ class Handler(SimpleHTTPRequestHandler):
                 m['bizSummary'] = profile['about']
             known = bool(co_name or m.get('bizSummary'))
             facts = _company_facts(symbol) if known else []
+            news = any(f.startswith('Komunikat') for f in facts)
             # Build company context block
             ctx_lines = [f'Spółka: {co_name} (ticker {symbol})'] if co_name else []
             if m.get('bizSummary'):
@@ -7159,10 +7161,10 @@ class Handler(SimpleHTTPRequestHandler):
                 prompt = (
                     f'{source}\n\n'
                     'Napisz po polsku o tej spółce dokładnie dwa akapity oddzielone pustą linią:\n'
-                    + ('1. Czym konkretnie zajmuje się spółka (2-4 zdania, na podstawie „Opis spółki”) i co ważnego ostatnio ogłosiła (1-2 zdania, jeśli są komunikaty).\n' if m.get('bizSummary') else
+                    + ('1. Czym konkretnie zajmuje się spółka (2-4 zdania, na podstawie „Opis spółki”)' + (' i co ważnego ostatnio ogłosiła (1-2 zdania, z komunikatów)' if news else '') + '.\n' if m.get('bizSummary') else
                        '1. Czym zajmuje się spółka (2-4 zdania): wyłącznie na podstawie branży i komunikatów podanych wyżej. Nie dopisuj produktów, '
                        'klientów, przewag ani pozycji rynkowej, których tam nie ma.\n') +
-                    '2. Szanse i ryzyka (2-3 zdania) wynikające wprost z działalności spółki i jej umów. Pomiń sprawy formalne: sprostowania, zmiany udziałów, '
+                    '2. Szanse i ryzyka (2-3 zdania) wynikające wprost z działalności spółki' + (' i jej umów' if news else '') + '. Pomiń sprawy formalne: sprostowania, zmiany udziałów, '
                     'powiadomienia o transakcjach, dopuszczenie akcji do obrotu. Brak informacji nie jest ryzykiem.\n\n'
                     'ZASADY: Używaj wyłącznie faktów z dostarczonych danych. '
                     'Nie pisz o wynikach finansowych, marżach, przepływach, zadłużeniu, kursie, wycenie ani o analitykach — te zdania dodaje aplikacja. '
@@ -7188,7 +7190,8 @@ class Handler(SimpleHTTPRequestHandler):
                 text = resp.choices[0].message.content or ''
                 if source:
                     guessed = None if m.get('bizSummary') else _guessed_from_name(co_name, source)
-                    text = _only_sourced(text, source, company_text.CLAIMS + r'|analityk|analitycy|rekomendac' + (f'|{guessed}' if guessed else ''))
+                    text = _only_sourced(text, source, company_text.CLAIMS + r'|analityk|analitycy|rekomendac' + (f'|{guessed}' if guessed else '')
+                                         + ('' if news else company_text.NEWS))
                     text = company_text.with_facts(text, results, valuation)
                 if resp.choices[0].finish_reason == 'length':
                     self.send_json(200, {'summary': text + _AI_TRUNCATED_NOTE, 'profile': profile}); return
@@ -7207,6 +7210,8 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(200, {'summary': text, 'profile': profile})
             except Exception as e:
                 log.warning(f'[summary/groq] {type(e).__name__}: {e}')
+                if source:                       # limit AI: profil i liczby pokazujemy bez niego, bez zapamiętywania
+                    self.send_json(200, {'summary': company_text.with_facts(m.get('bizSummary'), results, valuation), 'profile': profile}); return
                 self.send_json(502, {'error': f'AI request failed: {type(e).__name__}'})
 
         elif path == '/api/wig20-quote':
