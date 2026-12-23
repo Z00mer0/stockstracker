@@ -4080,7 +4080,7 @@ _GPW_ISINS = {'until': 0, 'map': {}}     # ticker → ISIN z tabeli notowań GPW
 _REPORTS_SEEN = _BoundedCache(1000)      # ISIN albo 'market' → do kiedy lista jest świeża
 _REPORTS_BUSY = threading.Lock()        # jedno streszczenie naraz (limit konta AI, pamięć)
 _REPORT_TRIES = 3
-_REPORT_VERSION = '"v": 5'          # po zmianie kategorii lub polecenia dla AI raporty odświeżają się przy odczycie
+_REPORT_VERSION = '"v": 6'          # po zmianie kategorii lub polecenia dla AI raporty odświeżają się przy odczycie
 
 
 def _gpw_page(path):
@@ -4127,7 +4127,9 @@ def _report_ai(source):
         messages=[{'role': 'user', 'content': (
             'Streszczasz raport spółki giełdowej dla inwestora indywidualnego. Odpowiedz WYŁĄCZNIE JSON-em: {"shareholder": "…", "summary": "…", "sentiment": "positive|negative|neutral"}.\n'
             'shareholder: kilka słów, co akcjonariusz na tym zyskuje lub traci (np. „dywidenda 12 zł na akcję”, „nic, sprawa formalna”).\n'
-            'summary: 1-3 zdania poprawną, prostą polszczyzną, na początku to, co najważniejsze dla akcjonariusza, a nie to, co jest w tytule: dywidenda, wartość umowy, wynik. Przy dywidendzie zawsze: kwota na akcję, dzień dywidendy i dzień wypłaty, a jeśli to dopiero propozycja, napisz to. Nazwę spółki pisz krótko, jak nazwę własną (KGHM, Synektik, CD Projekt Red). '
+            'summary: 1-3 zdania poprawną, prostą polszczyzną, na początku to, co najważniejsze dla akcjonariusza, a nie to, co jest w tytule: dywidenda, wartość umowy, wynik. Przy dywidendzie zawsze: kwota na akcję, dzień dywidendy i dzień wypłaty. '
+            'Rekomendacja, propozycja lub projekt uchwały to jeszcze nie decyzja: pisz „Zarząd spółki X proponuje 5 zł dywidendy na akcję”, nigdy „X wypłaci”. '
+            'Daty pisz słownie, np. „4 lutego 2027 r.”. Nazwę spółki pisz krótko, jak nazwę własną (KGHM, Synektik, CD Projekt Red). '
             'Liczby przepisz dokładnie tak, jak są w raporcie; niczego nie przeliczaj i nie dodawaj od siebie. '
             'Bez porad, prognoz, ocen spółki i podstaw prawnych. Jeśli konkrety są tylko w załączniku, napisz to jednym zdaniem.\n'
             'sentiment: skutek dla akcjonariuszy zgodny z polem shareholder, a nie brzmienie słów. Pokrycie ujemnego kapitału lub straty przy podziale zysku i przesunięcia '
@@ -4156,7 +4158,7 @@ def _load_report(rid):
         d = gpw_reports.detail(_gpw_page(f'komunikat?geru_id={rid}'), lambda: gpw_reports.book_value(
             _gpw_page(f'ajaxindex.php?start=indicatorsTab&format=html&action=GPWListaSp&gls_isin={isin}&lang=PL')))
         title = title or d['title']
-        stored = {'v': 5, **{k: d[k] for k in ('period', 'consolidated', 'span')}, 'category': gpw_reports.category(title, d['period']), 'figures': d['figures'], 'files': d['files']}
+        stored = {'v': 6, **{k: d[k] for k in ('period', 'consolidated', 'span')}, 'category': gpw_reports.category(title, d['period']), 'figures': d['figures'], 'files': d['files']}
         summary = sentiment = None
         tries, limited = 'tries', False
         if not d['text'] and not d['figures']:
@@ -7496,7 +7498,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 if path.endswith('/item'):
                     rid = int(qs.get('id', ''))
-                    _load_report(rid)
+                    _load_reports([rid])                    # gdy GPW nie odpowiada, zostaje to, co jest w bazie
                     rows = _report_rows('id=%s', (rid,), 1)
                     self.send_json(200 if rows else 404, rows[0] if rows else {'error': 'not found'}); return
                 known = _gpw_isins()
