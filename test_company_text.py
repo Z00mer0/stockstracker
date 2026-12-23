@@ -36,4 +36,6 @@ assert all(map(c.FORMAL.search, formal)), [t for t in formal if not c.FORMAL.sea
 assert not any(map(c.FORMAL.search, real)), [t for t in real if c.FORMAL.search(t)]
 assert re.search(c.NEWS[1:], 'Ostatnio ogłosiła plan inwestycyjny.', re.I) and not re.search(c.NEWS[1:], 'Shell wydobywa gaz i ropę.', re.I)
 assert c.with_facts('A.\n\nB.', 'F.', '') == 'A.\n\nF.\n\nB.' and c.with_facts(None, 'F.') == 'F.' and c.with_facts('', '') == ''
+assert c.with_profile('P.', 'Umowa.\n\nSzansa.', 'F.') == 'P.\n\nUmowa.\n\nF.\n\n**Szanse i ryzyka (ocena AI):** Szansa.'
+assert c.with_profile('P.', 'Brak nowości.\n\nSzansa.', 'F.', '') == 'P.\n\nF.\n\n**Szanse i ryzyka (ocena AI):** Szansa.' and c.with_profile('P.', '', 'F.') == 'P.\n\nF.'
 print('OK test_company_text')

@@ -217,6 +217,12 @@ def _company_profile(symbol):
     return found
 
 
+def _shown_profile(profile):
+    if not profile:
+        return ''
+    return company_profile.tidy(profile['about']) + (' (źródło: Wikipedia, CC BY-SA)' if profile['source'] == 'wikipedia' else '')
+
+
 def _ai_profile(name, text):
     """2-4 zdania po polsku, czym zajmuje się spółka; None, gdy z tekstu to nie wynika."""
     from groq import Groq as _GroqClient
@@ -7164,7 +7170,7 @@ class Handler(SimpleHTTPRequestHandler):
                 prompt = (
                     f'{source}\n\n'
                     'Napisz po polsku o tej spółce dokładnie dwa akapity oddzielone pustą linią:\n'
-                    + ('1. Czym konkretnie zajmuje się spółka (2-4 zdania, na podstawie „Opis spółki”)' + (' i co ważnego ostatnio ogłosiła (1-2 zdania, z komunikatów)' if news else '') + '.\n' if m.get('bizSummary') else
+                    + ('1. ' + ('Co ważnego spółka ostatnio ogłosiła (1-2 zdania, tylko z komunikatów)' if news else 'Jedno zdanie: BRAK NOWOŚCI') + '. Nie opisuj, czym się zajmuje — to dodaje aplikacja.\n' if m.get('bizSummary') else
                        '1. Czym zajmuje się spółka (2-4 zdania): wyłącznie na podstawie branży i komunikatów podanych wyżej. Nie dopisuj produktów, '
                        'klientów, przewag ani pozycji rynkowej, których tam nie ma.\n') +
                     '2. Szanse i ryzyka (2-3 zdania) wynikające wprost z działalności spółki' + (' i jej umów' if news else '') + '. Pomiń sprawy formalne: sprostowania, zmiany udziałów, '
@@ -7195,7 +7201,11 @@ class Handler(SimpleHTTPRequestHandler):
                     guessed = None if m.get('bizSummary') else _guessed_from_name(co_name, source)
                     text = _only_sourced(text, source, company_text.CLAIMS + r'|analityk|analitycy|rekomendac' + (f'|{guessed}' if guessed else '')
                                          + ('' if news else company_text.NEWS))
-                    text = company_text.with_facts(text, results, valuation)
+                    if m.get('bizSummary'):
+                        # Działalność prosto z profilu: przepisując go, AI dodawało swoje (Nokia i „urządzenia końcowe”).
+                        text = company_text.with_profile(_shown_profile(profile) or m['bizSummary'], text, results, valuation)
+                    else:
+                        text = company_text.with_facts(text, results, valuation)
                 if resp.choices[0].finish_reason == 'length':
                     self.send_json(200, {'summary': text + _AI_TRUNCATED_NOTE, 'profile': profile}); return
                 if own_data or not known:
@@ -7214,7 +7224,7 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 log.warning(f'[summary/groq] {type(e).__name__}: {e}')
                 if source:                       # limit AI: profil i liczby pokazujemy bez niego, bez zapamiętywania
-                    self.send_json(200, {'summary': company_text.with_facts(m.get('bizSummary'), results, valuation), 'profile': profile}); return
+                    self.send_json(200, {'summary': company_text.with_facts(_shown_profile(profile) or m.get('bizSummary'), results, valuation), 'profile': profile}); return
                 self.send_json(502, {'error': f'AI request failed: {type(e).__name__}'})
 
         elif path == '/api/wig20-quote':
@@ -7393,6 +7403,8 @@ class Handler(SimpleHTTPRequestHandler):
                     if desc:
                         lines.append(f'Opis: {desc[:700]}')
                         lines += _company_facts(sym, limit=3, sector=False)
+                        if profiles[sym]:
+                            lines.append('[OPIS DZIAŁALNOŚCI DODAJE APLIKACJA — pomiń punkt (a), zacznij od nowości, szansy i ryzyka]')
                     else:
                         lines += _company_facts(sym, limit=5, sector=time.time() < facts_until)
                         lines.append('[BRAK OPISU — zacznij od podanej wyżej branży; o działalności, szansach i ryzykach pisz tylko to, co wynika '
@@ -7479,7 +7491,10 @@ class Handler(SimpleHTTPRequestHandler):
                     snap = _fundamental_snapshot(sym)
                     target = _gv((fin_map.get(sym) or {}).get('financialData', {}), 'targetMeanPrice')
                     facts = company_text.results(snap), company_text.valuation(snap, _snapshot_dcf(snap), _share_price(sym), datetime.date.today().strftime('%d.%m.%Y'), target)
-                    return company_text.with_facts(summaries.get(sym), *facts).replace('**', '') or None
+                    text = company_text.with_facts(summaries.get(sym), *facts)
+                    if profiles[sym]:
+                        text = '\n\n'.join(p for p in (_shown_profile(profiles[sym]), text) if p)
+                    return text.replace('**', '') or None
                 items = [
                     {'symbol': s, 'headlines': news_map.get(s, []), 'summary': _numbers(s), 'profile': profiles[s]}
                     for s in wa_syms

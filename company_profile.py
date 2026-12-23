@@ -58,6 +58,16 @@ def shorten(text, limit=900):
     return text if len(text) <= limit else text[:limit].rpartition('. ')[0] + '.'
 
 
+_ASIDE = re.compile(r'założon|powstał|histori|kapitalizacj|na liście|akcjonariusz|notowan|siedzib|prezes|zatrudnia|fabryka masy', re.I)
+
+
+def tidy(about, limit=600):
+    """Profil do pokazania: bez wymowy, dawnych nazw i zdań o historii, siedzibie czy akcjonariuszach (pierwsze zdanie zostaje)."""
+    about = re.sub(r'\s*\((?:[^()]*\b(?:wym|niem|ang|fr|skrót|wcześniej|dawniej|do \d{4} roku)\b[^()]*|[A-Z]{2,5})\)', '', about)
+    first, *rest = re.split(r'(?<=[.!?])(?<!S\.A\.)(?<!m\.in\.)(?<!\br\.)\s+(?=[A-ZĄĆĘŁŃÓŚŹŻ])', about)
+    return shorten(' '.join([first] + [z for z in rest if not _ASIDE.search(z)]), limit)
+
+
 def intro(lang, title):
     """(wstęp artykułu, adres)"""
     q = urllib.parse.urlencode({'action': 'query', 'prop': 'extracts', 'exintro': 1, 'explaintext': 1, 'redirects': 1, 'format': 'json', 'titles': title})

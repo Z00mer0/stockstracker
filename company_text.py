@@ -88,6 +88,14 @@ def valuation(s, dcf, price, day, target=None, rating=None):
     return ' '.join(out)
 
 
+def with_profile(profile, ai, *facts):
+    """Profil ze źródła, zdania aplikacji, a na końcu nowości, szanse i ryzyka od AI, podpisane jako jego ocena."""
+    news, risks = ([p.strip() for p in re.split(r'\n\s*\n', ai or '') if p.strip() and 'BRAK NOWOŚCI' not in p.upper()] + ['', ''])[:2]
+    if news and not risks:
+        news, risks = '', news
+    return '\n\n'.join(p for p in (profile, news, *facts, f'**Szanse i ryzyka (ocena AI):** {risks}' if risks else '') if p)
+
+
 def with_facts(ai, *facts):
     """Opis: działalność (pierwszy akapit AI), zdania aplikacji, szanse i ryzyka (reszta AI)."""
     first, *rest = [p.strip() for p in re.split(r'\n\s*\n', ai or '') if p.strip()] or ['']
