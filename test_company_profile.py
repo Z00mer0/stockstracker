@@ -21,6 +21,12 @@ assert c.shorten('Zdanie pierwsze . Zdanie drugie jest długie.', 30) == 'Zdanie
 
 assert c.page_text('<div>Producent gier</div>') == ['Producent gier']
 
+nokia = 'Nokia – fińskie, międzynarodowe przedsiębiorstwo działające w branży telekomunikacyjnej. Założona w 1865 roku jako fabryka masy papierniczej. Główna siedziba znajduje się w Espoo.'
+assert c.tidy(nokia) == 'Nokia – fińskie, międzynarodowe przedsiębiorstwo działające w branży telekomunikacyjnej.'
+assert c.tidy('Shell plc (wym. [ʃɛl], wcześniej Royal Dutch Shell plc) – brytyjski koncern petrochemiczny.') == 'Shell plc – brytyjski koncern petrochemiczny.'
+cbf = 'cyber_Folks S.A. (do 2023 roku pod nazwą R22 S.A.) – polska grupa kapitałowa z siedzibą w Poznaniu. Dostarcza m.in. usługi hostingowe i platformy (CPaaS). Od 2017 roku spółka jest notowana na GPW.'
+assert c.tidy(cbf) == 'cyber_Folks S.A. – polska grupa kapitałowa z siedzibą w Poznaniu. Dostarcza m.in. usługi hostingowe i platformy (CPaaS).', c.tidy(cbf)
+
 # strona zabrania robotom → nic nie czytamy; nie działa → pusty tekst
 pages = {}
 def fake(url, *a, **k):

@@ -13,22 +13,22 @@ def check(cond, msg):
 
 V = server._dcf_valuation
 d = V(10.0, 20.0, 0.10, 1.0)
-check(d['basis'] == 'fcf', 'podstawa FCF')
+check(d['basis'] == 'fcf' and abs(d['base'] - V(15.0, 15.0, 0.10, 1.0)['base']) < 1e-9, 'podstawa: średnia FCF i zysku')
 check(d['low'] < d['base'] < d['high'], f"kolejność wariantów: {d}")
-# Wycena w rozsądnych mnożnikach FCF (bazowo): bez wzrostu ~13×, przy 25% ~35×
-flat, fast = V(1.0, None, 0.0, 1.0)['base'], V(1.0, None, 0.25, 1.0)['base']
+# Wycena w rozsądnych mnożnikach (bazowo): bez wzrostu ~13×, przy 15% ~23×
+flat, fast = V(1.0, 1.0, 0.0, 1.0)['base'], V(1.0, 1.0, 0.15, 1.0)['base']
 check(12 < flat < 15, f'bez wzrostu: {flat:.1f}×')
-check(30 < fast < 40, f'wzrost 25%: {fast:.1f}×')
-check(V(1.0, None, 0.60, 1.0)['base'] == fast, 'wzrost obcięty do 25%')
-check(V(1.0, None, -0.3, 1.0)['base'] == flat, 'ujemny wzrost jak zerowy')
-# Instytucja finansowa (zobowiązania ≥ 75% aktywów): zysk netto mimo ujemnego FCF
+check(20 < fast < 28, f'wzrost 15%: {fast:.1f}×')
+check(V(1.0, 1.0, 0.60, 1.0)['base'] == fast, 'wzrost obcięty do 15%')
+check(V(1.0, 1.0, -0.3, 1.0)['base'] == flat, 'ujemny wzrost jak zerowy')
+# Instytucja finansowa: zysk netto mimo ujemnego FCF
 f = V(-5.0, 2.0, 0.1, 1.0, financial=True)
 check(f and f['basis'] == 'ni', f'finansowa: {f}')
-check(V(-5.0, 2.0, 0.1, 1.0) is None, 'ujemny FCF zwykłej spółki → brak wyceny')
+check(V(-5.0, 2.0, 0.1, 1.0) is None and V(5.0, -2.0, 0.1, 1.0) is None, 'ujemny FCF albo zysk zwykłej spółki → brak wyceny')
 check(V(None, 2.0, 0.1, 1.0)['basis'] == 'ni', 'bez FCF → zysk netto')
 check(V(5.0, 2.0, 0.1, 0) is None and V(0, 0, 0.1, 1.0) is None, 'brak akcji / zerowa podstawa')
-# Zysk netto 4× większy niż FCF (duże inwestycje) → wycena od FCF, czyli niższa
-check(V(10.0, 40.0, 0.2, 1.0)['base'] < V(None, 40.0, 0.2, 1.0)['base'] / 3, 'FCF zamiast zysku przy dużych inwestycjach')
+S = lambda price: server._snapshot_dcf({'avgFcf': 1.0, 'avgNetIncome': 1.0, 'steadyGrowth': 0.0, 'sharesOutstanding': 1.0}, price)
+check(S(None) and S(flat) and S(flat / 2.9) and not S(flat / 3.1) and not S(flat * 3.1), 'wycena dalej niż 3× od kursu znika')
 
 # Opis od AI: zostają tylko zdania z liczbami, które dostał
 O = server._only_sourced

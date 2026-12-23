@@ -217,6 +217,12 @@ def _company_profile(symbol):
     return found
 
 
+def _shown_profile(profile):
+    if not profile:
+        return ''
+    return company_profile.tidy(profile['about']) + (' (źródło: Wikipedia, CC BY-SA)' if profile['source'] == 'wikipedia' else '')
+
+
 def _ai_profile(name, text):
     """2-4 zdania po polsku, czym zajmuje się spółka; None, gdy z tekstu to nie wynika."""
     from groq import Groq as _GroqClient
@@ -890,28 +896,30 @@ def _fetch_calendar(week):
         stale = _CAL_CACHE.get(week, {}).get('data')
         return stale if stale is not None else []
 
-def _dcf_valuation(ttm_fcf, ttm_net_income, growth_rate, shares, financial=False,
+def _dcf_valuation(fcf, net_income, growth_rate, shares, financial=False,
                    terminal_growth=0.03, years=10):
     """Uproszczony DCF w trzech wariantach → {'low','base','high','basis','growth'} albo None.
 
-    Podstawa: wolne przepływy pieniężne (FCF = przepływy operacyjne − nakłady
-    inwestycyjne). Wcześniej zysk netto przez 5 lat ze stałym wzrostem
-    przychodów (obciętym do 20%) — w praktyce mnożnik 13-29× zysku, ślepy na
-    inwestycje (META) i identyczny dla każdej szybko rosnącej spółki.
+    Podstawa: średnia wolnych przepływów (FCF) i zysku netto z przeciętnego roku
+    (fundamentals._normal_year). Sam FCF nie widzi czynszów z leasingu i rekordowo dobrych
+    rozliczeń z klientami, sam zysk — inwestycji. 23.12.2026 na 108 spółkach: wycena w granicach
+    0,5–2 kursów u 82% zamiast 52% (na 93 innych: 63%), gdy liczyła się wolna gotówka z jednego roku.
     - Instytucje finansowe (banki, brokerzy, ubezpieczyciele) —
       zysk netto, bo FCF banku nie mówi nic o jego wartości.
-    - Ujemny FCF zwykłej spółki → brak wyceny zamiast liczby z kosmosu.
-    - Wzrost: od wzrostu przychodów (0-25%) liniowo wygasa do 3% przez 10 lat.
+    - Ujemny FCF albo zysk zwykłej spółki → brak wyceny zamiast liczby z kosmosu.
+    - Wzrost: 0-15%, liniowo wygasa do 3% przez 10 lat.
     - Warianty: pesymistyczny (dyskonto 11%, połowa wzrostu), bazowy (10%),
-      optymistyczny (9%, wzrost ×1,25, maks. 30%).
+      optymistyczny (9%, wzrost ×1,25).
     """
-    if financial or ttm_fcf is None:
-        base_cf, basis = ttm_net_income, 'ni'
+    if financial or fcf is None:
+        base_cf, basis = net_income, 'ni'
+    elif fcf <= 0 or (net_income or 0) <= 0:
+        return None
     else:
-        base_cf, basis = ttm_fcf, 'fcf'
+        base_cf, basis = (fcf + net_income) / 2, 'fcf'
     if not base_cf or base_cf <= 0 or not shares or shares <= 0:
         return None
-    g0 = min(max(growth_rate or 0.0, 0.0), 0.25)
+    g0 = min(max(growth_rate or 0.0, 0.0), 0.15)
 
     def run(g_start, rate):
         pv, cf = 0.0, float(base_cf)
@@ -922,12 +930,14 @@ def _dcf_valuation(ttm_fcf, ttm_net_income, growth_rate, shares, financial=False
         pv += cf * (1 + terminal_growth) / (rate - terminal_growth) / (1 + rate) ** years
         return pv / shares
 
-    return {'low': run(g0 * 0.5, 0.11), 'base': run(g0, 0.10), 'high': run(min(g0 * 1.25, 0.30), 0.09),
+    return {'low': run(g0 * 0.5, 0.11), 'base': run(g0, 0.10), 'high': run(g0 * 1.25, 0.09),
             'basis': basis, 'growth': g0}
 
 
-def _snapshot_dcf(snap):
-    return _dcf_valuation(snap.get('ttmFcf'), snap.get('ttmNetIncome'), snap.get('revenueGrowthYoY'), snap.get('sharesOutstanding'), snap.get('financial'))
+def _snapshot_dcf(snap, price=None):
+    """Wycena DCF. Dalej niż trzykrotność od kursu model po prostu nie pasuje do spółki — wtedy None."""
+    dcf = _dcf_valuation(snap.get('avgFcf'), snap.get('avgNetIncome'), snap.get('steadyGrowth'), snap.get('sharesOutstanding'), snap.get('financial'))
+    return None if dcf and price and not 1 / 3 <= dcf['base'] / price <= 3 else dcf
 
 
 def _fetch_bankier_financials(symbol):
@@ -1181,9 +1191,10 @@ def _fetch_financials(symbol, period):
         except Exception as e:
             log.warning(f'[financials/{name}] {symbol}: {type(e).__name__} {getattr(e, "code", "")}')
         if data and data.get('periods'):
-            if fundamentals.last12(data)['netIncome'] is not None:
+            old = (datetime.date.today() - datetime.date.fromisoformat(data['periods'][0]['date'])).days > 500
+            if fundamentals.last12(data)['netIncome'] is not None and not old:
                 break
-            partial = partial or data        # same strzępy (Pepco u Bankiera) — szukamy dalej
+            partial = partial or data        # same strzępy (Pepco u Bankiera) albo kwartały z 2012 r. (Tatry) — szukamy dalej
         data = None
     data = data or partial
     if not data:
@@ -1212,7 +1223,26 @@ def _fetch_financials(symbol, period):
     val.setdefault('priceCurrency', _home_currency(symbol))
     if wa and not val.get('marketCap') and not val.get('sharesOutstanding'):
         val.update(_fetch_biznesradar_valuation(symbol))
+    if wa:
+        try:
+            data['valuation'] = fundamentals.with_listed(val, _listed_shares(symbol))
+        except Exception as e:
+            log.warning(f'[financials/akcje GPW] {symbol}: {type(e).__name__}')
     return data
+
+
+_LISTED = _BoundedCache(512)       # symbol → (ważne do, liczba akcji według GPW)
+_LISTED_LOCK = threading.Lock()    # sprawozdania pobieramy po kilka naraz, a GPW po jednej stronie
+
+
+def _listed_shares(symbol):
+    with _LISTED_LOCK:
+        if _LISTED.get(symbol, (0,))[0] < time.time():
+            _LISTED[symbol] = (time.time() + 600, None)          # GPW nie odpowiada: następna próba za 10 minut
+            isin = _gpw_isins().get(symbol[:-3])
+            page = _gpw_page(f'ajaxindex.php?start=indicatorsTab&format=html&action=GPWListaSp&gls_isin={isin}&lang=PL') if isin else ''
+            _LISTED[symbol] = (time.time() + 86400, gpw_reports.listed(page))
+        return _LISTED[symbol][1]
 
 
 def _fx_rates_for(*currencies):
@@ -6970,9 +7000,8 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 log.warning(f'[keystats/db] {symbol}: {e}')
 
-            # Uproszczony DCF (FCF, 10 lat, 3 warianty) — zob. _dcf_valuation.
-            dcf = _dcf_valuation(out.get('ttmFcf'), out.get('ttmNetIncome'), out.get('revenueGrowthYoY'),
-                                 out.get('sharesOutstanding'), out.get('financial'))
+            # Uproszczony DCF (10 lat, 3 warianty) — zob. _dcf_valuation.
+            dcf = _snapshot_dcf(out, _share_price(symbol))
             out['dcfFairValue'] = dcf['base'] if dcf else None
             if dcf:
                 out.update(dcfLow=dcf['low'], dcfHigh=dcf['high'], dcfBasis=dcf['basis'], dcfGrowth=dcf['growth'])
@@ -7077,7 +7106,7 @@ class Handler(SimpleHTTPRequestHandler):
                 with _conn() as conn, conn.cursor() as cur:
                     cur.execute(
                         """SELECT summary FROM stock_summaries WHERE symbol=%s AND created_at > NOW() - INTERVAL '7 days'
-                           AND created_at > '2026-12-23 17:15+00'   -- starsze mogły mieć zmyślone nowości
+                           AND created_at > '2026-12-23 18:55+00'   -- starsze miały inną wycenę DCF
                            AND created_at > COALESCE((SELECT MAX(fetched_at) FROM financials WHERE symbol=%s), '-infinity')
                            AND created_at > COALESCE((SELECT checked_at FROM company_profiles WHERE symbol=%s AND about IS NOT NULL), '-infinity')""",
                         (symbol, symbol, symbol))
@@ -7093,6 +7122,9 @@ class Handler(SimpleHTTPRequestHandler):
             m, snap = {}, {}
             try:
                 snap = _fundamental_snapshot(symbol, username)
+                if not snap:                     # nikt jeszcze nie otworzył danych tej spółki (Shell, SAP)
+                    _refresh_financials_background([symbol])
+                    snap = _fundamental_snapshot(symbol, username)
             except Exception as e:
                 log.warning(f'[summary/db] {e}')
 
@@ -7141,7 +7173,7 @@ class Handler(SimpleHTTPRequestHandler):
 
             live_price = live_price or _share_price(symbol)      # strona AI nie podaje kursu
             results = company_text.results(snap)
-            valuation = company_text.valuation(snap, _snapshot_dcf(snap), live_price, datetime.date.today().strftime('%d.%m.%Y'),
+            valuation = company_text.valuation(snap, _snapshot_dcf(snap, live_price), live_price, datetime.date.today().strftime('%d.%m.%Y'),
                                                m.get('targetPrice'), _rec_pl.get((m.get('recKey') or '').lower()))
             has_fin = bool(results)
             source = None                                # opis z ogólnej wiedzy nie ma danych do sprawdzenia
@@ -7164,7 +7196,7 @@ class Handler(SimpleHTTPRequestHandler):
                 prompt = (
                     f'{source}\n\n'
                     'Napisz po polsku o tej spółce dokładnie dwa akapity oddzielone pustą linią:\n'
-                    + ('1. Czym konkretnie zajmuje się spółka (2-4 zdania, na podstawie „Opis spółki”)' + (' i co ważnego ostatnio ogłosiła (1-2 zdania, z komunikatów)' if news else '') + '.\n' if m.get('bizSummary') else
+                    + ('1. ' + ('Co ważnego spółka ostatnio ogłosiła (1-2 zdania, tylko z komunikatów)' if news else 'Jedno zdanie: BRAK NOWOŚCI') + '. Nie opisuj, czym się zajmuje — to dodaje aplikacja.\n' if m.get('bizSummary') else
                        '1. Czym zajmuje się spółka (2-4 zdania): wyłącznie na podstawie branży i komunikatów podanych wyżej. Nie dopisuj produktów, '
                        'klientów, przewag ani pozycji rynkowej, których tam nie ma.\n') +
                     '2. Szanse i ryzyka (2-3 zdania) wynikające wprost z działalności spółki' + (' i jej umów' if news else '') + '. Pomiń sprawy formalne: sprostowania, zmiany udziałów, '
@@ -7195,7 +7227,11 @@ class Handler(SimpleHTTPRequestHandler):
                     guessed = None if m.get('bizSummary') else _guessed_from_name(co_name, source)
                     text = _only_sourced(text, source, company_text.CLAIMS + r'|analityk|analitycy|rekomendac' + (f'|{guessed}' if guessed else '')
                                          + ('' if news else company_text.NEWS))
-                    text = company_text.with_facts(text, results, valuation)
+                    if m.get('bizSummary'):
+                        # Działalność prosto z profilu: przepisując go, AI dodawało swoje (Nokia i „urządzenia końcowe”).
+                        text = company_text.with_profile(_shown_profile(profile) or m['bizSummary'], text, results, valuation)
+                    else:
+                        text = company_text.with_facts(text, results, valuation)
                 if resp.choices[0].finish_reason == 'length':
                     self.send_json(200, {'summary': text + _AI_TRUNCATED_NOTE, 'profile': profile}); return
                 if own_data or not known:
@@ -7214,7 +7250,7 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 log.warning(f'[summary/groq] {type(e).__name__}: {e}')
                 if source:                       # limit AI: profil i liczby pokazujemy bez niego, bez zapamiętywania
-                    self.send_json(200, {'summary': company_text.with_facts(m.get('bizSummary'), results, valuation), 'profile': profile}); return
+                    self.send_json(200, {'summary': company_text.with_facts(_shown_profile(profile) or m.get('bizSummary'), results, valuation), 'profile': profile}); return
                 self.send_json(502, {'error': f'AI request failed: {type(e).__name__}'})
 
         elif path == '/api/wig20-quote':
@@ -7393,6 +7429,8 @@ class Handler(SimpleHTTPRequestHandler):
                     if desc:
                         lines.append(f'Opis: {desc[:700]}')
                         lines += _company_facts(sym, limit=3, sector=False)
+                        if profiles[sym]:
+                            lines.append('[OPIS DZIAŁALNOŚCI DODAJE APLIKACJA — pomiń punkt (a), zacznij od nowości, szansy i ryzyka]')
                     else:
                         lines += _company_facts(sym, limit=5, sector=time.time() < facts_until)
                         lines.append('[BRAK OPISU — zacznij od podanej wyżej branży; o działalności, szansach i ryzykach pisz tylko to, co wynika '
@@ -7478,8 +7516,11 @@ class Handler(SimpleHTTPRequestHandler):
                 def _numbers(sym):
                     snap = _fundamental_snapshot(sym)
                     target = _gv((fin_map.get(sym) or {}).get('financialData', {}), 'targetMeanPrice')
-                    facts = company_text.results(snap), company_text.valuation(snap, _snapshot_dcf(snap), _share_price(sym), datetime.date.today().strftime('%d.%m.%Y'), target)
-                    return company_text.with_facts(summaries.get(sym), *facts).replace('**', '') or None
+                    facts = company_text.results(snap), company_text.valuation(snap, _snapshot_dcf(snap, _share_price(sym)), _share_price(sym), datetime.date.today().strftime('%d.%m.%Y'), target)
+                    text = company_text.with_facts(summaries.get(sym), *facts)
+                    if profiles[sym]:
+                        text = '\n\n'.join(p for p in (_shown_profile(profiles[sym]), text) if p)
+                    return text.replace('**', '') or None
                 items = [
                     {'symbol': s, 'headlines': news_map.get(s, []), 'summary': _numbers(s), 'profile': profiles[s]}
                     for s in wa_syms

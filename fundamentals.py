@@ -10,7 +10,7 @@ Same obliczenia, bez sieci i bazy (te są w server.py). Zasady wspólne:
 import datetime
 import re
 
-VERSION = 5          # zapisane sprawozdania ze starszą wersją pobieramy od nowa
+VERSION = 6          # zapisane sprawozdania ze starszą wersją pobieramy od nowa
 KEEP = {'quarterly': 12, 'annual': 6}
 
 _day = datetime.date.fromisoformat
@@ -211,10 +211,13 @@ def _with_final(fin, report):
 def quarter_with_final(quarterly, annual):
     """Różnica między zbadanym raportem rocznym a danymi wstępnymi trafia do ostatniego kwartału
     roku — żeby suma czterech kwartałów była równa rokowi. Przy odczycie, zapis zostaje bez zmian."""
-    year = next((p for p in (annual or {}).get('periods') or [] if p.get('final')), None)
-    if not year or quarterly.get('period') != 'quarterly' or quarterly.get('currency') != annual.get('currency'):
+    years = (annual or {}).get('periods') or []
+    if not years or quarterly.get('period') != 'quarterly' or quarterly.get('currency') != annual.get('currency'):
         return quarterly
     periods = sorted((dict(p) for p in quarterly.get('periods') or []), key=lambda p: p['date'], reverse=True)
+    year = next((p for p in years if p.get('final')), None)
+    if not year:
+        return {**quarterly, 'periods': finish(periods, 'quarterly')} if _fit_year(periods, max(years, key=lambda p: p['date'])) else quarterly
     i = next((i for i, p in enumerate(periods) if p['date'][:7] == year['date'][:7]), None)
     if i is None:
         return quarterly
@@ -223,6 +226,24 @@ def quarter_with_final(quarterly, annual):
         if have is not None and abs(have - was) <= 0.005 * abs(was):
             periods[i][f] += now - was
     return {**quarterly, 'periods': finish(periods, 'quarterly')}
+
+
+
+def _fit_year(periods, year):
+    """Zysk za rok ze sprawozdania rocznego różny od sumy kwartałów: źródła zostawiają w czwartym kwartale
+    dane wstępne (Orlen 2025: bez 8 mld zł odpisów). Różnica trafia do niego, o ile przychody się
+    zgadzają, czyli to na pewno ta sama spółka i jednostka. → czy coś zmieniono"""
+    i = next((i for i, p in enumerate(periods) if p['date'][:7] == year['date'][:7]), None)
+    if i is None or i > 3:                                       # starszy rok nie wchodzi do 12 miesięcy
+        return False
+    sales, profit = ttm(periods[i:], 'revenue'), ttm(periods[i:], 'netIncome')
+    if not sales or profit is None or year.get('netIncome') is None or abs((year.get('revenue') or 0) - sales) > 0.03 * abs(sales):
+        return False
+    gap = year['netIncome'] - profit
+    if abs(gap) <= 0.02 * abs(year['netIncome']):
+        return False
+    periods[i]['netIncome'] += gap
+    return True
 
 
 def with_report(fin, report):
@@ -488,6 +509,17 @@ def shares_for_price(fin):
     return val.get('sharesOutstanding')
 
 
+
+def with_listed(valuation, listed):
+    """Liczba akcji sprawdzona z GPW. Mniejsza bywa prawdziwa (akcje własne spółki), ale większa niż
+    wyemitowana albo o ponad połowę mniejsza to stara liczba: sprzed umorzenia, emisji lub podziału."""
+    ours = shares_for_price({'valuation': valuation})
+    if not listed or (ours and listed * 0.5 <= ours <= listed * 1.005):
+        return valuation
+    price = valuation.get('price')
+    return {**valuation, 'sharesOutstanding': listed, 'marketCap': listed * price if price else None}
+
+
 def _is_financial(periods, liab_ratio, revenue):
     """Bank, broker, ubezpieczyciel. Same wysokie zobowiązania to za mało — Apple,
     H&M czy InPost też je mają. Bank nie dzieli bilansu na obrotowy i trwały ani
@@ -535,10 +567,27 @@ def snapshot(stored):
         # Bank, broker, ubezpieczyciel: wpływy klientów są w przepływach, a dług
         # to surowiec — FCF, EV i dług do EBITDA nic tu nie znaczą.
         out['ttmFcf'] = out['totalDebt'] = out['cashAndEquivalents'] = None
+    if out:
+        out.update(_normal_year(stored, out))
     return out
 
 
-_MONEY = ('ttmRevenue', 'ttmNetIncome', 'ttmEbitda', 'ttmFcf', 'equity', 'totalAssets', 'totalDebt', 'cashAndEquivalents')
+def _normal_year(stored, out):
+    """Przeciętny rok do wyceny DCF: zysk i wolna gotówka z ostatnich 12 miesięcy uśrednione z trzema pełnymi
+    latami oraz tempo przychodów z kilku lat. Pojedynczy rekordowy rok zawyżał wyceny (Azoty 60× kurs)."""
+    years = next((sorted(f['periods'], key=lambda p: p['date'], reverse=True) for f in stored
+                  if f.get('period') == 'annual' and f.get('periods') and f.get('currency') == out['currency']), [])
+    years = [y for y in years if y['date'] != out['asOf'] and _gap(out['asOf'], y['date']) < 5 * 366]
+    def mean(now, field):
+        values = [v for v in [now] + [y.get(field) for y in years[:3]] if v is not None]
+        return sum(values) / len(values) if now is not None else None
+    revenue = [y['revenue'] for y in years[:4] if (y.get('revenue') or 0) > 0]
+    cagr = (revenue[0] / revenue[-1]) ** (1 / (len(revenue) - 1)) - 1 if len(revenue) >= 3 else None
+    growth = [g for g in (out.get('revenueGrowthYoY'), cagr) if g is not None]
+    return {'avgNetIncome': mean(out.get('ttmNetIncome'), 'netIncome'), 'avgFcf': mean(out.get('ttmFcf'), 'fcf'), 'steadyGrowth': min(growth) if growth else None}
+
+
+_MONEY = ('ttmRevenue', 'ttmNetIncome', 'ttmEbitda', 'ttmFcf', 'equity', 'totalAssets', 'totalDebt', 'cashAndEquivalents', 'avgNetIncome', 'avgFcf')
 
 
 def convert(snap, currency, rates):
