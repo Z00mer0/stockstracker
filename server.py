@@ -57,6 +57,7 @@ log = logging.getLogger('myfund')
 # analiza AI kończyła się błędem. gpt-oss-120b to model rozumujący: jego tokeny
 # „myślenia” wliczają się do max_tokens, stąd reasoning_effort='low'.
 GROQ_TEXT_MODEL = 'openai/gpt-oss-120b'
+GROQ_SMALL_MODEL = 'openai/gpt-oss-20b'
 
 # Tekst od AI czytany jest głównie na telefonie: tabele, <br> i linie poziome
 # pokazywały się dosłownie albo jako nieczytelne, szerokie bloki.
@@ -4080,6 +4081,7 @@ _GPW_ISINS = {'until': 0, 'map': {}}     # ticker → ISIN z tabeli notowań GPW
 _REPORTS_SEEN = _BoundedCache(1000)      # ISIN albo 'market' → do kiedy lista jest świeża
 _REPORTS_BUSY = threading.Lock()        # jedno streszczenie naraz (limit konta AI, pamięć)
 _REPORT_TRIES = 3
+_AI_ERROR = {}        # ostatni błąd streszczenia, do /api/push/status
 _REPORT_VERSION = '"v": 6'          # po zmianie kategorii lub polecenia dla AI raporty odświeżają się przy odczycie
 
 
@@ -4120,10 +4122,21 @@ def _refresh_reports(isin=None):
 
 
 def _report_ai(source):
-    """Streszczenie i wydźwięk. Tekst z liczbą spoza raportu jest odrzucany."""
+    """Streszczenie i wydźwięk. Limity Groq są osobne dla każdego modelu, więc gdy główny
+    (wspólny z resztą aplikacji) go wyczerpie, pisze mniejszy."""
+    try:
+        return _report_ai_with(GROQ_TEXT_MODEL, source)
+    except Exception as e:
+        if type(e).__name__ != 'RateLimitError':
+            raise
+        return _report_ai_with(GROQ_SMALL_MODEL, source)
+
+
+def _report_ai_with(model, source):
+    """Tekst z liczbą spoza raportu jest odrzucany."""
     from groq import Groq as _GroqClient
-    resp = _GroqClient(api_key=os.environ['GROQ_API_KEY'].strip(), timeout=40, max_retries=1).chat.completions.create(
-        model=GROQ_TEXT_MODEL, reasoning_effort='low', max_tokens=1000, temperature=0.2, response_format={'type': 'json_object'},
+    resp = _GroqClient(api_key=os.environ['GROQ_API_KEY'].strip(), timeout=40, max_retries=0).chat.completions.create(
+        model=model, reasoning_effort='low', max_tokens=1000, temperature=0.2, response_format={'type': 'json_object'},
         messages=[{'role': 'user', 'content': (
             'Streszczasz raport spółki giełdowej dla inwestora indywidualnego. Odpowiedz WYŁĄCZNIE JSON-em: {"shareholder": "…", "summary": "…", "sentiment": "positive|negative|neutral"}.\n'
             'shareholder: kilka słów, co akcjonariusz na tym zyskuje lub traci (np. „dywidenda 12 zł na akcję”, „nic, sprawa formalna”).\n'
@@ -4171,6 +4184,7 @@ def _load_report(rid):
                 summary, sentiment = _report_ai(gpw_reports.ai_source(company, title or 'raport okresowy', d))
         except Exception as e:
             log.warning(f'[raporty/ai] {rid}: {type(e).__name__}: {e}')
+            _AI_ERROR.update(at=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'), error=type(e).__name__)
             limited = type(e).__name__ == 'RateLimitError'
             tries = 'tries-1' if limited else tries
         with _conn() as c, c.cursor() as cur:
@@ -6043,7 +6057,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(200, {
                     'runs': runs,
                     'subscriptions': subs_count,
-                    'espi': dict(_ESPI_STATUS),
+                    'espi': {**_ESPI_STATUS, 'ai': dict(_AI_ERROR)},
                     'lastRunAt': runs[0]['ranAt'] if runs else None,
                 }); return
             except Exception as e:
@@ -7518,7 +7532,9 @@ class Handler(SimpleHTTPRequestHandler):
                 items = _report_rows('isin = ANY(%s) AND at >= %s', (list(found.values()), since), 80)
                 if not items and found and all(j.exception() for j in jobs):
                     raise jobs[0].exception()
-                todo = [r['id'] for r in items if not r['loaded']][:12]
+                # Starsze streszczamy dopiero na kliknięcie „Streść” — dzienny limit AI jest wspólny dla całej aplikacji.
+                recent = (datetime.datetime.now(_WARSAW) - datetime.timedelta(days=14)).isoformat()
+                todo = [r['id'] for r in items if not r['loaded'] and (r['at'] >= recent or not r['title'])][:12]
                 if todo and not _REPORTS_BUSY.locked():
                     threading.Thread(target=_load_reports, args=(todo,), daemon=True).start()
                 self.send_json(200, {'items': items, 'missing': [s for s in symbols if s.endswith('.WA') and s not in found], 'pending': bool(todo)})
