@@ -36,6 +36,15 @@ check('poniżej przedziału' in S(dd, 90) and 'niedowartościowanie' in S(dd, 90
 check('powyżej przedziału' in S(dd, 200) and 'przewartościowanie' in S(dd, 200), S(dd, 200))
 check('w przedziale' in S(dd, 150) and '100.00–170.00' in S(dd, 150), S(dd, 150))
 
+# Opis od AI: zostają tylko zdania z liczbami, które dostał
+O = server._only_sourced
+src = 'Spółka: XTB S.A.\nPrzychody TTM: 1.03 mld\nMarża netto: 6.4%\nDług netto: -58.70 mln\nDCF, wartość JEDNEJ akcji: pesymistycznie 244.08 PLN'
+good = 'Spółka XTB S.A. Domy maklerskie. Przychody za 12 miesięcy to **1,03 mld PLN**, a marża 6,4 %.\n\nDług netto wynosi -58,7 mln PLN. DCF daje 244,08 PLN na akcję.'
+check(O(good, src) == good, O(good, src))
+check(O('Przychody to 1,03 mld PLN. DCF daje **244,08 mld PLN**.', src) == 'Przychody to 1,03 mld PLN.', 'cena akcji w miliardach')
+check(O('Przychody to 1,03 bln PLN. Marża to 6,4%.', src) == 'Marża to 6,4%.', 'bln zamiast mld')
+check(O('Marża to 6,4%. Analitycy zalecają kupno.', src, r'analityk|analitycy|rekomendac') == 'Marża to 6,4%.', 'analitycy bez danych')
+
 if fails:
     print('FAIL:'); [print(' -', f) for f in fails]; sys.exit(1)
 print('OK test_dcf')
