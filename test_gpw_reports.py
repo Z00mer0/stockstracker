@@ -99,11 +99,15 @@ assert rev['period'] == 'quarter' and rev['figures'] == [{'label': 'Przychody ze
 rb = g.detail(page('RB-W', [('RAPORT BIEŻĄCY', tr('Temat') + tr('Wstępne wyniki') + tr('Podstawa prawna') + tr('Art. 17 MAR') + tr('Treść raportu:') + tr('Zarząd przekazuje wyniki.') + tr('Załączniki') + tr('Plik', 'Opis'))]))
 assert rb == {'period': None, 'consolidated': None, 'span': None, 'title': 'Wstępne wyniki', 'text': 'Zarząd przekazuje wyniki.', 'figures': [], 'files': []}, rb
 # Powiadomienia: do trzech osobno (ze streszczeniem), więcej razem
-rep = lambda i, sym, **k: {'id': i, 'symbol': sym, 'company': sym[:3], 'title': '', 'period': None, 'consolidated': None, 'summary': None, **k}
-one = server._report_pushes([rep(1, 'SNT.WA', period='annual', consolidated=True, summary='Zysk wzrósł.'), rep(2, 'KGH.WA', title='Budżet na 2027')])
-assert one == [([1], '📄 SNT: Raport roczny grupy', 'Zysk wzrósł.'), ([2], '📄 KGH: Budżet na 2027', 'KGH: nowy raport. Szczegóły w aplikacji.')], one
+rep = lambda i, sym, **k: {'id': i, 'symbol': sym, 'company': sym[:3], 'title': '', 'period': None, 'consolidated': None, 'summary': None, 'sentiment': None, **k}
+one = server._report_pushes([rep(1, 'SNT.WA', period='annual', consolidated=True, summary='Zysk wzrósł.', sentiment='positive'), rep(2, 'KGH.WA', title='Budżet na 2027')])
+assert one == [([1], '🟢 Pozytywne · SNT: Raport roczny grupy', 'Zysk wzrósł.'), ([2], '📄 ESPI · KGH: Budżet na 2027', 'KGH: nowy raport. Szczegóły w aplikacji.')], one
 many = server._report_pushes([rep(i, s) for i, s in enumerate(('SNT.WA', 'SNT.WA', 'KGH.WA', 'PKO.WA'))])
 assert many == [([0, 1, 2, 3], '📄 Nowe komunikaty ESPI: 4', 'SNT, KGH, PKO')], many
 assert server._report_pushes([]) == []
+# Prawdziwy komunikat Mirbudu: tekst nie urywa się w pół słowa
+_, title, body = server._report_pushes([rep(9, 'MRB.WA', title='Podpisanie umowy na zaprojektowanie i budowę zakładu produkcyjnego samochodów elektrycznych w Jaworznie, woj. śląskie',
+                                            summary='MIRBUD podpisał umowę z ElectroMobility Poland. ' * 9, sentiment='positive')])[0]
+assert title == '🟢 Pozytywne · MRB: Podpisanie umowy na zaprojektowanie i budowę zakładu produkcyjnego…' and body.endswith('…') and len(body) <= 231, (title, body)
 
 print('raporty GPW: OK')
