@@ -4080,7 +4080,7 @@ _GPW_ISINS = {'until': 0, 'map': {}}     # ticker → ISIN z tabeli notowań GPW
 _REPORTS_SEEN = _BoundedCache(1000)      # ISIN albo 'market' → do kiedy lista jest świeża
 _REPORTS_BUSY = threading.Lock()        # jedno streszczenie naraz (limit konta AI, pamięć)
 _REPORT_TRIES = 3
-_REPORT_VERSION = '"v": 4'          # po zmianie kategorii lub polecenia dla AI raporty odświeżają się przy odczycie
+_REPORT_VERSION = '"v": 5'          # po zmianie kategorii lub polecenia dla AI raporty odświeżają się przy odczycie
 
 
 def _gpw_page(path):
@@ -4127,7 +4127,7 @@ def _report_ai(source):
         messages=[{'role': 'user', 'content': (
             'Streszczasz raport spółki giełdowej dla inwestora indywidualnego. Odpowiedz WYŁĄCZNIE JSON-em: {"shareholder": "…", "summary": "…", "sentiment": "positive|negative|neutral"}.\n'
             'shareholder: kilka słów, co akcjonariusz na tym zyskuje lub traci (np. „dywidenda 12 zł na akcję”, „nic, sprawa formalna”).\n'
-            'summary: 1-3 zdania poprawną, prostą polszczyzną, na początku to, co najważniejsze dla akcjonariusza, a nie to, co jest w tytule: dywidenda, wartość umowy, wynik. Nazwę spółki pisz krótko, jak nazwę własną (KGHM, Synektik, CD Projekt Red). '
+            'summary: 1-3 zdania poprawną, prostą polszczyzną, na początku to, co najważniejsze dla akcjonariusza, a nie to, co jest w tytule: dywidenda, wartość umowy, wynik. Przy dywidendzie zawsze: kwota na akcję, dzień dywidendy i dzień wypłaty, a jeśli to dopiero propozycja, napisz to. Nazwę spółki pisz krótko, jak nazwę własną (KGHM, Synektik, CD Projekt Red). '
             'Liczby przepisz dokładnie tak, jak są w raporcie; niczego nie przeliczaj i nie dodawaj od siebie. '
             'Bez porad, prognoz, ocen spółki i podstaw prawnych. Jeśli konkrety są tylko w załączniku, napisz to jednym zdaniem.\n'
             'sentiment: skutek dla akcjonariuszy zgodny z polem shareholder, a nie brzmienie słów. Pokrycie ujemnego kapitału lub straty przy podziale zysku i przesunięcia '
@@ -4156,7 +4156,7 @@ def _load_report(rid):
         d = gpw_reports.detail(_gpw_page(f'komunikat?geru_id={rid}'), lambda: gpw_reports.book_value(
             _gpw_page(f'ajaxindex.php?start=indicatorsTab&format=html&action=GPWListaSp&gls_isin={isin}&lang=PL')))
         title = title or d['title']
-        stored = {'v': 4, **{k: d[k] for k in ('period', 'consolidated', 'span')}, 'category': gpw_reports.category(title, d['period']), 'figures': d['figures'], 'files': d['files']}
+        stored = {'v': 5, **{k: d[k] for k in ('period', 'consolidated', 'span')}, 'category': gpw_reports.category(title, d['period']), 'figures': d['figures'], 'files': d['files']}
         summary = sentiment = None
         tries, limited = 'tries', False
         if not d['text'] and not d['figures']:
@@ -4172,8 +4172,8 @@ def _load_report(rid):
             limited = type(e).__name__ == 'RateLimitError'
             tries = 'tries-1' if limited else tries
         with _conn() as c, c.cursor() as cur:
-            cur.execute(f'UPDATE gpw_reports SET title=%s, detail_json=%s, summary=COALESCE(%s, summary), sentiment=COALESCE(%s, sentiment), tries={tries} WHERE id=%s',
-                        (title, json.dumps(stored, ensure_ascii=False), summary, sentiment, rid))
+            cur.execute(f'UPDATE gpw_reports SET title=%s, detail_json=CASE WHEN %s AND summary IS NOT NULL THEN detail_json ELSE %s END, summary=COALESCE(%s, summary), sentiment=COALESCE(%s, sentiment), tries={tries} WHERE id=%s',
+                        (title, limited, json.dumps(stored, ensure_ascii=False), summary, sentiment, rid))     # przy limicie AI stare streszczenie czeka na odświeżenie
         if d['period']:
             try:
                 _report_to_statements(isin)
@@ -4264,7 +4264,7 @@ def _report_rows(where, params, limit):
         out.append({'id': r['id'], 'symbol': tickers.get(r['isin']), 'company': r['company'], 'at': r['at'].replace(tzinfo=_WARSAW).isoformat(),
                     'system': r['system'], 'number': r['number'], 'title': r['title'], 'period': d.get('period'), 'consolidated': d.get('consolidated'), 'span': d.get('span'),
                     'category': d.get('category') or gpw_reports.category(r['title'], not r['title'] and '/' not in r['number']), 'figures': d.get('figures') or [], 'key': gpw_reports.key_figures(d.get('figures') or []),
-                    'files': d.get('files') or [], 'summary': r['summary'], 'sentiment': r['sentiment'],
+                    'files': d.get('files') or [], 'summary': gpw_reports.short_amounts(r['summary'] or '') or None, 'sentiment': r['sentiment'],
                     'loaded': _REPORT_VERSION in (r['detail_json'] or _REPORT_VERSION) and (bool(r['summary']) or r['tries'] >= _REPORT_TRIES),
                     'url': f'https://www.gpw.pl/komunikat?geru_id={r["id"]}'})
     return out
@@ -5133,6 +5133,9 @@ def _run_espi_pushes(now=None):
                 if not r['loaded']:
                     _load_reports([r['id']])
                     r.update(_report_rows('id=%s', (r['id'],), 1)[0])
+            # Limit AI jest na minutę: na wydźwięk warto poczekać do następnego obiegu, ale nie dłużej niż kilka minut.
+            fresh = now - datetime.timedelta(minutes=5)
+            new = [r for r in new if r['loaded'] or datetime.datetime.fromisoformat(r['at']) < fresh]
         for ids, title, body in _report_pushes(new, lang):
             if _send_push(username, title, body, '/espi'):
                 for rid in ids:
