@@ -1153,8 +1153,13 @@ def _fetch_sec_edgar_financials(symbol, period):
 
 
 def _home_currency(symbol):
-    """Waluta notowań, gdy Yahoo jej nie podało: GPW i USA znamy z symbolu."""
-    return 'PLN' if symbol.endswith('.WA') else 'USD' if '.' not in symbol else None
+    """Waluta notowań z symbolu, gdy Yahoo jej nie podało. Bez niej Shell (raport w dolarach, kurs w funtach)
+    miał wskaźniki liczone tak, jakby kurs był w dolarach."""
+    return _SUFFIX_CURRENCY.get(symbol.rpartition('.')[2]) if '.' in symbol else 'USD'
+
+
+_SUFFIX_CURRENCY = {'WA': 'PLN', 'L': 'GBP', 'SW': 'CHF', 'CO': 'DKK', 'ST': 'SEK', 'OL': 'NOK', 'PR': 'CZK', 'BD': 'HUF',
+                    'TO': 'CAD', 'T': 'JPY', 'HK': 'HKD', 'AX': 'AUD', **dict.fromkeys('DE F AS PA MI MC BR LS HE VI IR'.split(), 'EUR')}
 
 
 def _market_valuation(symbol):
@@ -7106,7 +7111,7 @@ class Handler(SimpleHTTPRequestHandler):
                 with _conn() as conn, conn.cursor() as cur:
                     cur.execute(
                         """SELECT summary FROM stock_summaries WHERE symbol=%s AND created_at > NOW() - INTERVAL '7 days'
-                           AND created_at > '2026-12-23 18:55+00'   -- starsze miały inną wycenę DCF
+                           AND created_at > '2026-12-23 19:15+00'   -- starsze miały inną wycenę DCF i funty jako dolary
                            AND created_at > COALESCE((SELECT MAX(fetched_at) FROM financials WHERE symbol=%s), '-infinity')
                            AND created_at > COALESCE((SELECT checked_at FROM company_profiles WHERE symbol=%s AND about IS NOT NULL), '-infinity')""",
                         (symbol, symbol, symbol))

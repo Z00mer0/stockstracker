@@ -58,7 +58,7 @@ def shorten(text, limit=900):
     return text if len(text) <= limit else text[:limit].rpartition('. ')[0] + '.'
 
 
-_ASIDE = re.compile(r'założon|powstał|histori|kapitalizacj|na liście|akcjonariusz|notowan|siedzib|prezes|zatrudnia|fabryka masy', re.I)
+_ASIDE = re.compile(r'założon|powstał|histori|kapitalizacj|na liście|akcjonariusz|notowan|siedzib|prezes|zatrudni|pozycji na świecie|fabryka masy', re.I)
 
 
 def tidy(about, limit=600):
