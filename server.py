@@ -130,6 +130,13 @@ def _only_sourced(text, source, banned=None):
     return re.sub(r'\n{3,}', '\n\n', '\n'.join(paras)).strip()
 
 
+def _guessed_from_name(name, source):
+    """Wzorzec na działalność zgadniętą z nazwy: „cyberbezpieczeństwo” u CYBER_FOLKS (hosting), o ile nie ma go w danych.
+    Co najmniej 4 litery więcej niż w nazwie, żeby nie łapać odmiany („Synektikowi”)."""
+    parts = [p for p in re.findall(r'[^\W\d_]{5,}', name or '') if not re.search(rf'\b{p}[^\W_]{{4,}}', source, re.I)]
+    return '|'.join(rf'\b{p}[^\W_]{{4,}}' for p in parts) or None
+
+
 _GPW_SECTORS = {}                    # ISIN → branża; nie zmienia się, więc do restartu
 
 
@@ -7135,7 +7142,9 @@ class Handler(SimpleHTTPRequestHandler):
                 )
                 text = resp.choices[0].message.content or ''
                 if source:
-                    text = _only_sourced(text, source, None if analysts else r'analityk|analitycy|rekomendac')
+                    banned = [None if analysts else r'analityk|analitycy|rekomendac',
+                              None if m.get('bizSummary') else _guessed_from_name(co_name, source)]
+                    text = _only_sourced(text, source, '|'.join(b for b in banned if b) or None)
                 if resp.choices[0].finish_reason == 'length':
                     self.send_json(200, {'summary': text + _AI_TRUNCATED_NOTE}); return
                 if own_data or not known:
@@ -7482,7 +7491,12 @@ class Handler(SimpleHTTPRequestHandler):
                         current_buf = []
                         def _flush(sym, buf):
                             if sym and buf:
-                                summaries[sym] = _only_sourced(' '.join(buf), sources[sym])
+                                guessed = None if '\nOpis: ' in sources[sym] else _guessed_from_name(_company_name(sym), sources[sym])
+                                text = _only_sourced(' '.join(buf), sources[sym], guessed)
+                                branch = re.search(r'^Branża.*', sources[sym], re.M)
+                                if guessed and branch and re.search(guessed, ' '.join(buf), re.I):
+                                    text = f'{branch[0]}. {text}'          # w miejsce usuniętego zdania o działalności
+                                summaries[sym] = text
                         for raw_line in resp.choices[0].message.content.strip().splitlines():
                             # gpt-oss lubi Markdown („**PKO.WA:** …”, „- PKO.WA: …”) mimo zakazu
                             # w prompcie — bez tego podsumowanie spółki znikało.

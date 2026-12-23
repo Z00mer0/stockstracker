@@ -44,6 +44,11 @@ check(O(good, src) == good, O(good, src))
 check(O('Przychody to 1,03 mld PLN. DCF daje **244,08 mld PLN**.', src) == 'Przychody to 1,03 mld PLN.', 'cena akcji w miliardach')
 check(O('Przychody to 1,03 bln PLN. Marża to 6,4%.', src) == 'Marża to 6,4%.', 'bln zamiast mld')
 check(O('Marża to 6,4%. Analitycy zalecają kupno.', src, r'analityk|analitycy|rekomendac') == 'Marża to 6,4%.', 'analitycy bez danych')
+G = server._guessed_from_name
+hosting = 'Spółka: CYBER_FOLKS\nBranża według GPW: Nowe technologie'
+check(O('Działa w nowych technologiach. Oferuje usługi cyberbezpieczeństwa.', hosting, G('CYBER_FOLKS', hosting)) == 'Działa w nowych technologiach.', 'zgadnięte z nazwy')
+check('CYBER' not in G('CYBER_FOLKS', hosting + '\nKomunikat spółki: umowa na cyberbezpieczeństwo') and G('XTB', '') is None, 'jest w danych → wolno')
+check(O('Synektikowi przybyło umów, a Mirbudowi dróg.', '', G('SYNEKTIK SA MIRBUD', '')) != '', 'odmiana nazwy zostaje')
 
 if fails:
     print('FAIL:'); [print(' -', f) for f in fails]; sys.exit(1)
