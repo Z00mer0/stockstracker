@@ -4127,7 +4127,7 @@ def _report_ai(source):
         messages=[{'role': 'user', 'content': (
             'Streszczasz raport spółki giełdowej dla inwestora indywidualnego. Odpowiedz WYŁĄCZNIE JSON-em: {"shareholder": "…", "summary": "…", "sentiment": "positive|negative|neutral"}.\n'
             'shareholder: kilka słów, co akcjonariusz na tym zyskuje lub traci (np. „dywidenda 12 zł na akcję”, „nic, sprawa formalna”).\n'
-            'summary: 1-3 zdania poprawną, prostą polszczyzną, na początku to, co najważniejsze dla akcjonariusza, a nie to, co jest w tytule: dywidenda, wartość umowy, wynik. Nazwę spółki pisz krótko, jak nazwę własną (KGHM, Synektik, CD Projekt Red). '
+            'summary: 1-3 zdania poprawną, prostą polszczyzną, na początku to, co najważniejsze dla akcjonariusza, a nie to, co jest w tytule: dywidenda, wartość umowy, wynik. Przy dywidendzie zawsze: kwota na akcję, dzień dywidendy i dzień wypłaty, a jeśli to dopiero propozycja, napisz to. Nazwę spółki pisz krótko, jak nazwę własną (KGHM, Synektik, CD Projekt Red). '
             'Liczby przepisz dokładnie tak, jak są w raporcie; niczego nie przeliczaj i nie dodawaj od siebie. '
             'Bez porad, prognoz, ocen spółki i podstaw prawnych. Jeśli konkrety są tylko w załączniku, napisz to jednym zdaniem.\n'
             'sentiment: skutek dla akcjonariuszy zgodny z polem shareholder, a nie brzmienie słów. Pokrycie ujemnego kapitału lub straty przy podziale zysku i przesunięcia '
