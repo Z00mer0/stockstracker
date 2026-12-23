@@ -5351,7 +5351,7 @@ def _market_summary(market):
                 chart = json.loads(r.read())
         except Exception as e:
             log.warning(f'[market] indeks {sym}: {e}')
-        indices.append(_ms.index_from_chart(name, chart))
+        indices.append({**_ms.index_from_chart(name, chart), 'symbol': sym})
     summary = _ms.summarize(market, quotes, indices, len(symbols))
     log.info(f'[market] {market}: {len(quotes)}/{len(symbols)} notowań, sesja {summary and summary["date"]}')
     if summary:

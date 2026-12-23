@@ -5,6 +5,7 @@ import { api } from '../hooks/useApi';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { formatPercent } from '../utils/format.js';
 import Sparkline from '../components/shared/Sparkline';
+import StockDetailModal from '../components/StockDetailModal';
 import { Badge, Button, EmptyState, SegmentedControl, Skeleton } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
 
@@ -17,9 +18,11 @@ function tone(v) {
   return v == null ? 'text-faint' : v > 0 ? 'text-up' : v < 0 ? 'text-down' : 'text-dim';
 }
 
-function IndexCard({ idx, locale }) {
+const PRESS = 'cursor-pointer text-left hover:bg-panel-2 focus-visible:outline-2 focus-visible:outline-accent';
+
+function IndexCard({ idx, locale, onOpen }) {
   return (
-    <div className="card flex min-w-0 flex-col gap-1 p-4">
+    <button type="button" onClick={onOpen} className={cx('card flex min-w-0 flex-col gap-1 p-4', PRESS)}>
       <span className="text-ui font-semibold text-dim">{idx.name}</span>
       <span className="text-xl font-bold tabular-nums text-fg">
         {idx.value == null ? '—' : idx.value.toLocaleString(locale, { maximumFractionDigits: 0 })}
@@ -28,11 +31,11 @@ function IndexCard({ idx, locale }) {
         <span className={cx('text-small font-semibold tabular-nums', tone(idx.changePct))}>{formatPercent(idx.changePct, { locale })}</span>
         <div className="w-20 shrink-0"><Sparkline data={idx.spark ?? []} height={28} fluid /></div>
       </div>
-    </div>
+    </button>
   );
 }
 
-function MoverList({ title, icon: Icon, accent, items, locale }) {
+function MoverList({ title, icon: Icon, accent, items, locale, onOpen }) {
   return (
     <div className="card min-w-0 overflow-hidden">
       <div className={cx('flex items-center gap-2 border-b border-line px-4 py-2.5 text-small font-bold uppercase tracking-wider', accent)}>
@@ -41,7 +44,7 @@ function MoverList({ title, icon: Icon, accent, items, locale }) {
       {items.length === 0
         ? <div className="px-4 py-3 text-small text-faint">—</div>
         : items.map(m => (
-          <div key={m.symbol} className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5 last:border-b-0">
+          <button type="button" key={m.symbol} onClick={() => onOpen(m)} className={cx('flex w-full items-center justify-between gap-3 border-b border-line px-4 py-2.5 last:border-b-0', PRESS)}>
             <div className="min-w-0">
               <div className="font-semibold text-fg">{m.symbol}</div>
               <div className="truncate text-tiny uppercase text-faint">{m.name}</div>
@@ -50,7 +53,7 @@ function MoverList({ title, icon: Icon, accent, items, locale }) {
               <div className="font-semibold text-fg">{m.price.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: m.price < 10 ? 3 : 2 })}</div>
               <div className={cx('text-small font-semibold', tone(m.changePct))}>{formatPercent(m.changePct, { locale })}</div>
             </div>
-          </div>
+          </button>
         ))}
     </div>
   );
@@ -65,6 +68,9 @@ export default function MarketSummary() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(false);
   const [reload, setReload] = useState(0);
+  const [selected, setSelected] = useState(null);
+  const openIndex = i => i.symbol && setSelected({ symbol: i.symbol, name: i.name, index: true });
+  const openStock = m => setSelected({ symbol: market === 'gpw' ? `${m.symbol}.WA` : m.symbol, name: m.name });
 
   useEffect(() => {
     let cancelled = false;
@@ -117,8 +123,10 @@ export default function MarketSummary() {
       {data && (
         <>
           {head && (
-            <div
-              className="card flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-5 py-4"
+            <button
+              type="button"
+              onClick={() => openIndex(head)}
+              className={cx('card flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-5 py-4', PRESS)}
               style={{ backgroundImage: `linear-gradient(90deg, var(${head.changePct >= 0 ? '--up-soft' : '--down-soft'}), transparent)` }}
             >
               <span className="text-lg font-bold text-fg">{head.name}</span>
@@ -126,11 +134,11 @@ export default function MarketSummary() {
                 {head.value.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
               <span className={cx('text-xl font-bold tabular-nums', tone(head.changePct))}>{formatPercent(head.changePct, { locale })}</span>
-            </div>
+            </button>
           )}
 
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {data.indices.map(i => <IndexCard key={i.name} idx={i} locale={locale} />)}
+            {data.indices.map(i => <IndexCard key={i.name} idx={i} locale={locale} onOpen={() => openIndex(i)} />)}
           </div>
 
           <section className="card grid gap-3 p-4" aria-label={t('mkt_breadth')}>
@@ -178,9 +186,9 @@ export default function MarketSummary() {
           </div>
 
           <div className="grid gap-3 md:grid-cols-3">
-            <MoverList title={t('mkt_gainers')} icon={ArrowUp} accent="text-up" items={data.gainers} locale={locale} />
-            <MoverList title={t('mkt_losers')} icon={ArrowDown} accent="text-down" items={data.losers} locale={locale} />
-            <MoverList title={t('mkt_active')} icon={CircleDot} accent="text-dim" items={data.active} locale={locale} />
+            <MoverList title={t('mkt_gainers')} icon={ArrowUp} accent="text-up" items={data.gainers} locale={locale} onOpen={openStock} />
+            <MoverList title={t('mkt_losers')} icon={ArrowDown} accent="text-down" items={data.losers} locale={locale} onOpen={openStock} />
+            <MoverList title={t('mkt_active')} icon={CircleDot} accent="text-dim" items={data.active} locale={locale} onOpen={openStock} />
           </div>
 
           <p className="text-tiny leading-relaxed text-faint">
@@ -192,6 +200,8 @@ export default function MarketSummary() {
           </p>
         </>
       )}
+
+      {selected && <StockDetailModal key={selected.symbol} item={selected} initialPeriod="1D" onClose={() => setSelected(null)} />}
     </div>
   );
 }
