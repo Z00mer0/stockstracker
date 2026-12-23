@@ -1,6 +1,6 @@
 import { formatNumber } from '../utils/format.js';
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { ChartCandlestick, Maximize2, Minimize2, StickyNote, X } from 'lucide-react';
+import { ChartCandlestick, ChartLine, Maximize2, Minimize2, StickyNote, X } from 'lucide-react';
 import FinancialsTab from './FinancialsTab';
 import KeyStatsTab from './KeyStatsTab';
 import SummaryTab from './SummaryTab';
@@ -18,6 +18,7 @@ import { Button, IconButton, Modal, SegmentedControl, Spinner, Tabs, TabPanel } 
 import { cx } from './ui/cx.js';
 
 const PERIODS_BASE = [
+  { key: '1D', pl: '1D', en: '1D', days: 1 },
   { key: '1W', pl: '1T', en: '1W', days: 7 },
   { key: '1M', pl: '1M', en: '1M', days: 30 },
   { key: '3M', pl: '3M', en: '3M', days: 90 },
@@ -29,14 +30,14 @@ const BENCH_OPTS = [
   { key: null,       label: 'none' },
   { key: '^GSPC',    label: 'S&P 500' },
   { key: '^IXIC',    label: 'NASDAQ' },
-  { key: '^WIG20',   label: 'WIG20' },
+  { key: 'PL:WIG20', label: 'WIG20' },
 ];
 const CM = { top: 8, right: 8, bottom: 22, left: 56 };
 const DEFAULT_CHART_H = 200;
 
 // avgPrice i trades (utils/positionStats.js) — średnia cena pozycji jako
 // linia przerywana i Twoje kupna/sprzedaże jako znaczniki na wykresie dziennym.
-function MiniChart({ data, symbol, period, benchData = [], benchLabel = '', currency = '', isIntraday = false, height: CHART_H = DEFAULT_CHART_H, avgPrice = null, trades = [] }) {
+function MiniChart({ data, symbol, period, benchData = [], benchLabel = '', currency = '', isIntraday = false, height: CHART_H = DEFAULT_CHART_H, avgPrice = null, trades = [], prevClose = null }) {
   const { locale } = useLanguage();
   const t = useT();
   const containerRef = useRef(null);
@@ -121,14 +122,16 @@ function MiniChart({ data, symbol, period, benchData = [], benchLabel = '', curr
   const benchPath = showBench ? pathOf(benchValues) : null;
 
   // Kolory z tokenów motywu (wcześniej na sztywno — siatka ginęła w jasnym).
-  const isUp = stockValues[stockValues.length - 1] >= stockValues[0];
+  // Jeden dzień liczymy od wczorajszego zamknięcia, tak jak zmianę w nagłówku.
+  const oneDay = period === '1D';
+  const isUp = stockValues[stockValues.length - 1] >= (oneDay && prevClose ? prevClose : stockValues[0]);
   const lineColor = isUp ? 'var(--up)' : 'var(--down)';
   const muted = 'var(--text-faint)';
 
   const labelStep = Math.max(1, Math.floor(filtered.length / 5));
   const MIN_LABEL_GAP = 36;
   const dateLabels = filtered
-    .map((d, i) => ({ i, date: d.date }))
+    .map((d, i) => ({ i, date: d.date, time: d.time }))
     .filter((_, i) => i % labelStep === 0 || i === filtered.length - 1)
     .filter((dl, li, arr) => {
       if (li === arr.length - 1) return true;
@@ -207,9 +210,9 @@ function MiniChart({ data, symbol, period, benchData = [], benchLabel = '', curr
             return <rect key={i} x={xScale(i) - barW / 2} y={volY0 + (VOL_H - 2) - bh} width={barW} height={bh} style={{ fill: lineColor }} fillOpacity={0.25} />;
           });
         })()}
-        {dateLabels.map(({ i, date }, li) => {
+        {dateLabels.map(({ i, date, time }, li) => {
           const anchor = li === 0 ? 'start' : li === dateLabels.length - 1 ? 'end' : 'middle';
-          return <text key={i} x={xScale(i)} y={totalH - 4} style={{ fill: muted }} fontSize={11} textAnchor={anchor}>{fmtDay(date)}</text>;
+          return <text key={i} x={xScale(i)} y={totalH - 4} style={{ fill: muted }} fontSize={11} textAnchor={anchor}>{oneDay && time ? time : fmtDay(date)}</text>;
         })}
         {hoverIdx !== null && (
           <>
@@ -250,7 +253,8 @@ function MiniChart({ data, symbol, period, benchData = [], benchLabel = '', curr
   );
 }
 
-export default function StockDetailModal({ item, totalPortfolioValue = 0, onClose }) {
+// item.index: indeks giełdowy — sam wykres, bez wskaźników, sprawozdań i notatek.
+export default function StockDetailModal({ item, totalPortfolioValue = 0, initialPeriod = '3M', onClose }) {
   const { locale } = useLanguage();
   const t = useT();
   const { displayCurrency, fxRates, transactions = [] } = useApp();
@@ -262,7 +266,7 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, onClos
   const PERIODS = PERIODS_BASE.map(p => ({ ...p, label: locale === 'pl-PL' ? p.pl : p.en }));
   const [chartData, setChartData] = useState([]);
   const [chartLoading, setChartLoading] = useState(true);
-  const [chartPeriod, setChartPeriod] = useState('3M');
+  const [chartPeriod, setChartPeriod] = useState(initialPeriod);
   const [benchSymbol, setBenchSymbol] = useState(null);
   const [benchData, setBenchData] = useState([]);
   const [benchLoading, setBenchLoading] = useState(false);
@@ -314,12 +318,23 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, onClos
     setBenchSymbol(null);
     setBenchData([]);
     let cancelled = false;
-    getThesis(item.symbol).then(text => { if (!cancelled) setNote(text); }).catch(() => {});
+    if (!item.index) getThesis(item.symbol).then(text => { if (!cancelled) setNote(text); }).catch(() => {});
     return () => { cancelled = true; };
-  }, [item.symbol]);
+  }, [item.symbol, item.index]);
+
+  // Polskie indeksy: Yahoo ma tylko bieżącą sesję, historia z Bankiera (api/bench-pl).
+  const plIndex = item.index && item.symbol.endsWith('.WA') ? item.symbol.slice(0, -3) : null;
 
   useEffect(() => {
     setChartLoading(true);
+    if (plIndex) {
+      fetch(`/api/bench-pl?s=${plIndex}`, { signal: AbortSignal.timeout(15000) })
+        .then(r => r.json())
+        .then(pts => { if (Array.isArray(pts)) setChartData(pts.slice(-260)); })
+        .catch(() => {})
+        .finally(() => setChartLoading(false));
+      return;
+    }
     const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(item.symbol))}?interval=1d&range=1y`;
     fetch(`/api/proxy?url=${encodeURIComponent(url)}`, {
       signal: AbortSignal.timeout(10000),
@@ -339,16 +354,17 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, onClos
       })
       .catch(() => {})
       .finally(() => setChartLoading(false));
-  }, [item.symbol]);
+  }, [item.symbol, plIndex]);
 
-  // Intraday fetch for pre/post market (1W = 30m intervals, 1M = 1h intervals)
+  // Wykres dnia (co 5 minut) oraz handel przed i po sesji (1W co 30 minut, 1M co godzinę)
   useEffect(() => {
     const shortPeriod = chartPeriod === '1W' || chartPeriod === '1M';
-    if (!prePost || !shortPeriod) { setIntradayData([]); return; }
+    const oneDay = chartPeriod === '1D';
+    if (!oneDay && (!prePost || !shortPeriod)) { setIntradayData([]); return; }
     setIntradayLoading(true);
-    const range    = chartPeriod === '1W' ? '5d' : '1mo';
-    const interval = chartPeriod === '1W' ? '30m' : '1h';
-    const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(item.symbol))}?interval=${interval}&range=${range}&includePrePost=true`;
+    const range    = oneDay ? '1d' : chartPeriod === '1W' ? '5d' : '1mo';
+    const interval = oneDay ? '5m' : chartPeriod === '1W' ? '30m' : '1h';
+    const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(item.symbol))}?interval=${interval}&range=${range}&includePrePost=${prePost}`;
     fetch(`/api/proxy?url=${encodeURIComponent(url)}`, {
       signal: AbortSignal.timeout(12000),
       })
@@ -416,22 +432,24 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, onClos
   const yearChangePct = currentPrice != null && firstPrice != null && firstPrice > 0
     ? ((currentPrice - firstPrice) / firstPrice) * 100 : null;
 
-  const shortPeriod = chartPeriod === '1W' || chartPeriod === '1M';
-  const isIntraday = prePost && shortPeriod;
+  const shortPeriod = !item.index && ['1D', '1W', '1M'].includes(chartPeriod);
+  const isIntraday = chartPeriod === '1D' || (prePost && shortPeriod);
   const activeData = isIntraday ? intradayData : chartData;
   const fmt2 = n => n.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const plPct = item.costPLN > 0 && item.plPLN != null ? (item.plPLN / item.costPLN) * 100 : null;
 
   const header = (
     <span className="flex items-center gap-3">
-      <TickerLogo symbol={item.symbol} size={40} />
+      {item.index
+        ? <span className="grid size-10 shrink-0 place-items-center rounded-card-sm bg-panel-2 text-dim"><ChartLine size={20} aria-hidden /></span>
+        : <TickerLogo symbol={item.symbol} size={40} />}
       <span className="min-w-0 flex-1">
-        <span className="block text-[16px] font-bold text-fg">{item.symbol}</span>
-        {item.name && <span className="block truncate text-small font-normal text-faint">{item.name}</span>}
+        <span className="block text-[16px] font-bold text-fg">{item.index ? item.name : item.symbol}</span>
+        {item.name && !item.index && <span className="block truncate text-small font-normal text-faint">{item.name}</span>}
       </span>
       {currentPrice != null && (
         <span className="shrink-0 text-right">
-          <span className="block font-mono text-[18px] font-bold tracking-tight text-fg">{fmt2(currentPrice)} {currency}</span>
+          <span className="block font-mono text-[18px] font-bold tracking-tight text-fg">{fmt2(currentPrice)}{item.index ? '' : ` ${currency}`}</span>
           {dayChangePct != null && (
             <span className={cx('block text-ui font-semibold', pastSession ? 'text-faint' : dayChangePct >= 0 ? 'text-up' : 'text-down')}>
               {dayChangePct >= 0 ? '▲' : '▼'} {formatNumber(Math.abs(dayChangePct), 2, locale)}%
@@ -511,7 +529,7 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, onClos
           </div>
         )}
 
-        <Tabs
+        {!item.index && <Tabs
           id="sd"
           value={activeTab}
           onChange={switchTab}
@@ -522,22 +540,23 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, onClos
             { value: 'ai', label: 'AI' },
             { value: 'notatki', label: t('tab_notes'), icon: note ? StickyNote : undefined },
           ]}
-        />
+        />}
 
         <TabPanel tabsId="sd" value={activeTab}>
           {activeTab === 'wykres' && (
-            chartLoading ? chartLoadingBox : chartData.length >= 2 ? (
+            chartLoading ? chartLoadingBox : chartData.length >= 2 || isIntraday ? (
               <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
                 {isIntraday && intradayLoading
                   ? chartLoadingBox
-                  : (
+                  : isIntraday && intradayData.length < 2 ? <p className="py-3 text-small text-faint">{t('no_chart_data')}</p> : (
                     <MiniChart
                       data={activeData}
                       symbol={item.symbol}
                       period={chartPeriod}
-                      benchData={benchData}
+                      benchData={isIntraday ? [] : benchData}
                       benchLabel={BENCH_OPTS.find(b => b.key === benchSymbol)?.label ?? ''}
-                      currency={currency}
+                      currency={item.index ? '' : currency}
+                      prevClose={prevClose}
                       isIntraday={isIntraday}
                       height={isFullscreen ? 440 : DEFAULT_CHART_H}
                       avgPrice={item.qty > 0 ? item.avgPrice : null}
@@ -556,8 +575,8 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, onClos
                       {t('sd_prepost')}
                     </Button>
                   )}
-                  <Button size="sm" variant="ghost" icon={ChartCandlestick} onClick={() => openChart(item.symbol)}>{t('ac_open_btn')}</Button>
-                  <span className="ml-auto flex items-center gap-2">
+                  {!plIndex && <Button size="sm" variant="ghost" icon={ChartCandlestick} onClick={() => openChart(item.symbol)}>{t('ac_open_btn')}</Button>}
+                  {!isIntraday && <span className="ml-auto flex items-center gap-2">
                     {benchLoading && <Spinner size="sm" />}
                     <SegmentedControl
                       aria-label={t('sd_benchmark')}
@@ -565,7 +584,7 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, onClos
                       value={benchSymbol ?? 'none'}
                       onChange={v => setBenchSymbol(v === 'none' ? null : v)}
                     />
-                  </span>
+                  </span>}
                 </div>
               </div>
             ) : <p className="py-3 text-small text-faint">{t('no_chart_data')}</p>
