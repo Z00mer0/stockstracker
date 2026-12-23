@@ -69,7 +69,7 @@ function ReportCard({ item, onLoaded }) {
 
       {item.summary && (
         <div className="mt-2.5">
-          <span className="inline-flex items-center gap-1 text-tiny font-semibold text-accent-text"><Sparkles size={12} aria-hidden />{t('rep_ai')}</span>
+          <span className="inline-flex items-center gap-1 text-tiny font-semibold text-accent-text">{item.period ? t('rep_summary') : <><Sparkles size={12} aria-hidden />{t('rep_ai')}</>}</span>
           <p className="mt-0.5 text-ui leading-relaxed text-dim">{item.summary}</p>
         </div>
       )}
