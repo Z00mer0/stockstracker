@@ -44,6 +44,14 @@ assert key['revenue']['now'] == 898_713_810 and key['operating']['prev'] == 157_
 src = g.ai_source('SYNEKTIK', 'Raport roczny', d)
 assert 'Przychód razem: 898,7 mln zł (poprzednio 681,6 mln zł, zmiana 31,9%)' in src and 'zmiana' not in next(l for l in src.split('\n') if 'wydzielanej' in l), src
 
+assert g.period_summary(d['figures']) == ('Przychody 898,7 mln zł (+31,9%), zysk operacyjny 210,0 mln zł (+33,4%). Zysk netto 415,1 mln zł (+303,2%). '
+    'Bez działalności wydzielonej, sprzedanej lub zaniechanej: zysk netto 166,6 mln zł (+32,2%).', 'positive'), g.period_summary(d['figures'])
+row = lambda label, now, prev: {'label': label, 'now': now * 1e6, 'prev': prev * 1e6, 'perShare': False}
+assert g.period_summary([row('Przychody', 100, 120), row('Strata operacyjna', -5, 10), row('Strata netto', -7, -2)]) == (
+    'Przychody 100,0 mln zł (−16,7%), strata operacyjna 5,0 mln zł (rok wcześniej zysk 10,0 mln zł). Strata netto 7,0 mln zł (rok wcześniej strata 2,0 mln zł).', 'negative')
+assert g.period_summary([row('Wynik odsetkowy', 100, 90), row('Zysk netto', 7, 8)])[0] == 'Odsetki 100,0 mln zł (+11,1%). Zysk netto 7,0 mln zł (−12,5%).'
+assert g.period_summary([row('Zysk operacyjny', 9, 8), row('Zysk netto', 7, 8)])[1] == 'neutral' and g.period_summary([]) is None
+
 # Streszczenie z liczbą, której nie ma w raporcie, odpada.
 assert g.numbers_ok('Przychody wzrosły o 31,9% do 898,7 mln zł.', src) and not g.numbers_ok('Przychody wzrosły o 35% do 898,7 mln zł.', src)
 usd = 'Umowa z 11.12.2026 na kwotę 450.000.000 USD, transze od 10 mln USD, wartość 14 141 840,00 PLN'

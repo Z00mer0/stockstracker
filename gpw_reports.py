@@ -185,6 +185,33 @@ def money(v):
     return f'{_pl(v / 1e9, 2)} mld zł' if a >= 1e9 else f'{_pl(v / 1e6, 1)} mln zł' if a >= 1e6 else f'{_pl(v / 1e3, 0)} tys. zł' if a >= 1e3 else f'{_pl(v, 2)} zł'
 
 
+def period_summary(figures):
+    """Podsumowanie raportu okresowego z samych liczb → (tekst, wydźwięk) albo None. Bez AI: model
+    mylił pozycje i dopisywał oceny. Wydźwięk: czy wynik operacyjny i netto (z działalności
+    kontynuowanej, bez jednorazowych zdarzeń) razem wzrosły albo razem spadły."""
+    key = {k['key']: k for k in key_figures(figures)}
+    if 'net' not in key:
+        return None
+    change = lambda f: f"{'+' if f['now'] >= f['prev'] else '−'}{_pl(abs(f['now'] / f['prev'] - 1) * 100, 1)}%"
+
+    def result(k, adjective):
+        f = key[k]
+        name = lambda v: ('zysk ' if v >= 0 else 'strata ') + adjective[v < 0]
+        if f['now'] >= 0 and f['prev'] > 0:
+            return f"{name(f['now'])} {money(f['now'])} ({change(f)})"
+        return f"{name(f['now'])} {money(abs(f['now']))} (rok wcześniej {'zysk' if f['prev'] >= 0 else 'strata'} {money(abs(f['prev']))})"
+
+    first = [f"{name} {money(key[k]['now'])}" + (f' ({change(key[k])})' if key[k]['prev'] > 0 else '')
+             for k, name in (('revenue', 'przychody'), ('interest', 'odsetki')) if k in key]
+    if 'operating' in key:
+        first.append(result('operating', ('operacyjny', 'operacyjna')))
+    text = '. '.join(x[0].upper() + x[1:] for x in (', '.join(first), result('net', ('netto', 'netto'))) if x)
+    if 'netContinuing' in key:
+        text += f". Bez działalności wydzielonej, sprzedanej lub zaniechanej: {result('netContinuing', ('netto', 'netto'))}"
+    moves = [key[k]['now'] - key[k]['prev'] for k in ('operating', 'netContinuing' if 'netContinuing' in key else 'net') if k in key]
+    return text + '.', 'positive' if min(moves) > 0 else 'negative' if max(moves) < 0 else 'neutral'
+
+
 def ai_source(company, title, d):
     """Tekst raportu dla AI. Kwoty i zmiany policzone tutaj, model ma je tylko przepisać."""
     lines = [f'Spółka: {company}', f'Tytuł: {title}']
