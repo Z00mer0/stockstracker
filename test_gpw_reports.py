@@ -115,4 +115,24 @@ _, title, body = server._report_pushes([rep(9, 'MRB.WA', title='Podpisanie umowy
                                             summary='MIRBUD podpisał umowę z ElectroMobility Poland. ' * 9, sentiment='positive')])[0]
 assert title == '🟢 Pozytywne · MRB: Podpisanie umowy na zaprojektowanie i budowę zakładu produkcyjnego…' and body.endswith('…') and len(body) <= 231, (title, body)
 
+# Limit głównego modelu AI → mniejszy; inny błąd nie zużywa drugiego modelu
+class RateLimitError(Exception):
+    pass
+used, orig = [], server._report_ai_with
+def fake_ai(model, source, error=RateLimitError):
+    used.append(model)
+    if model == server.GROQ_TEXT_MODEL:
+        raise error('limit')
+    return 'Tekst', 'positive'
+server._report_ai_with = fake_ai
+assert server._report_ai('x') == ('Tekst', 'positive') and used == [server.GROQ_TEXT_MODEL, server.GROQ_SMALL_MODEL]
+used.clear()
+server._report_ai_with = lambda m, s: fake_ai(m, s, ValueError)
+try:
+    server._report_ai('x')
+    raise AssertionError('błąd nie doszedł')
+except ValueError:
+    assert used == [server.GROQ_TEXT_MODEL]
+server._report_ai_with = orig
+
 print('raporty GPW: OK')
