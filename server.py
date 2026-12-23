@@ -1420,6 +1420,11 @@ if DATABASE_URL:
                     sentiment   TEXT,
                     tries       INT NOT NULL DEFAULT 0
                 )""")
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS gpw_isins (
+                    ticker TEXT PRIMARY KEY,
+                    isin   TEXT NOT NULL
+                )""")
             cur.execute("CREATE INDEX IF NOT EXISTS gpw_reports_isin ON gpw_reports (isin, at DESC)")
             cur.execute("CREATE INDEX IF NOT EXISTS gpw_reports_at ON gpw_reports (at DESC)")
             cur.execute("""
@@ -4092,12 +4097,22 @@ def _gpw_page(path):
 
 
 def _gpw_isins():
+    """{ticker: ISIN} z GPW, raz na dobę. Gdy GPW nie odpowiada: ostatnia znana tabela (pamięć, baza)."""
     if time.time() > _GPW_ISINS['until']:
         _GPW_ISINS['until'] = time.time() + 60     # przy awarii GPW nie pytamy przy każdym żądaniu
-        found = gpw_reports.isins(_gpw_page('ajaxindex.php?action=GPWQuotations&start=showTable&tab=all&lang=PL&full=1&format=html'))
-        if len(found) < 100:
-            raise ValueError(f'tabela notowań GPW: tylko {len(found)} spółek')
-        _GPW_ISINS.update(until=time.time() + 86400, map=found)
+        try:
+            found = gpw_reports.isins(_gpw_page('ajaxindex.php?action=GPWQuotations&start=showTable&tab=all&lang=PL&full=1&format=html'))
+            if len(found) < 100:
+                raise ValueError(f'tylko {len(found)} spółek')
+            _GPW_ISINS.update(until=time.time() + 86400, map=found)
+            with _conn() as c, c.cursor() as cur:
+                psycopg2.extras.execute_values(cur, "INSERT INTO gpw_isins (ticker, isin) VALUES %s ON CONFLICT (ticker) DO UPDATE SET isin=EXCLUDED.isin", list(found.items()))
+        except Exception as e:
+            log.warning(f'[raporty] tabela spółek GPW: {type(e).__name__}: {e}')
+    if not _GPW_ISINS['map']:
+        with _conn() as c, c.cursor() as cur:
+            cur.execute('SELECT ticker, isin FROM gpw_isins')
+            _GPW_ISINS['map'] = dict(cur.fetchall())
     if not _GPW_ISINS['map']:
         raise ValueError('brak tabeli notowań GPW')
     return _GPW_ISINS['map']
@@ -7518,7 +7533,10 @@ class Handler(SimpleHTTPRequestHandler):
                 known = _gpw_isins()
                 symbols = list(dict.fromkeys(s.strip().upper() for s in qs.get('symbols', '').split(',') if s.strip()))[:60]
                 if not symbols:
-                    _refresh_reports()
+                    try:
+                        _refresh_reports()
+                    except Exception as e:                  # GPW nie odpowiada — pokazujemy to, co mamy
+                        log.warning(f'[raporty/lista] {type(e).__name__}: {e}')
                     self.send_json(200, {'items': _report_rows('TRUE', (), 100), 'missing': [], 'pending': False}); return
                 found = {s: known[s[:-3]] for s in symbols if s.endswith('.WA') and s[:-3] in known}
                 import concurrent.futures as _cf
