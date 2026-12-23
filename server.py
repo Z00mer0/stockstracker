@@ -29,6 +29,7 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import market_summary as _ms
+import company_text
 import fundamentals
 import gpw_calendar
 import gpw_reports
@@ -276,6 +277,8 @@ def _compact_financials(fin, keep=8):
         if isinstance(v, bool) or not isinstance(v, (int, float)):
             return v
         kl = k.lower()
+        if 'netdebt' in kl and v < 0:         # „−58,7 mln” model opisał jako „niewielki dług netto”
+            return f'{pl(-v / 1e6, 1)} mln więcej gotówki niż długu'
         if any(w in kl for w in ('margin', 'growth', 'yoy')) and abs(v) < 20:
             return f'{pl(v * 100, 1)}%'
         if 'shares' in kl:
@@ -822,17 +825,8 @@ def _dcf_valuation(ttm_fcf, ttm_net_income, growth_rate, shares, financial=False
             'basis': basis, 'growth': g0}
 
 
-def _dcf_position_sentence(dcf, price):
-    """Zdanie do przepisania przez AI: gdzie leży kurs względem przedziału wyceny."""
-    lo, base, hi = dcf['low'], dcf['base'], dcf['high']
-    rng = f'{lo:.2f}–{hi:.2f}, wariant bazowy {base:.2f}'
-    if price < lo:
-        where = f'poniżej przedziału wyceny DCF ({rng}) — model wskazuje niedowartościowanie'
-    elif price > hi:
-        where = f'powyżej przedziału wyceny DCF ({rng}) — model wskazuje przewartościowanie'
-    else:
-        where = f'w przedziale wyceny DCF ({rng}) — model nie wskazuje wyraźnego niedo- ani przewartościowania'
-    return f'Aktualny kurs ({price:.2f}) jest {where}.'
+def _snapshot_dcf(snap):
+    return _dcf_valuation(snap.get('ttmFcf'), snap.get('ttmNetIncome'), snap.get('revenueGrowthYoY'), snap.get('sharesOutstanding'), snap.get('financial'))
 
 
 def _fetch_bankier_financials(symbol):
@@ -6971,7 +6965,7 @@ class Handler(SimpleHTTPRequestHandler):
                 with _conn() as conn, conn.cursor() as cur:
                     cur.execute(
                         """SELECT summary FROM stock_summaries WHERE symbol=%s AND created_at > NOW() - INTERVAL '7 days'
-                           AND created_at > '2026-12-23 15:10+00'   -- starsze mogły mieć zmyślone fakty albo wycenę akcji w „mld”
+                           AND created_at > '2026-12-23 16:30+00'   -- starsze miały wnioski z liczb pisane przez AI
                            AND created_at > COALESCE((SELECT MAX(fetched_at) FROM financials WHERE symbol=%s), '-infinity')""",
                         (symbol, symbol))
                     row = cur.fetchone()
@@ -6983,26 +6977,15 @@ class Handler(SimpleHTTPRequestHandler):
                 log.warning(f'[summary/cache_read] {e}')
 
             # Te same liczby, co w zakładce Statystyki (waluta kursu akcji)
-            m = {}
+            m, snap = {}, {}
             try:
                 snap = _fundamental_snapshot(symbol, username)
-                m = {'revenue': snap.get('ttmRevenue'), 'netIncome': snap.get('ttmNetIncome'), 'ebitda': snap.get('ttmEbitda'), 'fcf': snap.get('ttmFcf'),
-                     'equity': snap.get('equity'), 'totalDebt': snap.get('totalDebt'), 'cash': snap.get('cashAndEquivalents'),
-                     'shares': snap.get('sharesOutstanding'), 'financial': snap.get('financial'), 'revGrowth': snap.get('revenueGrowthYoY'),
-                     'currency': snap.get('currency')}
             except Exception as e:
                 log.warning(f'[summary/db] {e}')
 
-            def _b(v):   # polskie jednostki: „3.52 B” model przepisywał jako „3,52 bln”
-                if v is None: return 'N/A'
-                if abs(v) >= 1e12: return f'{v/1e12:.2f} bln'
-                if abs(v) >= 1e9:  return f'{v/1e9:.2f} mld'
-                if abs(v) >= 1e6:  return f'{v/1e6:.2f} mln'
-                return f'{v:.2f}'
-
-            # Best-effort: fetch company profile + analyst targets + forward estimates
+            # Best-effort: fetch company profile + analyst targets
             try:
-                yf_res = _yf_quotesummary(symbol, 'assetProfile,financialData,earningsTrend,price')
+                yf_res = _yf_quotesummary(symbol, 'assetProfile,financialData,price')
                 if yf_res:
                     def _gv2(d, k):
                         v = d.get(k); return v.get('raw') if isinstance(v, dict) else v
@@ -7016,15 +6999,6 @@ class Handler(SimpleHTTPRequestHandler):
                     fd2 = yf_res.get('financialData', {})
                     m['targetPrice'] = _gv2(fd2, 'targetMeanPrice')
                     m['recKey']      = fd2.get('recommendationKey')
-                    trend2 = yf_res.get('earningsTrend', {}).get('trend', [])
-                    ann2   = next((t for t in trend2 if t.get('period') in ('0y', '+1y')), None)
-                    if ann2:
-                        def _rv3(d, k):
-                            v = d.get(k); return v.get('raw') if isinstance(v, dict) else v
-                        er2 = ann2.get('epsRevisions', {})
-                        m['epsUp']      = _rv3(er2, 'upLast30days')
-                        m['epsDown']    = _rv3(er2, 'downLast30days')
-                        m['fwdRevenue'] = _rv3(ann2.get('revenueEstimate', {}), 'avg')
             except Exception:
                 pass
 
@@ -7048,48 +7022,12 @@ class Handler(SimpleHTTPRequestHandler):
 
             ctx_lines += facts
 
-            # Build financial data block
             live_price = live_price or _share_price(symbol)      # strona AI nie podaje kursu
-            ccy = f' {m["currency"]}' if m.get('currency') else ''
-            lines = [f'Dane finansowe {symbol} (TTM/ostatni kwartał' + (f', kwoty w {m["currency"]}' if m.get('currency') else '') + '):']
-            if m.get('revenue'):    lines.append(f'- Przychody TTM: {_b(m["revenue"])}')
-            if m.get('netIncome'):  lines.append(f'- Zysk netto TTM: {_b(m["netIncome"])}')
-            if m.get('revenue') and m.get('netIncome'):
-                lines.append(f'- Marża netto: {m["netIncome"]/m["revenue"]*100:.1f}%')
-            if m.get('ebitda') and m.get('revenue'):
-                lines.append(f'- Marża EBITDA: {m["ebitda"]/m["revenue"]*100:.1f}%')
-            if m.get('fcf'):        lines.append(f'- FCF TTM: {_b(m["fcf"])}')
-            if m.get('revGrowth') is not None:
-                lines.append(f'- Wzrost przychodów r/r: {m["revGrowth"]*100:.1f}%')
-            if m.get('equity') and m.get('shares'):
-                lines.append(f'- Wartość księgowa/akcję: {m["equity"]/m["shares"]:.2f}{ccy}')
-            if m.get('totalDebt') is not None and m.get('cash') is not None:
-                lines.append(f'- Dług netto: {_b(m["totalDebt"] - m["cash"])}')
-            if m.get('targetPrice'):
-                lines.append(f'- Cel analityków (śr.): {m["targetPrice"]:.2f}')
-            if m.get('recKey'):
-                lines.append(f'- Rekomendacja: {_rec_pl.get(m["recKey"].lower(), m["recKey"])}')
-            if m.get('fwdRevenue'):
-                lines.append(f'- Prognoza przychodów nast. rok: {_b(m["fwdRevenue"])}')
-            if m.get('epsUp') is not None or m.get('epsDown') is not None:
-                lines.append(f'- Rewizje EPS 30d: ↑{m.get("epsUp") or 0} ↓{m.get("epsDown") or 0}')
-            has_fin = len(lines) > 1   # kurs i porównania nie są danymi finansowymi
-            dcf = _dcf_valuation(m.get('fcf'), m.get('netIncome'), m.get('revGrowth'), m.get('shares'), m.get('financial'))
-            if live_price:
-                lines.append(f'- Aktualny kurs: {live_price:.2f}')
-            if dcf:
-                lines.append(f'- Uproszczony DCF ({"FCF" if dcf["basis"] == "fcf" else "zysk netto — instytucja finansowa"}, 10 lat), wartość JEDNEJ akcji: '
-                             f'pesymistycznie {dcf["low"]:.2f}{ccy}, bazowo {dcf["base"]:.2f}{ccy}, optymistycznie {dcf["high"]:.2f}{ccy}')
-                if live_price:
-                    # Gotowe zdanie: przy samych liczbach model pisał sprzeczności.
-                    lines.append(f'- Porównanie (przepisz to zdanie): {_dcf_position_sentence(dcf, live_price)}')
-            if m.get('targetPrice') and live_price:
-                td = (m['targetPrice'] / live_price - 1) * 100
-                lines.append(f'- Porównanie (przepisz to zdanie): Średni cel analityków ({m["targetPrice"]:.2f}) jest o {abs(td):.1f}% '
-                             f'{"wyższy" if td >= 0 else "niższy"} niż aktualny kurs.')
-
-            analysts = bool(m.get('targetPrice') or m.get('recKey'))
-            source = None                                # opis z ogólnej wiedzy nie ma liczb do sprawdzenia
+            results = company_text.results(snap)
+            valuation = company_text.valuation(snap, _snapshot_dcf(snap), live_price, datetime.date.today().strftime('%d.%m.%Y'),
+                                               m.get('targetPrice'), _rec_pl.get((m.get('recKey') or '').lower()))
+            has_fin = bool(results)
+            source = None                                # opis z ogólnej wiedzy nie ma danych do sprawdzenia
             if not known and not has_fin:
                 self.send_json(200, {'summary': f'Brak wystarczających danych o spółce {symbol} — wczytaj dane finansowe w zakładce Analiza.'}); return
             if not has_fin and len(ctx_lines) <= 1:
@@ -7105,27 +7043,21 @@ class Handler(SimpleHTTPRequestHandler):
                     'Pisz w trybie oznajmującym, bez wypunktowań i nagłówków.'
                 )
             else:
-                ctx_block = ('\n'.join(ctx_lines) + '\n\n') if ctx_lines else ''
-                fin_block = '\n'.join(lines)
-                source = ctx_block + fin_block
+                source = '\n'.join(ctx_lines)
                 prompt = (
-                    f'{ctx_block}{fin_block}\n\n'
-                    'Napisz po polsku konkretną analizę fundamentalną tej spółki (8-10 zdań), '
-                    'strukturyzując ją w 3 akapity:\n'
-                    + ('1. Kim jest spółka, czym konkretnie się zajmuje, jaka jest jej pozycja rynkowa i przewagi konkurencyjne.\n' if m.get('bizSummary') else
-                       '1. Czym zajmuje się spółka: wyłącznie na podstawie branży i komunikatów podanych wyżej. Nie dopisuj produktów, klientów, przewag '
-                       'ani pozycji rynkowej, których tam nie ma.\n' if facts else
-                       '1. Jedno zdanie: „Nie mamy profilu tej spółki, więc opis dotyczy tylko liczb.” Nie zgaduj z nazwy ani symbolu, czym się zajmuje.\n') +
-                    '2. Kluczowe wyniki finansowe: przychody, marże, FCF, zadłużenie — podaj konkretne liczby z danych powyżej.\n'
-                    '3. ' + ('Wycena vs rynek' if live_price else 'Wycena z DCF (nie mamy kursu, więc nie pisz, czy akcja jest tania czy droga)')
-                    + (', rekomendacje analityków' if analysts else '') + ', katalizatory wzrostu i ryzyka wynikające wprost z danych.\n\n'
+                    f'{source}\n\n'
+                    'Napisz po polsku o tej spółce dokładnie dwa akapity oddzielone pustą linią:\n'
+                    + ('1. Kim jest spółka, czym konkretnie się zajmuje, jaka jest jej pozycja rynkowa i przewagi konkurencyjne (3-4 zdania).\n' if m.get('bizSummary') else
+                       '1. Czym zajmuje się spółka (2-4 zdania): wyłącznie na podstawie branży i komunikatów podanych wyżej. Nie dopisuj produktów, '
+                       'klientów, przewag ani pozycji rynkowej, których tam nie ma.\n') +
+                    '2. Szanse i ryzyka (2-3 zdania) wynikające wprost z powyższych informacji.\n\n'
                     'ZASADY: Używaj wyłącznie faktów z dostarczonych danych. '
-                    + ('' if analysts else 'Nie wspominaj o analitykach ani rekomendacjach — nie mamy ich. ') +
-                    'Całkowicie zakazane słowa: prawdopodobnie, może, być może, wydaje się, sugeruje, potencjalnie, możliwe że. '
-                    'Zdania oznaczone „przepisz to zdanie” przepisz dosłownie — nie licz ani nie odwracaj porównań sam. '
-                    'Pisz w trybie oznajmującym. Każdy akapit 2-3 zdania, oddziel akapity pustą linią. '
-                    'Kluczowe liczby pogrubiaj (**…**). Nie używaj wypunktowań, nagłówków, tabel ani HTML.'
+                    'Nie pisz o wynikach finansowych, marżach, przepływach, zadłużeniu, kursie, wycenie ani o analitykach — te zdania dodaje aplikacja. '
+                    'Pisz w trybie oznajmującym. Kluczowe fakty pogrubiaj (**…**). Nie używaj wypunktowań, nagłówków, tabel ani HTML.'
                 )
+                if not facts and not m.get('bizSummary'):
+                    # Bez profilu nie ma czego opisywać; same liczby aplikacja pisze bez AI.
+                    self.send_json(200, {'summary': company_text.with_facts('Nie mamy profilu tej spółki, więc opis dotyczy tylko liczb.', results, valuation)}); return
 
             api_key = os.environ.get('GROQ_API_KEY', '').strip()
             if not api_key:
@@ -7142,9 +7074,9 @@ class Handler(SimpleHTTPRequestHandler):
                 )
                 text = resp.choices[0].message.content or ''
                 if source:
-                    banned = [None if analysts else r'analityk|analitycy|rekomendac',
-                              None if m.get('bizSummary') else _guessed_from_name(co_name, source)]
-                    text = _only_sourced(text, source, '|'.join(b for b in banned if b) or None)
+                    guessed = None if m.get('bizSummary') else _guessed_from_name(co_name, source)
+                    text = _only_sourced(text, source, company_text.CLAIMS + r'|analityk|analitycy|rekomendac' + (f'|{guessed}' if guessed else ''))
+                    text = company_text.with_facts(text, results, valuation)
                 if resp.choices[0].finish_reason == 'length':
                     self.send_json(200, {'summary': text + _AI_TRUNCATED_NOTE}); return
                 if own_data or not known:
@@ -7311,57 +7243,26 @@ class Handler(SimpleHTTPRequestHandler):
                         return []
                 def _fetch_yf_fin(sym):
                     try:
-                        return _yf_quotesummary(sym, 'financialData,defaultKeyStatistics,summaryDetail,assetProfile,earningsTrend')
+                        return _yf_quotesummary(sym, 'financialData,assetProfile')
                     except Exception as e:
                         log.warning(f'[espi/yf_fin] {sym}: {e}')
                         return {}
-                def _fetch_db_fin(sym):
-                    """Read cached quarterly financials from DB for enriched AI context."""
-                    if not DATABASE_URL:
-                        return []
-                    try:
-                        with _conn() as conn, conn.cursor() as cur:
-                            cur.execute(
-                                "SELECT data_json FROM financials WHERE symbol=%s AND period='quarterly'",
-                                (sym,)
-                            )
-                            row = cur.fetchone()
-                        if not row:
-                            return []
-                        return json.loads(row[0]).get('periods', [])[:4]
-                    except Exception:
-                        return []
-
                 with _cf.ThreadPoolExecutor(max_workers=8) as ex:
                     news_futures = [ex.submit(_fetch_yf_news, s) for s in wa_syms]
                     fin_futures  = [ex.submit(_fetch_yf_fin, s)  for s in wa_syms]
-                    db_futures   = [ex.submit(_fetch_db_fin, s)  for s in wa_syms]
                     news_list = [f.result() for f in news_futures]
                     fin_list  = [f.result() for f in fin_futures]
-                    db_list   = [f.result() for f in db_futures]
                 news_map = dict(zip(wa_syms, news_list))
                 fin_map  = dict(zip(wa_syms, fin_list))
-                db_map   = dict(zip(wa_syms, db_list))
 
                 def _gv(d, k):
                     v = d.get(k)
                     return v.get('raw') if isinstance(v, dict) else v
-                def _bfmt(v):
-                    if v is None: return None
-                    av = abs(v)
-                    if av >= 1e9: return f'{v/1e9:.2f} mld'
-                    if av >= 1e6: return f'{v/1e6:.1f} mln'
-                    return f'{v:.2f}'
-
                 prompt_parts = []
                 facts_until = time.time() + 20           # przy awarii GPW: dalsze spółki bez branży
                 for sym in wa_syms:
                     fd    = fin_map.get(sym) or {}
-                    fdata = fd.get('financialData', {})
-                    kstat = fd.get('defaultKeyStatistics', {})
-                    sdet  = fd.get('summaryDetail', {})
                     prof  = fd.get('assetProfile', {})
-                    trend = fd.get('earningsTrend', {}).get('trend', [])
 
                     lines = [f'## {sym}', f'Nazwa spółki: {_company_name(sym) or "nieznana — nie zgaduj, czym się zajmuje"}']
                     if prof.get('industry'):
@@ -7372,73 +7273,7 @@ class Handler(SimpleHTTPRequestHandler):
                     else:
                         lines += _company_facts(sym, limit=5, sector=time.time() < facts_until)
                         lines.append('[BRAK OPISU — zacznij od podanej wyżej branży; o działalności, szansach i ryzykach pisz tylko to, co wynika '
-                                     'z branży, komunikatów i liczb. Nazwa spółki NIE mówi, czym się zajmuje]')
-
-                    price  = _gv(fdata, 'currentPrice') or _gv(sdet, 'regularMarketPrice')
-                    target = _gv(fdata, 'targetMeanPrice')
-                    rec    = fdata.get('recommendationKey', '')
-                    n_buy  = _gv(fdata, 'numberOfAnalystOpinions')
-                    pe     = _gv(sdet, 'trailingPE') or _gv(kstat, 'trailingPE')
-                    fwd_pe = _gv(kstat, 'forwardPE')
-                    rev    = _gv(fdata, 'totalRevenue')
-                    net_i  = _gv(fdata, 'netIncomeToCommon')
-                    fcf    = _gv(fdata, 'freeCashflow')
-                    gm     = _gv(fdata, 'grossMargins')
-                    om     = _gv(fdata, 'operatingMargins')
-                    debt   = _gv(fdata, 'totalDebt')
-                    cash   = _gv(fdata, 'totalCash')
-                    rev_g  = _gv(fdata, 'revenueGrowth')
-
-                    ann = next((t for t in trend if t.get('period') in ('0y', '+1y')), None)
-                    fwd_rev = _gv(ann.get('revenueEstimate', {}), 'avg') if ann else None
-                    eps_up  = _gv(ann.get('epsRevisions', {}), 'upLast30days') if ann else None
-                    eps_dn  = _gv(ann.get('epsRevisions', {}), 'downLast30days') if ann else None
-
-                    has_fin = any(v is not None for v in [price, rev, net_i, pe, target])
-                    if has_fin:
-                        if price:  lines.append(f'Cena: {price:.2f} PLN')
-                        if target and price:
-                            upside = (target / price - 1) * 100
-                            lines.append(f'Cel analityków (śr.): {target:.2f} PLN ({upside:+.1f}% upside)')
-                        if rec:    lines.append(f'Rekomendacja: {rec}' + (f' ({n_buy} analityków)' if n_buy else ''))
-                        if pe:     lines.append(f'P/E trailing: {pe:.1f}x')
-                        if fwd_pe: lines.append(f'P/E forward: {fwd_pe:.1f}x')
-                        fin_ccy = fdata.get('financialCurrency') or 'PLN'      # Pepco czy InPost raportują w euro
-                        if fin_ccy != 'PLN': lines.append(f'Kwoty ze sprawozdań w {fin_ccy}')
-                        if rev:    lines.append(f'Przychody TTM: {_bfmt(rev)}')
-                        if rev_g:  lines.append(f'Wzrost przychodów r/r: {rev_g*100:.1f}%')
-                        if net_i:  lines.append(f'Zysk netto TTM: {_bfmt(net_i)}')
-                        if gm:     lines.append(f'Marża brutto: {gm*100:.1f}%')
-                        if om:     lines.append(f'Marża operacyjna: {om*100:.1f}%')
-                        if fcf:    lines.append(f'FCF TTM: {_bfmt(fcf)}')
-                        if debt and cash:
-                            lines.append(f'Dług netto: {_bfmt(debt - cash)}')
-                        if fwd_rev: lines.append(f'Prognoza przychodów nast. rok: {_bfmt(fwd_rev)}')
-                        if eps_up is not None or eps_dn is not None:
-                            lines.append(f'Rewizje EPS 30d: ↑{eps_up or 0} ↓{eps_dn or 0}')
-                    else:
-                        lines.append('[BRAK DANYCH FUNDAMENTALNYCH — nie podawaj żadnych liczb ani cen akcji]')
-
-                    # Enrich with historical quarterly data from DB (4 most recent quarters)
-                    db_periods = db_map.get(sym, [])
-                    if db_periods:
-                        lines.append('Dane kwartalne (najnowszy kwartał = pierwszy):')
-                        for p in db_periods:
-                            parts = [p.get('label', '')]
-                            r = p.get('revenue')
-                            rg = p.get('revenueGrowthYoY')
-                            if r: parts.append(f'Rev={_bfmt(r)}' + (f'({rg*100:+.1f}%r/r)' if rg is not None else ''))
-                            gm2 = p.get('grossMargin')
-                            em = p.get('ebitdaMargin')
-                            if gm2 is not None: parts.append(f'GM={gm2*100:.1f}%')
-                            if em  is not None: parts.append(f'EBITDA-M={em*100:.1f}%')
-                            ni = p.get('netIncome')
-                            fc = p.get('fcf')
-                            nd = p.get('netDebt')
-                            if ni is not None: parts.append(f'NI={_bfmt(ni)}')
-                            if fc is not None: parts.append(f'FCF={_bfmt(fc)}')
-                            if nd is not None: parts.append(f'DługNetto={_bfmt(nd)}')
-                            lines.append('  ' + ' | '.join(parts))
+                                     'z branży i komunikatów. Nazwa spółki NIE mówi, czym się zajmuje]')
 
                     headlines = news_map.get(sym, [])
                     if headlines:
@@ -7464,17 +7299,14 @@ class Handler(SimpleHTTPRequestHandler):
                             '1. Każde podsumowanie: 3-6 zdań, SAMODZIELNE — nie odwołuj się do innych spółek z listy.\n'
                             '2. Struktura: (a) czym zajmuje się spółka, '
                             '(b) przewagi konkurencyjne — tylko jeśli wynikają z danych poniżej, '
-                            '(c) kondycja finansowa lub perspektywy wzrostu, '
-                            '(d) główna szansa, (e) główne ryzyko.\n'
+                            '(c) główna szansa, (d) główne ryzyko.\n'
                             '3. O działalności, produktach i klientach pisz WYŁĄCZNIE to, co wynika z danych poniżej. '
                             'Nie dopisuj niczego z pamięci i nie zgaduj z nazwy; gdy danych brakuje, napisz krócej.\n'
-                            '4. ZAKAZ podawania konkretnych liczb (cena akcji, P/E, przychody, '
-                            'EBITDA, marże) — chyba że są podane wprost w danych poniżej.\n'
-                            '5. Jeśli podano dane finansowe — odnieś się do nich i skomentuj '
-                            '(wzrost/spadek, siła bilansu, jakość FCF).\n'
-                            '6. Jeśli podano nagłówki newsów — uwzględnij TYLKO wyraźnie '
+                            '4. Nie pisz o wynikach finansowych, marżach, przepływach, zadłużeniu, kursie, wycenie '
+                            'ani o analitykach — te zdania dodaje aplikacja.\n'
+                            '5. Jeśli podano nagłówki newsów — uwzględnij TYLKO wyraźnie '
                             'powiązane z daną spółką; pomiń niezwiązane.\n'
-                            '7. Pisz obiektywnie. Bez przesadnego optymizmu ani pesymizmu.\n\n'
+                            '6. Pisz obiektywnie. Bez przesadnego optymizmu ani pesymizmu.\n\n'
                             'FORMAT: Każda spółka MUSI zaczynać się dokładnie od "TICKER.WA: " '
                             'na początku nowej linii (np. "CDR.WA: ..."). '
                             'Bez numeracji, bez gwiazdek, bez nagłówków markdown.\n\n'
@@ -7492,7 +7324,7 @@ class Handler(SimpleHTTPRequestHandler):
                         def _flush(sym, buf):
                             if sym and buf:
                                 guessed = None if '\nOpis: ' in sources[sym] else _guessed_from_name(_company_name(sym), sources[sym])
-                                text = _only_sourced(' '.join(buf), sources[sym], guessed)
+                                text = _only_sourced(' '.join(buf), sources[sym], company_text.CLAIMS + (f'|{guessed}' if guessed else ''))
                                 branch = re.search(r'^Branża.*', sources[sym], re.M)
                                 if guessed and branch and re.search(guessed, ' '.join(buf), re.I):
                                     text = f'{branch[0]}. {text}'          # w miejsce usuniętego zdania o działalności
@@ -7518,8 +7350,14 @@ class Handler(SimpleHTTPRequestHandler):
                         _flush(current_sym, current_buf)
                     except Exception as _ai_e:
                         log.warning(f'[espi/ai] {_ai_e}')
+                _prefill_share_prices(wa_syms)
+                def _numbers(sym):
+                    snap = _fundamental_snapshot(sym)
+                    target = _gv((fin_map.get(sym) or {}).get('financialData', {}), 'targetMeanPrice')
+                    facts = company_text.results(snap), company_text.valuation(snap, _snapshot_dcf(snap), _share_price(sym), datetime.date.today().strftime('%d.%m.%Y'), target)
+                    return company_text.with_facts(summaries.get(sym), *facts).replace('**', '') or None
                 items = [
-                    {'symbol': s, 'headlines': news_map.get(s, []), 'summary': summaries.get(s)}
+                    {'symbol': s, 'headlines': news_map.get(s, []), 'summary': _numbers(s)}
                     for s in wa_syms
                 ]
                 result = {

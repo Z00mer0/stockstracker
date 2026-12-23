@@ -30,12 +30,6 @@ check(V(5.0, 2.0, 0.1, 0) is None and V(0, 0, 0.1, 1.0) is None, 'brak akcji / z
 # Zysk netto 4× większy niż FCF (duże inwestycje) → wycena od FCF, czyli niższa
 check(V(10.0, 40.0, 0.2, 1.0)['base'] < V(None, 40.0, 0.2, 1.0)['base'] / 3, 'FCF zamiast zysku przy dużych inwestycjach')
 
-S = server._dcf_position_sentence
-dd = {'low': 100.0, 'base': 130.0, 'high': 170.0}
-check('poniżej przedziału' in S(dd, 90) and 'niedowartościowanie' in S(dd, 90), S(dd, 90))
-check('powyżej przedziału' in S(dd, 200) and 'przewartościowanie' in S(dd, 200), S(dd, 200))
-check('w przedziale' in S(dd, 150) and '100.00–170.00' in S(dd, 150), S(dd, 150))
-
 # Opis od AI: zostają tylko zdania z liczbami, które dostał
 O = server._only_sourced
 src = 'Spółka: XTB S.A.\nPrzychody TTM: 1.03 mld\nMarża netto: 6.4%\nDług netto: -58.70 mln\nDCF, wartość JEDNEJ akcji: pesymistycznie 244.08 PLN'

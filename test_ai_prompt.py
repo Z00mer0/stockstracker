@@ -21,6 +21,7 @@ check(c['periods'][0]['date'] == '2032-12-31' and c['periods'][-1]['date'] == '2
 p = c['periods'][-1]
 check(p['revenue'] == '1,23 mld' and p['grossMargin'] == '45,7%' and p['eps'] == 1.2346, f'liczby: {p}')
 check(server._compact_financials({'periods': [{'date': 'x', 'netDebt': 69_700_000_000, 'capex': -850_300_000, 'revenueGrowthYoY': -0.123}]})['periods'][0] == {'date': 'x', 'netDebt': '69,70 mld', 'capex': '-850,3 mln', 'revenueGrowthYoY': '-12,3%'}, 'jednostki')
+check(server._compact_financials({'periods': [{'date': 'x', 'netDebt': -58_700_000}]})['periods'][0]['netDebt'] == '58,7 mln więcej gotówki niż długu', 'gotówka netto')
 check('netDebt' not in p and 'notes' not in p, f'puste pola: {p}')
 check(c['sharesOutstanding'] == '913,0 mln szt.' and c['currency'] == 'USD', f'nagłówek: {c}')
 full = len(json.dumps(fin)); short = len(json.dumps(c, separators=(',', ':')))
