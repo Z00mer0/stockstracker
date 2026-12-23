@@ -5,6 +5,7 @@ import { useLanguage, useT } from '../context/LanguageContext';
 import { PageSkeleton } from '../components/RouteFallback';
 import PortfolioReview from '../components/PortfolioReview';
 import ConfirmModal from '../components/ConfirmModal';
+import AiText from '../components/shared/AiText';
 import TickerLogo from '../components/shared/TickerLogo';
 import { Badge, Button, Callout, Card, EmptyState, IconButton, PageHeader, Skeleton, Spinner, Tabs, TabPanel } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
@@ -514,7 +515,7 @@ function AiInsightCard({ item }) {
             {n > 0 && <Badge>{t('ai_headlines_count').replace('{n}', n)}</Badge>}
           </div>
           {item.summary
-            ? <p className="text-small leading-relaxed text-dim">{item.summary}</p>
+            ? <AiText text={item.summary} />
             : <p className="text-small italic text-faint">{n === 0 ? t('ai_no_press_info') : t('ai_summary_unavailable')}</p>}
         </div>
       </div>
