@@ -10,7 +10,7 @@ Same obliczenia, bez sieci i bazy (te są w server.py). Zasady wspólne:
 import datetime
 import re
 
-VERSION = 3          # zapisane sprawozdania ze starszą wersją pobieramy od nowa
+VERSION = 4          # zapisane sprawozdania ze starszą wersją pobieramy od nowa
 KEEP = {'quarterly': 12, 'annual': 6}
 
 _day = datetime.date.fromisoformat
@@ -139,6 +139,8 @@ def last12(fin):
     out = {}
     for f in _TTM_FIELDS:
         v = ttm(periods, f, quarterly) if periods else None
+        if v is None and quarterly and periods and periods[0].get('espi') and periods[0].get(f) is None:
+            v = ttm(periods[1:], f)          # raport ESPI nie podaje EBITDA ani nakładów — suma do poprzedniego kwartału
         use = given.get(f) is not None and (given['date'] > last or v is None and given['date'] == last)
         out[f] = given[f] if use else v
     return out
@@ -157,6 +159,74 @@ def with_newer(fin, other):
         return fin
     extra = [p for p in other['periods'] if p['date'][:7] not in have]
     return {**fin, 'periods': finish(fin['periods'] + extra, fin['period'])} if extra else fin
+
+
+# ── Raporty ESPI („Wybrane dane finansowe”, gpw_reports.py) ──────────────────
+_REPORT_FLOWS = {      # pole → (wiersz, czego w nim nie może być); pierwszy pasujący wzorzec wygrywa
+    'revenue': ((r'^(?:razem )?przych|^(?:operating )?revenue', r'odset|prowizj|opłat'),),
+    'operatingIncome': ((r'^\W*(?:zysk|strata).*operacyjn|^operating profit', r'ebitda|amortyzac'),),
+    'netIncome': ((r'^\W*(?:zysk|strata)\b.*netto.*(?:akcjonariusz|właściciel)', r'niekontrol|niedając|kontynuowan|zaniechan|całkowit'),
+                  (r'^\W*(?:zysk|strata)\W*(?:(?:zysk|strata)\W*)?netto|^net profit', r'kontynuowan|zaniechan|wydziel|ze sprzedaży|niekontrol|niedając|przed odpis')),
+    'operatingCashFlow': ((r'(?:przepływy|środki).*działalności operacyjnej|^net cash.*operating', r'przed'),),
+    'cashFromFinancing': ((r'(?:przepływy|środki).*działalności finansowej|^net cash.*financing', r'przed'),),
+}
+_REPORT_LEVELS = {
+    'totalAssets': ((r'^(?:razem |suma )?aktyw(?:a|ów)(?:$| razem| ogółem)|^total assets', r'^$'),),
+    'totalCurrentAssets': ((r'^aktywa obrotowe$', r'^$'),),
+    'totalLiabilities': ((r'^zobowiązania(?: razem| ogółem| i rezerwy na zobowiązania)(?:$| razem)|^total liabilities$', r'^$'),),
+    'totalCurrentLiabilities': ((r'^zobowiązania krótkoterminowe|^total current liabilities', r'związane|finansow'),),
+    'equity': ((r'^kapitały? .*przypad.*(?:akcjonariusz|właściciel)', r'niekontrol'), (r'^kapitał(?:y)?,? (?:własny|razem|ogółem)|^total equity', r'niekontrol|przypisany udz')),
+    'cashAndEquivalents': ((r'^środki pieniężne(?: i ich ekwiwalenty| i ekwiwalenty.*)?(?:\W|$)', r'początek|zmiana|netto|z działalności'),),
+}
+
+
+def _report_values(figures, wanted, which):
+    rows = [(f['label'].lower(), f[which]) for f in figures if not f['perShare']]
+    return {field: next((v for rx, no in patterns for l, v in rows if re.search(rx, l) and not re.search(no, l)), None)
+            for field, patterns in wanted.items()}
+
+
+def with_report(fin, report):
+    """Dokłada do sprawozdań okres, którego źródło jeszcze nie ma, z raportu ESPI spółki
+    ({'span': [od, do], 'figures': [...]}). Raport podaje przepływy od początku roku, więc
+    kwartał to różnica: raport − wcześniejsze kwartały. Tylko gdy dane z obu źródeł są
+    porównywalne; w razie wątpliwości `fin` zostaje bez zmian."""
+    if not report.get('span') or not report.get('figures') or fin.get('currency') != 'PLN' or not fin.get('periods'):
+        return fin
+    start, end = report['span']
+    days = (_day(end) - _day(start)).days + 1
+    have = sorted(fin['periods'], key=lambda p: p['date'])
+    if have[-1]['date'][:7] >= end[:7]:
+        return fin
+    flows, before = (_report_values(report['figures'], _REPORT_FLOWS, w) for w in ('now', 'prev'))
+    if flows['revenue'] is None or flows['netIncome'] is None:       # banki: tabela nie ma odpowiednika przychodów
+        return fin
+    near = lambda a, b, tol=0.03: a is not None and b is not None and abs(a - b) <= tol * max(abs(a), abs(b))
+    year_back = lambda d: (_day(d) - datetime.timedelta(days=365)).isoformat()
+    if fin['period'] == 'annual':
+        old = next((p for p in have if _gap(p['date'], year_back(end)) <= 20), None)
+        # Przychody z zeszłego roku spółka mogła przeliczyć (wydzielona część), zysk ma się zgadzać.
+        if not 340 <= days <= 380 or not old or not near(old.get('revenue'), before['revenue'], 0.5) or not near(old.get('netIncome'), before['netIncome']):
+            return fin
+        flows = {f: v if f == 'revenue' or near(old.get(f), before[f]) else None for f, v in flows.items()}
+    else:
+        n = round(days / 91.3)
+        within = lambda a, b: [p for p in have if a < p['date'] <= b]
+        earlier, last_year = within(start, end), within(year_back(start), year_back(end))
+        chain = [p['date'] for p in earlier] + [end]
+        if not 1 <= n <= 4 or len(earlier) != n - 1 or len(last_year) != n or any(not 75 <= _gap(a, b) <= 110 for a, b in zip(chain, chain[1:])):
+            return fin
+        total = lambda rows, f: None if any(p.get(f) is None for p in rows) else sum(p[f] for p in rows)
+        # Rok temu to samo w obu źródłach? Inaczej to inne pojęcie albo dane przeliczone.
+        flows = {f: v - done if near(total(last_year, f), before[f]) and (done := total(earlier, f)) is not None else None for f, v in flows.items()}
+        if flows['revenue'] is None or flows['netIncome'] is None:
+            return fin
+    levels, opening = (_report_values(report['figures'], _REPORT_LEVELS, w) for w in ('now', 'prev'))
+    closing = next((p for p in have if 0 <= (_day(start) - _day(p['date'])).days <= 20), {})     # bilans na koniec zeszłego roku
+    period = {'date': end, **flows, **{f: v if closing.get(f) is None or near(closing[f], opening[f]) else None for f, v in levels.items()}, 'espi': True}
+    if period['totalLiabilities'] is None and period['totalAssets'] is not None and period['equity'] is not None:
+        period['totalLiabilities'] = period['totalAssets'] - period['equity']
+    return {**fin, 'periods': finish(fin['periods'] + [period], fin['period'])}
 
 
 # ── SEC (XBRL) ───────────────────────────────────────────────────────────────
