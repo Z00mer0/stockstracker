@@ -1073,7 +1073,10 @@ def _stored_financials(symbol, username=None):
     with _conn() as c, c.cursor() as cur:
         cur.execute("SELECT period, data_json FROM financials WHERE symbol=%s", (symbol,))
         found = {p: json.loads(d) for p, d in cur.fetchall()}
-    found.update(_own_financials(username, symbol))
+    own = _own_financials(username, symbol)
+    if 'quarterly' in found and 'quarterly' not in own:
+        found['quarterly'] = fundamentals.quarter_with_final(found['quarterly'], found.get('annual'))
+    found.update(own)
     return [found[p] for p in ('quarterly', 'annual') if p in found]
 
 
@@ -1090,6 +1093,11 @@ def _fundamental_snapshot(symbol, username=None):
 def _fin_for_view(symbol, fin):
     """Sprawozdanie dla aplikacji: z przelicznikiem na walutę kursu (`fxToPrice`)
     i sumami za 12 miesięcy (`summary`) — tymi samymi, z których liczą się Wskaźniki."""
+    if symbol.endswith('.WA') and fin.get('period') == 'quarterly' and fin.get('source') not in ('manual', 'screenshot'):
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("SELECT data_json FROM financials WHERE symbol=%s AND period='annual'", (symbol,))
+            row = cur.fetchone()
+        fin = fundamentals.quarter_with_final(fin, json.loads(row[0]) if row else None)
     own, quote = fin.get('currency'), (fin.get('valuation') or {}).get('priceCurrency') or _home_currency(symbol)
     fin['fxToPrice'] = 1
     if own and quote and own != quote:
@@ -5090,7 +5098,7 @@ def _run_espi_pushes(now=None):
     """Push o nowych raportach ESPI spółek z portfela: z ostatnich 12 godzin, a nocne (po 23) o 7 rano."""
     now = now or datetime.datetime.now(_WARSAW)
     if not 7 <= now.hour < 23:
-        return 0
+        return {'night': True}
     with _conn() as c, c.cursor() as cur:
         cur.execute("""SELECT s.username, a.notification_language, array_agg(DISTINCT h.symbol)
                        FROM (SELECT DISTINCT username FROM push_subscriptions) s
@@ -5100,13 +5108,12 @@ def _run_espi_pushes(now=None):
                        WHERE a.espi_push IS NOT FALSE GROUP BY 1, 2""")
         users = cur.fetchall()
     if not users:
-        return 0
-    _gpw_isins()
-    _refresh_reports()
+        return {'users': 0}
     reports = _report_rows('at >= %s', ((now - datetime.timedelta(hours=12)).replace(tzinfo=None),), 500)[::-1]
-    sent = 0
+    sent = found = 0
     for username, lang, symbols in users:
         new = [r for r in reports if r['symbol'] in symbols and not _already_sent(username, f"espi:{r['id']}")]
+        found += len(new)
         if len(new) <= 3:
             for r in new:
                 if not r['loaded']:
@@ -5117,20 +5124,32 @@ def _run_espi_pushes(now=None):
                 for rid in ids:
                     _mark_sent(username, f'espi:{rid}')
                 sent += 1
-    return sent
+    return {'users': len(users), 'reports': len(reports), 'found': found, 'sent': sent}
+
+
+_ESPI_STATUS = {}      # ostatni obieg pętli ESPI, do /api/push/status
+
+
+def _espi_round():
+    """Nowe raporty z GPW → sprawozdania spółek → powiadomienia. Błąd jednego kroku nie zatrzymuje następnych."""
+    status = {'at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'), 'errors': []}
+    for step in (_gpw_isins, _refresh_reports, _load_new_statements, _run_espi_pushes):
+        try:
+            result = step()
+            if step is _run_espi_pushes:
+                status.update(result)
+        except Exception as e:
+            log.warning(f'[push] raporty ESPI: {type(e).__name__}: {e}')
+            status['errors'].append(type(e).__name__)
+    _ESPI_STATUS.clear()
+    _ESPI_STATUS.update(status)
 
 
 def _espi_push_loop():
     # Własny wątek: harmonogram GitHuba (push-check) uruchamia się w praktyce co 1–3 godziny.
     while True:
         time.sleep(180)
-        try:
-            _gpw_isins()
-            _refresh_reports()
-            _load_new_statements()
-            _run_espi_pushes()
-        except Exception as e:
-            log.warning(f'[push] raporty ESPI: {type(e).__name__}: {e}')
+        _espi_round()
 
 
 _PUSH_LOCK = threading.Lock()
@@ -6005,6 +6024,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(200, {
                     'runs': runs,
                     'subscriptions': subs_count,
+                    'espi': dict(_ESPI_STATUS),
                     'lastRunAt': runs[0]['ranAt'] if runs else None,
                 }); return
             except Exception as e:
