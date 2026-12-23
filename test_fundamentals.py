@@ -120,4 +120,32 @@ def kind(**k):
     return f.snapshot([{'period': 'annual', 'currency': 'PLN', 'periods': [{'date': '2025-12-31', 'netIncome': 1, 'totalAssets': 100, 'totalLiabilities': 85, **k}]}]).get('financial')
 assert kind(revenue=5) and kind(revenue=20, ebitda=10, totalCurrentAssets=95)
 assert not kind(revenue=90, ebitda=20, totalCurrentAssets=40) and not kind(revenue=30, ebitda=9, totalCurrentAssets=15) and not kind(revenue=90, ebitda=20)
+# ── Raport ESPI: kwartał = od początku roku minus wcześniejsze kwartały ──────
+fig = lambda label, now, prev, ps=False: {'label': label, 'now': now, 'prev': prev, 'perShare': ps}
+pln = lambda d, rev, net, **k: {'date': d, 'revenue': rev, 'operatingIncome': rev / 5, 'netIncome': net, 'operatingCashFlow': net, 'ebitda': 30, **k}
+base = {'period': 'quarterly', 'currency': 'PLN', 'origin': 'yahoo', 'valuation': {}, 'periods': [
+    pln('2026-06-30', 110, 11), pln('2026-03-31', 100, 10), pln('2025-12-31', 95, 9), pln('2025-09-30', 90, 9), pln('2025-06-30', 85, 8), pln('2025-03-31', 80, 7)]}
+q3 = {'span': ['2026-01-01', '2026-09-30'], 'figures': [
+    fig('Przychody ze sprzedaży', 330, 255), fig('Zysk (strata) z działalności operacyjnej', 66, 51), fig('Zysk (strata) netto', 36, 25),
+    fig('Zysk netto przypadający akcjonariuszom jednostki dominującej', 33, 24), fig('Zysk netto na jedną akcję', 3, 2, True),
+    fig('Przepływy pieniężne netto z działalności operacyjnej', 40, 99), fig('Aktywa razem', 500, 480), fig('Kapitał własny', 300, 290)]}
+new = f.with_report(base, q3)
+p = new['periods'][0]
+assert (p['date'], p['label'], p['revenue'], p['netIncome'], p['totalLiabilities'], p['espi']) == ('2026-09-30', "Q3 '26", 120, 12, 200, True), p
+assert near(p['operatingIncome'], 24) and p['operatingCashFlow'] is None      # rok temu przepływy nie zgadzają się ze źródłem
+assert near(p['revenueGrowthYoY'], 120 / 90 - 1) and len(base['periods']) == 6
+assert f.last12(new)['revenue'] == 425 and f.last12(new)['ebitda'] == 120      # EBITDA do poprzedniego kwartału
+assert f.with_report(new, q3) is new                                          # już jest
+bad = {**q3, 'figures': [fig('Przychody ze sprzedaży', 330, 400), fig('Zysk netto', 33, 24)]}
+assert f.with_report(base, bad) is base                                       # rok temu inne przychody — inne dane
+assert f.with_report({**base, 'periods': base['periods'][1:]}, q3)['periods'][0]['date'] == '2026-03-31'      # brak drugiego kwartału
+assert f.with_report({**base, 'periods': base['periods'][:4]}, q3)['periods'][0]['date'] == '2026-06-30'      # nie ma czego porównać rok temu
+level = {**base, 'periods': [{**q, 'equity': 200} if q['date'] == '2025-12-31' else q for q in base['periods']]}
+assert f.with_report(level, q3)['periods'][0]['equity'] is None                 # w źródle bez udziałów mniejszości
+assert f.with_report({**base, 'currency': 'EUR'}, q3)['periods'][0]['date'] == '2026-06-30'
+# Rok obrotowy Synektika
+years = {'period': 'annual', 'currency': 'PLN', 'valuation': {}, 'periods': [{'date': '2025-09-30', 'revenue': 690e6, 'netIncome': 103e6}]}
+snt = f.with_report(years, {'span': ['2025-10-01', '2026-09-30'], 'figures': [fig('Przychód razem', 898.7e6, 681.6e6), fig('Zysk (strata) netto', 415.1e6, 102.9e6)]})
+assert [q['date'] for q in snt['periods']] == ['2026-09-30', '2025-09-30'] and snt['periods'][0]['netIncome'] == 415.1e6
+
 print('ok')

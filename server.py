@@ -1011,6 +1011,11 @@ def _fetch_financials(symbol, period):
                 data = fundamentals.with_newer(data, _fetch_sec_edgar_financials(symbol, period))
         except Exception as e:
             log.warning(f'[financials/nowszy kwartał] {symbol}: {type(e).__name__}')
+    if wa:
+        try:
+            data = _with_latest_reports(symbol, data)
+        except Exception as e:
+            log.warning(f'[financials/espi] {symbol}: {type(e).__name__}: {e}')
     data['valuation']['sharesOutstanding'] = fundamentals.listed_shares(symbol, data, us)
     try:
         data['valuation'].update({k: v for k, v in _market_valuation(symbol).items() if v is not None})
@@ -4157,7 +4162,74 @@ def _load_report(rid):
         with _conn() as c, c.cursor() as cur:
             cur.execute(f'UPDATE gpw_reports SET title=%s, detail_json=%s, summary=COALESCE(%s, summary), sentiment=COALESCE(%s, sentiment), tries={tries} WHERE id=%s',
                         (title, json.dumps(stored, ensure_ascii=False), summary, sentiment, rid))
+        if d['period']:
+            try:
+                _report_to_statements(isin)
+            except Exception as e:
+                log.warning(f'[raporty/sprawozdania] {rid}: {type(e).__name__}: {e}')
         return limited
+
+
+def _with_reports(symbol, data, isin):
+    """Sprawozdania uzupełnione raportami ESPI, które są już w bazie (fundamentals.with_report)."""
+    with _conn() as c, c.cursor() as cur:
+        cur.execute("""SELECT detail_json FROM gpw_reports WHERE isin=%s AND title='' AND detail_json IS NOT NULL
+                       AND at > NOW() - INTERVAL '400 days' ORDER BY at""", (isin,))
+        found = [json.loads(d) for (d,) in cur.fetchall()]
+    found = [d for d in found if d.get('period') and d.get('span')]
+    # Dane grupy; raport samej spółki tylko wtedy, gdy grupy nie ma.
+    found = sorted([d for d in found if d['consolidated']] or found, key=lambda d: d['span'][1])
+
+    def add(fin):
+        for d in found:
+            fin = fundamentals.with_report(fin, d)
+        return fin
+    new = add(data)
+    if new is data and found and data.get('origin') == 'yahoo' and data['period'] == 'quarterly' and found[-1]['span'][1][:7] > data['periods'][0]['date'][:7]:
+        # Yahoo ma za krótką historię, żeby sprawdzić raport rok wstecz — Bankier wystarczającą.
+        longer = _fetch_bankier_financials(symbol)
+        new = fundamentals.with_newer(data, add(longer)) if longer else data
+    return new
+
+
+def _with_latest_reports(symbol, data):
+    isin = _gpw_isins().get(symbol[:-3])
+    if not isin or not DATABASE_URL:
+        return data
+    _refresh_reports(isin)
+    with _conn() as c, c.cursor() as cur:
+        cur.execute("""SELECT id FROM gpw_reports WHERE isin=%s AND title='' AND detail_json IS NULL AND at > NOW() - INTERVAL '120 days'
+                       ORDER BY at DESC LIMIT 4""", (isin,))
+        ids = [r[0] for r in cur.fetchall()]
+    _load_reports(ids)
+    return _with_reports(symbol, data, isin)
+
+
+def _report_to_statements(isin):
+    """Nowy raport okresowy od razu w zapisanych sprawozdaniach spółki, bez czekania na Yahoo i Bankiera."""
+    symbol = next((f'{t}.WA' for t, i in _GPW_ISINS['map'].items() if i == isin), None)
+    with _conn() as c, c.cursor() as cur:
+        cur.execute("SELECT period, data_json FROM financials WHERE symbol=%s AND source NOT IN ('manual', 'screenshot')", (symbol,))
+        rows = cur.fetchall()
+    for period, stored in rows:
+        old = json.loads(stored)
+        new = _with_reports(symbol, old, isin)
+        if new is not old:
+            with _conn() as c, c.cursor() as cur:
+                cur.execute('UPDATE financials SET data_json=%s, fetched_at=NOW() WHERE symbol=%s AND period=%s', (json.dumps(new), symbol, period))
+            log.info(f'[raporty] {symbol}/{period}: nowy okres {new["periods"][0]["date"]} z raportu ESPI')
+
+
+def _load_new_statements():
+    """Raporty okresowe z ostatnich dwóch dni dla spółek, których sprawozdania mamy w bazie."""
+    known = _gpw_isins()
+    with _conn() as c, c.cursor() as cur:
+        cur.execute("SELECT DISTINCT symbol FROM financials WHERE symbol LIKE '%.WA'")
+        isins = [known[s[:-3]] for (s,) in cur.fetchall() if s[:-3] in known]
+        cur.execute("""SELECT id FROM gpw_reports WHERE title='' AND detail_json IS NULL AND tries < %s AND isin = ANY(%s)
+                       AND at > NOW() - INTERVAL '2 days' ORDER BY at LIMIT 10""", (_REPORT_TRIES, isins))
+        ids = [r[0] for r in cur.fetchall()]
+    _load_reports(ids)
 
 
 def _load_reports(ids):
@@ -5053,6 +5125,9 @@ def _espi_push_loop():
     while True:
         time.sleep(180)
         try:
+            _gpw_isins()
+            _refresh_reports()
+            _load_new_statements()
             _run_espi_pushes()
         except Exception as e:
             log.warning(f'[push] raporty ESPI: {type(e).__name__}: {e}')
@@ -6545,7 +6620,7 @@ class Handler(SimpleHTTPRequestHandler):
                     by_hand = row['source'] in ('manual', 'screenshot')
                     if cached.get('period', period) != period:
                         cached = None                       # pod kluczem kwartałów leżą dane roczne
-                    elif not force and (age < 90 if by_hand else age < 14 and cached.get('version') == fundamentals.VERSION):
+                    elif not force and (age < 90 if by_hand else age < (3 if any(p.get('espi') for p in cached['periods']) else 14) and cached.get('version') == fundamentals.VERSION):
                         self.send_json(200, _fin_for_view(symbol, cached)); return
             except Exception as e:
                 log.warning(f'[financials] db read error: {e}')

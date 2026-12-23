@@ -453,7 +453,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
   const priceCurrency = storedVal.priceCurrency ?? (fx === 1 ? currency : '');
   const SOURCES = { yahoo: 'Yahoo Finance', sec: 'SEC', bankier: 'Bankier.pl', biznesradar: 'BiznesRadar' };
   const source = { manual: 'CSV', screenshot: t('fin_source_shot') }[data?.source] ?? SOURCES[data?.origin] ?? 'Yahoo Finance';
-  const sourceLabel = data ? `${source} · ${sortedPeriods[0]?.label ?? ''}` : '';
+  const sourceLabel = data ? `${source}${sortedPeriods[0]?.espi ? ' + ESPI' : ''} · ${sortedPeriods[0]?.label ?? ''}` : '';
 
   if (loading) {
     return (
