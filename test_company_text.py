@@ -30,7 +30,7 @@ hit = lambda z: re.search(c.CLAIMS, z, re.I)
 assert all(map(hit, bad)), [z for z in bad if not hit(z)]
 assert not any(map(hit, good)), [z for z in good if hit(z)]
 formal = ['Powiadomienie o transakcjach w trybie art. 19 MAR', 'Zmiana udziału akcjonariusza w ogólnej liczbie głosów', 'Sprostowanie omyłki pisarskiej w protokole',
-          'Komunikat KDPW - rejestracja akcji serii F', 'Dopuszczenie i wprowadzenie do obrotu akcji zwykłych serii F', 'Lista akcjonariuszy na ZWZ']
+          'Komunikat KDPW - rejestracja akcji serii F', 'Dopuszczenie i wprowadzenie do obrotu akcji zwykłych serii F', 'Lista akcjonariuszy na ZWZ', 'Zawiadomienie na podstawie art. 69 ustawy o ofercie publicznej']
 real = ['Zawarcie umowy na budowę obwodnicy Kalisza', 'Rekomendacja Zarządu w sprawie dywidendy', 'Emisja obligacji serii B', 'Otrzymanie oceny nadzorczej BION', 'Wstępne wyniki za III kwartał 2026']
 assert all(map(c.FORMAL.search, formal)), [t for t in formal if not c.FORMAL.search(t)]
 assert not any(map(c.FORMAL.search, real)), [t for t in real if c.FORMAL.search(t)]
