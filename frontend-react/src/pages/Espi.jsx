@@ -5,11 +5,12 @@ import { useLanguage, useT } from '../context/LanguageContext';
 import TickerLogo from '../components/shared/TickerLogo';
 import { Badge, Button, Callout, EmptyState, Input, SegmentedControl, Select, Skeleton } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
+import { useRefresh } from '../hooks/useRefresh.js';
 import { SENTIMENT_TONE as TONE, gpwSymbols as gpw, loadReports as api, reportTitle } from '../services/reportService.js';
 import { apiLoadWatchlist } from '../services/watchlistService.js';
 
 const CATEGORIES = ['results', 'dividend', 'holders', 'capital', 'contracts', 'meeting', 'board', 'other'];
-const POLL_MS = 12000, POLLS = 12;
+const POLL_MS = 12000, POLLS = 12, REFRESH_MS = 2 * 60 * 1000;
 
 function Figure({ label, now, prev, money, t, locale }) {
   const change = now > 0 && prev > 0 ? (now / prev - 1) * 100 : null;
@@ -137,11 +138,13 @@ export default function Espi() {
     const key = `${scope}|${symbols}`;
     try {
       const d = await api(symbols ? `?symbols=${encodeURIComponent(symbols)}` : '');
-      setData({ ...d, key });
+      // Cicha odpowiedź dla poprzednio wybranych spółek nie może zastąpić nowych.
+      setData(now => (quiet && now?.key !== key ? now : { ...d, key }));
     } catch { if (!quiet) setError(true); } finally { if (!quiet) setLoading(false); }
   }, [ready, scope, symbols]);
 
   useEffect(() => { load(); }, [load]);
+  useRefresh(() => { if (data) load(true); }, REFRESH_MS);
 
   // Streszczenia powstają na serwerze w tle — dociągamy je, aż będą wszystkie.
   useEffect(() => {

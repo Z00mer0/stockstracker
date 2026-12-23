@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useLanguage, useT } from '../../context/LanguageContext';
+import { useRefresh } from '../../hooks/useRefresh.js';
 import TickerLogo from '../../components/shared/TickerLogo';
 import { Badge, Card } from '../../components/ui';
 import { SENTIMENT_TONE, gpwSymbols, loadReports, reportTitle } from '../../services/reportService.js';
 
 const ROWS = 4;
-const REFRESH_MS = 5 * 60 * 1000;
+const REFRESH_MS = 2 * 60 * 1000;
 const day = d => d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' });
 
 // Komunikaty spółek z portfela z dziś i wczoraj. Gdy nic nie ogłoszono, karty nie ma.
@@ -18,14 +19,11 @@ export default function EspiCard({ positions }) {
   const symbols = gpwSymbols(positions.filter(p => p.qty > 0)).sort().join(',');
   const [data, setData] = useState({ symbols: '', items: [] });
 
-  useEffect(() => {
-    if (!symbols) return undefined;
-    let live = true;
-    const load = () => !document.hidden && loadReports(`?recent=1&symbols=${encodeURIComponent(symbols)}`).then(d => live && setData({ symbols, items: d.items }), () => {});
-    load();
-    const id = setInterval(load, REFRESH_MS);
-    return () => { live = false; clearInterval(id); };
+  const load = useCallback(() => {
+    if (symbols) loadReports(`?recent=1&symbols=${encodeURIComponent(symbols)}`).then(d => setData({ symbols, items: d.items }), () => {});
   }, [symbols]);
+  useEffect(load, [load]);
+  useRefresh(load, REFRESH_MS);
 
   const items = data.symbols === symbols ? data.items : [];
   if (!items.length) return null;
