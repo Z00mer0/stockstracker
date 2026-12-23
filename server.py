@@ -119,6 +119,17 @@ def _searched_name(symbol):
     return _SEARCHED_NAMES[symbol]
 
 
+def _only_sourced(text, source, banned=None):
+    """Opis od AI bez zdań, których liczb nie ma w danych (cyber_Folks: wycena akcji 244 zł jako
+    „244 mld PLN”) albo które mówią o czymś, czego nie dostał (`banned`, np. analitycy)."""
+    year = datetime.date.today().year
+    source += f'\n12 {year} {year - 1}'            # „ostatnie 12 miesięcy”, „Q3 2026”
+    def ok(sentence):
+        return gpw_reports.numbers_ok(sentence, source) and not (banned and re.search(banned, sentence, re.I))
+    paras = [' '.join(z for z in re.split(r'(?<=[.!?])(?<!S\.A\.)\s+(?=[*„]*[A-ZĄĆĘŁŃÓŚŹŻ])', p) if ok(z)) for p in text.split('\n')]
+    return re.sub(r'\n{3,}', '\n\n', '\n'.join(paras)).strip()
+
+
 def _company_facts(symbol, limit=8, sector=True):
     """Co wiemy o działalności spółki, gdy nie ma jej opisu: branża i ostatnie komunikaty.
     Sama nazwa nie wystarcza — Synektik (sprzęt medyczny) wyszedł jako „automatyka”."""
@@ -6949,7 +6960,7 @@ class Handler(SimpleHTTPRequestHandler):
                 with _conn() as conn, conn.cursor() as cur:
                     cur.execute(
                         """SELECT summary FROM stock_summaries WHERE symbol=%s AND created_at > NOW() - INTERVAL '7 days'
-                           AND created_at > '2026-12-23 14:40+00'   -- starsze mogły powstać bez faktów o spółce albo z „bln” zamiast „mld”
+                           AND created_at > '2026-12-23 15:10+00'   -- starsze mogły mieć zmyślone fakty albo wycenę akcji w „mld”
                            AND created_at > COALESCE((SELECT MAX(fetched_at) FROM financials WHERE symbol=%s), '-infinity')""",
                         (symbol, symbol))
                     row = cur.fetchone()
@@ -7027,6 +7038,8 @@ class Handler(SimpleHTTPRequestHandler):
             ctx_lines += facts
 
             # Build financial data block
+            live_price = live_price or _share_price(symbol)      # strona AI nie podaje kursu
+            ccy = f' {m["currency"]}' if m.get('currency') else ''
             lines = [f'Dane finansowe {symbol} (TTM/ostatni kwartał' + (f', kwoty w {m["currency"]}' if m.get('currency') else '') + '):']
             if m.get('revenue'):    lines.append(f'- Przychody TTM: {_b(m["revenue"])}')
             if m.get('netIncome'):  lines.append(f'- Zysk netto TTM: {_b(m["netIncome"])}')
@@ -7038,7 +7051,7 @@ class Handler(SimpleHTTPRequestHandler):
             if m.get('revGrowth') is not None:
                 lines.append(f'- Wzrost przychodów r/r: {m["revGrowth"]*100:.1f}%')
             if m.get('equity') and m.get('shares'):
-                lines.append(f'- Wartość księgowa/akcję: {m["equity"]/m["shares"]:.2f}')
+                lines.append(f'- Wartość księgowa/akcję: {m["equity"]/m["shares"]:.2f}{ccy}')
             if m.get('totalDebt') is not None and m.get('cash') is not None:
                 lines.append(f'- Dług netto: {_b(m["totalDebt"] - m["cash"])}')
             if m.get('targetPrice'):
@@ -7054,8 +7067,8 @@ class Handler(SimpleHTTPRequestHandler):
             if live_price:
                 lines.append(f'- Aktualny kurs: {live_price:.2f}')
             if dcf:
-                lines.append(f'- Uproszczony DCF ({"FCF" if dcf["basis"] == "fcf" else "zysk netto — instytucja finansowa"}, 10 lat): '
-                             f'pesymistycznie {dcf["low"]:.2f}, bazowo {dcf["base"]:.2f}, optymistycznie {dcf["high"]:.2f}')
+                lines.append(f'- Uproszczony DCF ({"FCF" if dcf["basis"] == "fcf" else "zysk netto — instytucja finansowa"}, 10 lat), wartość JEDNEJ akcji: '
+                             f'pesymistycznie {dcf["low"]:.2f}{ccy}, bazowo {dcf["base"]:.2f}{ccy}, optymistycznie {dcf["high"]:.2f}{ccy}')
                 if live_price:
                     # Gotowe zdanie: przy samych liczbach model pisał sprzeczności.
                     lines.append(f'- Porównanie (przepisz to zdanie): {_dcf_position_sentence(dcf, live_price)}')
@@ -7064,6 +7077,8 @@ class Handler(SimpleHTTPRequestHandler):
                 lines.append(f'- Porównanie (przepisz to zdanie): Średni cel analityków ({m["targetPrice"]:.2f}) jest o {abs(td):.1f}% '
                              f'{"wyższy" if td >= 0 else "niższy"} niż aktualny kurs.')
 
+            analysts = bool(m.get('targetPrice') or m.get('recKey'))
+            source = None                                # opis z ogólnej wiedzy nie ma liczb do sprawdzenia
             if not known and not has_fin:
                 self.send_json(200, {'summary': f'Brak wystarczających danych o spółce {symbol} — wczytaj dane finansowe w zakładce Analiza.'}); return
             if not has_fin and len(ctx_lines) <= 1:
@@ -7081,6 +7096,7 @@ class Handler(SimpleHTTPRequestHandler):
             else:
                 ctx_block = ('\n'.join(ctx_lines) + '\n\n') if ctx_lines else ''
                 fin_block = '\n'.join(lines)
+                source = ctx_block + fin_block
                 prompt = (
                     f'{ctx_block}{fin_block}\n\n'
                     'Napisz po polsku konkretną analizę fundamentalną tej spółki (8-10 zdań), '
@@ -7090,8 +7106,10 @@ class Handler(SimpleHTTPRequestHandler):
                        'ani pozycji rynkowej, których tam nie ma.\n' if facts else
                        '1. Jedno zdanie: „Nie mamy profilu tej spółki, więc opis dotyczy tylko liczb.” Nie zgaduj z nazwy ani symbolu, czym się zajmuje.\n') +
                     '2. Kluczowe wyniki finansowe: przychody, marże, FCF, zadłużenie — podaj konkretne liczby z danych powyżej.\n'
-                    '3. Wycena vs rynek, rekomendacje analityków, główne katalizatory wzrostu lub ryzyka.\n\n'
+                    '3. ' + ('Wycena vs rynek' if live_price else 'Wycena z DCF (nie mamy kursu, więc nie pisz, czy akcja jest tania czy droga)')
+                    + (', rekomendacje analityków' if analysts else '') + ', katalizatory wzrostu i ryzyka wynikające wprost z danych.\n\n'
                     'ZASADY: Używaj wyłącznie faktów z dostarczonych danych. '
+                    + ('' if analysts else 'Nie wspominaj o analitykach ani rekomendacjach — nie mamy ich. ') +
                     'Całkowicie zakazane słowa: prawdopodobnie, może, być może, wydaje się, sugeruje, potencjalnie, możliwe że. '
                     'Zdania oznaczone „przepisz to zdanie” przepisz dosłownie — nie licz ani nie odwracaj porównań sam. '
                     'Pisz w trybie oznajmującym. Każdy akapit 2-3 zdania, oddziel akapity pustą linią. '
@@ -7108,9 +7126,12 @@ class Handler(SimpleHTTPRequestHandler):
                 resp = _groq_text(
                     client,
                     max_tokens=2000,
+                    temperature=0.2,
                     messages=[{'role': 'user', 'content': prompt}],
                 )
                 text = resp.choices[0].message.content or ''
+                if source:
+                    text = _only_sourced(text, source, None if analysts else r'analityk|analitycy|rekomendac')
                 if resp.choices[0].finish_reason == 'length':
                     self.send_json(200, {'summary': text + _AI_TRUNCATED_NOTE}); return
                 if own_data or not known:
@@ -7431,7 +7452,7 @@ class Handler(SimpleHTTPRequestHandler):
                             '(c) kondycja finansowa lub perspektywy wzrostu, '
                             '(d) główna szansa, (e) główne ryzyko.\n'
                             '3. O działalności, produktach i klientach pisz WYŁĄCZNIE to, co wynika z danych poniżej. '
-                            'Nie dopisuj niczego z pamięci; gdy danych brakuje, napisz krócej.\n'
+                            'Nie dopisuj niczego z pamięci i nie zgaduj z nazwy; gdy danych brakuje, napisz krócej.\n'
                             '4. ZAKAZ podawania konkretnych liczb (cena akcji, P/E, przychody, '
                             'EBITDA, marże) — chyba że są podane wprost w danych poniżej.\n'
                             '5. Jeśli podano dane finansowe — odnieś się do nich i skomentuj '
@@ -7447,13 +7468,15 @@ class Handler(SimpleHTTPRequestHandler):
                         resp = _groq_text(
                             client,
                             max_tokens=4000,
+                            temperature=0.2,
                             messages=[{'role': 'user', 'content': prompt}],
                         )
+                        sources = dict(zip(wa_syms, prompt_parts))
                         current_sym = None
                         current_buf = []
                         def _flush(sym, buf):
                             if sym and buf:
-                                summaries[sym] = ' '.join(buf).strip()
+                                summaries[sym] = _only_sourced(' '.join(buf), sources[sym])
                         for raw_line in resp.choices[0].message.content.strip().splitlines():
                             # gpt-oss lubi Markdown („**PKO.WA:** …”, „- PKO.WA: …”) mimo zakazu
                             # w prompcie — bez tego podsumowanie spółki znikało.

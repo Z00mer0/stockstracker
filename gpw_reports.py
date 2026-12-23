@@ -242,14 +242,14 @@ def ai_source(company, title, d):
     return '\n'.join(lines)
 
 
-_UNITS = {'tys': 1e3, 'mln': 1e6, 'mld': 1e9}
+_UNITS = {'tys': 1e3, 'mln': 1e6, 'mld': 1e9, 'bln': 1e12}
 
 
 def _values(text):
     """Liczby z tekstu → [(liczba, miejsca po przecinku, mnożnik)]: „450.000.000”, „14 141 840,00”, „898,7 mln”."""
     text = re.sub(r'\b(\d{1,2})\.(\d{2})\.(\d{4})\b', r'\1 / \2 / \3', text)     # daty
     return [(float(re.sub(r'\D', '', m[1]) + '.' + (m[2] or m[3] or '0')), len(m[2] or m[3] or ''), _UNITS.get(m[4], 1))
-            for m in re.finditer(r'(\d{1,3}(?:[ \xa0\u202f.]\d{3})+(?!\d)|\d+)(?:,(\d+)|\.(\d{1,2})(?!\d))?(?:\s*(tys|mln|mld))?', text)]
+            for m in re.finditer(r'(\d{1,3}(?:[ \xa0\u202f.]\d{3})+(?!\d)|\d+)(?:,(\d+)|\.(\d{1,2})(?!\d))?(?:\s*(tys|mln|mld|bln))?', text)]
 
 
 def numbers_ok(summary, source):
