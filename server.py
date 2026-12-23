@@ -130,6 +130,9 @@ def _only_sourced(text, source, banned=None):
     return re.sub(r'\n{3,}', '\n\n', '\n'.join(paras)).strip()
 
 
+_GPW_SECTORS = {}                    # ISIN → branża; nie zmienia się, więc do restartu
+
+
 def _company_facts(symbol, limit=8, sector=True):
     """Co wiemy o działalności spółki, gdy nie ma jej opisu: branża i ostatnie komunikaty.
     Sama nazwa nie wystarcza — Synektik (sprzęt medyczny) wyszedł jako „automatyka”."""
@@ -138,7 +141,8 @@ def _company_facts(symbol, limit=8, sector=True):
         if symbol.endswith('.WA'):
             isin = _gpw_isins().get(symbol[:-3])
         if sector and isin:
-            name = gpw_reports.sector(_gpw_page(f'ajaxindex.php?start=indicatorsTab&format=html&action=GPWListaSp&gls_isin={isin}&lang=PL'))
+            name = _GPW_SECTORS.get(isin) or gpw_reports.sector(_gpw_page(f'ajaxindex.php?start=indicatorsTab&format=html&action=GPWListaSp&gls_isin={isin}&lang=PL'))
+            _GPW_SECTORS[isin] = name
             lines += [f'Branża według GPW: {name}'] if name else []
         elif sector:
             p = _symbol_profiles([symbol]).get(symbol) or {}
@@ -7341,6 +7345,7 @@ class Handler(SimpleHTTPRequestHandler):
                     return f'{v:.2f}'
 
                 prompt_parts = []
+                facts_until = time.time() + 20           # przy awarii GPW: dalsze spółki bez branży
                 for sym in wa_syms:
                     fd    = fin_map.get(sym) or {}
                     fdata = fd.get('financialData', {})
@@ -7356,8 +7361,9 @@ class Handler(SimpleHTTPRequestHandler):
                     if desc:
                         lines.append(f'Opis: {desc[:250]}')
                     else:
-                        lines += _company_facts(sym, limit=3, sector=False)
-                        lines.append('[BRAK OPISU — o działalności pisz tylko to, co wynika z branży i komunikatów]')
+                        lines += _company_facts(sym, limit=5, sector=time.time() < facts_until)
+                        lines.append('[BRAK OPISU — zacznij od podanej wyżej branży; o działalności, szansach i ryzykach pisz tylko to, co wynika '
+                                     'z branży, komunikatów i liczb. Nazwa spółki NIE mówi, czym się zajmuje]')
 
                     price  = _gv(fdata, 'currentPrice') or _gv(sdet, 'regularMarketPrice')
                     target = _gv(fdata, 'targetMeanPrice')
