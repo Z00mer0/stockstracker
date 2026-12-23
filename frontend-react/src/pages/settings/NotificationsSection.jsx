@@ -24,6 +24,7 @@ function PortfolioAlertCard() {
   const [analystAlerts, setAnalystAlerts] = useState(false);
   const [taxReminder, setTaxReminder] = useState(true);
   const [espi, setEspi] = useState(true);
+  const [sessionNotice, setSessionNotice] = useState(true);
   const [marketGpw, setMarketGpw] = useState(false);
   const [marketUs, setMarketUs] = useState(false);
   const [earnings, setEarnings] = useState(false);
@@ -36,7 +37,7 @@ function PortfolioAlertCard() {
   useEffect(() => {
     fetch('/api/portfolio-alert', { headers: authHeader() })
       .then(r => (r.ok ? r.json() : null))
-      .then(d => { if (d) { setEnabled(d.enabled); setThreshold(d.thresholdPct); setUsSummary(!!d.usSummary); setGpwSummary(!!d.gpwSummary); setWeeklySummary(!!d.weeklySummary); setMonthlyReport(!!d.monthlyReport); setWholeWealth(!!d.wholeWealth); setAnalystAlerts(!!d.analystAlerts); setTaxReminder(d.taxReminder !== false); setEspi(d.espi !== false); setMarketGpw(!!d.marketGpw); setMarketUs(!!d.marketUs); setEarnings(!!d.earnings); setConcPct(d.concentrationPct ?? null); if (d.concentrationPct) setConcDraft(d.concentrationPct); } })
+      .then(d => { if (d) { setEnabled(d.enabled); setThreshold(d.thresholdPct); setUsSummary(!!d.usSummary); setGpwSummary(!!d.gpwSummary); setWeeklySummary(!!d.weeklySummary); setMonthlyReport(!!d.monthlyReport); setWholeWealth(!!d.wholeWealth); setAnalystAlerts(!!d.analystAlerts); setTaxReminder(d.taxReminder !== false); setEspi(d.espi !== false); setSessionNotice(d.sessionNotice !== false); setMarketGpw(!!d.marketGpw); setMarketUs(!!d.marketUs); setEarnings(!!d.earnings); setConcPct(d.concentrationPct ?? null); if (d.concentrationPct) setConcDraft(d.concentrationPct); } })
       .catch(() => {});
     getPushSubscription().then(sub => setHasSub(!!sub));
   }, []);
@@ -49,6 +50,7 @@ function PortfolioAlertCard() {
     || (next.analystAlerts === true && !analystAlerts)
     || (next.taxReminder === true && !taxReminder)
     || (next.espi === true && !espi)
+    || (next.sessionNotice === true && !sessionNotice)
     || (next.marketGpw === true && !marketGpw)
     || (next.marketUs === true && !marketUs)
     || (next.earnings === true && !earnings)
@@ -64,7 +66,7 @@ function PortfolioAlertCard() {
       setHasSub(true); setMsg('');
     }
     setBusy(true); setMsg('');
-    const cfg = { enabled, thresholdPct: threshold, usSummary, gpwSummary, weeklySummary, monthlyReport, wholeWealth, analystAlerts, taxReminder, espi, marketGpw, marketUs, earnings, concentrationPct: concPct, ...next };
+    const cfg = { enabled, thresholdPct: threshold, usSummary, gpwSummary, weeklySummary, monthlyReport, wholeWealth, analystAlerts, taxReminder, espi, sessionNotice, marketGpw, marketUs, earnings, concentrationPct: concPct, ...next };
     try {
       const r = await fetch('/api/portfolio-alert', {
         method: 'POST',
@@ -72,7 +74,7 @@ function PortfolioAlertCard() {
         body: JSON.stringify(cfg),
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      setEnabled(cfg.enabled); setThreshold(cfg.thresholdPct); setUsSummary(cfg.usSummary); setGpwSummary(cfg.gpwSummary); setWeeklySummary(cfg.weeklySummary); setMonthlyReport(cfg.monthlyReport); setWholeWealth(cfg.wholeWealth); setAnalystAlerts(cfg.analystAlerts); setTaxReminder(cfg.taxReminder); setEspi(cfg.espi);
+      setEnabled(cfg.enabled); setThreshold(cfg.thresholdPct); setUsSummary(cfg.usSummary); setGpwSummary(cfg.gpwSummary); setWeeklySummary(cfg.weeklySummary); setMonthlyReport(cfg.monthlyReport); setWholeWealth(cfg.wholeWealth); setAnalystAlerts(cfg.analystAlerts); setTaxReminder(cfg.taxReminder); setEspi(cfg.espi); setSessionNotice(cfg.sessionNotice);
       setMarketGpw(cfg.marketGpw); setMarketUs(cfg.marketUs); setEarnings(cfg.earnings); setConcPct(cfg.concentrationPct);
       setMsg(t('pa_saved'));
     } catch {
@@ -153,6 +155,11 @@ function PortfolioAlertCard() {
         <Row label={t('pa_espi_desc')}>
           <Button size="sm" variant={espi ? 'secondary' : 'primary'} disabled={busy} onClick={() => save({ espi: !espi })}>
             {espi ? t('pa_summary_off') : t('pa_summary_on')}
+          </Button>
+        </Row>
+        <Row label={t('pa_sessions_desc')}>
+          <Button size="sm" variant={sessionNotice ? 'secondary' : 'primary'} disabled={busy} onClick={() => save({ sessionNotice: !sessionNotice })}>
+            {sessionNotice ? t('pa_summary_off') : t('pa_summary_on')}
           </Button>
         </Row>
         <Row label={t('pa_analyst_desc')}>

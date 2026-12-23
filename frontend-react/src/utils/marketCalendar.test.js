@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { easterSunday, holidays, isTradingDay, marketOf, isTodaysSession, isQuoteStale } from './marketCalendar.js';
+import { easterSunday, holidays, isTradingDay, marketOf, isTodaysSession, isQuoteStale, isEarlyClose, sessionNotice } from './marketCalendar.js';
 
 describe('marketCalendar', () => {
   it('Wielkanoc', () => {
@@ -41,6 +41,21 @@ describe('marketCalendar', () => {
     expect(isTodaysSession(Date.parse('2026-10-26T06:30:00Z') / 1000, 'Europe/Warsaw', now)).toBe(true);
     // 23:30 ET w niedzielę to już poniedziałek w Warszawie, ale nie w Nowym Jorku
     expect(isTodaysSession(friday, 'America/New_York', new Date('2026-10-26T03:30:00Z'))).toBe(false);
+  });
+
+  it('dni bez sesji: dziś i jutro', () => {
+    const [today, tomorrow, ...rest] = sessionNotice('2026-12-24');
+    expect(today).toMatchObject({ date: '2026-12-24', tomorrow: false, gpw: false, us: true, early: true, nextGpw: '2026-12-28' });
+    expect(tomorrow).toMatchObject({ date: '2026-12-25', tomorrow: true, gpw: false, us: false, nextGpw: '2026-12-28', nextUs: '2026-12-28' });
+    expect(rest).toEqual([]);
+    expect(sessionNotice('2026-12-25')).toHaveLength(1);              // jutro sobota — zwykły weekend
+    expect(sessionNotice('2026-12-21')).toEqual([]);
+    expect(sessionNotice('2027-01-05')).toMatchObject([{ date: '2027-01-06', tomorrow: true, gpw: false, us: true, early: false }]);
+  });
+
+  it('krótsze sesje w USA', () => {
+    expect(['2026-11-27', '2026-12-24', '2025-07-03'].every(isEarlyClose)).toBe(true);
+    expect(['2026-07-03', '2027-12-24', '2026-12-23', '2026-11-26'].some(isEarlyClose)).toBe(false);
   });
 
   it('notowanie sprzed ponad 10 dni', () => {

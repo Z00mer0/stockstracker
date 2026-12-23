@@ -94,6 +94,19 @@ def test_lista_spolek():
     assert len(u['us']) > 400 and len(set(u['us'])) == len(u['us'])
 
 
+
+def test_dni_bez_sesji():
+    D = datetime.date
+    n = lambda *d, lang='pl': ms.session_notice(D(*d), lang)
+    assert n(2026, 12, 24) == ('🗓️ Jutro (24.12) GPW zamknięta', 'Giełda w USA działa krócej, do 19:00. Następna sesja na GPW: poniedziałek 28.12.')
+    assert n(2026, 12, 25) == ('🗓️ Jutro (25.12) GPW i giełda w USA zamknięte', 'Następna sesja: poniedziałek 28.12.')
+    assert 'giełda w USA zamknięta' in n(2026, 11, 26)[0] and 'krótsza sesja' in n(2026, 11, 27)[0]
+    assert n(2026, 12, 23) is None and n(2026, 12, 26) is None            # zwykły dzień, sobota
+    assert 'close early' in n(2026, 12, 24, lang='en')[1]
+    # 3 lipca krócej tylko wtedy, gdy samo nie jest dniem wolnym (4 lipca w sobotę)
+    assert ms.early_close(D(2025, 7, 3)) and not ms.early_close(D(2026, 7, 3)) and not ms.early_close(D(2027, 12, 24))
+
+
 if __name__ == '__main__':
     for name, fn in list(globals().items()):
         if name.startswith('test_'):

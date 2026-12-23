@@ -32,6 +32,7 @@ import StackedAllocation from '../components/shared/StackedAllocation';
 import WinnersLosers from '../components/shared/WinnersLosers';
 import PortfolioHeatmap from '../components/shared/PortfolioHeatmap';
 import LogoGrid from '../components/shared/LogoGrid';
+import SessionNotice from '../components/SessionNotice';
 import WrappedBanner from '../components/WrappedBanner';
 import HistoryChart from '../components/HistoryChart';
 import UnrealizedPnlBar from '../components/shared/UnrealizedPnlBar';
@@ -463,6 +464,7 @@ export default function Dashboard() {
 
   const alerts = (
     <>
+      <SessionNotice className="mb-4" />
       {/* Bledne tickery — pokazujemy wprost. Bez tego jeden zly ticker
           (jak SMSN zamiast SMSN.IL) siedzial w portfelu 20 dni bez sygnalu:
           scheduler po cichu pomijal snapshoty calego portfela. */}

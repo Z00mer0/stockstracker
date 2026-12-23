@@ -6,6 +6,7 @@ import { useLanguage, useT } from '../context/LanguageContext';
 import { formatPercent } from '../utils/format.js';
 import Sparkline from '../components/shared/Sparkline';
 import StockDetailModal from '../components/StockDetailModal';
+import SessionNotice from '../components/SessionNotice';
 import { Badge, Button, EmptyState, SegmentedControl, Skeleton } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
 
@@ -103,6 +104,8 @@ export default function MarketSummary() {
           </div>
         )}
       </div>
+
+      <SessionNotice />
 
       {error && (
         <EmptyState

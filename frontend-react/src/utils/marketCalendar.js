@@ -69,6 +69,31 @@ export function isTradingDay(isoDate, market) {
   return !market || !holidays(d.getUTCFullYear(), market).has(isoDate.slice(0, 10));
 }
 
+// Krótsza sesja w Nowym Jorku (do 13:00, u nas 19:00): Wigilia, dzień po
+// Święcie Dziękczynienia i 3 lipca. Święta i weekendy odpadają same.
+export function isEarlyClose(isoDate) {
+  if (!isTradingDay(isoDate, 'NYSE')) return false;
+  const afterThanksgiving = iso(addDays(nthWeekday(+isoDate.slice(0, 4), 11, 4, 4), 1));
+  return isoDate.endsWith('-12-24') || isoDate.endsWith('-07-03') || isoDate === afterThanksgiving;
+}
+
+export function nextSession(isoDate, market) {
+  let d = isoDate;
+  do d = iso(addDays(new Date(`${d}T00:00:00Z`), 1)); while (!isTradingDay(d, market));
+  return d;
+}
+
+// Dziś i jutro, o ile w dzień roboczy któraś giełda nie działa albo USA kończą
+// wcześniej: [{ date, tomorrow, gpw, us, early, nextGpw, nextUs }]. Ta sama
+// zasada co session_notice w market_summary.py (powiadomienie dzień wcześniej).
+export function sessionNotice(today) {
+  const tomorrow = iso(addDays(new Date(`${today}T00:00:00Z`), 1));
+  return [today, tomorrow].filter(d => isTradingDay(d, null)).map(date => ({
+    date, tomorrow: date === tomorrow, gpw: isTradingDay(date, 'GPW'), us: isTradingDay(date, 'NYSE'), early: isEarlyClose(date),
+    nextGpw: nextSession(date, 'GPW'), nextUs: nextSession(date, 'NYSE'),
+  })).filter(n => !n.gpw || !n.us || n.early);
+}
+
 // Giełda spółki: GPW dla .WA i notowań w PLN, NYSE (USA) dla symboli w USD
 // bez sufiksu giełdy, inaczej null.
 export function marketOf(symbol, currency) {
