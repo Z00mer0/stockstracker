@@ -68,6 +68,12 @@ _NOT_NET = r'kontynuowanej$|kontynuowanej [^i]|(?<! i )zaniechan|wydziel|ze sprz
 _COUNT = re.compile(r'(?:liczba|ilość)\b[^()]*\bakcji', re.I)
 
 
+def sector(html):
+    """Wskaźniki spółki na GPW → branża, np. „Gry”."""
+    m = re.search(r'Sektor (.{2,60}?) Liczba wyemitowanych', _text(html))
+    return m.group(1) if m else None
+
+
 def book_value(html):
     """Wskaźniki spółki na GPW → wartość księgowa w złotych (strona podaje miliony)."""
     m = re.search(r'Wartość księgowa \(mln zł\) (-?[\d ]+,\d+)', _text(html))

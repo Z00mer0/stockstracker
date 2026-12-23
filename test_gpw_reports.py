@@ -58,6 +58,7 @@ usd = 'Umowa z 11.12.2026 na kwotę 450.000.000 USD, transze od 10 mln USD, wart
 assert g.numbers_ok('11 grudnia 2026 r. umowa na 450 mln USD, transze od 10 mln; 14,1 mln zł.', usd) and g.numbers_ok('450 000 000 USD', usd)
 assert not g.numbers_ok('Umowa na 45 mln USD', usd) and not g.numbers_ok('Umowa na 14,2 mln zł', usd)
 
+assert g.sector('<td>Rynek/Segment</td><td>Podstawowy</td><td>Sektor</td><td>Gry</td><td>Liczba wyemitowanych akcji</td><td>2 417 199</td>') == 'Gry' and g.sector('') is None
 # KGHM i LPP: w nagłówku „w tys.”, kwoty w milionach; 11 bit: złote. Zdradza to wartość księgowa z GPW.
 assert g.book_value('<td>Liczba wyemitowanych akcji</td><td>2 417 199</td><td>Wartość księgowa (mln&nbsp;zł)</td><td>41 589,20</td><td>C/WK</td>') == 41_589.2e6
 qs = lambda *rows, book=None: g.detail(page('QSr', [('STRONA TYTUŁOWA', tr('okres od 2026-01-01 do 2026-09-30')), ('WYBRANE DANE FINANSOWE', ''.join(rows))]), lambda: book)

@@ -90,7 +90,7 @@ def _company_name(symbol):
     (ALE.WA opisał jako producenta alkoholu). '' = nie wiadomo."""
     try:
         if not symbol.endswith('.WA'):
-            return _sec_company_title(symbol) or ''
+            return _sec_company_title(symbol) or _searched_name(symbol)
         isin = _gpw_isins().get(symbol[:-3])
         if not isin:
             return ''
@@ -104,6 +104,41 @@ def _company_name(symbol):
     except Exception as e:
         log.warning(f'[nazwa] {symbol}: {type(e).__name__}')
         return ''
+
+
+_SEARCHED_NAMES = {}
+
+
+def _searched_name(symbol):
+    """Nazwa z wyszukiwarki aplikacji (api/search.js na Vercelu)."""
+    if symbol not in _SEARCHED_NAMES:
+        req = urllib.request.Request(f'{QUOTES_BASE}/api/search?q={urllib.parse.quote(symbol)}', headers={'Accept': 'application/json'})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            rows = json.loads(r.read()).get('results') or []
+        _SEARCHED_NAMES[symbol] = next((x['name'] for x in rows if x.get('symbol', '').upper() == symbol), '')
+    return _SEARCHED_NAMES[symbol]
+
+
+def _company_facts(symbol, limit=8, sector=True):
+    """Co wiemy o działalności spółki, gdy nie ma jej opisu: branża i ostatnie komunikaty.
+    Sama nazwa nie wystarcza — Synektik (sprzęt medyczny) wyszedł jako „automatyka”."""
+    lines, isin = [], None
+    try:
+        if symbol.endswith('.WA'):
+            isin = _gpw_isins().get(symbol[:-3])
+        if sector and isin:
+            name = gpw_reports.sector(_gpw_page(f'ajaxindex.php?start=indicatorsTab&format=html&action=GPWListaSp&gls_isin={isin}&lang=PL'))
+            lines += [f'Branża według GPW: {name}'] if name else []
+        elif sector:
+            p = _symbol_profiles([symbol]).get(symbol) or {}
+            lines += [f'Branża: {" / ".join(x for x in (p.get("sector"), p.get("industry")) if x)}'] if p.get('sector') or p.get('industry') else []
+    except Exception as e:
+        log.warning(f'[branża] {symbol}: {type(e).__name__}')
+    if isin:
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("SELECT title, summary FROM gpw_reports WHERE isin=%s AND title<>'' ORDER BY (summary IS NULL), at DESC LIMIT %s", (isin, limit))
+            lines += [f'Komunikat spółki: {(summary or title)[:220]}' for title, summary in cur.fetchall()]
+    return lines
 
 
 def _sec_company_title(symbol):
@@ -6914,7 +6949,7 @@ class Handler(SimpleHTTPRequestHandler):
                 with _conn() as conn, conn.cursor() as cur:
                     cur.execute(
                         """SELECT summary FROM stock_summaries WHERE symbol=%s AND created_at > NOW() - INTERVAL '7 days'
-                           AND created_at > '2026-12-23 14:00+00'   -- starsze mogły powstać bez nazwy spółki
+                           AND created_at > '2026-12-23 14:25+00'   -- starsze mogły powstać bez faktów o spółce
                            AND created_at > COALESCE((SELECT MAX(fetched_at) FROM financials WHERE symbol=%s), '-infinity')""",
                         (symbol, symbol))
                     row = cur.fetchone()
@@ -6977,6 +7012,7 @@ class Handler(SimpleHTTPRequestHandler):
             }
             co_name = co_name or _company_name(symbol)
             known = bool(co_name or m.get('bizSummary'))
+            facts = [] if m.get('bizSummary') or not known else _company_facts(symbol)
             # Build company context block
             ctx_lines = [f'Spółka: {co_name} (ticker {symbol})'] if co_name else []
             if m.get('bizSummary'):
@@ -6987,6 +7023,8 @@ class Handler(SimpleHTTPRequestHandler):
                 ctx_lines.append(f'Kraj: {m["country"]}')
             if m.get('employees'):
                 ctx_lines.append(f'Pracownicy: {m["employees"]:,}')
+
+            ctx_lines += facts
 
             # Build financial data block
             lines = [f'Dane finansowe {symbol} (TTM/ostatni kwartał' + (f', kwoty w {m["currency"]}' if m.get('currency') else '') + '):']
@@ -7047,8 +7085,10 @@ class Handler(SimpleHTTPRequestHandler):
                     f'{ctx_block}{fin_block}\n\n'
                     'Napisz po polsku konkretną analizę fundamentalną tej spółki (8-10 zdań), '
                     'strukturyzując ją w 3 akapity:\n'
-                    + ('1. Kim jest spółka, czym konkretnie się zajmuje, jaka jest jej pozycja rynkowa i przewagi konkurencyjne.\n' if known else
-                       '1. Jedno zdanie: „Nie znamy profilu tej spółki, więc opis dotyczy tylko liczb.” Nie zgaduj z symbolu, czym się zajmuje.\n') +
+                    + ('1. Kim jest spółka, czym konkretnie się zajmuje, jaka jest jej pozycja rynkowa i przewagi konkurencyjne.\n' if m.get('bizSummary') else
+                       '1. Czym zajmuje się spółka: wyłącznie na podstawie branży i komunikatów podanych wyżej. Nie dopisuj produktów, klientów, przewag '
+                       'ani pozycji rynkowej, których tam nie ma.\n' if facts else
+                       '1. Jedno zdanie: „Nie mamy profilu tej spółki, więc opis dotyczy tylko liczb.” Nie zgaduj z nazwy ani symbolu, czym się zajmuje.\n') +
                     '2. Kluczowe wyniki finansowe: przychody, marże, FCF, zadłużenie — podaj konkretne liczby z danych powyżej.\n'
                     '3. Wycena vs rynek, rekomendacje analityków, główne katalizatory wzrostu lub ryzyka.\n\n'
                     'ZASADY: Używaj wyłącznie faktów z dostarczonych danych. '
@@ -7294,6 +7334,9 @@ class Handler(SimpleHTTPRequestHandler):
                     desc = prof.get('longBusinessSummary', '')
                     if desc:
                         lines.append(f'Opis: {desc[:250]}')
+                    else:
+                        lines += _company_facts(sym, limit=3, sector=False)
+                        lines.append('[BRAK OPISU — o działalności pisz tylko to, co wynika z branży i komunikatów]')
 
                     price  = _gv(fdata, 'currentPrice') or _gv(sdet, 'regularMarketPrice')
                     target = _gv(fdata, 'targetMeanPrice')
