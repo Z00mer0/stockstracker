@@ -11,7 +11,7 @@ CLAIMS = (r'\bdług(?!o)|zadłuż|wycen|\bdcf\b|niedowarto|przewarto|marż|ebitd
 NEWS = r'|\bostatnio|w ostatni\w+ (?:czas|okres)|ogłosił|poinformował|komunikat'
 
 # Komunikaty formalne: nic nie mówią o działalności, szansach ani ryzykach.
-FORMAL = re.compile(r'art\.? ?19|\bMAR\b|zmian\w* (?:stanu posiadania|udziału)|zawiadomieni\w+ o (?:zmianie|transakcj)|sprostowani|korekt|dopuszczeni\w+ .*akcji|rejestracj\w+ akcji'
+FORMAL = re.compile(r'art\.? ?(?:19|69)\b|\bMAR\b|zmian\w* (?:stanu posiadania|udziału)|zawiadomieni\w+ o (?:zmianie|transakcj)|sprostowani|korekt|dopuszczeni\w+ .*akcji|rejestracj\w+ akcji'
                     r'|KDPW|lista akcjonariuszy|wykaz akcjonariuszy|terminy? (?:publikacji|przekazania)|harmonogram|zwołani\w+ .*walne|projekty uchwał|treść uchwał', re.I)
 
 
