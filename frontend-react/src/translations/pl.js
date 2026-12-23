@@ -2242,6 +2242,8 @@ export default {
   ks_target_range: 'Cel (min–maks)',
   ks_valuation: 'Wycena',
   search_exchange: 'Giełda',
+  profile_source: 'Opis działalności:',
+  profile_source_site: 'strona spółki',
   sum_generate: 'Generuj podsumowanie',
   sum_generating: 'Generuję…',
   err_boundary_title: 'Coś poszło nie tak',

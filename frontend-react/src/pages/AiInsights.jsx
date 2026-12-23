@@ -6,6 +6,7 @@ import { PageSkeleton } from '../components/RouteFallback';
 import PortfolioReview from '../components/PortfolioReview';
 import ConfirmModal from '../components/ConfirmModal';
 import AiText from '../components/shared/AiText';
+import ProfileSource from '../components/shared/ProfileSource';
 import TickerLogo from '../components/shared/TickerLogo';
 import { Badge, Button, Callout, Card, EmptyState, IconButton, PageHeader, Skeleton, Spinner, Tabs, TabPanel } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
@@ -150,6 +151,7 @@ export default function AiInsights() {
           }).then(r => r.ok ? r.json() : null).catch(() => null).then(j => ({
             symbol: sym,
             summary: j?.summary || null,
+            profile: j?.profile,
             headlines: [],
           }))
         ),
@@ -515,7 +517,7 @@ function AiInsightCard({ item }) {
             {n > 0 && <Badge>{t('ai_headlines_count').replace('{n}', n)}</Badge>}
           </div>
           {item.summary
-            ? <AiText text={item.summary} />
+            ? <><AiText text={item.summary} /><ProfileSource profile={item.profile} /></>
             : <p className="text-small italic text-faint">{n === 0 ? t('ai_no_press_info') : t('ai_summary_unavailable')}</p>}
         </div>
       </div>

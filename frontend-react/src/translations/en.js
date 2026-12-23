@@ -2242,6 +2242,8 @@ export default {
   ks_target_range: 'Target (low–high)',
   ks_valuation: 'Valuation',
   search_exchange: 'Exchange',
+  profile_source: 'Business description:',
+  profile_source_site: 'company website',
   sum_generate: 'Generate summary',
   sum_generating: 'Generating…',
   err_boundary_title: 'Something went wrong',

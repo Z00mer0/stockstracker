@@ -2,6 +2,7 @@ import { formatNumber } from '../utils/format.js';
 import { useState, useEffect } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
 import AiText from './shared/AiText';
+import ProfileSource from './shared/ProfileSource';
 
 function fmt(val, decimals = 2, locale = 'pl-PL') {
   if (val == null || !isFinite(val)) return '—';
@@ -44,6 +45,7 @@ export default function SummaryTab({ symbol, livePrice, name }) {
   const { locale } = useLanguage();
   const [raw, setRaw] = useState(null);
   const [summary, setSummary] = useState(null);
+  const [profile, setProfile] = useState(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState(null);
 
@@ -69,7 +71,7 @@ export default function SummaryTab({ symbol, livePrice, name }) {
       })
       .then(r => r.json())
       .then(json => {
-        if (json.summary) setSummary(json.summary);
+        if (json.summary) { setSummary(json.summary); setProfile(json.profile); }
         else setSummaryError(json.error || t('fin_summary_missing'));
       })
       .catch(() => setSummaryError(t('connection_error')))
@@ -111,6 +113,7 @@ export default function SummaryTab({ symbol, livePrice, name }) {
       {summary ? (
         <div>
           <AiText text={summary} />
+          <ProfileSource profile={profile} />
           <span
             style={{ display: 'inline-block', marginLeft: 8, fontSize: 12, color: 'var(--text-faint)', cursor: 'pointer', textDecoration: 'underline' }}
             onClick={() => fetchSummary(true)}
