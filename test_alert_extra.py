@@ -25,6 +25,17 @@ def test_koncentracja():
     assert server._concentrated({}, 0.0, 25) == []
 
 
+def test_sprawdzenia_nie_nakladaja_sie():
+    """Serwer sprawdza co 10 minut, a GitHub od czasu do czasu — dwa naraz wysłałyby to samo."""
+    calls, orig = [], server._run_push_checks
+    server._run_push_checks = lambda: calls.append(server._push_checks_once()) or {'users': 1}
+    try:
+        assert server._push_checks_once() == {'users': 1} and calls == [{'busy': True}]
+        assert server._push_checks_once() == {'users': 1}          # blokada zwolniona
+    finally:
+        server._run_push_checks = orig
+
+
 def test_wykup_obligacji():
     m = server._bond_maturity
     assert m({'type': 'EDO', 'purchaseDate': '2016-12-23'}) == '2026-12-23'

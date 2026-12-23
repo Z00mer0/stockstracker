@@ -5056,6 +5056,30 @@ def _espi_push_loop():
             log.warning(f'[push] raporty ESPI: {type(e).__name__}: {e}')
 
 
+_PUSH_LOCK = threading.Lock()
+
+
+def _push_checks_once():
+    """Sprawdzenie powiadomień, chyba że inne właśnie trwa — dwa naraz wysłałyby to samo."""
+    if not _PUSH_LOCK.acquire(blocking=False):
+        return {'busy': True}
+    try:
+        return _run_push_checks()
+    finally:
+        _PUSH_LOCK.release()
+
+
+def _push_check_loop():
+    # Harmonogram GitHuba (push-check.yml) miał być co 10 minut, a uruchamiał się
+    # co ok. 2,5 godziny. Zostaje jako zapas, który przy okazji budzi serwer.
+    while True:
+        time.sleep(600)
+        try:
+            _push_checks_once()
+        except Exception as e:
+            log.warning(f'[push] pętla: {type(e).__name__}: {e}')
+
+
 def _run_push_checks():
     stats = {'users': 0, 'priceAlerts': 0, 'dividends': 0, 'ike': 0, 'portfolio': 0, 'usSummary': 0, 'bigMove': 0, 'weekly': 0, 'market': 0, 'earnings': 0, 'concentration': 0, 'monthly': 0, 'bonds': 0}
     with _conn() as c, c.cursor() as cur:
@@ -5505,6 +5529,9 @@ def _run_push_checks():
             log.warning(f'[push] tax reminder {username}: {e}')
 
         # ── 2 + 3. Sekcje dzienne ────────────────────────────────────────
+        # Od 9 rano: pierwsze sprawdzenie dnia wypada tuż po północy.
+        if datetime.datetime.now(_WARSAW).hour < 9:
+            continue
         daily_key = f'daily:{today.isoformat()}'
         try:
             if _already_sent(username, daily_key):
@@ -9047,7 +9074,7 @@ async function doRecover() {
             if not PUSH_CRON_SECRET or not secrets.compare_digest(secret, PUSH_CRON_SECRET):
                 self.send_json(403, {'error': 'forbidden'}); return
             try:
-                self.send_json(200, _run_push_checks())
+                self.send_json(200, _push_checks_once())
             except Exception as e:
                 log.warning(f'[push] check: {e}')
                 self.send_json(500, {'error': 'check failed'})
@@ -9566,6 +9593,7 @@ if __name__ == '__main__':
         )
         _snap_thread.start()
         _threading.Thread(target=_espi_push_loop, daemon=True, name='espi-push').start()
+        _threading.Thread(target=_push_check_loop, daemon=True, name='push-checks').start()
 
         # Prace porządkowe dopiero po minucie: serwer najczęściej wstaje, bo ktoś
         # właśnie otworzył aplikację, a dziesiątki zapytań do bazy na raz
