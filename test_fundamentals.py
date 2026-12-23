@@ -143,6 +143,21 @@ assert f.with_report({**base, 'periods': base['periods'][:4]}, q3)['periods'][0]
 level = {**base, 'periods': [{**q, 'equity': 200} if q['date'] == '2025-12-31' else q for q in base['periods']]}
 assert f.with_report(level, q3)['periods'][0]['equity'] is None                 # w źródle bez udziałów mniejszości
 assert f.with_report({**base, 'currency': 'EUR'}, q3)['periods'][0]['date'] == '2026-06-30'
+# Zbadany raport roczny zastępuje dane wstępne (Synektik: zysk 414,0 → 415,1 mln)
+yr = {'period': 'annual', 'currency': 'PLN', 'valuation': {}, 'periods': [
+    {'date': '2026-09-30', 'revenue': 898.7e6, 'netIncome': 414.0e6, 'operatingIncome': 212.9e6, 'equity': 242.1e6},
+    {'date': '2025-09-30', 'revenue': 681.6e6, 'netIncome': 102.9e6, 'operatingIncome': 159.3e6, 'equity': 223.5e6}]}
+srr = {'period': 'annual', 'span': ['2025-10-01', '2026-09-30'], 'figures': [fig('Przychód razem', 898.7e6, 681.6e6), fig('Zysk operacyjny', 210e6, 157.4e6),
+       fig('Zysk (strata) netto', 415.1e6, 102.9e6), fig('Kapitał własny', 243.2e6, 223.5e6)]}
+done = f.with_report(yr, srr)
+p = done['periods'][0]
+assert (p['netIncome'], p['equity'], p['operatingIncome']) == (415.1e6, 243.2e6, 212.9e6) and yr['periods'][0]['netIncome'] == 414.0e6, p      # operacyjny: inna definicja
+assert f.with_report(done, srr) is done and f.with_report(yr, {**srr, 'period': 'quarter'}) is yr
+qs = {'period': 'quarterly', 'currency': 'PLN', 'periods': [{'date': d, 'revenue': r, 'netIncome': n, 'equity': e} for d, r, n, e in (
+    ('2026-09-30', 165.3e6, 27.6e6, 242.1e6), ('2026-06-30', 292.3e6, 55.1e6, 214e6), ('2026-03-31', 213.2e6, 296.4e6, 158e6), ('2025-12-31', 227.9e6, 34.9e6, 250e6))]}
+q4 = f.quarter_with_final(qs, done)
+assert near(f.last12(q4)['netIncome'], 415.1e6) and near(q4['periods'][0]['netIncome'], 28.7e6, 1e-6) and q4['periods'][0]['equity'] == 243.2e6 and qs['periods'][0]['netIncome'] == 27.6e6
+assert f.quarter_with_final(qs, yr) is qs and f.quarter_with_final(qs, None) is qs
 # Rok obrotowy Synektika
 years = {'period': 'annual', 'currency': 'PLN', 'valuation': {}, 'periods': [{'date': '2025-09-30', 'revenue': 690e6, 'netIncome': 103e6}]}
 snt = f.with_report(years, {'span': ['2025-10-01', '2026-09-30'], 'figures': [fig('Przychód razem', 898.7e6, 681.6e6), fig('Zysk (strata) netto', 415.1e6, 102.9e6)]})

@@ -10,7 +10,7 @@ Same obliczenia, bez sieci i bazy (te są w server.py). Zasady wspólne:
 import datetime
 import re
 
-VERSION = 4          # zapisane sprawozdania ze starszą wersją pobieramy od nowa
+VERSION = 5          # zapisane sprawozdania ze starszą wersją pobieramy od nowa
 KEEP = {'quarterly': 12, 'annual': 6}
 
 _day = datetime.date.fromisoformat
@@ -186,6 +186,45 @@ def _report_values(figures, wanted, which):
             for field, patterns in wanted.items()}
 
 
+def _with_final(fin, report):
+    """Rok, który źródło już ma (np. z raportu za czwarty kwartał): zbadany raport roczny zastępuje
+    dane wstępne. Tylko pozycje zgodne rok wcześniej — inne źródło liczy po swojemu (Yahoo: zysk
+    operacyjny). `final`: {pole: [było, jest]} dla quarter_with_final."""
+    end = report['span'][1]
+    row = next((p for p in fin['periods'] if p['date'][:7] == end[:7]), None)
+    if fin['period'] != 'annual' or report.get('period') != 'annual' or not row or row.get('final'):
+        return fin
+    old = next((p for p in fin['periods'] if abs(_gap(p['date'], end) - 365) <= 20), {})
+    wanted = {**_REPORT_FLOWS, **_REPORT_LEVELS}
+    now, before = (_report_values(report['figures'], wanted, w) for w in ('now', 'prev'))
+    same = lambda f: old.get(f) is not None and before[f] is not None and abs(old[f] - before[f]) <= 0.005 * abs(old[f])
+    final = {f: [row[f], v] for f, v in now.items() if v is not None and row.get(f) is not None and same(f)}
+    if not final:
+        return fin
+    new = {**row, **{f: v for f, (_, v) in final.items()}, 'final': final, 'espi': True}
+    for f, parts in (('fcf', ('operatingCashFlow', 'capex')), ('netDebt', ('totalDebt', 'cashAndEquivalents'))):
+        if all(new.get(p) is not None for p in parts):
+            new[f] = None                                             # policzy finish()
+    return {**fin, 'periods': finish([new if p is row else dict(p) for p in fin['periods']], 'annual')}
+
+
+def quarter_with_final(quarterly, annual):
+    """Różnica między zbadanym raportem rocznym a danymi wstępnymi trafia do ostatniego kwartału
+    roku — żeby suma czterech kwartałów była równa rokowi. Przy odczycie, zapis zostaje bez zmian."""
+    year = next((p for p in (annual or {}).get('periods') or [] if p.get('final')), None)
+    if not year or quarterly.get('period') != 'quarterly' or quarterly.get('currency') != annual.get('currency'):
+        return quarterly
+    periods = sorted((dict(p) for p in quarterly.get('periods') or []), key=lambda p: p['date'], reverse=True)
+    i = next((i for i, p in enumerate(periods) if p['date'][:7] == year['date'][:7]), None)
+    if i is None:
+        return quarterly
+    for f, (was, now) in year['final'].items():
+        have = ttm(periods[i:], f) if f in _REPORT_FLOWS else periods[i].get(f)
+        if have is not None and abs(have - was) <= 0.005 * abs(was):
+            periods[i][f] += now - was
+    return {**quarterly, 'periods': finish(periods, 'quarterly')}
+
+
 def with_report(fin, report):
     """Dokłada do sprawozdań okres, którego źródło jeszcze nie ma, z raportu ESPI spółki
     ({'span': [od, do], 'figures': [...]}). Raport podaje przepływy od początku roku, więc
@@ -197,7 +236,7 @@ def with_report(fin, report):
     days = (_day(end) - _day(start)).days + 1
     have = sorted(fin['periods'], key=lambda p: p['date'])
     if have[-1]['date'][:7] >= end[:7]:
-        return fin
+        return _with_final(fin, report)
     flows, before = (_report_values(report['figures'], _REPORT_FLOWS, w) for w in ('now', 'prev'))
     if flows['revenue'] is None or flows['netIncome'] is None:       # banki: tabela nie ma odpowiednika przychodów
         return fin

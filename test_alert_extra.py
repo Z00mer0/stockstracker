@@ -36,6 +36,21 @@ def test_sprawdzenia_nie_nakladaja_sie():
         server._run_push_checks = orig
 
 
+def test_raporty_espi_blad_kroku_nie_zatrzymuje_powiadomien():
+    def fail():
+        raise OSError('GPW nie odpowiada')
+    names = ('_gpw_isins', '_refresh_reports', '_load_new_statements', '_run_espi_pushes')
+    orig = {n: getattr(server, n) for n in names}
+    try:
+        server._gpw_isins, server._refresh_reports, server._load_new_statements = dict, fail, fail
+        server._run_espi_pushes = lambda: {'users': 1, 'reports': 3, 'found': 1, 'sent': 1}
+        server._espi_round()
+        assert server._ESPI_STATUS['errors'] == ['OSError', 'OSError'] and server._ESPI_STATUS['sent'] == 1, server._ESPI_STATUS
+    finally:
+        for n, fn in orig.items():
+            setattr(server, n, fn)
+
+
 def test_wykup_obligacji():
     m = server._bond_maturity
     assert m({'type': 'EDO', 'purchaseDate': '2016-12-23'}) == '2026-12-23'
