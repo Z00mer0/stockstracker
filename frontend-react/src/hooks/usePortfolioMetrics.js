@@ -406,7 +406,7 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
     const priceCcy = isCrypto ? cryptoQuoteCurrency(pos.symbol) ?? 'USD' : fxRates[m.quoteCcy] ? m.quoteCcy : pos.currency;
     const currentPrice = m.price == null ? null
       : priceCcy === (pos.currency || 'PLN') ? m.price
-      : m.price * (fxRates[priceCcy] ?? 1) / fx;
+      : fx > 0 ? m.price * (fxRates[priceCcy] ?? 1) / fx : null;
     const notFound = m.notFound ?? false;
     // Koszt po średnim kursie zakupu (z historii transakcji), więc wynik
     // w PLN zawiera zysk albo stratę na walucie. Pozycja bez historii albo
@@ -421,12 +421,13 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
     const pfx      = pos.costLots ? null : lotFx(pos.currency);
     const costPLNNow = lots.reduce((s, l) => s + l.qty * l.avgPrice * (fxRates[l.currency] ?? 1), 0);
     const costPLN  = lots.reduce((s, l) => s + l.qty * l.avgPrice * (lotFx(l.currency) ?? fxRates[l.currency] ?? 1), 0);
-    const valuePLN = currentPrice != null ? pos.qty * currentPrice * fx : null;
+    // Waluta bez kursu (fx 0, excludeMissing): cena jest, ale wartości w złotych nie znamy.
+    const valuePLN = currentPrice != null && fx > 0 ? pos.qty * currentPrice * fx : null;
     const plPLN    = valuePLN != null ? valuePLN - costPLN : null;
     const moic     = currentPrice != null && pos.avgPrice > 0 ? currentPrice / pos.avgPrice : null;
     // Ile wyniku dała spółka, a ile zmiana kursu waluty — ten sam rozkład co
     // fxDecompose (sumuje się do plPLN); tylko pozycje w walucie obcej z historią zakupów.
-    const fxSplit  = pfx != null && currentPrice != null && pos.qty > 0 && pos.avgPrice != null
+    const fxSplit  = pfx != null && valuePLN != null && pos.qty > 0 && pos.avgPrice != null
       ? fxDecompose({ qty: pos.qty, price: currentPrice, avgPrice: pos.avgPrice, purchaseFx: pfx, currentFx: fx })
       : null;
 
@@ -446,7 +447,7 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
     const historyQty = splitAdjusted(transactions.filter(t => t.symbol === pos.symbol))
       .reduce((s, t) => s + ({ BUY: 1, SELL: -1 }[normalizeType(t.type)] ?? 0) * (t.qty || 0), 0);
     let irr = null;
-    if (Math.abs(historyQty - pos.qty) <= pos.qty * 0.01 && txs.length > 0 && currentPrice != null && periodDays != null && periodDays >= 365) {
+    if (Math.abs(historyQty - pos.qty) <= pos.qty * 0.01 && txs.length > 0 && valuePLN != null && periodDays != null && periodDays >= 365) {
       // Przepływy po kursach z ich dni, z prowizjami i dywidendami (netto) —
       // wcześniej dywidendy i prowizje nie wchodziły, a wszystko szło po
       // dzisiejszym kursie.

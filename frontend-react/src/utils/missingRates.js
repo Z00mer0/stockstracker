@@ -7,3 +7,9 @@ export function missingRates({ portfolio = [], cash = {}, otherAssets = [] }, fx
   ];
   return [...new Set(used.filter(c => c && !(fxRates[c] > 0)))].sort();
 }
+
+// Te waluty dostają kurs 0: kwoty nie wchodzą do sum. Bez wpisu cała aplikacja liczyła je 1:1 do złotego.
+export function excludeMissing(fxRates, holdings) {
+  const missing = missingRates(holdings, fxRates);
+  return missing.length ? { ...fxRates, ...Object.fromEntries(missing.map(c => [c, 0])) } : fxRates;
+}
