@@ -10,7 +10,7 @@ Same obliczenia, bez sieci i bazy (te są w server.py). Zasady wspólne:
 import datetime
 import re
 
-VERSION = 6          # zapisane sprawozdania ze starszą wersją pobieramy od nowa
+VERSION = 7          # zapisane sprawozdania ze starszą wersją pobieramy od nowa
 KEEP = {'quarterly': 12, 'annual': 6}
 
 _day = datetime.date.fromisoformat
@@ -215,6 +215,8 @@ def quarter_with_final(quarterly, annual):
     if not years or quarterly.get('period') != 'quarterly' or quarterly.get('currency') != annual.get('currency'):
         return quarterly
     periods = sorted((dict(p) for p in quarterly.get('periods') or []), key=lambda p: p['date'], reverse=True)
+    if _fit_restated(periods, max(years, key=lambda p: p['date'])):
+        return {**quarterly, 'periods': finish(periods, 'quarterly')}
     year = next((p for p in years if p.get('final')), None)
     if not year:
         return {**quarterly, 'periods': finish(periods, 'quarterly')} if _fit_year(periods, max(years, key=lambda p: p['date'])) else quarterly
@@ -244,6 +246,67 @@ def _fit_year(periods, year):
         return False
     periods[i]['netIncome'] += gap
     return True
+
+
+def _fit_restated(periods, year):
+    """Czwarty kwartał roku, który spółka przeliczyła (restated_sales): źródła liczą go jako rok po zmianie
+    minus trzy kwartały sprzed zmiany (CD PROJEKT 2025: 75 zamiast 209 mln zł). → czy coś zmieniono"""
+    i = next((i for i, p in enumerate(periods) if p['date'][:7] == year['date'][:7]), None)
+    rest = periods[i + 1:i + 4] if i is not None else []
+    if len(rest) < 3 or not any(p.get('restated') for p in rest) or _gap(year['date'], rest[-1]['date']) > 290:
+        return False
+    fits = {}
+    for f in ('revenue', 'netIncome'):
+        if year.get(f) is None or any(p.get(f) is None for p in rest):
+            return False
+        fits[f] = year[f] - sum(p[f] for p in rest)
+    usual = sum(p['revenue'] for p in rest) / 3
+    if not 0.2 * usual < fits['revenue'] < 5 * usual:            # rok i kwartały to jednak różne miary
+        return False
+    periods[i].update(fits)
+    return True
+
+
+def restated_sales(fin, reports):
+    """Spółka, która sprzedała albo wydzieliła część firmy, podaje w nowych raportach zeszły rok już bez
+    niej, a źródła zostawiają stare kwartały. Przychody z zeszłego roku dopasowane do raportów ESPI
+    (od początku roku), o ile bieżący okres i zeszłoroczny zysk są w obu takie same."""
+    if fin.get('period') != 'quarterly' or fin.get('currency') != 'PLN' or not fin.get('periods'):
+        return fin
+    periods = sorted((dict(p) for p in fin['periods']), key=lambda p: p['date'])
+    near = lambda a, b, tol: a is not None and b is not None and abs(a - b) <= tol * max(abs(a), abs(b))
+    total = lambda rows, f: None if any(p.get(f) is None for p in rows) else sum(p[f] for p in rows)
+    year_back = lambda d: (_day(d) - datetime.timedelta(days=365)).isoformat()
+    within = lambda start, end: [p for p in periods if start < p['date'] <= end]
+    found = []
+    for report in (r for r in reports if r.get('figures')):
+        now, before = (_report_values(report['figures'], _REPORT_FLOWS, w) for w in ('now', 'prev'))
+        this, last = [], []
+        if report.get('span'):
+            start, end = report['span']
+            n = round(((_day(end) - _day(start)).days + 1) / 91.3)
+            this, last = within(start, end), within(year_back(start), year_back(end))
+        elif report.get('period') == 'half':                     # raport półroczny nie podaje dat — poznajemy go po liczbach
+            n = 2
+            this = next((pair for pair in zip(periods, periods[1:]) if near(total(pair, 'revenue'), now['revenue'], 0.005)
+                         and near(total(pair, 'netIncome'), now['netIncome'], 0.01)), [])
+            last = [p for q in this for p in periods if abs(_gap(p['date'], q['date']) - 365) <= 20 and p['date'] < q['date']]
+        if this and 1 <= n <= 3 and len(this) == n == len(last) and near(total(this, 'revenue'), now['revenue'], 0.01) \
+                and near(total(last, 'netIncome'), before['netIncome'], 0.03) and near(total(last, 'revenue'), before['revenue'], 0.5):
+            found.append((this[-1]['date'], last, before))
+    sure, changed = set(), False
+    for _, last, before in sorted(found, key=lambda x: x[0]):
+        if not near(total(last, 'revenue'), before['revenue'], 0.002):
+            free = [p for p in last if p['date'] not in sure] or last[-1:]
+            old = total(free, 'revenue')
+            new = before['revenue'] - (total(last, 'revenue') - old)
+            if not old or new / old <= 0:
+                continue
+            for p in free:
+                p.update(revenue=p['revenue'] * new / old, restated=True)
+            changed = True
+        sure |= {p['date'] for p in last}
+    return {**fin, 'periods': finish(periods, 'quarterly')} if changed else fin
 
 
 def with_report(fin, report):

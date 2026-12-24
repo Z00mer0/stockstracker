@@ -4572,8 +4572,10 @@ def _with_reports(symbol, data, isin):
         cur.execute("""SELECT detail_json FROM gpw_reports WHERE isin=%s AND title='' AND detail_json IS NOT NULL
                        AND at > NOW() - INTERVAL '400 days' ORDER BY at""", (isin,))
         found = [json.loads(d) for (d,) in cur.fetchall()]
-    found = [d for d in found if d.get('period') and d.get('span')]
+    found = [d for d in found if d.get('period')]
     # Dane grupy; raport samej spółki tylko wtedy, gdy grupy nie ma.
+    every = [d for d in found if d['consolidated']] or found
+    found = [d for d in found if d.get('span')]
     found = sorted([d for d in found if d['consolidated']] or found, key=lambda d: d['span'][1])
 
     def add(fin):
@@ -4585,7 +4587,7 @@ def _with_reports(symbol, data, isin):
         # Yahoo ma za krótką historię, żeby sprawdzić raport rok wstecz — Bankier wystarczającą.
         longer = _fetch_bankier_financials(symbol)
         new = fundamentals.with_newer(data, add(longer)) if longer else data
-    return new
+    return fundamentals.restated_sales(new, every)
 
 
 def _with_latest_reports(symbol, data):
