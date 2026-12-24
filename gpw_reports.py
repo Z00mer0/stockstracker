@@ -65,6 +65,10 @@ _PER_SHARE = re.compile(r'\bna (?:(?:jedną|1|każdą) )?akcję|jednej akcji|per
 # „Zysk netto”, „Zysk (strata) netto”, „(Strata)/Zysk netto”, „Wynik finansowy po opodatkowaniu”
 _NET = r'^\W*(?:zysk|strata)\W*(?:(?:zysk|strata)\W*)?netto|^wynik (?:finansowy )?(?:netto(?! [nz])|po opodatkowaniu)|^net profit'
 _NOT_NET = r'kontynuowanej$|kontynuowanej [^i]|(?<! i )zaniechan|wydziel|ze sprzedaży|niekontrol|niedając|przed odpis'
+# „Zysk netto przypadający akcjonariuszom jednostki dominującej”, samo „przypadający na właścicieli…” pod zyskiem
+_OWNERS = r'(?:przypad|przypis).*(?:akcjonariusz|właściciel)|attributable to (?:the )?(?:share|equity |owners)'
+_PROFIT = r'\W*(?:zysk|strata|wynik)|(?:net )?(?:profit|loss|result)'
+_NOT_OWNERS = r'niekontrol|niedając|mniejszo|non-?controlling|całkowit|comprehensive|kapitał|equity attrib|kontynuowan|zaniechan|continu|brutto|operacyjn'
 _COUNT = re.compile(r'(?:liczba|ilość)\b[^()]*\bakcji', re.I)
 
 
@@ -189,11 +193,20 @@ def key_figures(figures):
     first = lambda rx, no='$^': next((f for l, f in low if re.search(rx, l) and not re.search(no, l)), None)
     revenue = first(r'^(?:razem )?przych|^(?:operating )?revenue', r'odset|prowizj|opłat')
     net = first(_NET, _NOT_NET)
+    # Zysk grupy zawiera część innych udziałowców spółek zależnych (PZU: Pekao, Alior). Wyniki spółki
+    # i wskaźniki liczą tylko część akcjonariuszy, więc gdy raport ją podaje i jest inna, bierzemy ją.
+    group, near = net, lambda a, b: abs(a - b) <= .01 * abs(a)
+    if net:
+        at = next(i for i, (_, f) in enumerate(low) if f is net)
+        own = next((f for i, (l, f) in enumerate(low) if re.search(_OWNERS, l) and not re.search(_NOT_OWNERS, l)
+                    and (re.match(_PROFIT, l) or at < i <= at + 2)), None)
+        if own and not (near(net['now'], own['now']) and near(net['prev'], own['prev'])):
+            net = {**own, 'owners': True}
     cont = first(r'^\W*(?:zysk|strata).*netto.*z działalności kontynuowanej', r'kontynuowanej i')
     picked = [('revenue', revenue), ('interest', None if revenue else first(r'^wynik (?:z tytułu odsetek|odsetkowy)|^przychody z tytułu odsetek')),
               ('operating', first(r'^\W*(?:zysk|strata).*operacyjn|^operating profit', r'ebitda|amortyzac')), ('net', net),
-              ('netContinuing', cont if cont and net and cont['now'] != net['now'] else None)]
-    return [{'key': k, 'now': f['now'], 'prev': f['prev']} for k, f in picked if f]
+              ('netContinuing', cont if cont and group and cont['now'] != group['now'] else None)]
+    return [{'key': k, 'now': f['now'], 'prev': f['prev'], **({'owners': True} if f.get('owners') else {})} for k, f in picked if f]
 
 
 def _pl(v, d):
@@ -225,7 +238,7 @@ def period_summary(figures):
              for k, name in (('revenue', 'przychody'), ('interest', 'odsetki')) if k in key]
     if 'operating' in key:
         first.append(result('operating', ('operacyjny', 'operacyjna')))
-    text = '. '.join(x[0].upper() + x[1:] for x in (', '.join(first), result('net', ('netto', 'netto'))) if x)
+    text = '. '.join(x[0].upper() + x[1:] for x in (', '.join(first), result('net', ('netto dla akcjonariuszy',) * 2 if key['net'].get('owners') else ('netto', 'netto'))) if x)
     if 'netContinuing' in key:
         text += f". Bez działalności wydzielonej, sprzedanej lub zaniechanej: {result('netContinuing', ('netto', 'netto'))}"
     moves = [key[k]['now'] - key[k]['prev'] for k in ('operating', 'netContinuing' if 'netContinuing' in key else 'net') if k in key]

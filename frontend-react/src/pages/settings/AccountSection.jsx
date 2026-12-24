@@ -86,6 +86,7 @@ function PasskeyCard() {
   const t = useT();
   const { locale } = useLanguage();
   const [keys, setKeys] = useState(null);
+  const [password, setPassword] = useState('');
   const [error, setError] = useState(null);
   const [done, setDone] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -93,10 +94,12 @@ function PasskeyCard() {
   const load = () => api.get('/api/passkeys').then(r => setKeys(r.data)).catch(() => setKeys([]));
   useEffect(() => { load(); }, []);
 
-  async function add() {
+  async function add(e) {
+    e.preventDefault();
     setError(null); setDone(null); setLoading(true);
     try {
-      await registerPasskey();
+      await registerPasskey(password);
+      setPassword('');
       setDone(t('pk_added'));
       load();
     } catch (err) {
@@ -128,7 +131,14 @@ function PasskeyCard() {
           </ul>
         )}
         {supported
-          ? <div><Button variant="primary" icon={Plus} loading={loading} onClick={add}>{t('pk_add')}</Button></div>
+          ? (
+            <form onSubmit={add} className="grid gap-3 sm:max-w-sm">
+              <Field label={t('current_password')}>
+                <Input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} />
+              </Field>
+              <Button type="submit" variant="primary" icon={Plus} loading={loading} disabled={!password} className="justify-self-start">{t('pk_add')}</Button>
+            </form>
+          )
           : <p className="text-small text-faint">{t('pk_unsupported')}</p>}
         <Note tone="err">{error}</Note>
         <Note tone="ok">{done}</Note>
@@ -257,17 +267,20 @@ function TwoFactorCard() {
 function RecoveryCodesCard() {
   const t = useT();
   const [codes, setCodes] = useState(null);
+  const [password, setPassword] = useState('');
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  async function generate() {
+  async function generate(e) {
+    e.preventDefault();
     setError(null); setLoading(true);
     try {
-      const res = await api.post('/api/recovery-codes');
+      const res = await api.post('/api/recovery-codes', { password });
       setCodes(res.data.codes);
-    } catch {
-      setError(t('rc_error'));
+      setPassword('');
+    } catch (err) {
+      setError(err.response?.data?.error ?? t('rc_error'));
     } finally { setLoading(false); }
   }
   async function copy() {
@@ -296,8 +309,13 @@ function RecoveryCodesCard() {
             </div>
           </>
         )}
-        <Note tone="err">{error}</Note>
-        <Button variant="primary" icon={ShieldCheck} loading={loading} onClick={generate} className="justify-self-start">{t('rc_generate')}</Button>
+        <form onSubmit={generate} className="grid gap-3 sm:max-w-sm">
+          <Field label={t('current_password')}>
+            <Input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} />
+          </Field>
+          <Note tone="err">{error}</Note>
+          <Button type="submit" variant="primary" icon={ShieldCheck} loading={loading} disabled={!password} className="justify-self-start">{t('rc_generate')}</Button>
+        </form>
       </div>
     </Card>
   );

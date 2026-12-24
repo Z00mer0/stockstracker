@@ -69,7 +69,18 @@ test('logowanie: złe hasło, poprawne hasło, wylogowanie', async ({ page, cont
 });
 
 test('reset hasła kodem odzyskiwania; kod działa tylko raz', async ({ page, context, user }) => {
-  const codes = (await (await context.request.post('/api/recovery-codes', { data: {} })).json()).codes;
+  // Kody dostaje się w Ustawieniach po podaniu hasła.
+  await seedPortfolio(context.request, {});
+  await openApp(page, user, { path: '/settings' });
+  const card = page.locator('form').filter({ has: page.getByRole('button', { name: 'Wygeneruj nowe kody' }) });
+  await card.getByLabel('Aktualne hasło').fill('zle-haslo-123');
+  await card.getByRole('button').click();
+  await expect(page.getByText('Aktualne hasło jest nieprawidłowe')).toBeVisible();
+  await card.getByLabel('Aktualne hasło').fill(user.password);
+  await card.getByRole('button').click();
+  const shown = page.locator('main span.select-all.font-mono');
+  await expect(shown).toHaveCount(8);
+  const codes = await shown.allInnerTexts();
   await context.clearCookies();
   await page.goto('/');
   await page.getByText('Zapomniałeś hasła?').click();
@@ -142,7 +153,10 @@ test('Face ID (passkey): dodanie w Ustawieniach i logowanie bez hasła', async (
   } });
   await seedPortfolio(context.request, {});
   await openApp(page, user, { path: '/settings' });
-  await page.getByRole('button', { name: 'Dodaj na tym urządzeniu' }).click();
+  const add = page.getByRole('button', { name: 'Dodaj na tym urządzeniu' });
+  await expect(add).toBeDisabled();
+  await page.locator('form').filter({ has: add }).getByLabel('Aktualne hasło').fill(user.password);
+  await add.click();
   await expect(page.getByText(/Gotowe — przy następnym logowaniu/)).toBeVisible();
   const keys = await (await context.request.get('/api/passkeys')).json();
   expect(keys).toHaveLength(1);

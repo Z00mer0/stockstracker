@@ -42,7 +42,7 @@ export default function AuthGate({ onLogin }) {
     }
     try {
       // Bez nagłówka — ciasteczko sesji ustawiła już odpowiedź na /api/register.
-      const rc = await api.post('/api/recovery-codes', {});
+      const rc = await api.post('/api/recovery-codes', { password });
       setPendingCodes({
         displayName: res.data.display_name,
         codes: rc.data.codes,

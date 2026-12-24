@@ -64,7 +64,7 @@ function ReportCard({ item, onLoaded }) {
 
       {item.key.length > 0 && (
         <div className="mt-2.5 grid grid-cols-2 gap-2 lg:grid-cols-4">
-          {item.key.map(f => <Figure key={f.key} label={t(`rep_${f.key}`)} now={f.now} prev={f.prev} money={money} t={t} locale={locale} />)}
+          {item.key.map(f => <Figure key={f.key} label={t(f.owners ? 'rep_netOwners' : `rep_${f.key}`)} now={f.now} prev={f.prev} money={money} t={t} locale={locale} />)}
         </div>
       )}
 
