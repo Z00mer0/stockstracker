@@ -1,5 +1,5 @@
 // src/components/layout/navItems.jsx
-import { Activity, ArrowLeftRight, BarChart3, Bell, Briefcase, Calculator, CalendarDays, CalendarRange, ChartPie, Coins, Eye, FileText, FlaskConical, Gift, LayoutGrid, Newspaper, Settings, Sparkles, SquareCheckBig, TrendingUpDown, Users, UsersRound } from 'lucide-react';
+import { Activity, ArrowLeftRight, BarChart3, Bell, Briefcase, Calculator, CalendarDays, CalendarRange, ChartPie, Coins, Eye, FileText, FlaskConical, Gift, LayoutGrid, Newspaper, Scale, Settings, Sparkles, SquareCheckBig, TrendingUpDown, Users, UsersRound } from 'lucide-react';
 
 // Jeden rozmiar i grubość dla całej nawigacji (docs/REDESIGN-PLAN.md).
 const ICON = { size: 18, strokeWidth: 2, 'aria-hidden': true };
@@ -25,6 +25,7 @@ export function getNavItems(t) {
     { to: '/public',       icon: <Users {...ICON} />, group: 'market', label: t('nav_public') },
     { to: '/analysis',     icon: <ChartPie {...ICON} />, group: 'tools', label: t('nav_analysis') },
     { to: '/ai',           icon: <Sparkles {...ICON} />, group: 'tools', label: t('nav_ai') },
+    { to: '/accounts',     icon: <Scale {...ICON} />, group: 'tools', label: t('nav_accounts'), section: 'nav_calculators', short: t('nav_accounts_short') },
     { to: '/oki',          icon: <Calculator {...ICON} />, group: 'tools', label: t('nav_oki'), section: 'nav_calculators', short: 'OKI' },
     { to: '/scenario',     icon: <FlaskConical {...ICON} />, group: 'tools', label: t('nav_scenario'), section: 'nav_calculators' },
   ];
