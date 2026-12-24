@@ -4,6 +4,7 @@ import { ChartCandlestick, ChartLine, Maximize2, Minimize2, StickyNote, X } from
 import FinancialsTab from './FinancialsTab';
 import KeyStatsTab from './KeyStatsTab';
 import SummaryTab from './SummaryTab';
+import ProGate from './ProGate.jsx';
 import ErrorBoundary from './ErrorBoundary';
 import TickerLogo from './shared/TickerLogo';
 import { useLanguage, useT } from '../context/LanguageContext';
@@ -639,7 +640,7 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
           )}
           {summaryMounted && (
             <div hidden={activeTab !== 'ai'}>
-              <ErrorBoundary name="stock-summary"><SummaryTab symbol={item.symbol} livePrice={currentPrice} name={item.name} /></ErrorBoundary>
+              <ErrorBoundary name="stock-summary"><ProGate name="pro_f_ai"><SummaryTab symbol={item.symbol} livePrice={currentPrice} name={item.name} /></ProGate></ErrorBoundary>
             </div>
           )}
 

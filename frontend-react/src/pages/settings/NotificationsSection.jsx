@@ -1,19 +1,21 @@
 import { useEffect, useState } from 'react';
 import { Bell, BellRing, TriangleAlert } from 'lucide-react';
 import { api } from '../../hooks/useApi';
+import { useBilling } from '../../context/BillingContext';
 import { useT } from '../../context/LanguageContext';
 import NotificationCard from '../../components/NotificationCard';
 import { useNotificationTone, useNotificationHour } from '../../hooks/useNotificationTone';
 import { NOTIFY_THRESHOLD } from '../../utils/notificationText.js';
 import { authHeader } from '../../utils/auth.js';
 import { pushSupported, getPushSubscription, subscribePush } from '../../utils/pushSubscription.js';
-import { Button, Callout, Card, SegmentedControl, Select } from '../../components/ui';
+import { Badge, Button, Callout, Card, SegmentedControl, Select } from '../../components/ui';
 import { Row, Note } from './common.jsx';
 
 // Logika bez zmian; wcześniej karta nie miała wewnętrznego odstępu
 // (treść przyklejona do krawędzi).
 function PortfolioAlertCard() {
   const t = useT();
+  const { isPro } = useBilling();
   const [enabled, setEnabled] = useState(false);
   const [threshold, setThreshold] = useState(10);
   const [usSummary, setUsSummary] = useState(false);
@@ -153,9 +155,9 @@ function PortfolioAlertCard() {
           </Row>
         )}
         <Row label={t('pa_espi_desc')}>
-          <Button size="sm" variant={espi ? 'secondary' : 'primary'} disabled={busy} onClick={() => save({ espi: !espi })}>
+          {isPro ? <Button size="sm" variant={espi ? 'secondary' : 'primary'} disabled={busy} onClick={() => save({ espi: !espi })}>
             {espi ? t('pa_summary_off') : t('pa_summary_on')}
-          </Button>
+          </Button> : <Badge>{t('pro_only')}</Badge>}
         </Row>
         <Row label={t('pa_sessions_desc')}>
           <Button size="sm" variant={sessionNotice ? 'secondary' : 'primary'} disabled={busy} onClick={() => save({ sessionNotice: !sessionNotice })}>

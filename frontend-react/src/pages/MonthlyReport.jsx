@@ -21,6 +21,7 @@ import TickerLogo from '../components/shared/TickerLogo';
 import { Button, Card, EmptyState, IconButton, PageHeader, Stat } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
 import { localDate, localMonth } from '../utils/localDate.js';
+import ProGate from '../components/ProGate.jsx';
 
 const PdfReportModal = lazy(() => import('../components/PdfReportModal'));
 
@@ -30,6 +31,10 @@ const PdfReportModal = lazy(() => import('../components/PdfReportModal'));
 const thisMonth = () => localMonth();
 
 export default function MonthlyReport() {
+  return <ProGate name="pro_f_report"><Report /></ProGate>;
+}
+
+function Report() {
   const t = useT();
   const { locale } = useLanguage();
   const { isPrivate } = usePrivacy();

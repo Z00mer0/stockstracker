@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
 import { ChartProvider } from './context/ChartContext';
+import { BillingProvider } from './context/BillingContext';
 import Layout from './components/layout/Layout';
 import AuthGate from './components/auth/AuthGate';
 import UpdatePrompt from './components/UpdatePrompt';
@@ -73,7 +74,7 @@ function AppRoutes() {
   const showWizard = !wizardDone && location.pathname !== '/invite' && !loading && !error && shouldShowWizard(portfolio);
 
   return (
-    <>
+    <BillingProvider>
       {showWizard && <SetupWizard onDone={() => setWizardDone(true)} />}
       <Routes>
         <Route element={<Layout />}>
@@ -105,7 +106,7 @@ function AppRoutes() {
           <Route path="*"           element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
-    </>
+    </BillingProvider>
   );
 }
 

@@ -1,5 +1,6 @@
 import { formatNumber, formatLarge } from '../utils/format.js';
 import AiText from './shared/AiText';
+import ProGate from './ProGate.jsx';
 import { useState, useEffect, useRef } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { useIsMobile } from '../hooks/useIsMobile.js';
@@ -686,6 +687,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
       )}
 
       {/* ── AI Fundamental Analysis ─────────────────────────────────────── */}
+      <ProGate name="pro_f_ai">
       <div style={{ marginTop: 32, borderTop: '1px solid var(--border)', paddingTop: 20 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
           <h3 style={{ margin: 0, fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>
@@ -727,6 +729,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
           </>
         )}
       </div>
+      </ProGate>
     </div>
   );
 }

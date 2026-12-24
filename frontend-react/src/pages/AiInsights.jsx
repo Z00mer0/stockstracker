@@ -4,6 +4,8 @@ import { useApp } from '../context/AppContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { PageSkeleton } from '../components/RouteFallback';
 import PortfolioReview from '../components/PortfolioReview';
+import ProGate from '../components/ProGate.jsx';
+import { useBilling } from '../context/BillingContext';
 import ConfirmModal from '../components/ConfirmModal';
 import AiText from '../components/shared/AiText';
 import ProfileSource from '../components/shared/ProfileSource';
@@ -98,6 +100,7 @@ function wordCount(text) {
 }
 
 export default function AiInsights() {
+  const { isPro } = useBilling();
   const { portfolio, activePortfolio, loading: appLoading } = useApp();
   const t = useT();
   const { locale } = useLanguage();
@@ -133,7 +136,7 @@ export default function AiInsights() {
   }, []);
 
   const load = useCallback(async () => {
-    if (!allSymbols.length) return;
+    if (!allSymbols.length || !isPro) return;
     setLoading(true); setError(null);
     try {
       const base = import.meta.env.VITE_API_URL ?? '';
@@ -166,7 +169,7 @@ export default function AiInsights() {
       setError(e.message || t('error'));
     } finally { setLoading(false); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allSymbols.join(',')]);
+  }, [allSymbols.join(','), isPro]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -211,7 +214,7 @@ export default function AiInsights() {
         className="mb-0"
         title={title}
         subtitle={subtitle}
-        actions={activeTab === 'ai' && (
+        actions={activeTab === 'ai' && isPro && (
           <Button variant="primary" icon={RefreshCw} loading={loading} onClick={() => { setData(null); load(); }}>
             {loading ? t('ai_generating') : t('ai_refresh')}
           </Button>
@@ -229,9 +232,10 @@ export default function AiInsights() {
       />
 
       <TabPanel tabsId="ai" value={activeTab}>
-        {activeTab === 'review' && <PortfolioReview />}
+        {activeTab === 'review' && <ProGate name="pro_f_ai"><PortfolioReview /></ProGate>}
+        {activeTab === 'ai' && !isPro && <ProGate name="pro_f_ai" />}
 
-        {activeTab === 'ai' && (
+        {activeTab === 'ai' && isPro && (
           <div className="space-y-3">
             {error && <Callout tone="down" icon={TriangleAlert}>{t('ai_error_prefix')} {error}</Callout>}
             {loading && !data && allSymbols.map(sym => (

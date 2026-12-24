@@ -15,6 +15,7 @@ import AllocationTab, { AssetClassesCard } from './analysis/AllocationTab.jsx';
 import RiskTab from './analysis/RiskTab.jsx';
 import TaxTab from './analysis/TaxTab.jsx';
 import FireTab from './analysis/FireTab.jsx';
+import ProGate from '../components/ProGate.jsx';
 import { isBelkaFree } from '../utils/accounts.js';
 
 const TAB_KEY = 'myfund_analysis_tab';
@@ -75,7 +76,7 @@ export default function Analysis() {
         {tab === 'overview' && <OverviewTab enriched={enriched} positionsCount={portfolio.length} realizedYtdPLN={realizedYtdPLN} taxable={taxable} />}
         {tab === 'allocation' && <AllocationTab enriched={enriched} totalValue={totalValue} />}
         {tab === 'risk' && <RiskTab enriched={enriched} />}
-        {tab === 'tax' && <TaxTab enriched={enriched} accountType={accountType} />}
+        {tab === 'tax' && <ProGate name="pro_f_tax"><TaxTab enriched={enriched} accountType={accountType} /></ProGate>}
         {tab === 'fire' && <FireTab positions={enriched} />}
       </TabPanel>
     </div>
