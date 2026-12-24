@@ -8,7 +8,7 @@ export default function IkeLimitCard() {
   const { locale } = useLanguage();
 
   const type = activePortfolio?.accountType;
-  if (type !== 'IKE' && type !== 'IKZE') return null;
+  if (!CONTRIBUTION_LIMITS[type]) return null;
 
   const year = new Date().getFullYear();
   const limit = CONTRIBUTION_LIMITS[type]?.[year];
