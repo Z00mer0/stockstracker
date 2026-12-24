@@ -468,6 +468,7 @@ export default {
   tx_csv_columns:       'Plik z dowolnego biura (CSV, także z średnikiem lub tabulatorem). Kolumny dopasujemy po nagłówkach — m.in. mBank, Bossa, DEGIRO, Interactive Brokers, Trading 212, Revolut i eksport tej aplikacji — a jeśli coś się nie zgadza, poprawisz to ręcznie.',
   tx_csv_valid:         'Poprawne wiersze: {n}',
   tx_csv_skipped:       'Pominięte (brak symbolu, ceny albo operacja spoza kupna, sprzedaży, dywidendy, wpłaty i wypłaty): {n}',
+  tx_csv_skipped_types: 'Tych operacji nie importujemy, dodaj je ręcznie, jeśli zmieniły saldo albo liczbę akcji:',
   csv_dupes: 'Już w portfelu: {n}',
   csv_missing: 'Bez tickera, nie wejdą: {n}',
   csv_symbols_title: 'Sprawdź tickery',

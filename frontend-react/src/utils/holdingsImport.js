@@ -78,8 +78,8 @@ export async function parseXtbExcel(file) {
       if (!row || !row.some(c => c != null && c !== '')) continue;
 
       const symbol    = col(row, 'symbol') || col(row, 'ticker');
-      const volume    = parseFloat(col(row, 'volume'));
-      const openPrice = parseFloat(col(row, 'open price'));
+      const volume    = num(col(row, 'volume'));
+      const openPrice = num(col(row, 'open price'));
       const openTime  = parseDate(colRaw(row, 'open time') ?? colRaw(row, 'open time (utc)'));
       const type      = col(row, 'type').toUpperCase();
 

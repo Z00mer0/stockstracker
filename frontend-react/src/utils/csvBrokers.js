@@ -19,6 +19,8 @@ export const COMMON_HEADERS = ['date', 'type', 'symbol', 'name', 'isin', 'qty', 
 // Wyciąg „Activity Statement” z IBKR to wiele tabel w jednym pliku: pierwsza
 // kolumna to nazwa sekcji, druga — Header/Data. Zwraca wiersze w układzie
 // COMMON_HEADERS albo null, gdy to nie ten format. lines: tablice komórek.
+// Opcje, waluty, odsetki, opłaty i splity zostają z nazwą operacji — okno importu
+// wymienia je jako pominięte.
 export function ibkrRows(lines) {
   const sections = new Map();
   for (const [name, kind, ...cells] of lines) {
@@ -37,9 +39,10 @@ export function ibkrRows(lines) {
 
   const out = [];
   for (const r of records('Trades')) {
-    if (r.DataDiscriminator !== 'Order' || !/^stocks/i.test(r['Asset Category'])) continue;
+    if (r.DataDiscriminator !== 'Order') continue;
+    if (!/^stocks/i.test(r['Asset Category'])) { out.push([r['Date/Time'], r['Asset Category'] || 'Trades']); continue; }
     const qty = num(r.Quantity);
-    out.push([r['Date/Time'], qty < 0 ? 'SELL' : 'BUY', symbolOf(r.Symbol), '', info.get(r.Symbol)?.isin ?? '', Math.abs(qty), r['T. Price'], r.Currency, Math.abs(num(r['Comm/Fee'])) || '', '', '']);
+    out.push([r['Date/Time'], qty < 0 ? 'SELL' : 'BUY', symbolOf(r.Symbol), '', info.get(r.Symbol)?.isin ?? '', Math.abs(qty), num(r['T. Price']), r.Currency, Math.abs(num(r['Comm/Fee'])) || '', '', '']);
   }
   // „AAPL(US0378331005) Cash Dividend USD 0.24 per Share (Ordinary Dividend)” + podatek w osobnej sekcji.
   const parts = r => /^\s*([^(]+)\((\w+)\)/.exec(r.Description ?? '');
@@ -51,10 +54,13 @@ export function ibkrRows(lines) {
     if (!m) continue;   // wiersze „Total”
     const tax = taxes.get(key(r)) ?? 0;
     taxes.delete(key(r));
-    out.push([r.Date, 'DIV', symbolOf(m[1].trim()), '', m[2], '', r.Amount, r.Currency, '', tax > 0 ? tax : '', '']);
+    out.push([r.Date, 'DIV', symbolOf(m[1].trim()), '', m[2], '', num(r.Amount), r.Currency, '', tax > 0 ? tax : '', '']);
   }
   for (const r of records('Deposits & Withdrawals')) {
-    if (r['Settle Date']) out.push([r['Settle Date'], num(r.Amount) < 0 ? 'withdrawal' : 'deposit', '', '', '', '', r.Amount, r.Currency, '', '', r.Description ?? '']);
+    if (r['Settle Date']) out.push([r['Settle Date'], num(r.Amount) < 0 ? 'withdrawal' : 'deposit', '', '', '', '', num(r.Amount), r.Currency, '', '', r.Description ?? '']);
+  }
+  for (const name of ['Interest', 'Fees', 'Corporate Actions']) {
+    for (const r of records(name)) if (r.Date || r['Report Date']) out.push([r.Date || r['Report Date'], name]);
   }
   return out;
 }

@@ -468,6 +468,7 @@ export default {
   tx_csv_columns:       'A file from any broker (CSV, also with semicolons or tabs). Columns are matched by their headers — including mBank, Bossa, DEGIRO, Interactive Brokers, Trading 212, Revolut and this app\'s export — and you can fix any match by hand.',
   tx_csv_valid:         'Valid rows: {n}',
   tx_csv_skipped:       'Skipped (no ticker, no price, or an operation other than buy, sell, dividend, deposit and withdrawal): {n}',
+  tx_csv_skipped_types: 'These operations are not imported. Add them by hand if they changed your balance or number of shares:',
   csv_dupes: 'Already in portfolio: {n}',
   csv_missing: 'No ticker, will be skipped: {n}',
   csv_symbols_title: 'Check the tickers',

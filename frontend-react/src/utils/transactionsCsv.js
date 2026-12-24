@@ -85,10 +85,13 @@ export function guessMapping(headers, rows = []) {
   return mapping;
 }
 
-// „1 234,56", „1,234.56", „$12.30", „USD 12.30", „-5" → liczba; NaN, gdy brak.
+// „1 234,56", „1,234.56", „$12.30", „USD 12.30", „-5", „−5", „(5.00)" → liczba; NaN, gdy brak.
 export function parseNumber(raw) {
-  let s = String(raw ?? '').replace(/[^\d,.-]/g, '');
+  const text = String(raw ?? '').trim();
+  let s = text.replace(/\u2212/g, '-').replace(/[^\d,.-]/g, '');
   if (!/\d/.test(s)) return NaN;
+  if (/^\(.*\)$/.test(text)) s = `-${s}`;                       // księgowy zapis kwoty ujemnej
+  if (/^-?\d{1,3}([.,])\d{3}(\1\d{3})+$/.test(s)) s = s.replace(/[.,]/g, '');   // „1,234,567"
   const lastComma = s.lastIndexOf(','), lastDot = s.lastIndexOf('.');
   if (lastComma > lastDot) s = s.replace(/\./g, '').replace(',', '.');
   else s = s.replace(/,/g, '');
@@ -96,15 +99,16 @@ export function parseNumber(raw) {
 }
 
 // Data → YYYY-MM-DD. Zapis z kropkami/ukośnikami czytamy jako dzień-miesiąc
-// (jak w polskich wyciągach), chyba że druga liczba nie może być miesiącem.
-export function parseDate(raw) {
+// (jak w polskich wyciągach), chyba że druga liczba nie może być miesiącem
+// albo cały plik jest amerykański (monthFirst).
+export function parseDate(raw, monthFirst = false) {
   const s = String(raw ?? '').trim();
   let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
   if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
   m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
   if (m) {
     let [d, mo] = [+m[1], +m[2]];
-    if (mo > 12 && d <= 12) [d, mo] = [mo, d];
+    if (d <= 12 && (monthFirst || mo > 12)) [d, mo] = [mo, d];
     return `${m[3]}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
   }
   return '';
@@ -126,12 +130,15 @@ export function mapType(raw) {
 
 // Spółka z wiersza bez pewnego tickera: { key, name, isin, currency, symbol } — okno
 // importu pyta o ticker i podaje odpowiedzi w `symbols` ({ key: symbol }).
-// Wiersze → transakcje. Zwraca { valid, skippedCount, unresolved }; pominięte to wiersze
+// Wiersze → transakcje. Zwraca { valid, skippedCount, skippedTypes, unresolved }; pominięte to wiersze
 // bez symbolu (poza gotówką), bez ceny/kwoty albo z operacją spoza listy.
 export function rowsToTransactions(rows, mapping, makeId = () => Math.random().toString(36).slice(2, 10), symbols = {}) {
   const cell = (row, f) => (mapping[f] == null ? '' : row[mapping[f]] ?? '');
   const valid = [];
   let skippedCount = 0;
+  const skippedTypes = new Map();   // operacja z pliku, której nie importujemy → liczba wierszy
+  // Choć jedna data „10/17/2026" znaczy, że w całym pliku miesiąc jest pierwszy.
+  const monthFirst = rows.some(row => /^(0?[1-9]|1[0-2])[-/.](1[3-9]|2\d|3[01])[-/.]\d{4}/.test(String(cell(row, 'date')).trim()));
   const unresolved = new Map();
   for (const row of rows) {
     let type = mapType(cell(row, 'type'));
@@ -140,7 +147,12 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
     let price = parseNumber(cell(row, 'price'));
     // Bez kolumny typu ujemna ilość to sprzedaż.
     if (mapping.type == null && qty < 0) type = 'SELL';
-    if (!type) { skippedCount++; continue; }
+    if (!type) {
+      const raw = String(cell(row, 'type')).trim();
+      skippedTypes.set(raw, (skippedTypes.get(raw) ?? 0) + 1);
+      skippedCount++;
+      continue;
+    }
     qty = Math.abs(qty);
 
     let symbol = cell(row, 'symbol').toUpperCase();
@@ -181,7 +193,7 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
     const tax = Math.abs(parseNumber(cell(row, 'tax')));
     valid.push({
       id: makeId(),
-      date: parseDate(cell(row, 'date')) || cell(row, 'date'),
+      date: parseDate(cell(row, 'date'), monthFirst) || cell(row, 'date'),
       type: isCash ? 'CASH' : type,
       symbol,
       qty: isCash || isNaN(qty) || qty === 0 ? null : qty,
@@ -193,7 +205,7 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
       ...(type === 'DIV' && tax > 0 ? { tax } : {}),
     });
   }
-  return { valid, skippedCount, unresolved: [...unresolved.values()] };
+  return { valid, skippedCount, skippedTypes: [...skippedTypes].map(([type, n]) => ({ type, n })), unresolved: [...unresolved.values()] };
 }
 
 export function parseTransactionsCsv(text, makeId) {
