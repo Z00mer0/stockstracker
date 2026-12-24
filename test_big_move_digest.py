@@ -22,14 +22,14 @@ def check(cond, msg):
 D = '2026-11-06'
 
 t, b, u = server._big_move_push([('TMDX', 19.65)], 'funny', 'pl', D)
-check(t.startswith('🚀 TMDX +19.65%'), f'pojedynczy: tytuł {t!r}')
+check(t.startswith('🚀 TMDX +19,65% dziś'), f'pojedynczy: tytuł {t!r}')
 check(u == '/watchlist', f'pojedynczy: url {u!r}')
 
 moves = [('XTB.WA', 5.18), ('TMDX', 19.65), ('SPCX', 6.08), ('SNDK', 10.5),
          ('SKHY', 5.73), ('S2B.WA', 5.01), ('AMD', -7.2)]
 t, b, u = server._big_move_push(moves, 'funny', 'pl', D)
 check(t == '🚀 Duże ruchy dziś: 6 ↑, 1 ↓', f'zbiorczy: tytuł {t!r}')
-check(b == 'TMDX +19.6% · SNDK +10.5% · AMD -7.2% · SPCX +6.1% · i 3 więcej', f'zbiorczy: treść {b!r}')
+check(b == 'TMDX +19,6% · SNDK +10,5% · AMD -7,2% · SPCX +6,1% · i 3 więcej', f'zbiorczy: treść {b!r}')
 q = urllib.parse.parse_qs(urllib.parse.urlparse(u).query)
 check(urllib.parse.urlparse(u).path == '/moves', f'zbiorczy: ścieżka {u!r}')
 check(q.get('d') == [D], f'zbiorczy: data {q!r}')

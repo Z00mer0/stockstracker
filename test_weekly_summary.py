@@ -60,8 +60,8 @@ def test_zmiana_tygodniowa_kursu():
 def test_tekst():
     s = {'start': 10000.0, 'end': 11200.0, 'flows': 1000.0, 'result': 200.0, 'pct': 1.9047, 'net': True}
     title, body = server._weekly_summary_text(s, {'PKN.WA': 4.2, 'AAPL': -1.5, 'CDR.WA': 0.3}, 'pl')
-    assert title == '📈 Tydzień: +200 zł (+1.90%)', title
-    assert body == 'Portfel: 11 200 zł\nWpłaty: +1 000 zł\nNajlepsza: PKN.WA +4.2% · najsłabsza: AAPL -1.5%', body
+    assert title == '📈 Tydzień: +200 zł (+1,90%)', title
+    assert body == 'Portfel: 11 200 zł\nWpłaty: +1 000 zł\nNajlepsza: PKN.WA +4,2% · najsłabsza: AAPL -1,5%', body
     title, _ = server._weekly_summary_text({**s, 'net': False, 'result': -50.0}, {}, 'en')
     assert title.startswith('📉 Value change: -50 zł'), title
 
