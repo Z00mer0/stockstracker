@@ -547,6 +547,44 @@ function GroupsCard() {
   );
 }
 
+// Usunięcie konta ze wszystkimi danymi (/api/account/delete): hasło i potwierdzenie.
+function DeleteAccountCard() {
+  const t = useT();
+  const { logout } = useApp();
+  const { showToast } = useToast();
+  const [password, setPassword] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  async function remove() {
+    setConfirming(false); setError(null); setLoading(true);
+    try {
+      await api.post('/api/account/delete', { password });
+      logout();
+      try { localStorage.clear(); } catch { /* pamięć przeglądarki niedostępna */ }
+      showToast(t('acd_done'), { type: 'success' });
+    } catch (err) {
+      setError(err.response?.data?.error ?? t('acd_err'));
+      setLoading(false);
+    }
+  }
+
+  return (
+    <Card title={t('acd_title')}>
+      <form onSubmit={e => { e.preventDefault(); setConfirming(true); }} className="grid gap-3 p-4">
+        <p className="text-small text-dim">{t('acd_desc')}</p>
+        <Field label={t('current_password')} className="sm:max-w-sm">
+          <Input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} />
+        </Field>
+        <Note tone="err">{error}</Note>
+        <Button type="submit" variant="danger" icon={Trash2} loading={loading} disabled={!password} className="justify-self-start">{t('acd_btn')}</Button>
+      </form>
+      {confirming && <ConfirmModal message={t('acd_confirm')} detail={t('acd_confirm_detail')} confirmLabel={t('acd_confirm_btn')} onConfirm={remove} onCancel={() => setConfirming(false)} />}
+    </Card>
+  );
+}
+
 const ViewportDiag = lazy(() => import('../../components/ViewportDiag.jsx'));
 
 // Widget na iPhone'a przez Scriptable: klucz tylko do odczytu (/api/widget-token)
@@ -693,6 +731,7 @@ export default function AccountSection() {
       <PortfoliosCard />
       <GroupsCard />
       <WidgetCard />
+      {localStorage.getItem('myfund_demo') !== '1' && <DeleteAccountCard />}
       <ViewportDiagCard />
     </div>
   );

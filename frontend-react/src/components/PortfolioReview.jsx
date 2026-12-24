@@ -3,9 +3,12 @@ import { Compass, RefreshCw, Sparkles, TriangleAlert } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { valueBond, fetchBondIndexes } from '../services/bondService';
-import { buildReviewContext } from '../utils/reviewContext.js';
+import { AI_REVIEW_KEY, buildReviewContext } from '../utils/reviewContext.js';
 import { Button, Callout, Card, Spinner } from './ui';
 import AiText from './shared/AiText';
+import ConfirmModal from './ConfirmModal';
+
+const consented = () => { try { return localStorage.getItem(AI_REVIEW_KEY) === '1'; } catch { return false; } };
 
 export default function PortfolioReview() {
   const {
@@ -20,6 +23,13 @@ export default function PortfolioReview() {
   const [error, setError]       = useState('');
   const [meta, setMeta]         = useState(null);
   const [started, setStarted]   = useState(false);
+  const [asking, setAsking]     = useState(false);
+
+  function accept() {
+    try { localStorage.setItem(AI_REVIEW_KEY, '1'); } catch { /* zapytamy następnym razem */ }
+    setAsking(false);
+    generate(false);
+  }
 
   async function buildContext() {
     // Obligacje (wycena wg wskaźników; bez nich — nominał)
@@ -91,10 +101,11 @@ export default function PortfolioReview() {
       title={<span className="inline-flex items-center gap-2"><Compass size={15} aria-hidden className="text-accent-text" />{t('review_title')}</span>}
       actions={started && !loading && text
         ? <Button size="sm" icon={RefreshCw} onClick={() => generate(true)}>{t('review_regenerate')}</Button>
-        : (!started || (!loading && !text)) && <Button size="sm" variant="primary" icon={Sparkles} onClick={() => generate(false)}>{t('review_generate')}</Button>}
+        : (!started || (!loading && !text)) && <Button size="sm" variant="primary" icon={Sparkles} onClick={() => (consented() ? generate(false) : setAsking(true))}>{t('review_generate')}</Button>}
     >
       <div className="grid gap-3 p-4">
         <p className="max-w-2xl text-small leading-relaxed text-faint">{t('review_intro')}</p>
+        <p className="max-w-2xl text-small leading-relaxed text-faint">{t('review_data')}</p>
         {meta?.cached && meta.createdAt && (
           <p className="text-tiny text-faint">
             {t('review_cached_at')} {new Date(meta.createdAt).toLocaleDateString(locale)} · {t('review_cached_hint')}
@@ -111,6 +122,7 @@ export default function PortfolioReview() {
           </div>
         )}
       </div>
+      {asking && <ConfirmModal danger={false} message={t('review_ask')} detail={t('review_data')} confirmLabel={t('review_ask_btn')} onConfirm={accept} onCancel={() => setAsking(false)} />}
     </Card>
   );
 }

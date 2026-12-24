@@ -87,6 +87,7 @@ jobs:
       # Bez publicznej listy kont i bez treści wyjątków w odpowiedziach 500.
       - run: python test_api_hardening.py
       - run: python test_account_security.py
+      - run: python test_account_delete.py
       # Zmiany rekomendacji analityków: Yahoo, konsensus Finnhub, tekst pusha.
       - run: python test_analyst.py
       - run: python test_tax_optimizer.py

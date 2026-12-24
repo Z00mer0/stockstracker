@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { api } from '../hooks/useApi';
+import { AI_REVIEW_KEY } from '../utils/reviewContext.js';
 import { resetJournalCache } from '../services/journalService';
 import { migratePortfolioAlertsOnce } from '../services/watchlistService';
 import { weightedAvg } from '../utils/weightedAvg.js';
@@ -174,6 +175,7 @@ export function AppProvider({ children }) {
     localStorage.removeItem(LEGACY_TOKEN_KEY);
     localStorage.removeItem(DISPLAY_NAME_KEY);
     localStorage.removeItem(DEMO_KEY);
+    localStorage.removeItem(AI_REVIEW_KEY);
     resetJournalCache();
     // Dane portfela zapisane przez service worker na czas bez sieci (sw.js).
     if (typeof caches !== 'undefined') caches.delete('api-last-known').catch(() => {});
