@@ -4924,7 +4924,7 @@ _BIG_MOVE_TEXTS_PATH = os.path.join(
     os.path.dirname(os.path.abspath(__file__)),
     'frontend-react', 'src', 'translations', 'bigMoveTexts.json')
 
-_BIG_MOVE_FALLBACK = {'up': ['Silny wzrost dzis.'], 'down': ['Silny spadek dzis.']}
+_BIG_MOVE_FALLBACK = {'up': ['Silny wzrost dziś.'], 'down': ['Silny spadek dziś.']}
 
 
 _BIG_MOVE_FALLBACK_THRESHOLD = 5
@@ -4982,15 +4982,20 @@ def _big_move_text(sym, changePct, tone, lang, today_iso):
     return variants[_fnv1a(seed) % len(variants)]
 
 
-_BIG_MOVE_TODAY = {'pl': 'dzis', 'en': 'today'}
+def _num_txt(v, digits=0, lang='pl', sign=False):
+    """Liczba do powiadomienia: „237 877”, „+5,31” (po angielsku „+5.31”)."""
+    t = f"{v:{'+' if sign else ''},.{digits}f}".replace(',', ' ')
+    return t if lang == 'en' else t.replace('.', ',')
+
+
+_BIG_MOVE_TODAY = {'pl': 'dziś', 'en': 'today'}
 
 
 def _big_move_title(sym, changePct, lang):
     direction = 'up' if changePct >= 0 else 'down'
     arrow = '🚀' if direction == 'up' else '📉'
-    sign = '+' if direction == 'up' else ''
-    today_word = _BIG_MOVE_TODAY.get(lang, 'dzis')
-    return f'{arrow} {sym} {sign}{changePct:.2f}% {today_word}'
+    today_word = _BIG_MOVE_TODAY.get(lang, 'dziś')
+    return f'{arrow} {sym} {_num_txt(changePct, 2, lang, True)}% {today_word}'
 
 
 _BIG_MOVE_DIGEST_TOP = 4
@@ -5015,7 +5020,7 @@ def _big_move_push(moves, tone, lang, today_iso):
         parts.append(f'{downs} ↓')
     head = 'Duże ruchy dziś' if lang == 'pl' else 'Big moves today'
     title = f"{'🚀' if ups >= downs else '📉'} {head}: {', '.join(parts)}"
-    top = ' · '.join(f'{s} {c:+.1f}%' for s, c in ordered[:_BIG_MOVE_DIGEST_TOP])
+    top = ' · '.join(f'{s} {_num_txt(c, 1, lang, True)}%' for s, c in ordered[:_BIG_MOVE_DIGEST_TOP])
     rest = len(moves) - _BIG_MOVE_DIGEST_TOP
     if rest > 0:
         top += f" · {'i' if lang == 'pl' else 'and'} {rest} {'więcej' if lang == 'pl' else 'more'}"
@@ -5417,8 +5422,8 @@ def _monthly_report_text(summary, month_start, dividends, lang, kind='month', wh
         name = (_MONTHS_EN if en else _MONTHS_PL)[month_start.month - 1]
         name = name[0].upper() + name[1:]
     r = summary['result']
-    pct = f" ({summary['pct']:+.1f}%)" if summary['pct'] is not None else ''
-    title = f"📅 {name}: {r:+,.0f} zł{pct}".replace(',', ' ')
+    pct = f" ({_num_txt(summary['pct'], 1, lang, True)}%)" if summary['pct'] is not None else ''
+    title = f"📅 {name}: {_num_txt(r, sign=True)} zł{pct}"
     parts = [f"{_amount_label(en, whole)}: {summary['end']:,.0f} zł".replace(',', ' ')]
     if summary['net'] and abs(summary['flows']) >= 1:
         parts.append(f"{'Deposits' if en else 'Wpłaty'}: {summary['flows']:+,.0f} zł".replace(',', ' '))
@@ -5432,19 +5437,19 @@ def _weekly_summary_text(summary, movers, lang, whole=False):
     """movers: {symbol: zmiana % tygodnia}. Zwraca (tytuł, treść)."""
     en = lang == 'en'
     r = summary['result']
-    pct = f" ({summary['pct']:+.2f}%)" if summary['pct'] is not None else ''
+    pct = f" ({_num_txt(summary['pct'], 2, lang, True)}%)" if summary['pct'] is not None else ''
     label = ('Week' if en else 'Tydzień') if summary['net'] else ('Value change' if en else 'Zmiana wartości')
-    title = f"{'📈' if r >= 0 else '📉'} {label}: {r:+,.0f} zł{pct}".replace(',', ' ')
+    title = f"{'📈' if r >= 0 else '📉'} {label}: {_num_txt(r, sign=True)} zł{pct}"
     lines = [f"{_amount_label(en, whole)}: {summary['end']:,.0f} zł".replace(',', ' ')]
     if summary['net'] and abs(summary['flows']) >= 1:
         lines.append(f"{'Deposits' if en else 'Wpłaty'}: {summary['flows']:+,.0f} zł".replace(',', ' '))
     ranked = sorted(movers.items(), key=lambda kv: kv[1])
     if len(ranked) >= 2:
         (w_sym, w), (b_sym, b) = ranked[0], ranked[-1]
-        lines.append(f"{'Best' if en else 'Najlepsza'}: {b_sym} {b:+.1f}% · "
-                     f"{'worst' if en else 'najsłabsza'}: {w_sym} {w:+.1f}%")
+        lines.append(f"{'Best' if en else 'Najlepsza'}: {b_sym} {_num_txt(b, 1, lang, True)}% · "
+                     f"{'worst' if en else 'najsłabsza'}: {w_sym} {_num_txt(w, 1, lang, True)}%")
     elif ranked:
-        lines.append(f'{ranked[0][0]} {ranked[0][1]:+.1f}%')
+        lines.append(f'{ranked[0][0]} {_num_txt(ranked[0][1], 1, lang, True)}%')
     return title, '\n'.join(lines)
 
 
@@ -5640,19 +5645,19 @@ def _run_push_checks():
                         cur_lbl = item.get('currency') or ''
                         if kind == 'price':
                             arrow = '↑' if alert.get('type') == 'above' else '↓'
-                            title = f"🔔 {sym} {arrow} {alert.get('targetPrice'):g} {cur_lbl}".strip()
+                            title = f"🔔 {sym} {arrow} {_num_txt(alert.get('targetPrice'), 4).rstrip('0').rstrip(',')} {cur_lbl}".strip()
                         elif kind == 'fromCost':
                             pct = (price / avg_cost - 1) * 100
-                            title = (f'🎯 {sym} {pct:+.1f}% od Twojej ceny zakupu' if alert.get('type') == 'above'
-                                     else f'⚠️ {sym} {pct:+.1f}% od Twojej ceny zakupu')
+                            title = (f'🎯 {sym} {_num_txt(pct, 1, sign=True)}% od Twojej ceny zakupu' if alert.get('type') == 'above'
+                                     else f'⚠️ {sym} {_num_txt(pct, 1, sign=True)}% od Twojej ceny zakupu')
                         elif kind == 'dailyChange':
                             chg = quote['changePct']
-                            title = (f'📈 {sym} +{chg:.1f}% dziś' if alert.get('type') == 'above'
-                                     else f'📉 {sym} {chg:.1f}% dziś')
+                            title = (f'📈 {sym} +{_num_txt(chg, 1)}% dziś' if alert.get('type') == 'above'
+                                     else f'📉 {sym} {_num_txt(chg, 1)}% dziś')
                         else:  # week52
                             title = (f'🚀 {sym} — nowe 52-tyg. maksimum' if alert.get('type') == 'above'
                                      else f'⚓ {sym} — nowe 52-tyg. minimum')
-                        body = f'Aktualna cena: {price:.2f} {cur_lbl}'.strip()
+                        body = f'Aktualna cena: {_num_txt(price, 2)} {cur_lbl}'.strip()
                         _send_push(username, title, body, '/watchlist')
                         if mode == 'repeat':
                             alert['lastSentAt'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -5689,8 +5694,8 @@ def _run_push_checks():
                     ath = float(ath)
                     if not was_triggered and value <= ath * (1 - threshold / 100):
                         dd = (1 - value / ath) * 100
-                        _send_push(username, f'📉 Portfel −{dd:.1f}% od szczytu',
-                                   f'Wartość: {value:,.0f} zł (szczyt: {ath:,.0f} zł)', '/')
+                        _send_push(username, f'📉 Portfel −{_num_txt(dd, 1)}% od szczytu',
+                                   f'Wartość: {_num_txt(value)} zł (szczyt: {_num_txt(ath)} zł)', '/')
                         sets.append('triggered=TRUE'); sets.append('last_sent_at=NOW()')
                         stats['portfolio'] += 1
                     elif was_triggered and value >= ath * (1 - threshold / 200):
@@ -5771,9 +5776,9 @@ def _run_push_checks():
                                 prev_total += float(amount or 0) * fx
                         if have_all_chg and prev_total > 0:
                             pct = (value / prev_total - 1) * 100
-                        body = f'Zmiana dziś: {pct:+.2f}%' if pct is not None else 'Poziom wartości portfela'
+                        body = f'Zmiana dziś: {_num_txt(pct, 2, sign=True)}%' if pct is not None else 'Poziom wartości portfela'
                         for key, title in windows:
-                            sent = _send_push(username, f'{title} — portfel {value:,.0f} zł', body, '/')
+                            sent = _send_push(username, f'{title} — portfel {_num_txt(value)} zł', body, '/')
                             if sent > 0:
                                 _mark_sent(username, key)  # dopiero po realnej wysyłce
                                 stats['usSummary'] += 1
@@ -6176,9 +6181,9 @@ def _run_push_checks():
                         key = f"ike:{acc['id']}:{year}:{threshold}"
                         if not _already_sent(username, key):
                             if threshold == 100:
-                                body = f"Wpłaty {deposits:,.0f} zł — limit {limit:,.0f} zł wykorzystany w 100%."
+                                body = f"Wpłaty {_num_txt(deposits)} zł — limit {_num_txt(limit)} zł wykorzystany w 100%."
                             else:
-                                body = f"Wpłaty {deposits:,.0f} zł z {limit:,.0f} zł ({pct:.0f}% limitu {year})."
+                                body = f"Wpłaty {_num_txt(deposits)} zł z {_num_txt(limit)} zł ({pct:.0f}% limitu {year})."
                             _send_push(username, f"📊 Limit {acc['account_type']} — {acc['name']}", body, '/analysis')
                             _mark_sent(username, key)
                             stats['ike'] += 1
