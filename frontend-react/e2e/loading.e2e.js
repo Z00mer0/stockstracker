@@ -79,3 +79,19 @@ test('waluta bez kursu: pasek mówi, że sumy są błędne', async ({ page, cont
   await openApp(page, user, { portfolioId: p.id });
   await expect(page.getByText(/^Brak kursu: CAD\./)).toBeVisible();
 });
+
+test('porównanie z indeksem: indeks z dywidendami, stary wybór przeniesiony', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { holdings, snapshots: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [day(-i * 10 - 1), 9000 + i])) });
+  await page.addInitScript(id => { if (!localStorage.getItem(`myfund_benchmark:${id}`)) localStorage.setItem(`myfund_benchmark:${id}`, '^GSPC'); }, p.id);
+  const sp = page.waitForRequest(r => decodeURIComponent(r.url()).includes('symbol=^SP500TR'));
+  await openApp(page, user, { portfolioId: p.id, path: '/history' });
+  await sp;
+  await expect(page.getByText('Ty vs S&P 500')).toBeVisible();
+  await expect(page.getByText(/Indeksy giełdowe liczymy z dywidendami/)).toBeVisible();
+  const vwce = page.waitForRequest(r => r.url().includes('symbol=VWCE.DE'));
+  await page.getByRole('combobox').first().selectOption('VWCE.DE');
+  await vwce;
+  await expect(page.getByText('Ty vs VWCE (FTSE All-World)')).toBeVisible();
+  await page.getByRole('combobox').first().selectOption('PL:MWIG40TR');
+  await expect(page.getByText('Ty vs mWIG40')).toBeVisible();
+});

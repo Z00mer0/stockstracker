@@ -10,6 +10,7 @@ import BenchmarkCompareCard from '../components/BenchmarkCompareCard.jsx';
 import { benchInBase, compareWithBenchmark } from '../utils/benchmarkCompare.js';
 import { parseMix, blendSeries } from '../utils/benchmarkMix.js';
 import { lsSet } from '../utils/safeStorage.js';
+import { loadSeries } from '../services/chartSeries.js';
 import { PageSkeleton } from '../components/RouteFallback';
 import { Button, Callout, Card, EmptyState, SegmentedControl, Select, Spinner, Stat, Table } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
@@ -68,9 +69,12 @@ function generateDeposit(startDate, endDate) {
   return pts;
 }
 
-const USD_BENCHMARKS = new Set(['^GSPC', '^IXIC', 'URTH']);
+// Indeksy z dywidendami: portfel też je liczy, więc sam indeks cenowy (WIG20, ^GSPC) zaniżałby rynek.
+const USD_BENCHMARKS = new Set(['^SP500TR', '^XCMP', 'URTH']);
+// Wybór zapisany, zanim porównanie objęło dywidendy.
+const OLD_KEYS = { '^GSPC': '^SP500TR', '^IXIC': '^XCMP', 'PL:WIG20': 'PL:WIG20TR' };
 // Waluta notowań; null — inflacja, lokata i mieszanki (składniki przelicza ładowanie).
-const benchCurrency = key => (USD_BENCHMARKS.has(key) ? 'USD' : key?.startsWith('PL:') ? 'PLN' : null);
+const benchCurrency = key => (USD_BENCHMARKS.has(key) ? 'USD' : key === 'VWCE.DE' ? 'EUR' : key?.startsWith('PL:') ? 'PLN' : null);
 
 export default function History() {
   const { loading, displayCurrency, fxRates, transactions, cash, portfolio, activePortfolioId } = useApp();
@@ -101,11 +105,14 @@ export default function History() {
 
   const BENCHMARKS = [
     { key: null,            label: t('no_benchmark') },
-    { key: '^GSPC',         label: 'S&P 500' },
-    { key: '^IXIC',         label: 'NASDAQ' },
+    { key: '^SP500TR',      label: 'S&P 500' },
+    { key: '^XCMP',         label: 'NASDAQ' },
     { key: 'URTH',          label: 'MSCI World' },
+    { key: 'VWCE.DE',       label: 'VWCE (FTSE All-World)' },
     { key: 'PL:WIG',        label: 'WIG' },
-    { key: 'PL:WIG20',      label: 'WIG20' },
+    { key: 'PL:WIG20TR',    label: 'WIG20' },
+    { key: 'PL:MWIG40TR',   label: 'mWIG40' },
+    { key: 'PL:SWIG80TR',   label: 'sWIG80' },
     { key: 'SYNTH:CPI_PL',  label: t('bench_cpi_pl') },
     { key: 'SYNTH:LOK5',    label: t('bench_deposit5') },
     { key: 'MIX:URTH*60+SYNTH:LOK5*40',   label: t('bench_mix_world') },
@@ -117,7 +124,7 @@ export default function History() {
   // Wybór benchmarku zapamiętany osobno dla każdego portfela.
   const benchStoreKey = `myfund_benchmark:${activePortfolioId}`;
   const readBench = k => {
-    try { const v = localStorage.getItem(k); return BENCHMARKS.some(b => b.key === v) ? v : null; } catch { return null; }
+    try { const saved = localStorage.getItem(k), v = OLD_KEYS[saved] ?? saved; return BENCHMARKS.some(b => b.key === v) ? v : null; } catch { return null; }
   };
   const [benchState, setBenchState] = useState(() => ({ key: benchStoreKey, value: readBench(benchStoreKey) }));
   const benchmark = benchState.key === benchStoreKey ? benchState.value : readBench(benchStoreKey);
@@ -237,19 +244,8 @@ export default function History() {
           .then(json => (Array.isArray(json) ? json : []))
           .catch(() => []);
       }
-      const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(key)}?interval=1d&range=5y`;
-      return fetch(`/api/proxy?url=${encodeURIComponent(url)}`, { signal: AbortSignal.timeout(10000) })
-        .then(r => r.json())
-        .then(json => {
-          const result = json?.chart?.result?.[0];
-          if (!result) return [];
-          const timestamps = result.timestamp ?? [];
-          const closes = result.indicators?.quote?.[0]?.close ?? [];
-          return timestamps
-            .map((ts, i) => ({ date: new Date(ts * 1000).toISOString().slice(0, 10), price: closes[i] }))
-            .filter(p => p.price != null);
-        })
-        .catch(() => []);
+      // Cena skorygowana o dywidendy (ETF-y); indeksy TR i VWCE mają je już w kursie.
+      return loadSeries(key, '10y').catch(() => []);
     }
 
     // Mieszanka: składniki w dolarach przeliczone na złote (jak pojedynczy
@@ -456,6 +452,7 @@ export default function History() {
           usdIndex={displayCurrency !== 'USD' && (usdIndex || !!parseMix(benchmark)?.some(l => USD_BENCHMARKS.has(l.key)))}
           currency={displayCurrency}
           inPLN={benchInPln}
+          converted={benchmark === 'VWCE.DE' && displayCurrency !== 'EUR'}
           onInPLN={setBenchInPln}
         />
       )}

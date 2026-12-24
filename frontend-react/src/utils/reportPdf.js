@@ -105,7 +105,7 @@ export function buildReportDoc(d, { t, f, hideAmounts = false }) {
     columnGap: 18,
     columns: [
       table([t('report_vs_market'), t('pdf_return')], [
-        [t('report_portfolio'), report.pct], ['WIG20', d.bench.wig20], ['S&P 500', d.bench.sp500],
+        [t('report_portfolio'), report.pct], [`WIG20 ${t('bench_tr_short')}`, d.bench.wig20], [`S&P 500 ${t('bench_tr_short')}`, d.bench.sp500],
       ].map(([name, v]) => [name, right(f.pct(v), { color: tone(v), bold: true })]), ['*', 'auto']),
       table([t('risk_section'), ''], [
         [t('volatility_label'), right(d.risk.vol == null ? '—' : f.pct(d.risk.vol, false))],

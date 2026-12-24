@@ -15,8 +15,8 @@ import { wig20Series } from '../../utils/wig20.js';
 // Kolory sprawdzone razem (także dla daltonistów); każda linia ma też inny wzór kreski.
 const INDEXES = [
   { key: 'WIG20', label: 'WIG20', color: 'var(--warn)', dash: '4,2' },
-  { key: '^GSPC', label: 'S&P 500', color: 'var(--bench-2)', dash: '8,3' },
-  { key: '^IXIC', label: 'NASDAQ', color: 'var(--bench-3)', dash: '2,3' },
+  { key: '^SP500TR', label: 'S&P 500', color: 'var(--bench-2)', dash: '8,3' },
+  { key: '^XCMP', label: 'NASDAQ', color: 'var(--bench-3)', dash: '2,3' },
 ];
 const HIDDEN_KEY = 'myfund_index_card_hidden';
 const loadHidden = () => { try { const v = JSON.parse(localStorage.getItem(HIDDEN_KEY)); return Array.isArray(v) ? v : []; } catch { return []; } };
@@ -33,7 +33,7 @@ export default function IndexCard() {
   const [raw, setRaw] = useState(null);      // null — wczytuje się
   useEffect(() => {
     let cancelled = false;
-    Promise.all([wig20Series(), loadMany(['^GSPC', '^IXIC'], '5y')]).then(([wig, us]) => { if (!cancelled) setRaw({ WIG20: wig, ...us }); });
+    Promise.all([wig20Series(), loadMany(['^SP500TR', '^XCMP'], '5y')]).then(([wig, us]) => { if (!cancelled) setRaw({ WIG20: wig, ...us }); });
     return () => { cancelled = true; };
   }, []);
 

@@ -15,7 +15,7 @@ import { addOutside } from '../utils/outsideAssets.js';
 import { useLiveSnapshots } from '../hooks/useLiveSnapshots.js';
 import { snapshotRows, rebaseRows } from '../utils/capital.js';
 import { fetchPriceOnDate } from '../utils/priceOnDate.js';
-import { wig20On } from '../utils/wig20.js';
+import { marketChange } from '../utils/marketChange.js';
 import { normalizeType } from '../utils/transactions.js';
 import TickerLogo from '../components/shared/TickerLogo';
 import { Button, Card, EmptyState, IconButton, PageHeader, Stat } from '../components/ui';
@@ -78,10 +78,7 @@ export default function MonthlyReport() {
       const [a, b] = await Promise.all([fetchPriceOnDate(s, prevEnd).catch(() => null), fetchPriceOnDate(s, until).catch(() => null)]);
       return { symbol: s, pct: changePct(a?.price, b?.price) };
     })).then(list => { if (!cancelled) setMovers(list.filter(m => m.pct != null).sort((x, y) => y.pct - x.pct)); });
-    Promise.all([
-      Promise.all([fetchPriceOnDate('^GSPC', prevEnd).catch(() => null), fetchPriceOnDate('^GSPC', until).catch(() => null)]),
-      Promise.all([wig20On(prevEnd), wig20On(until)]),
-    ]).then(([[a, b], [w1, w2]]) => { if (!cancelled) setBench({ sp500: changePct(a?.price, b?.price), wig20: changePct(w1, w2) }); });
+    marketChange(prevEnd, until).then(m => { if (!cancelled) setBench(m); });
     return () => { cancelled = true; };
   }, [symbols.join(','), prevEnd, until]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -145,6 +142,7 @@ export default function MonthlyReport() {
                 </div>
               ))}
             </div>
+            <p className="px-4 pb-3 text-center text-tiny text-faint">{t('bench_tr_note')}</p>
           </Card>
 
           <div className="grid gap-4 md:grid-cols-2">

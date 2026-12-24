@@ -2,7 +2,7 @@ import { rateLimited } from './_rateLimit.js';
 // Vercel serverless function — Polish index historical data via Bankier.pl public API.
 // Uses api.bankier.pl which returns daily data from 1994 to today (no auth required).
 
-const SYMBOLS = new Set(['WIG', 'WIG20', 'WIG30', 'MWIG40', 'SWIG80']);
+const SYMBOLS = new Set(['WIG', 'WIG20', 'WIG30', 'MWIG40', 'SWIG80', 'WIG20TR', 'MWIG40TR', 'SWIG80TR']);
 
 // Wiersz Bankiera to [czas, otwarcie, maksimum, minimum, zamknięcie].
 export const closes = rows => rows
