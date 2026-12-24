@@ -17,3 +17,13 @@ export function parseBigMoves(search) {
     down: moves.filter(m => m.pct < 0).sort(byAbs),
   };
 }
+
+// Dzisiejsze zmiany spółek (enrichPosition) → ruchy od progu; gdy nie ma żadnego, po 5 największych.
+export function movesToday(rows, threshold, top = 5) {
+  const bySymbol = new Map();
+  for (const r of rows) if (Number.isFinite(r.dailyChg) && !bySymbol.has(r.symbol)) bySymbol.set(r.symbol, { symbol: r.symbol, pct: r.dailyChg });
+  const all = [...bySymbol.values()].sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct));
+  const over = all.filter(m => Math.abs(m.pct) >= threshold);
+  const pick = f => (over.length ? over.filter(f) : all.filter(m => m.pct !== 0).filter(f).slice(0, top));
+  return { up: pick(m => m.pct > 0), down: pick(m => m.pct < 0), big: over.length > 0, any: all.length > 0 };
+}

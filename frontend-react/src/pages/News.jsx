@@ -87,7 +87,7 @@ export default function News() {
         </div>
       )}
 
-      {!loading && data && items.length === 0 && <EmptyState icon={Newspaper} title={t('news_no_results')} />}
+      {!loading && data && items.length === 0 && <EmptyState icon={Newspaper} title={t('news_no_results')} description={q ? undefined : t('news_no_results_hint')} />}
 
       <div className="grid gap-2.5">
         {items.map((item, i) => <NewsCard key={`${item.symbol}-${item.url}-${i}`} item={item} locale={locale} t={t} />)}
