@@ -10032,6 +10032,9 @@ if __name__ == '__main__':
     # ThreadingHTTPServer, nie HTTPServer: ten drugi obsługuje żądania szeregowo,
     # więc jedno wolne zapytanie do Yahoo/Finnhub (timeouty do 20 s) blokowało
     # wszystkie pozostałe, a pojedyncze wiszące połączenie zatrzymywało cały serwis.
+    # Domyślnie tylko 5 połączeń może czekać na przyjęcie; przy kilkudziesięciu osobach naraz
+    # reszta ponawiała próbę po sekundzie i dłużej.
+    ThreadingHTTPServer.request_queue_size = 128
     server = ThreadingHTTPServer(('0.0.0.0', PORT), Handler)
     ip = local_ip()
     print('StocksTracker server działa:')
