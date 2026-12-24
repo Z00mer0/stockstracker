@@ -2,6 +2,7 @@ import { isBelkaFree } from '../utils/accounts.js';
 import { yahooSymbol } from '../utils/crypto.js';
 import { lsSet } from '../utils/safeStorage.js';
 import { fromQuote } from '../utils/quoteCurrency.js';
+import { sessionDate } from '../utils/sessionDate.js';
 const CACHE_PREFIX = 'st_div_cache2_';
 const CACHE_TTL = 24 * 60 * 60 * 1000;
 
@@ -78,7 +79,7 @@ export async function fetchDividendHistory(symbol) {
     const result = json?.chart?.result?.[0];
     const evts = result?.events?.dividends ?? {};
     const data = Object.values(evts)
-      .map(d => ({ date: new Date(d.date * 1000).toISOString().slice(0, 10), amount: fromQuote(d.amount, result.meta?.currency).price })) // Londyn: pensy → funty
+      .map(d => ({ date: sessionDate(d.date, result.meta), amount: fromQuote(d.amount, result.meta?.currency).price })) // Londyn: pensy → funty
       .sort((a, b) => a.date.localeCompare(b.date));
     lsSet(cacheKey, JSON.stringify({ ts: Date.now(), data }));
     return data;

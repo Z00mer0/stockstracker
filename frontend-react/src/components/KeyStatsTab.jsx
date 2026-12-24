@@ -220,7 +220,7 @@ function ValuationGauge({ currentPrice, dcfValue, dcfLow, dcfHigh, dcfBasis, ana
         {/* Przedział wyceny (wariant pesymistyczny–optymistyczny) — jedna liczba
             sugerowała precyzję, której uproszczony DCF nie ma. */}
         {dcfLow != null && dcfHigh != null && (
-          <div title={`DCF ${dcfLow.toFixed(2)} – ${dcfHigh.toFixed(2)}`} style={{
+          <div title={`DCF ${formatNumber(dcfLow, 2, locale)} – ${formatNumber(dcfHigh, 2, locale)}`} style={{
             position: 'absolute', top: -3, height: 12, borderRadius: 3,
             left: `${toX(dcfLow)}%`, width: `${toX(dcfHigh) - toX(dcfLow)}%`,
             background: 'color-mix(in srgb, var(--up) 14%, transparent)', border: '1px dashed color-mix(in srgb, var(--up) 45%, transparent)',

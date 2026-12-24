@@ -124,7 +124,7 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
                   </span>
                   <span
                     className={cx('text-right tabular-nums font-semibold', i.total >= 0 ? 'text-up' : 'text-down', blur)}
-                    title={i.parts ? `${t('attr_unrealized')} ${fmt(i.parts.unrealized / dispFx)} · ${t('attr_realized')} ${fmt(i.parts.realized / dispFx)} · ${t('attr_dividends')} ${fmt(i.parts.dividends / dispFx)} ${currLabel}` : undefined}
+                    title={i.parts && !isPrivate ? `${t('attr_unrealized')} ${fmt(i.parts.unrealized / dispFx)} · ${t('attr_realized')} ${fmt(i.parts.realized / dispFx)} · ${t('attr_dividends')} ${fmt(i.parts.dividends / dispFx)} ${currLabel}` : undefined}
                   >
                     {sign(i.total)}{fmt(i.total / dispFx)} {currLabel}
                     {attr.total > 0 && <span className="ml-1.5 font-normal text-faint">{Math.abs(i.total / attr.total * 100) < 0.5 ? '<1' : fmt(i.total / attr.total * 100, 0)}%</span>}

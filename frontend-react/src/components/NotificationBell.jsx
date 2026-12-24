@@ -25,7 +25,6 @@ export default function NotificationBell({ buttonStyle }) {
     setSelectedStock(held ?? {
       symbol: notification.symbol,
       qty: 0,
-      currency: notification.symbol.endsWith('.WA') ? 'PLN' : 'USD',
     });
     setOpen(false);
   }

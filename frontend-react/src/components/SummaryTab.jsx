@@ -12,7 +12,7 @@ function fmt(val, decimals = 2, locale = 'pl-PL') {
 function UpsideCard({ label, value, upside, note, range }) {
   const { locale } = useLanguage();
   if (upside == null) return null;
-  const color = upside >= 0 ? '#10b981' : '#f43f5e';
+  const color = upside >= 0 ? 'var(--up)' : 'var(--down)';
   return (
     <div style={{
       background: 'var(--panel-2)',
@@ -136,7 +136,7 @@ export default function SummaryTab({ symbol, livePrice, name }) {
             {summaryLoading ? t('sum_generating') : t('sum_generate')}
           </button>
           {summaryError && (
-            <div style={{ fontSize: 12, color: '#f43f5e', marginTop: 6 }}>{summaryError}</div>
+            <div style={{ fontSize: 12, color: 'var(--down)', marginTop: 6 }}>{summaryError}</div>
           )}
           {!summaryError && (
             <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 6 }}>

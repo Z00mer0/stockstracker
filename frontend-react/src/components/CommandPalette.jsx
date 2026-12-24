@@ -60,7 +60,7 @@ export default function CommandPalette({ onClose, onOpenStock, onAddPosition, on
     const market = remote.filter(r => !heldSet.has(r.symbol)).slice(0, 6).map(r => ({
       id: `mkt:${r.symbol}`, group: 'market', label: r.symbol, hint: [r.name, r.exchange].filter(Boolean).join(' · '),
       icon: I(Search), always: true,
-      run: () => onOpenStock({ symbol: r.symbol, name: r.name, qty: 0, currency: r.exchange?.includes('Warsaw') || r.symbol.endsWith('.WA') ? 'PLN' : 'USD' }),
+      run: () => onOpenStock({ symbol: r.symbol, name: r.name, qty: 0 }),
     }));
     return { base: [...held, ...pages, ...actions, ...pfs], market };
   }, [t, navigate, portfolio, portfolios, sharedPortfolios, activePortfolioId, viewOnly, switchPortfolio, remote, onOpenStock, onAddPosition, onNewPortfolio, onToggleTheme, togglePrivacy]);

@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react';
 import { lsSet } from '../utils/safeStorage.js';
 import { yahooSymbol } from '../utils/crypto.js';
 import { fromQuote } from '../utils/quoteCurrency.js';
+import { sessionDate } from '../utils/sessionDate.js';
 import { CHART_PERIODS, displayStart } from '../utils/chartPeriods.js';
 
 // 1D/1W refresh frequently during session; longer periods can cache longer
@@ -37,7 +38,7 @@ export function parseYF(raw, interval) {
   return timestamps.map((ts, i) => {
     const dt = new Date(ts * 1000);
     return {
-      date:      isIntraday ? dt.toLocaleDateString('sv-SE', { timeZone: tz }) : dt.toISOString().slice(0, 10),
+      date:      isIntraday ? dt.toLocaleDateString('sv-SE', { timeZone: tz }) : sessionDate(ts, result.meta),
       time:      isIntraday
         ? dt.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', timeZone: tz })
         : null,

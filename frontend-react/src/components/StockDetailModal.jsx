@@ -16,6 +16,7 @@ import { useHistoricalFx } from '../hooks/useHistoricalFx.js';
 import { positionStats } from '../utils/positionStats.js';
 import { yahooSymbol } from '../utils/crypto.js';
 import { fromQuote } from '../utils/quoteCurrency.js';
+import { sessionDate } from '../utils/sessionDate.js';
 import { Button, IconButton, Modal, SegmentedControl, Spinner, Tabs, TabPanel } from './ui';
 import { cx } from './ui/cx.js';
 
@@ -343,15 +344,19 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
   // Polskie indeksy: Yahoo ma tylko bieżącą sesję, historia z Bankiera (api/bench-pl).
   const plIndex = item.index && item.symbol.endsWith('.WA') ? item.symbol.slice(0, -3) : null;
 
+  // Każde pobieranie ma flagę `cancelled`: odpowiedź, która przyszła po zmianie spółki, zakresu
+  // albo indeksu, rysowała poprzednie dane pod nowym podpisem.
   useEffect(() => {
+    let cancelled = false;
+    const cancel = () => { cancelled = true; };
     setChartLoading(true);
     if (plIndex) {
       fetch(`/api/bench-pl?s=${plIndex}`, { signal: AbortSignal.timeout(15000) })
         .then(r => r.json())
-        .then(pts => { if (Array.isArray(pts)) setChartData(pts.slice(-260)); })
+        .then(pts => { if (!cancelled && Array.isArray(pts)) setChartData(pts.slice(-260)); })
         .catch(() => {})
-        .finally(() => setChartLoading(false));
-      return;
+        .finally(() => { if (!cancelled) setChartLoading(false); });
+      return cancel;
     }
     const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(item.symbol))}?interval=1d&range=1y`;
     fetch(`/api/proxy?url=${encodeURIComponent(url)}`, {
@@ -365,13 +370,15 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
         const closes  = result.indicators?.quote?.[0]?.close  ?? [];
         const volumes = result.indicators?.quote?.[0]?.volume ?? [];
         const pts = timestamps
-          .map((ts, i) => ({ date: new Date(ts * 1000).toISOString().slice(0, 10), price: fromQuote(closes[i], result.meta?.currency).price, volume: volumes[i] ?? null }))
+          .map((ts, i) => ({ date: sessionDate(ts, result.meta), price: fromQuote(closes[i], result.meta?.currency).price, volume: volumes[i] ?? null }))
           .filter(p => p.price != null);
+        if (cancelled) return;
         setQuoteCcy(fromQuote(1, result.meta?.currency).currency);
         setChartData(pts);
       })
       .catch(() => {})
-      .finally(() => setChartLoading(false));
+      .finally(() => { if (!cancelled) setChartLoading(false); });
+    return cancel;
   }, [item.symbol, plIndex]);
 
   // Wykres dnia (co 5 minut) oraz handel przed i po sesji (1W co 30 minut, 1M co godzinę)
@@ -379,6 +386,7 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
     const shortPeriod = chartPeriod === '1W' || chartPeriod === '1M';
     const oneDay = chartPeriod === '1D';
     if (!oneDay && (!prePost || !shortPeriod)) { setIntradayData([]); return; }
+    let cancelled = false;
     setIntradayLoading(true);
     const range    = oneDay ? '1d' : chartPeriod === '1W' ? '5d' : '1mo';
     const interval = oneDay ? '5m' : chartPeriod === '1W' ? '30m' : '1h';
@@ -396,27 +404,31 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
         const tz = result.meta?.exchangeTimezoneName || 'Europe/Warsaw';
         const pts = timestamps.map((ts, i) => {
           const dt = new Date(ts * 1000);
-          const date = dt.toISOString().slice(0, 10);
+          const date = sessionDate(ts, result.meta);
           const time = dt.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', timeZone: tz });
           return { date, time, price: fromQuote(closes[i], result.meta?.currency).price, volume: volumes[i] ?? null };
         }).filter(p => p.price != null);
-        setIntradayData(pts);
+        if (!cancelled) setIntradayData(pts);
       })
-      .catch(() => setIntradayData([]))
-      .finally(() => setIntradayLoading(false));
+      .catch(() => { if (!cancelled) setIntradayData([]); })
+      .finally(() => { if (!cancelled) setIntradayLoading(false); });
+    return () => { cancelled = true; };
   }, [prePost, chartPeriod, item.symbol, locale]);
 
   useEffect(() => {
-    if (!benchSymbol) { setBenchData([]); return; }
+    if (!benchSymbol) { setBenchData([]); setBenchLoading(false); return; }
+    let cancelled = false;
+    const apply = pts => { if (!cancelled) setBenchData(pts); };
+    const done = () => { if (!cancelled) setBenchLoading(false); };
     setBenchLoading(true);
     const authHeader = { };
     if (benchSymbol.startsWith('PL:')) {
       const sym = benchSymbol.slice(3);
       fetch(`/api/bench-pl?s=${sym}`, { signal: AbortSignal.timeout(15000), headers: authHeader })
         .then(r => r.json())
-        .then(json => { if (Array.isArray(json)) setBenchData(json); else setBenchData([]); })
-        .catch(() => setBenchData([]))
-        .finally(() => setBenchLoading(false));
+        .then(json => apply(Array.isArray(json) ? json : []))
+        .catch(() => apply([]))
+        .finally(done);
     } else {
       const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(benchSymbol)}?interval=1d&range=1y`;
       fetch(`/api/proxy?url=${encodeURIComponent(url)}`, { signal: AbortSignal.timeout(10000), headers: authHeader })
@@ -427,13 +439,14 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
           const timestamps = result.timestamp ?? [];
           const closes = result.indicators?.quote?.[0]?.close ?? [];
           const pts = timestamps
-            .map((ts, i) => ({ date: new Date(ts * 1000).toISOString().slice(0, 10), price: closes[i] }))
+            .map((ts, i) => ({ date: sessionDate(ts, result.meta), price: closes[i] }))
             .filter(p => p.price != null);
-          setBenchData(pts);
+          apply(pts);
         })
-        .catch(() => setBenchData([]))
-        .finally(() => setBenchLoading(false));
+        .catch(() => apply([]))
+        .finally(done);
     }
+    return () => { cancelled = true; };
   }, [benchSymbol]);
 
   const currentPrice = chartData.length > 0 ? chartData[chartData.length - 1].price : null;

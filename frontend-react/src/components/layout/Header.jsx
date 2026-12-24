@@ -316,17 +316,19 @@ export default function Header({ theme, onThemeToggle, isMobile }) {
   useEffect(() => {
     const q = query.trim();
     if (q.length < 2) { setExternalResults([]); return; }
+    let cancelled = false;
     const id = setTimeout(async () => {
       try {
         const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
         if (!res.ok) return;
         const { results } = await res.json();
+        if (cancelled) return;
         // Only show external results for symbols not already in portfolio
         const portfolioSymbols = new Set((portfolio ?? []).map(p => p.symbol));
         setExternalResults((results ?? []).filter(r => !portfolioSymbols.has(r.symbol)).slice(0, 4));
       } catch {}
     }, 350);
-    return () => clearTimeout(id);
+    return () => { cancelled = true; clearTimeout(id); };
   }, [query, portfolio]);
 
   const q = query.trim().toLowerCase();
@@ -342,7 +344,7 @@ export default function Header({ theme, onThemeToggle, isMobile }) {
   }
   function handleExternalSelect(item) {
     setSearchOpen(false); setQuery(''); setExternalResults([]);
-    setSelectedStock({ symbol: item.symbol, name: item.name, qty: 0, currency: item.exchange?.includes('Warsaw') || item.symbol.endsWith('.WA') ? 'PLN' : 'USD' });
+    setSelectedStock({ symbol: item.symbol, name: item.name, qty: 0 });
   }
 
   const iconBtn = {
