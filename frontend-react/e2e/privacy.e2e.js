@@ -31,7 +31,7 @@ const check = async (page, where, root = 'main') => expect((await visibleAmounts
 // Okno spółki z danymi pozycji: na komputerze z kafelka na Starcie, na telefonie z listy w Portfelu.
 async function openStock(page, phone = false) {
   await page.goto(phone ? '/portfolio' : '/'); await closeOverlays(page);
-  await (phone ? page.locator('main').getByText('AAPL', { exact: true }).first() : page.getByRole('button', { name: /^AAPL: dziś/ })).click();
+  await (phone ? page.locator('main').locator('button, [role=button]').filter({ has: page.locator('.text-info', { hasText: 'AAPL' }) }).first() : page.getByRole('button', { name: /^AAPL: dziś/ })).click();
 }
 
 for (const [name, viewport] of [['komputer', null], ['telefon', { width: 390, height: 844 }]]) {
