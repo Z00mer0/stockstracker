@@ -1,6 +1,7 @@
 // Podpowiedzi przy wpisywaniu transakcji: waluta po symbolu i kurs
 // zamknięcia z dnia transakcji (Yahoo przez /api/proxy, jak wykres spółki).
 
+import { sessionDate } from './sessionDate.js';
 import { yahooSymbol } from './crypto.js';
 
 const CURRENCIES = new Set(['PLN', 'USD', 'EUR', 'GBP']);
@@ -28,7 +29,7 @@ export function closeOnOrBefore(chart, date) {
   let best = null;
   for (let i = 0; i < ts.length; i++) {
     if (closes[i] == null) continue;
-    const d = new Date(ts[i] * 1000).toISOString().slice(0, 10);
+    const d = sessionDate(ts[i], result.meta);
     if (d <= date && (!best || d >= best.date)) best = { date: d, price: closes[i] };
   }
   if (!best) return null;

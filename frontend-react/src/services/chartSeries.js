@@ -1,3 +1,5 @@
+import { sessionDate } from '../utils/sessionDate.js';
+
 // Serie cen z Yahoo (przez /api/chart) pamiętane do odświeżenia aplikacji —
 // te same notowania biorą korelacje, ryzyko straty i test kryzysów.
 const cache = new Map();
@@ -9,7 +11,7 @@ export function chartPoints(data) {
   const ts = result?.timestamp ?? [];
   const prices = result?.indicators?.adjclose?.[0]?.adjclose ?? result?.indicators?.quote?.[0]?.close ?? [];
   return ts
-    .map((s, i) => ({ date: new Date(s * 1000).toISOString().slice(0, 10), price: prices[i] }))
+    .map((s, i) => ({ date: sessionDate(s, result?.meta), price: prices[i] }))
     .filter(p => p.price > 0);
 }
 

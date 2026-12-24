@@ -260,6 +260,17 @@ describe('Cash Operations — eksport xStation', () => {
   });
 });
 
+describe('CSV zapisany w polskim Excelu (przecinek dziesiętny)', () => {
+  it('Cash Operations: kwoty, ilość i cena w całości', () => {
+    const r = parseBrokerCsv(['ID;Type;Time;Comment;Symbol;Amount', '1;Deposit;01.03.2026 10:00;Wpłata;;1 234,56', '2;Stock purchase;05.03.2026 10:00;OPEN BUY 2,5/10 @ 61,24;PKO.PL;-153,10', '3;DIVIDENT;07.03.2026 10:00;x;PKO.PL;1,50'].join('\n'), 'PLN');
+    expect(r.transactions.map(t => [t.type, t.qty, t.price, t.cashAmount])).toEqual([['CASH', null, 1234.56, undefined], ['BUY', 2.5, 61.24, -153.1], ['DIV', null, 1.5, undefined]]);
+  });
+  it('Closed Positions', () => {
+    const r = parseBrokerCsv('Position;Symbol;Type;Volume;Open time;Open price;Close time;Close price;Gross P/L\n1;PKO.PL;BUY;2,5;05.01.2026 10:00;61,24;01.06.2026 11:00;70,10;22,15', 'PLN');
+    expect(r.transactions.map(t => [t.type, t.qty, t.price])).toEqual([['BUY', 2.5, 61.24], ['SELL', 2.5, 70.1]]);
+  });
+});
+
 describe('cashKind', () => {
   it('starsze i nowsze nazwy typów', () => {
     expect(cashKind('Stock purchase')).toBe('BUY');

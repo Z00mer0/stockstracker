@@ -14,6 +14,10 @@ describe('parseNumber', () => {
     expect(parseNumber('USD 12.30')).toBe(12.3);
     expect(parseNumber('-5')).toBe(-5);
     expect(parseNumber('132,5')).toBe(132.5);
+    expect(parseNumber('−5')).toBe(-5);
+    expect(parseNumber('(1,250.00)')).toBe(-1250);
+    expect(parseNumber('1,234,567')).toBe(1234567);
+    expect(parseNumber('1.234.567')).toBe(1234567);
     expect(parseNumber('')).toBeNaN();
     expect(parseNumber('abc')).toBeNaN();
   });
@@ -155,12 +159,33 @@ describe('import z wyciągów', () => {
       'Financial Instrument Information,Header,Asset Category,Symbol,Description,Conid,Security ID,Underlying,Listing Exch,Multiplier,Type,Code',
       'Financial Instrument Information,Data,Stocks,AAPL,APPLE INC,265598,US0378331005,AAPL,NASDAQ,1,COMMON,', 'Financial Instrument Information,Data,Stocks,CDR,CD PROJEKT SA,1,PLOPTTC00011,CDR,WSE,1,COMMON,',
     ].join('\n');
-    const { valid, unresolved } = parseTransactionsCsv(csv, id);
+    const { valid, unresolved, skippedTypes } = parseTransactionsCsv(csv, id);
     expect(valid.map(x => [x.date, x.type, x.symbol, x.qty, x.price, x.currency, x.fee ?? x.tax])).toEqual([
       ['2026-01-05', 'BUY', 'AAPL', 10, 200.5, 'USD', 1], ['2026-01-06', 'SELL', 'CDR.WA', 1000, 250, 'PLN', 125],
       ['2026-02-12', 'DIV', 'AAPL', null, 2.5, 'USD', 0.38], ['2026-01-02', 'CASH', '', null, 5000, 'PLN', undefined],
     ]);
     expect(unresolved).toEqual([]);
+    expect(skippedTypes).toEqual([{ type: 'Forex', n: 1 }]);
+  });
+
+  it('Interactive Brokers: przecinek tysięcy w kwotach, pominięte operacje z nazwy', () => {
+    const { valid, skippedCount, skippedTypes } = parseTransactionsCsv([
+      'Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,C. Price,Proceeds,Comm/Fee',
+      'Trades,Data,Order,Stocks,USD,NVR,"2026-01-05, 10:30:00",1,"7,250",7250,-7250,-1', 'Trades,Data,Order,Equity and Index Options,USD,AAPL C200,"2026-01-05, 10:30:00",1,2.5,2.5,-250,-1',
+      'Dividends,Header,Currency,Date,Description,Amount', 'Dividends,Data,USD,2026-02-12,AAPL(US0378331005) Cash Dividend,"1,250"',
+      'Deposits & Withdrawals,Header,Currency,Settle Date,Description,Amount', 'Deposits & Withdrawals,Data,EUR,2026-01-02,Transfer,"5,000"', 'Deposits & Withdrawals,Data,EUR,2026-01-03,Transfer,"-2,000"',
+      'Interest,Header,Currency,Date,Description,Amount', 'Interest,Data,USD,2026-02-04,Credit Interest,3.2', 'Interest,Data,Total,,,3.2',
+      'Corporate Actions,Header,Asset Category,Currency,Report Date,Date/Time,Description,Quantity', 'Corporate Actions,Data,Stocks,USD,2026-06-10,"2026-06-09, 20:25:00",NVDA Split 10 for 1,90', 'Corporate Actions,Data,Total,,,,,',
+    ].join('\n'), id);
+    expect(valid.map(x => [x.type, x.symbol, x.price])).toEqual([['BUY', 'NVR', 7250], ['DIV', 'AAPL', 1250], ['CASH', '', 5000], ['CASH', '', -2000]]);
+    expect(skippedCount).toBe(3);
+    expect(skippedTypes.map(x => x.type)).toEqual(['Equity and Index Options', 'Interest', 'Corporate Actions']);
+  });
+
+  it('amerykański plik: jedna data z dniem powyżej 12 wystarczy, by miesiąc czytać jako pierwszy', () => {
+    const file = second => parseTransactionsCsv(`Date,Action,Ticker,Quantity,Price\n03/04/2026,Buy,AAPL,1,200\n${second},Buy,AAPL,1,200`, id).valid.map(x => x.date);
+    expect(file('10/17/2026')).toEqual(['2026-03-04', '2026-10-17']);
+    expect(file('17/10/2026')).toEqual(['2026-04-03', '2026-10-17']);
   });
 
   it('Trading 212: Londyn w pensach, ETF w euro wymaga wskazania giełdy', () => {

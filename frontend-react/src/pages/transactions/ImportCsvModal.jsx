@@ -74,8 +74,8 @@ export default function ImportCsvModal({ onSave, onClose }) {
     reader.readAsArrayBuffer(file);
   }
 
-  const { valid, skippedCount: skipped, unresolved } = useMemo(
-    () => (file && mapping ? rowsToTransactions(file.rows, mapping, undefined, symbols) : { valid: [], skippedCount: 0, unresolved: [] }),
+  const { valid, skippedCount: skipped, skippedTypes, unresolved } = useMemo(
+    () => (file && mapping ? rowsToTransactions(file.rows, mapping, undefined, symbols) : { valid: [], skippedCount: 0, skippedTypes: [], unresolved: [] }),
     [file, mapping, symbols],
   );
   const known = useMemo(() => valid.filter(r => !r.missing), [valid]);
@@ -171,6 +171,7 @@ export default function ImportCsvModal({ onSave, onClose }) {
               {t('tx_csv_other_file')}
             </Button>
           </div>
+          {skippedTypes.length > 0 && <p className="text-small text-warn">{t('tx_csv_skipped_types')} {skippedTypes.map(x => `${x.type} (${x.n})`).join(', ')}</p>}
           {unresolved.length > 0 && (
             <section className="grid gap-2 rounded-card-sm border border-line px-3 py-3">
               <h3 className="text-small font-semibold text-fg">{t('csv_symbols_title')}</h3>

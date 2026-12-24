@@ -15,6 +15,7 @@ import { withFutureValue, futureQuoteSymbol, futureValue } from '../utils/future
 import { labelView, parseLabels } from '../utils/labels.js';
 import { tStatic } from '../utils/i18n.js';
 import { localDate } from '../utils/localDate.js';
+import { excludeMissing } from '../utils/missingRates.js';
 
 export const AppContext = createContext(null);
 
@@ -75,7 +76,7 @@ export function AppProvider({ children }) {
   const [loading, setLoading]       = useState(() => localStorage.getItem(AUTHED_KEY) === '1'
                                                   || !!localStorage.getItem(LEGACY_TOKEN_KEY));
   const [error, setError]           = useState(null);
-  const [fxRates, setFxRates]       = useState(FX_FALLBACK);
+  const [loadedRates, setFxRates]   = useState(FX_FALLBACK);
   // Zanim /api/fx odpowie, w fxRates siedzą stałe z kodu — dlatego start jest
   // 'fallback', a nie null.
   const [fxStale, setFxStale]       = useState('fallback');
@@ -495,6 +496,12 @@ export function AppProvider({ children }) {
   const otherAssets = useMemo(
     () => (rawData?.otherAssets ?? []).map(a => withFutureValue(withDepositValue(a), futureQuotes)),
     [rawData?.otherAssets, futureQuotes],
+  );
+
+  // Pozycje, gotówka i aktywa w walucie bez kursu nie wchodzą do sum (pasek FxMissingBanner).
+  const fxRates = useMemo(
+    () => excludeMissing(loadedRates, { portfolio: rawData?.portfolio?.holdings, cash: rawData?.cash, otherAssets }),
+    [loadedRates, rawData, otherAssets],
   );
 
   const portfolioInvested = useMemo(() => {

@@ -14,17 +14,19 @@ export default function SymbolInput({ id, label, hint, placeholder, value, onCha
   useEffect(() => {
     if (justPicked.current) { justPicked.current = false; return; }
     if (value.length < 2) { setSuggestions([]); setShowSug(false); return; }
+    let cancelled = false;                                   // spóźniona odpowiedź na krótszą frazę
     const timer = setTimeout(async () => {
       try {
         const res = await fetch(`/api/search?q=${encodeURIComponent(value)}`);
         if (!res.ok) return;
         const { results } = await res.json();
+        if (cancelled) return;
         setSuggestions(results ?? []);
         setActiveSug(-1);
         setShowSug((results ?? []).length > 0);
       } catch { /* podpowiedzi są tylko ułatwieniem */ }
     }, 300);
-    return () => clearTimeout(timer);
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [value]);
 
   useEffect(() => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { missingRates } from './missingRates.js';
+import { missingRates, excludeMissing } from './missingRates.js';
 
 describe('missingRates', () => {
   const fx = { PLN: 1, USD: 3.6 };
@@ -10,4 +10,8 @@ describe('missingRates', () => {
     }, fx)).toEqual(['AUD', 'CAD']);
   });
   it('nic, gdy wszystkie kursy są', () => expect(missingRates({ portfolio: [{ qty: 1, currency: 'USD' }] }, fx)).toEqual([]));
+  it('kurs 0 dla waluty bez kursu, reszta bez zmian', () => {
+    expect(excludeMissing(fx, { portfolio: [{ qty: 1, currency: 'TWD' }] })).toEqual({ PLN: 1, USD: 3.6, TWD: 0 });
+    expect(excludeMissing(fx, { portfolio: [{ qty: 1, currency: 'USD' }] })).toBe(fx);
+  });
 });

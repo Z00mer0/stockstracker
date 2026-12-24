@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { useT } from '../../context/LanguageContext';
 import { missingRates } from '../../utils/missingRates.js';
 
-// Waluta bez kursu liczy się w całej aplikacji 1:1 do złotego — pasek mówi o tym wprost.
+// Kwoty w walucie bez kursu nie wchodzą do sum (excludeMissing) — pasek mówi o tym wprost.
 export default function FxMissingBanner() {
   const t = useT();
   const { portfolio, cash, otherAssets, fxRates, fxStale } = useApp();

@@ -172,6 +172,25 @@ fit = f.quarter_with_final(orlen, rok)
 assert round(f.last12(fit)['netIncome'] / 1e6) == 16145 and orlen['periods'][3]['netIncome'] == 3129e6                # wejście bez zmian
 assert f.quarter_with_final(orlen, {**rok, 'periods': [Q('2025-12-31', 2531, 90000)]}) is orlen                       # inne przychody — nie ta sama miara
 assert f.quarter_with_final(orlen, {**rok, 'periods': [Q('2025-12-31', 10900, 267827)]}) is orlen                     # zgodne
+# CD PROJEKT po sprzedaży GOG: rok bez GOG, kwartały u źródła jeszcze z nim
+C = lambda d, rev, ni: {'date': d, 'revenue': rev, 'netIncome': ni}
+cdr = {'period': 'quarterly', 'currency': 'PLN', 'valuation': {}, 'periods': [C('2026-09-30', 208.2, 108.5), C('2026-06-30', 244.2, 142.9), C('2026-03-31', 191.1, 106.2),
+       C('2025-12-31', 74.9, 246.3), C('2025-09-30', 349.1, 193.5), C('2025-06-30', 216.7, 69.0), C('2025-03-31', 180.1, 111.8), C('2024-12-31', 146.2, 196.1)]}
+cdr_year = {'period': 'annual', 'currency': 'PLN', 'valuation': {}, 'periods': [C('2025-12-31', 867.0, 594.7), C('2024-12-31', 798.4, 444.3)]}
+R = lambda a, b, rev, rev0, ni, ni0: {'span': [a, b], 'figures': [fig('Przychody ze sprzedaży', rev, rev0), fig('Zysk netto', ni, ni0)]}
+reps = [R('2026-01-01', '2026-03-31', 191.1, 180.1, 106.2, 111.8), R('2026-01-01', '2026-06-30', 435.3, 355.0, 249.1, 180.7), R('2026-01-01', '2026-09-30', 643.5, 657.9, 357.7, 374.2)]
+fixed = f.restated_sales(cdr, reps)
+assert [round(p['revenue'], 1) for p in fixed['periods'][4:7]] == [302.9, 174.9, 180.1] and cdr['periods'][4]['revenue'] == 349.1, fixed['periods']
+full = f.quarter_with_final(fixed, cdr_year)
+assert round(full['periods'][3]['revenue'], 1) == 209.1 and round(full['periods'][3]['netIncome'], 1) == 220.4
+assert round(f.last12(full)['revenue'], 1) == 852.6 and round(f.last12(full)['netIncome'], 1) == 578.0
+one = f.restated_sales(cdr, [reps[0], reps[2]])                                       # bez raportu półrocznego: suma trzech kwartałów się zgadza
+assert round(sum(p['revenue'] for p in one['periods'][4:7]), 1) == 657.9 and one['periods'][6]['revenue'] == 180.1
+half = {**reps[1], 'span': None, 'period': 'half'}                                    # raport półroczny bez dat
+assert [round(p['revenue'], 1) for p in f.restated_sales(cdr, [reps[0], half, reps[2]])['periods'][4:7]] == [302.9, 174.9, 180.1]
+assert f.restated_sales(cdr, reps[:1]) is cdr and f.restated_sales(cdr, []) is cdr and f.quarter_with_final(cdr, cdr_year) is cdr
+assert f.restated_sales(cdr, [R('2026-01-01', '2026-06-30', 435.3, 355.0, 249.1, 120)]) is cdr    # rok temu inny zysk — inne dane
+assert f.restated_sales(cdr, [R('2026-01-01', '2026-06-30', 500, 355.0, 249.1, 180.7)]) is cdr    # inna miara przychodów
 # przeciętny rok do DCF: 12 miesięcy i trzy pełne lata
 avg = f.snapshot([fit, rok])
 assert round(avg['avgNetIncome'] / 1e6) == round((16145 + 2531 + 2826 + 20922) / 4) and avg['avgFcf'] is None and avg['steadyGrowth'] < 0

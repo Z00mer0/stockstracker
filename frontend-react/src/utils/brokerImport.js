@@ -8,6 +8,7 @@
 // w złotówkach, a podatek u źródła to osobny wiersz „Withholding tax".
 import { readSheets, excelSerialToISO } from './spreadsheet.js';
 import { localDate } from './localDate.js';
+import { parseNumber } from './transactionsCsv.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -31,6 +32,13 @@ function splitRow(line, sep) {
   }
   cells.push(cur.trim());
   return cells;
+}
+
+// Liczba z komórki: XLSX i CSV z kropką wprost, „61,24" z CSV zapisanego w polskim
+// Excelu przez parseNumber (parseFloat urywał ją na przecinku: 2,5 szt. → 2).
+export function num(cell) {
+  const n = Number(cell);
+  return cell !== '' && !isNaN(n) ? n : parseNumber(cell);
 }
 
 function parseDate(val) {
@@ -180,12 +188,12 @@ export function parseBrokerRows(rows, accountCurrency) {
     if (isClosedPositions) {
       const ticker     = col(row, 'ticker') || col(row, 'instrument') || col(row, 'symbol');
       const type       = col(row, 'type').toUpperCase();
-      const qty        = parseFloat(col(row, 'volume'));
-      const openPrice  = parseFloat(col(row, 'open price'));
-      const closePrice = parseFloat(col(row, 'close price'));
+      const qty        = num(col(row, 'volume'));
+      const openPrice  = num(col(row, 'open price'));
+      const closePrice = num(col(row, 'close price'));
       const openDate   = parseDate(colRaw(row, 'open time (utc)') ?? colRaw(row, 'open time'));
       const closeDate  = parseDate(colRaw(row, 'close time (utc)') ?? colRaw(row, 'close time'));
-      const pl         = parseFloat(col(row, 'profit/loss') || col(row, 'gross p/l')) || 0;
+      const pl         = num(col(row, 'profit/loss') || col(row, 'gross p/l')) || 0;
       const positionId = col(row, 'position id') || col(row, 'position');
 
       if (!ticker || isNaN(qty) || isNaN(openPrice)) { errors.push(i + 1); continue; }
@@ -206,7 +214,7 @@ export function parseBrokerRows(rows, accountCurrency) {
       // Support both column name variants from different broker exports
       const timeStr    = col(row, 'time') || col(row, 'date');
       const opType     = col(row, 'type').toLowerCase();
-      const amount     = parseFloat(col(row, 'amount'));
+      const amount     = num(col(row, 'amount'));
       const comment    = col(row, 'comment') || col(row, 'details');
       // Część eksportów ma kolumnę „Symbol" — wcześniej czytane były tylko
       // „Ticker" i „Instrument", więc symbol zgadywano z komentarza.
@@ -255,10 +263,10 @@ export function parseBrokerRows(rows, accountCurrency) {
       let price = Math.abs(amount);
       // "CLOSE BUY 2/6 @ 30.220" — the /6 denominator is optional.
       // Eksport xStation wstawia ticker: "OPEN BUY CRWV.US 0.5 @ 49.82".
-      const commentMatch = comment.match(/(?:BUY|SELL)\s+(?:[A-Z0-9][A-Z0-9.-]*[A-Z][A-Z0-9.-]*\s+)?([\d.]+)(?:\/[\d.]+)?\s*@\s*([\d.]+)/i);
+      const commentMatch = comment.match(/(?:BUY|SELL)\s+(?:[A-Z0-9][A-Z0-9.-]*[A-Z][A-Z0-9.-]*\s+)?(\d*[.,]?\d+)(?:\/[\d.,]+)?\s*@\s*(\d*[.,]?\d+)/i);
       if (commentMatch) {
-        qty   = parseFloat(commentMatch[1]);
-        price = parseFloat(commentMatch[2]);
+        qty   = num(commentMatch[1]);
+        price = num(commentMatch[2]);
       }
 
       const normalizedCashSym = normalizeSymbol(symbol.toUpperCase());
