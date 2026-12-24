@@ -29,50 +29,81 @@
 <main>
   <a class="back" href="/">← Wróć do aplikacji</a>
   <h1>Polityka prywatności</h1>
-  <p class="updated">Ostatnia aktualizacja: 8 lipca 2026</p>
+  <p class="updated">Ostatnia aktualizacja: 24 grudnia 2026</p>
 
   <h2>1. Administrator danych</h2>
   <p>Administratorem danych osobowych przetwarzanych w aplikacji Zyskomierz (dalej: „Aplikacja") jest operator Aplikacji — niezależny, prywatny projekt niekomercyjny. Kontakt we wszystkich sprawach dotyczących danych osobowych: <a href="mailto:gorski.a.r@gmail.com">gorski.a.r@gmail.com</a>.</p>
 
   <h2>2. Jakie dane przetwarzamy</h2>
   <ul>
-    <li><strong>Dane konta:</strong> nazwa użytkownika, nazwa wyświetlana oraz hasło — hasło przechowujemy wyłącznie w postaci silnego skrótu kryptograficznego (bcrypt); nigdy nie znamy jego treści. Nie zbieramy adresu e-mail ani numeru telefonu.</li>
-    <li><strong>Dane portfela:</strong> transakcje, pozycje, dywidendy i inne dane inwestycyjne, które samodzielnie wprowadzasz lub importujesz z plików CSV/PDF. Aplikacja nigdy nie ma dostępu do Twojego rachunku brokerskiego ani środków.</li>
-    <li><strong>Dane techniczne sesji:</strong> losowy token sesji umożliwiający zalogowanie.</li>
-    <li><strong>Dane przechowywane wyłącznie w Twojej przeglądarce (localStorage):</strong> preferencje interfejsu (język, motyw, tryb prywatności), Twój własny klucz API danych rynkowych (jeśli go podasz) oraz podręczny cache kursów walut. Te dane nie są wysyłane na nasz serwer.</li>
+    <li><strong>Konto:</strong> nazwa użytkownika, nazwa wyświetlana i hasło. Hasło i kody odzyskiwania przechowujemy tylko jako skróty kryptograficzne, więc nie znamy ich treści. Jeśli włączysz logowanie dwuetapowe lub Face ID, zapisujemy też klucz do sprawdzania kodów albo publiczną część klucza dostępu. Twarz i odcisk palca nie opuszczają Twojego urządzenia. Nie pytamy o adres e-mail ani numer telefonu.</li>
+    <li><strong>Portfel:</strong> transakcje, pozycje, gotówka, obligacje, inne aktywa, dywidendy, historia wartości i historia zmian. Wpisujesz je sam albo importujesz z pliku. Pliki od brokera czyta Twoja przeglądarka, a na serwer trafiają tylko odczytane z nich dane. Aplikacja nie ma dostępu do Twojego rachunku maklerskiego ani pieniędzy.</li>
+    <li><strong>Pozostałe treści:</strong> obserwowane spółki, alerty, cele, dziennik inwestycyjny i notatki do pozycji, grupy portfeli, straty podatkowe, wpisane dane finansowe spółek i zapisane przeglądy AI.</li>
+    <li><strong>Powiadomienia (jeśli je włączysz):</strong> adres powiadomień nadany przez Twoją przeglądarkę oraz informacja, które powiadomienia już wysłaliśmy.</li>
+    <li><strong>Dane techniczne:</strong> sesja logowania, adres IP (krótko, w pamięci serwera, do ograniczania liczby prób logowania) oraz zgłoszenia błędów aplikacji z nazwą użytkownika, adresem strony, typem przeglądarki i opisem błędu.</li>
+    <li><strong>Statystyki odwiedzin:</strong> zbiorcze dane o otwieranych stronach, kraju, przeglądarce i typie urządzenia (Vercel Analytics), bez plików cookie.</li>
   </ul>
 
   <h2>3. Cel i podstawa prawna</h2>
-  <p>Dane przetwarzamy wyłącznie w celu świadczenia usługi — prowadzenia Twojego konta i prezentowania analityki Twojego portfela (art. 6 ust. 1 lit. b RODO — wykonanie umowy). Nie wykorzystujemy danych do reklam, profilowania marketingowego ani ich nie sprzedajemy.</p>
-
-  <h2>4. Gdzie przechowujemy dane</h2>
   <ul>
-    <li><strong>Backend i baza danych:</strong> Render (region Frankfurt, Unia Europejska) — konta, sesje i dane portfeli w bazie PostgreSQL.</li>
-    <li><strong>Frontend (statyczne pliki aplikacji):</strong> Vercel (CDN).</li>
+    <li><strong>Prowadzenie konta i portfela</strong> — wykonanie umowy (art. 6 ust. 1 lit. b RODO).</li>
+    <li><strong>Bezpieczeństwo, kopie zapasowe, naprawa błędów i statystyki odwiedzin</strong> — nasz prawnie uzasadniony interes: sprawna i bezpieczna aplikacja (art. 6 ust. 1 lit. f RODO).</li>
+    <li><strong>Powiadomienia i przegląd portfela przez AI</strong> — Twoja zgoda (art. 6 ust. 1 lit. a RODO). Powiadomienia wyłączysz w Ustawieniach. Przegląd AI powstaje tylko wtedy, gdy sam go uruchomisz.</li>
   </ul>
-  <p>Cała komunikacja z Aplikacją jest szyfrowana (HTTPS).</p>
+  <p>Nie sprzedajemy danych i nie używamy ich do reklam.</p>
 
-  <h2>5. Odbiorcy danych i usługi zewnętrzne</h2>
+  <h2>4. Kto przechowuje i otrzymuje dane</h2>
   <ul>
-    <li><strong>Render i Vercel</strong> — dostawcy infrastruktury (podmioty przetwarzające).</li>
-    <li><strong>Dostawcy danych rynkowych</strong> (np. Finnhub, NBP, Stooq) — zapytania o notowania przechodzą przez nasz serwer i dotyczą symboli spółek; nie przekazujemy im Twojej tożsamości.</li>
-    <li><strong>Dostawca modeli AI (Groq)</strong> — przy generowaniu analiz fundamentalnych wysyłane są wyłącznie publiczne dane rynkowe spółki (symbol, dane finansowe). Nie wysyłamy Twoich danych osobowych ani składu portfela.</li>
+    <li><strong>Render</strong> — serwer aplikacji, region Frankfurt.</li>
+    <li><strong>Neon</strong> — baza danych z kontami i portfelami.</li>
+    <li><strong>Vercel</strong> — strona aplikacji, pośredniczenie w połączeniach z serwerem i statystyki odwiedzin.</li>
+    <li><strong>GitHub</strong> — codzienna kopia zapasowa całej bazy, zaszyfrowana (AES-256) przed zapisaniem. Hasło do niej ma tylko operator.</li>
+    <li><strong>Groq</strong> — modele AI, zobacz punkt 5.</li>
+    <li><strong>Google, Apple, Mozilla lub Microsoft</strong> — dostarczenie powiadomień na Twoje urządzenie, zależnie od przeglądarki. Treść powiadomienia jest dla nich zaszyfrowana.</li>
+    <li><strong>Google</strong> — krój pisma i część logo spółek pobiera wprost Twoja przeglądarka, więc Google widzi jej adres IP. Jeśli użyjesz tłumaczenia własnej analizy, jej tekst trafi do Tłumacza Google.</li>
+    <li><strong>Financial Modeling Prep</strong> — część logo spółek, także pobierana wprost przez przeglądarkę.</li>
+    <li><strong>Dostawcy notowań i danych o spółkach</strong> (m.in. Yahoo Finance, Finnhub, NBP, GPW, Bankier) — pyta ich nasz serwer. Widzą symbole spółek, ale nie wiedzą, kto pyta.</li>
+    <li><strong>MarketData.app</strong> — tylko jeśli podasz własny klucz do tej usługi. Łączy się z nią wprost Twoja przeglądarka.</li>
+  </ul>
+  <p>Część tych firm ma siedzibę w USA, więc dane mogą być przetwarzane poza Europejskim Obszarem Gospodarczym. Połączenia z aplikacją są szyfrowane (HTTPS).</p>
+
+  <h2>5. Sztuczna inteligencja (Groq)</h2>
+  <ul>
+    <li><strong>Przegląd portfela („Przegląd zarządzającego”):</strong> wysyłamy nazwy pozycji i ich wartość w złotych, wynik w procentach, gotówkę, obligacje, inne aktywa z nazwami, typ konta i sumę dywidend. Nie wysyłamy nazwy użytkownika ani listy transakcji. Przed pierwszym wysłaniem aplikacja pyta o zgodę.</li>
+    <li><strong>Opisy i analizy spółek, streszczenia raportów i wiadomości:</strong> wysyłamy dane o spółkach. Jeśli sam wpiszesz dane finansowe spółki, analiza korzysta z nich.</li>
+    <li><strong>Odczyt danych ze zdjęcia:</strong> wysyłamy zrzut ekranu ze sprawozdaniem spółki, który sam wgrasz.</li>
+  </ul>
+  <p>AI może się mylić. Nie podejmuje za Ciebie żadnych decyzji.</p>
+
+  <h2>6. Co widzą inne osoby</h2>
+  <ul>
+    <li><strong>Osoby, które zaprosisz do portfela,</strong> widzą go w całości, razem z kwotami, a z prawem edycji mogą go zmieniać. Dostęp możesz odebrać w każdej chwili.</li>
+    <li><strong>Publiczny link</strong> pokazuje nazwę portfela, symbole, udziały i wynik w procentach. Nie pokazuje kwot ani liczby akcji. Tworzysz go i odwołujesz sam. Możesz też sam dodać portfel do listy publicznych portfeli w aplikacji, pod nazwą, którą wybierzesz.</li>
+    <li><strong>Klucz widgetu</strong> pozwala odczytać podsumowanie portfela na ekranie telefonu. Nie da się nim zalogować ani niczego zmienić.</li>
   </ul>
 
-  <h2>6. Jak długo przechowujemy dane</h2>
-  <p>Dane konta i portfela przechowujemy do momentu usunięcia konta. Aby usunąć konto wraz ze wszystkimi danymi, napisz na adres kontaktowy podany wyżej — usuniemy je niezwłocznie, najpóźniej w ciągu 14 dni.</p>
+  <h2>7. Jak długo przechowujemy dane</h2>
+  <ul>
+    <li><strong>Konto i portfel:</strong> do usunięcia konta. Zrobisz to sam w Ustawieniach → Konto → „Usuń konto”. Dane znikają z bazy od razu.</li>
+    <li><strong>Kopie zapasowe:</strong> 30 dni, potem usuwają się same.</li>
+    <li><strong>Sesja logowania:</strong> 30 dni albo do wylogowania.</li>
+    <li><strong>Konta demo:</strong> usuwamy, gdy mają więcej niż dobę, przy zakładaniu kolejnego konta demo.</li>
+  </ul>
+  <p>Gdy usuniesz konto, w portfelach innych osób, które edytowałeś, zostaje historia zmian, ale bez Twojej nazwy.</p>
 
-  <h2>7. Twoje prawa</h2>
-  <p>Zgodnie z RODO masz prawo do: dostępu do swoich danych, ich sprostowania, usunięcia, ograniczenia przetwarzania oraz przenoszenia (eksport danych portfela znajdziesz w Ustawieniach aplikacji). Masz też prawo wnieść skargę do Prezesa Urzędu Ochrony Danych Osobowych (uodo.gov.pl).</p>
+  <h2>8. Pliki cookie i pamięć przeglądarki</h2>
+  <p>Używamy jednego pliku cookie: niezbędnego do utrzymania logowania. Nie używamy plików cookie do śledzenia ani reklam.</p>
+  <p>W pamięci przeglądarki trzymamy ustawienia (np. język, motyw, układ ekranu), Twój klucz MarketData.app oraz ostatnio wczytane dane, żeby aplikacja działała bez internetu. Klucz nie trafia na nasz serwer.</p>
 
-  <h2>8. Pliki cookie</h2>
-  <p>Aplikacja nie używa plików cookie do śledzenia ani analityki. Korzystamy wyłącznie z technicznego magazynu przeglądarki (localStorage) opisanego w punkcie 2.</p>
+  <h2>9. Twoje prawa</h2>
+  <p>Masz prawo do dostępu do swoich danych, ich poprawienia, usunięcia, przeniesienia i ograniczenia przetwarzania, a także do sprzeciwu i wycofania zgody w dowolnym momencie. Wycofanie zgody nie wpływa na to, co zrobiliśmy wcześniej. Dane portfeli pobierzesz sam w Ustawieniach → Konto. W pozostałych sprawach napisz na adres z punktu 1. Możesz też złożyć skargę do Prezesa Urzędu Ochrony Danych Osobowych (uodo.gov.pl).</p>
+  <p>Podanie danych jest dobrowolne, ale bez nazwy użytkownika i hasła nie da się założyć konta.</p>
 
-  <h2>9. Zastrzeżenie</h2>
+  <h2>10. Zastrzeżenie</h2>
   <p>Aplikacja ma charakter informacyjno-analityczny i nie świadczy doradztwa inwestycyjnego ani podatkowego. Wszystkie prezentowane wyliczenia mają charakter poglądowy.</p>
 
-  <h2>10. Zmiany polityki</h2>
-  <p>O istotnych zmianach niniejszej polityki poinformujemy w aplikacji. Aktualna wersja jest zawsze dostępna pod tym adresem.</p>
+  <h2>11. Zmiany polityki</h2>
+  <p>Aktualna wersja jest zawsze pod tym adresem, a link do niej jest w Ustawieniach → Konto, razem z datą ostatniej zmiany.</p>
 </main>
 </body>
 </html>

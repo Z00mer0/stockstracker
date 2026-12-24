@@ -1346,6 +1346,7 @@ export default {
   tfa_disabled_ok:      'Logowanie dwuetapowe wyłączone.',
   tfa_error:            'Nie udało się — spróbuj ponownie',
   auth_privacy:         'Polityka prywatności',
+  privacy_updated:      'zmieniona 24.12.2026',
   account_type_label:   'Typ konta',
   account_type_standard:'Zwykły',
   account_type_hint:    'IKE i IKZE: aplikacja śledzi roczny limit wpłat. OKI (od 2027): szacuje podatek od wartości aktywów. Na wszystkich trzech nie ma 19% podatku od zysków.',

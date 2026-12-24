@@ -29,6 +29,9 @@ function AccountCard() {
             onChange={setLanguage}
           />
         </Row>
+        <Row label={t('auth_privacy')}>
+          <a href="/polityka-prywatnosci.html" target="_blank" rel="noopener" className="text-ui font-medium text-accent-text">{t('privacy_updated')}</a>
+        </Row>
         <div className="flex flex-wrap gap-2 pt-4">
           <Button variant="primary" size="sm" icon={RefreshCw} onClick={refresh}>{t('refresh_data')}</Button>
           <Button size="sm" icon={LogOut} onClick={logout}>{t('logout').replace(/\s*→$/, '')}</Button>

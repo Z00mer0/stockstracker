@@ -1346,6 +1346,7 @@ export default {
   tfa_disabled_ok:      'Two-step sign-in is off.',
   tfa_error:            'Something went wrong — please try again',
   auth_privacy:         'Privacy policy',
+  privacy_updated:      'updated 24 Dec 2026',
   account_type_label:   'Account type',
   account_type_standard:'Standard',
   account_type_hint:    'IKE and IKZE: the app tracks the yearly contribution limit. OKI (from 2027): it estimates the asset value tax. None of the three pays the 19% capital gains tax.',
