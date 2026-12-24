@@ -29,6 +29,7 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import market_summary as _ms
+import billing
 import company_profile
 import company_text
 import fundamentals
@@ -1870,6 +1871,20 @@ if DATABASE_URL:
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                     last_used  TIMESTAMPTZ
                 )""")
+            # Plan Pro (billing.py): okres próbny i ostatni znany stan abonamentu w Stripe.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS billing (
+                    username      TEXT PRIMARY KEY,
+                    ref           TEXT NOT NULL UNIQUE,
+                    trial_end     TIMESTAMPTZ,
+                    customer_id   TEXT UNIQUE,
+                    sub_id        TEXT,
+                    status        TEXT,
+                    plan_interval TEXT,
+                    period_end    TIMESTAMPTZ,
+                    cancel_at_end BOOLEAN NOT NULL DEFAULT FALSE,
+                    synced_at     TIMESTAMPTZ
+                )""")
             # Widget: same akcje i gotówka (domyślnie) albo cały majątek.
             cur.execute("ALTER TABLE widget_tokens ADD COLUMN IF NOT EXISTS whole_wealth BOOLEAN NOT NULL DEFAULT FALSE")
             cur.execute("""
@@ -3065,7 +3080,7 @@ _DUMMY_HASH = hash_password(secrets.token_hex(16))
 _DEMO_TTL = 24 * 3600
 
 # Tabele z danymi jednej osoby (test_account_delete.py pilnuje, żeby żadnej nie brakowało).
-_USER_TABLES = ('portfolios', 'user_watchlist', 'user_goals', 'user_portfolio_groups', 'user_insights', 'user_journal', 'user_tax_losses',
+_USER_TABLES = ('billing', 'portfolios', 'user_watchlist', 'user_goals', 'user_portfolio_groups', 'user_insights', 'user_journal', 'user_tax_losses',
                 'financials_own', 'share_links', 'portfolio_alerts', 'portfolio_reviews', 'push_subscriptions', 'push_sent', 'portfolio_access',
                 'sessions', 'passkeys', 'widget_tokens', 'users')
 
@@ -3082,6 +3097,46 @@ def _delete_user_rows(cur, uname):
     cur.execute("UPDATE portfolio_changes SET username='usunięte konto' WHERE username=%s", (uname,))
     for table in _USER_TABLES:
         cur.execute(f"DELETE FROM {table} WHERE username=%s", (uname,))
+
+
+# ── Plany Darmowy i Pro (billing.py) ─────────────────────────────────────────
+_PRO_PATHS = {'/api/portfolio-review', '/api/analyze', '/api/financials/summary', '/api/espi-digest'}      # analizy AI
+_APP_URL = os.environ.get('APP_URL', 'https://myfund-app.vercel.app').rstrip('/')
+
+
+def _billing_row(username=None, customer=None, create=False):
+    with _conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        if create:
+            cur.execute('INSERT INTO billing (username, ref, trial_end) VALUES (%s, %s, NOW() + %s * INTERVAL \'1 day\') ON CONFLICT (username) DO NOTHING',
+                        (username, secrets.token_hex(12), billing.TRIAL_DAYS))
+        cur.execute('SELECT * FROM billing WHERE username=%s OR customer_id=%s', (username, customer))
+        return cur.fetchone()
+
+
+def _billing_sync(row):
+    """Stan abonamentu prosto ze Stripe → tabela billing."""
+    s = billing.subscription(row['customer_id'])
+    with _conn() as c, c.cursor() as cur:
+        cur.execute('UPDATE billing SET sub_id=%s, status=%s, plan_interval=%s, period_end=%s, cancel_at_end=%s, synced_at=NOW() WHERE username=%s',
+                    (s.get('sub_id'), s.get('status'), s.get('plan_interval'), s.get('period_end'), s.get('cancel_at_end', False), row['username']))
+    return _billing_row(row['username'])
+
+
+def _is_pro(username):
+    """Czy konto ma funkcje Pro. Poza testerami płatności — zawsze; przy awarii też: nikt nie traci dostępu przez nasz błąd."""
+    if not billing.enabled_for(username) or not DATABASE_URL:
+        return True
+    try:
+        row = _billing_row(username, create=True)
+        if billing.stale(row):
+            try:
+                row = _billing_sync(row)
+            except billing.StripeError as e:
+                log.warning(f'[billing/sync] {e}')
+        return billing.state(row)['plan'] == 'pro'
+    except Exception as e:
+        log.warning(f'[billing] {type(e).__name__}')
+        return True
 
 
 def _purge_old_demo_users():
@@ -5521,6 +5576,8 @@ def _run_espi_pushes(now=None):
     reports = _report_rows('at >= %s', ((now - datetime.timedelta(hours=12)).replace(tzinfo=None),), 500)[::-1]
     sent = found = 0
     for username, lang, symbols in users:
+        if not _is_pro(username):
+            continue
         new = [r for r in reports if r['symbol'] in symbols and not _already_sent(username, f"espi:{r['id']}")]
         found += len(new)
         if len(new) <= 3:
@@ -6434,8 +6491,82 @@ class Handler(SimpleHTTPRequestHandler):
             raise ValueError('Expected JSON object')
         return body
 
+    def _pro_required(self, path):
+        """Analizy AI są w planie Pro: 402, gdy konto go nie ma."""
+        if path not in _PRO_PATHS:
+            return False
+        username = get_username(self)
+        if not username or _is_pro(username):
+            return False
+        self.send_json(402, {'error': 'pro_required'})
+        return True
+
+    def _handle_billing(self, path):
+        if path == '/api/billing/webhook':
+            size = int(self.headers.get('Content-Length', 0) or 0)
+            if self.command != 'POST' or not 0 < size <= 256 * 1024:
+                self.send_json(400, {'error': 'bad request'}); return
+            customer = billing.webhook_customer(self.rfile.read(size), self.headers.get('Stripe-Signature'))
+            if not customer:
+                self.send_json(400, {'error': 'bad signature'}); return
+            row = _billing_row(customer=customer)
+            if row:
+                _billing_sync(row)
+            self.send_json(200, {'ok': True}); return
+        username = get_username(self)
+        if not username:
+            self.send_json(401, {'error': 'unauthorized'}); return
+        if not billing.enabled_for(username) or not DATABASE_URL:
+            self.send_json(200 if self.command == 'GET' else 403, {'enabled': False}); return
+        row = _billing_row(username, create=True)
+        back = f'{_APP_URL}/settings?section=plan'
+        if self.command == 'GET' and path == '/api/billing':
+            if row['customer_id'] and billing.ready() and ('sync=1' in self.path or billing.stale(row)):
+                row = _billing_sync(row)
+        elif path == '/api/billing/checkout':
+            interval = self.read_json().get('interval')
+            if interval not in billing.PRICES:
+                self.send_json(400, {'error': 'invalid interval'}); return
+            if not billing.ready():
+                self.send_json(503, {'error': 'stripe_missing'}); return
+            if not row['customer_id']:
+                with _conn() as c, c.cursor() as cur:
+                    cur.execute('UPDATE billing SET customer_id=%s WHERE username=%s', (billing.new_customer(row['ref']), username))
+                row = _billing_row(username)
+            row = _billing_sync(row)                         # dwa abonamenty naraz = podwójna opłata
+            if row['status'] in ('active', 'trialing', 'past_due'):
+                self.send_json(409, {'error': 'already_active'}); return
+            self.send_json(200, {'url': billing.checkout_url(row['customer_id'], interval, back)}); return
+        elif path == '/api/billing/portal':
+            if not row['customer_id'] or not billing.ready():
+                self.send_json(409, {'error': 'no_customer'}); return
+            self.send_json(200, {'url': billing.portal_url(row['customer_id'], back)}); return
+        elif path == '/api/billing/trial' and self.command == 'POST':       # tylko dla testerów: koniec próby albo próba od nowa
+            days = billing.TRIAL_DAYS if self.read_json().get('restart') else 0
+            with _conn() as c, c.cursor() as cur:
+                cur.execute("UPDATE billing SET trial_end=NOW() + %s * INTERVAL '1 day' WHERE username=%s", (days, username))
+            row = _billing_row(username)
+        else:
+            self.send_json(404, {'error': 'not found'}); return
+        self.send_json(200, {'enabled': True, 'test': True, 'ready': billing.ready(), 'prices': billing.PRICES, **billing.state(row)})
+
+    def _try_billing(self, path):
+        try:
+            self._handle_billing(path)
+        except billing.StripeError as e:
+            log.warning(f'[billing] {path}: {e}')
+            self.send_json(502, {'error': 'stripe_unavailable'})
+        except ValueError as e:
+            self.send_json(400, {'error': str(e)})
+        except Exception as e:
+            self.send_server_error(e)
+
     def do_GET(self):
         path = self.path.split('?')[0]
+        if self._pro_required(path):
+            return
+        if path.startswith('/api/billing'):
+            self._try_billing(path); return
 
         if path == '/api/health':
             self.send_json(200, {'status': 'ok'}); return
@@ -8182,6 +8313,10 @@ async function doRecover() {
 
     def do_POST(self):
         path = self.path.split('?')[0]
+        if self._pro_required(path):
+            return
+        if path.startswith('/api/billing'):
+            self._try_billing(path); return
 
         if path in ('/api/login', '/api/register', '/api/reset-password', '/api/demo',
                     '/api/2fa/enable', '/api/2fa/disable', '/api/passkey/login/verify'):
@@ -8396,6 +8531,13 @@ async function doRecover() {
                 password = _str(self.read_json(_MAX_BODY_AUTH).get('password', ''), 1024, 'password')
                 if not self._password_confirmed(username, password):
                     return
+                paid = _billing_row(username)
+                if paid and paid['customer_id']:
+                    try:
+                        billing.cancel_all(paid['customer_id'])
+                    except billing.StripeError as e:         # konto by zniknęło, a karta dalej była obciążana
+                        log.warning(f'[billing/usuwanie konta] {e}')
+                        self.send_json(502, {'ok': False, 'error': 'Nie udało się zakończyć abonamentu. Spróbuj za chwilę.'}); return
                 with _conn() as c, c.cursor() as cur:
                     _delete_user_rows(cur, username)
                 _session_drop_all(username)

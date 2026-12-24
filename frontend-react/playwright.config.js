@@ -34,7 +34,9 @@ export default defineConfig({
       timeout: 60_000,
       // Każdy test przedstawia się innym X-Forwarded-For — limiter logowania
       // (10 prób / 15 min z adresu) liczy wtedy osobno dla każdego testu.
-      env: { ...process.env, TRUSTED_PROXY_COUNT: '1', PORT: '8765' },
+      env: { ...process.env, TRUSTED_PROXY_COUNT: '1', PORT: '8765',
+        // e2e/billing.e2e.js: konto testera płatności i podstawiony Stripe
+        BILLING_TESTERS: 'e2e-plan', STRIPE_TEST_KEY: 'sk_test_e2e', STRIPE_API: 'http://127.0.0.1:8799', APP_URL: 'http://localhost:5173' },
     },
     {
       command: 'npx vite --port 5173 --strictPort',

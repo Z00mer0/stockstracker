@@ -12,6 +12,7 @@ import { cx } from '../components/ui/cx.js';
 import { computeRealizedTrades, groupBySymbol } from '../utils/realizedPL';
 import { useHistoricalFx } from '../hooks/useHistoricalFx.js';
 import Pit38Card from '../components/Pit38Card.jsx';
+import ProGate from '../components/ProGate.jsx';
 import { loadJournal } from '../services/journalService';
 
 const CUR_SYMBOLS = { PLN: 'zł', USD: '$', EUR: '€', GBP: '£' };
@@ -159,7 +160,7 @@ export default function ClosedPositions() {
         </Card>
       )}
 
-      {trades.length > 0 && <Pit38Card />}
+      {trades.length > 0 && <ProGate name="pro_f_pit"><Pit38Card /></ProGate>}
     </div>
   );
 }
