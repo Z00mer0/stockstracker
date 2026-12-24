@@ -19,9 +19,9 @@ export function deviceName() {
   return 'To urządzenie';
 }
 
-export async function registerPasskey(name = deviceName()) {
+export async function registerPasskey(password, name = deviceName()) {
   const { startRegistration } = await lib();
-  const { data } = await api.post('/api/passkey/register/options', {});
+  const { data } = await api.post('/api/passkey/register/options', { password });
   const credential = await startRegistration({ optionsJSON: data.options });
   await api.post('/api/passkey/register/verify', { credential, name });
 }

@@ -83,6 +83,20 @@ assert key('(Strata) operacyjna', '(Strata) netto z działalności kontynuowanej
     'operating': '(Strata) operacyjna', 'net': '(Strata) netto', 'netContinuing': '(Strata) netto z działalności kontynuowanej'}
 assert key('Zysk brutto', 'Zysk/(strata) netto z działalności zaniechanej', 'Zysk netto z działalności kontynuowanej i zaniechanej') == {'net': 'Zysk netto z działalności kontynuowanej i zaniechanej'}
 assert key('Wynik netto na działalności inwestycyjnej', 'Wynik finansowy po opodatkowaniu') == {'net': 'Wynik finansowy po opodatkowaniu'}
+# Zysk grupy z udziałem innych właścicieli (PZU: Pekao i Alior) → część akcjonariuszy, opisana.
+pzu = [row('VI. Zysk netto, w tym:', 8721, 10580), row('VII. zysk przypisywany właścicielom jednostki dominującej', 4452, 5225), row('VIII. zysk przypisywany właścicielom udziałów niekontrolujących', 4269, 5355)]
+pzu = [{**r, 'label': r['label'].split('. ', 1)[1]} for r in pzu]
+assert g.key_figures(pzu) == [{'key': 'net', 'now': 4452e6, 'prev': 5225e6, 'owners': True}], g.key_figures(pzu)
+assert g.period_summary(pzu) == ('Zysk netto dla akcjonariuszy 4,45 mld zł (−14,8%).', 'negative'), g.period_summary(pzu)
+stp = [row('Zysk (strata) netto w tym:', 5, -36), row('zysk (strata) przypadający na udziały niekontrolujące', 3, -4), row('zysk (strata) przypadający na właścicieli jednostki dominującej', 2, -32)]
+assert g.key_figures(stp)[0]['now'] == 2e6 and 'strata' in g.period_summary(stp)[0]
+bare = [row('Zysk netto, w tym', 127, 98), row('przypadający akcjonariuszom Jednostki Dominującej', 106, 80), row('Kapitał własny', 9, 9), row('Dochody', 1, 1), row('przypadający akcjonariuszom Jednostki Dominującej', 9, 9)]
+assert g.key_figures(bare)[0]['now'] == 106e6 and g.key_figures(bare[:1] + bare[2:])[0]['now'] == 127e6
+en = [row('Net profit for the period', 10, 9), row('Net profit attributable to non-controlling interests', 4, 3), row('Net profit attributable to shareholders of the parent', 6, 6)]
+assert g.key_figures(en)[0]['now'] == 6e6
+# KGHM: ta sama kwota → zwykły „Zysk netto”; same akcje i całkowity dochód się nie liczą.
+same = [row('Zysk netto', 7516, 1013), row('Zysk netto przypadający akcjonariuszom Jednostki Dominującej', 7516, 1012), row('Całkowity dochód przypadający akcjonariuszom', 1, 1)]
+assert g.key_figures(same) == [{'key': 'net', 'now': 7516e6, 'prev': 1013e6}]
 # Asseco: miliony złotych obok tysięcy euro; PKO: bank bez przychodów
 acp = qs(tr('w mln. PLN'), tr('Przychody operacyjne', '14 205,90', '12 254,50', '3 319 136,00', '2 892 600,00'))
 assert acp['figures'][0]['now'] == 14_205.9e6, acp

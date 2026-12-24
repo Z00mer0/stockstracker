@@ -410,6 +410,8 @@ REACT_DIST = BASE / 'frontend-react' / 'dist'
 # ── RATE LIMITER ───────────────────────────────────────────────────────────────
 _RL_WINDOW  = 15 * 60   # seconds
 _RL_MAX     = 10        # attempts per window
+_RL_HOP_MAX = 100       # ten sam limit dla pośrednika, przez którego przychodzi wiele osób
+_RL_ACC_MAX = 20        # nieudane próby na jedno konto, z dowolnych adresów
 _rl_store   = {}        # { ip: [timestamp, ...] }
 _rl_lock    = __import__('threading').Lock()
 
@@ -431,6 +433,16 @@ def _client_ip(handler) -> str:
     # ostatni wpis dopisało nasze proxy; przy N proxy schodzimy N pozycji od końca
     idx = len(chain) - _TRUSTED_PROXIES
     return chain[idx] if idx >= 0 else chain[0]
+
+
+def _client_addrs(handler):
+    """(adres użytkownika, adres pośrednika). Strona łączy się przez Vercela, więc ostatnie wpisy
+    to pośrednicy wspólni dla wielu osób, a użytkownik jest pierwszy. Kto łączy się z serwerem
+    wprost, może pierwszy wpis podrobić — dlatego jest też (wyższy) limit pośrednika."""
+    if _TRUSTED_PROXIES <= 0:
+        return handler.client_address[0], handler.client_address[0]
+    first = handler.headers.get('X-Forwarded-For', '').split(',')[0].strip()[:64]
+    return first or handler.client_address[0], handler.headers.get('CF-Connecting-IP') or _client_ip(handler)
 
 # ── PASSKEY (WebAuthn, Face ID / Touch ID / klucz sprzętowy) ─────────────────
 # Origin strony musi się zgadzać z domeną, dla której utworzono klucz (rp_id).
@@ -488,18 +500,40 @@ def _client_error_allowed(ip, limit=20, window=600):
         return True
 
 
-def _rate_limited(ip: str) -> bool:
+def _rate_limited(ip: str, limit: int = _RL_MAX) -> bool:
     """Return True if ip has exceeded the limit; prune old timestamps as a side-effect."""
     now = time.time()
     with _rl_lock:
+        if len(_rl_store) > 5000:
+            for k in [k for k, v in _rl_store.items() if not v or now - v[-1] >= _RL_WINDOW]:
+                del _rl_store[k]
         ts = _rl_store.get(ip, [])
         ts = [t for t in ts if now - t < _RL_WINDOW]
-        if len(ts) >= _RL_MAX:
+        if len(ts) >= limit:
             _rl_store[ip] = ts
             return True
         ts.append(now)
         _rl_store[ip] = ts
         return False
+
+
+def _too_many_tries(handler) -> bool:
+    client, hop = _client_addrs(handler)
+    return _rate_limited(client) or _rate_limited('hop:' + hop, _RL_HOP_MAX)
+
+
+def _account_locked(username) -> bool:
+    """Za dużo nieudanych prób na to konto (samo sprawdzenie, bez zliczania)."""
+    now = time.time()
+    with _rl_lock:
+        return sum(now - t < _RL_WINDOW for t in _rl_store.get('acct:' + username, [])) >= _RL_ACC_MAX
+
+
+def _account_failed(username):
+    _rate_limited('acct:' + username, _RL_ACC_MAX)
+
+
+_ACCOUNT_LOCKED = {'ok': False, 'error': 'Za dużo nieudanych prób na tym koncie. Spróbuj ponownie za 15 minut.'}
 
 # ── INPUT VALIDATION ──────────────────────────────────────────────────────────
 _MAX_BODY_AUTH   =   4 * 1024   #   4 KB  — login / register / change-password
@@ -3110,6 +3144,19 @@ def _session_drop(token):
             log.warning(f'[sessions] delete failed: {e}')
 
 
+def _session_drop_all(username, keep=None):
+    """Kończy sesje użytkownika na wszystkich urządzeniach, poza `keep`."""
+    for tok, (u, _) in list(SESSIONS.items()):
+        if u == username and tok != keep:
+            SESSIONS.pop(tok, None)
+    if DATABASE_URL:
+        try:
+            with _conn() as c, c.cursor() as cur:
+                cur.execute("DELETE FROM sessions WHERE username=%s AND token<>%s", (username, keep or ''))
+        except Exception as e:
+            log.warning(f'[sessions] purge failed: {e}')
+
+
 _SESSION_COOKIE = 'myfund_session'
 
 
@@ -4525,6 +4572,9 @@ def _report_rows(where, params, limit):
     out = []
     for r in rows:
         d = json.loads(r['detail_json'] or '{}')
+        # Podsumowanie z samych liczb liczymy przy odczycie: raporty z bazy mają wtedy bieżące zasady.
+        if d.get('period') and (ready := gpw_reports.period_summary(d.get('figures') or [])):
+            r['summary'], r['sentiment'] = ready
         out.append({'id': r['id'], 'symbol': tickers.get(r['isin']), 'company': r['company'], 'at': r['at'].replace(tzinfo=_WARSAW).isoformat(),
                     'system': r['system'], 'number': r['number'], 'title': r['title'], 'period': d.get('period'), 'consolidated': d.get('consolidated'), 'span': d.get('span'),
                     'category': d.get('category') or gpw_reports.category(r['title'], not r['title'] and '/' not in r['number']), 'figures': d.get('figures') or [], 'key': gpw_reports.key_figures(d.get('figures') or []),
@@ -6112,6 +6162,16 @@ class Handler(SimpleHTTPRequestHandler):
             return
         self._serve_static(REACT_DIST / 'index.html')
 
+    def _password_confirmed(self, username, password):
+        """Potwierdzenie hasłem zmian, które dają trwały dostęp do konta. Gdy się nie zgadza, odpowiada sama."""
+        if _account_locked(username):
+            self.send_json(429, _ACCOUNT_LOCKED); return False
+        if check_password(password, load_users().get(username, {}).get('password_hash', '')):
+            return True
+        _account_failed(username)
+        # 403, nie 401: frontend traktuje 401 jako wygasłą sesję i wylogowuje.
+        self.send_json(403, {'ok': False, 'error': 'Aktualne hasło jest nieprawidłowe'}); return False
+
     def _handle_passkey(self, path):
         """Rejestracja i logowanie kluczem dostępu (WebAuthn) — zob. _PASSKEY_*."""
         if not DATABASE_URL:
@@ -6139,6 +6199,8 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(401, {'ok': False, 'error': 'unauthorized'}); return
             try:
                 if path == '/api/passkey/register/options':
+                    if not self._password_confirmed(username, _str(body.get('password', ''), 1024, 'password')):
+                        return
                     with _conn() as c, c.cursor() as cur:
                         cur.execute("SELECT credential_id FROM passkeys WHERE username=%s", (username,))
                         existing = [r[0] for r in cur.fetchall()]
@@ -6542,7 +6604,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 resolved = resolve_share_token(token) if 8 <= len(token) <= 64 else None
                 if not resolved:
-                    if _rate_limited(_client_ip(self)):
+                    if _too_many_tries(self):
                         self.send_json(429, {'error': 'too many requests'}); return
                     self.send_json(404, {'error': 'not found'}); return
                 payload = _build_shared_payload(*resolved)
@@ -8039,7 +8101,7 @@ async function doRecover() {
 
         if path in ('/api/login', '/api/register', '/api/reset-password', '/api/demo',
                     '/api/2fa/enable', '/api/2fa/disable', '/api/passkey/login/verify'):
-            if _rate_limited(_client_ip(self)):
+            if _too_many_tries(self):
                 self.send_json(429, {'ok': False, 'error': 'Za dużo prób. Spróbuj ponownie za 15 minut.'}); return
 
         # Błędy z aplikacji na urządzeniach (services/errorReport.js) → log serwera.
@@ -8079,7 +8141,8 @@ async function doRecover() {
             return
 
         if path == '/api/client-error':
-            if not _client_error_allowed(_client_ip(self)):
+            client, hop = _client_addrs(self)
+            if not (_client_error_allowed(client) and _client_error_allowed('hop:' + hop, 200)):
                 self.send_json(429, {'ok': False}); return
             try:
                 body = self.read_json(4096) or {}
@@ -8096,7 +8159,8 @@ async function doRecover() {
         # Naruszenia Content-Security-Policy (vercel.json, report-uri) → log serwera.
         # Osobny kubełek limitu, żeby nie zabierały miejsca zgłoszeniom błędów.
         if path == '/api/csp-report':
-            if not _client_error_allowed('csp:' + _client_ip(self)):
+            client, hop = _client_addrs(self)
+            if not (_client_error_allowed('csp:' + client) and _client_error_allowed('csp-hop:' + hop, 200)):
                 self.send_json(429, {'ok': False}); return
             try:
                 rep = (self.read_json(8192) or {}).get('csp-report')
@@ -8124,6 +8188,8 @@ async function doRecover() {
                 password = _str(body.get('password', ''), 1024, 'password')
                 if not _USERNAME_RE.match(username):
                     self.send_json(400, {'ok': False, 'error': 'Nieprawidłowa nazwa użytkownika'}); return
+                if _account_locked(username):
+                    self.send_json(429, _ACCOUNT_LOCKED); return
                 users = load_users()
                 entry  = users.get(username)
                 # Zawsze liczymy bcrypta — przy nieznanej nazwie na atrapie.
@@ -8146,6 +8212,7 @@ async function doRecover() {
                         self.send_json(401, {'ok': False, 'need_2fa': True,
                                              'error': 'Podaj kod z aplikacji uwierzytelniającej'}); return
                     if not second_factor_ok(username, entry, code):
+                        _account_failed(username)
                         self.send_json(401, {'ok': False, 'need_2fa': True, 'error': 'Nieprawidłowy kod'}); return
                 if authenticated:
                     token = secrets.token_hex(24)
@@ -8153,6 +8220,7 @@ async function doRecover() {
                     self.send_json(200, {'ok': True, 'display_name': users[username]['display_name']},
                                    cookies=[self.session_cookie(token)])
                 else:
+                    _account_failed(username)
                     self.send_json(401, {'ok': False, 'error': 'Błędny login lub hasło'})
             except ValueError as e:
                 self.send_json(400, {'ok': False, 'error': str(e)})
@@ -8224,10 +8292,10 @@ async function doRecover() {
                 if len(new_pw) < 6:
                     self.send_json(400, {'ok': False, 'error': 'Nowe hasło musi mieć co najmniej 6 znaków'}); return
                 users = load_users()
-                if not check_password(current_pw, users.get(username, {}).get('password_hash', '')):
-                    # 403, nie 401: frontend traktuje 401 jako wygasłą sesję i wylogowuje.
-                    self.send_json(403, {'ok': False, 'error': 'Aktualne hasło jest nieprawidłowe'}); return
+                if not self._password_confirmed(username, current_pw):
+                    return
                 save_user(username, users[username]['display_name'], hash_password(new_pw))
+                _session_drop_all(username, keep=_token_from(self))
                 self.send_json(200, {'ok': True})
             except ValueError as e:
                 self.send_json(400, {'ok': False, 'error': str(e)})
@@ -8238,6 +8306,13 @@ async function doRecover() {
             username = get_username(self)
             if not username:
                 self.send_json(401, {'ok': False, 'error': 'unauthorized'}); return
+            # Kody pozwalają ustawić nowe hasło, więc sama otwarta sesja nie wystarczy.
+            try:
+                password = _str((self.read_json(_MAX_BODY_AUTH) or {}).get('password', ''), 1024, 'password')
+            except ValueError as e:
+                self.send_json(400, {'ok': False, 'error': str(e)}); return
+            if not self._password_confirmed(username, password):
+                return
             codes = new_recovery_codes()
             save_recovery_codes(username, [recovery_code_hash(c) for c in codes])
             self.send_json(200, {'ok': True, 'codes': codes})
@@ -8292,25 +8367,20 @@ async function doRecover() {
                 new_pw   = _str(body.get('new_password', ''), 1024, 'new_password')
                 if len(new_pw) < 6:
                     self.send_json(400, {'ok': False, 'error': 'Nowe hasło musi mieć co najmniej 6 znaków'}); return
+                if _account_locked(username):
+                    self.send_json(429, _ACCOUNT_LOCKED); return
                 users  = load_users()
                 entry  = users.get(username)
                 hashes = list((entry or {}).get('recovery_codes') or [])
                 ch     = recovery_code_hash(code)
                 if not entry or ch not in hashes:
+                    _account_failed(username)
                     self.send_json(401, {'ok': False, 'error': 'Nieprawidłowa nazwa użytkownika lub kod odzyskiwania'}); return
                 hashes.remove(ch)  # single-use
                 save_recovery_codes(username, hashes)
                 save_user(username, entry['display_name'], hash_password(new_pw))
                 # Invalidate every session for this user — the password may have leaked.
-                for tok, (u, _) in list(SESSIONS.items()):
-                    if u == username:
-                        SESSIONS.pop(tok, None)
-                if DATABASE_URL:
-                    try:
-                        with _conn() as c, c.cursor() as cur:
-                            cur.execute("DELETE FROM sessions WHERE username=%s", (username,))
-                    except Exception as e:
-                        log.warning(f'[sessions] purge failed: {e}')
+                _session_drop_all(username)
                 self.send_json(200, {'ok': True, 'remaining_codes': len(hashes)})
             except ValueError as e:
                 self.send_json(400, {'ok': False, 'error': str(e)})
@@ -8512,6 +8582,10 @@ async function doRecover() {
                 data = json.loads(raw)
                 if not isinstance(data, dict):
                     self.send_json(400, {'error': 'expected object'}); return
+                # Aplikacja zawsze odsyła obie listy, choćby puste. Bez nich zapis skasowałby cały portfel.
+                portfolio = data.get('portfolio')
+                if not isinstance(data.get('transactions'), list) or not isinstance(portfolio, dict) or not isinstance(portfolio.get('holdings'), list):
+                    self.send_json(400, {'error': 'Odrzucono zapis: brakuje listy pozycji lub transakcji.'}); return
                 # Wersja, na której klient zbudował zapis (_baseVersion). Odczyt
                 # zwraca ją jako _version, a starsze wersje aplikacji odsyłają
                 # cały odczyt z tym polem i nigdy go nie aktualizują — dlatego
@@ -8628,7 +8702,7 @@ async function doRecover() {
                 token = _str(self.read_json(max_size=1024).get('token', ''), 64, 'token')
                 invite = read_portfolio_invite(token) if DATABASE_URL and token else None
                 if not invite:
-                    if _rate_limited(_client_ip(self)):
+                    if _too_many_tries(self):
                         self.send_json(429, {'error': 'too many requests'}); return
                     self.send_json(404, {'error': 'invite not found'}); return
                 if invite['ownerId'] == username:
