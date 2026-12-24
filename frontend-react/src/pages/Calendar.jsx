@@ -231,10 +231,10 @@ export default function Calendar() {
         title={selectedDay ? `${t('events_label')}: ${fmtDay(selectedDay)}` : `${t('events_label')} — ${monthLabel}`}
         actions={(
           <div className="flex flex-wrap gap-2">
-            <Select aria-label={t('cal_impact')} value={filterImpact} onChange={e => setFilterImpact(e.target.value)} className="w-44">
+            <Select aria-label={t('cal_impact')} value={filterImpact} onChange={e => setFilterImpact(e.target.value)} className="w-48">
               {IMPACT_OPTS.map(o => <option key={o} value={o}>{t('cal_impact')}: {impactLabel(o)}</option>)}
             </Select>
-            <Select aria-label={t('currency_label')} value={filterCountry ?? ''} onChange={e => setFilterCountry(e.target.value || null)} className="w-44">
+            <Select aria-label={t('currency_label')} value={filterCountry ?? ''} onChange={e => setFilterCountry(e.target.value || null)} className="w-48">
               <option value="">{t('currency_label')}: {t('cal_all')}</option>
               {COUNTRIES.map(c => <option key={c} value={c}>{c}</option>)}
             </Select>

@@ -2311,6 +2311,7 @@ export default {
   sum_generating: 'Generating…',
   err_boundary_title: 'Something went wrong',
   err_boundary_hint: 'This part couldn’t be displayed. The rest of the app works normally.',
+  err_boundary_retry: 'Try again',
   server_unavailable_toast: 'Server temporarily unavailable — try refreshing in a moment',
   price_source: 'Price: {src}',
   price_check_ok: 'matches {src} ({price})',

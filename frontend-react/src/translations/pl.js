@@ -2311,6 +2311,7 @@ export default {
   sum_generating: 'Generuję…',
   err_boundary_title: 'Coś poszło nie tak',
   err_boundary_hint: 'Ta część nie mogła się wyświetlić. Reszta aplikacji działa normalnie.',
+  err_boundary_retry: 'Spróbuj ponownie',
   server_unavailable_toast: 'Serwer chwilowo niedostępny — spróbuj odświeżyć za chwilę',
   price_source: 'Kurs: {src}',
   price_check_ok: 'zgodny ze {src} ({price})',

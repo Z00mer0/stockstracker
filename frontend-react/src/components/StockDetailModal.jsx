@@ -4,9 +4,11 @@ import { ChartCandlestick, ChartLine, Maximize2, Minimize2, StickyNote, X } from
 import FinancialsTab from './FinancialsTab';
 import KeyStatsTab from './KeyStatsTab';
 import SummaryTab from './SummaryTab';
+import ErrorBoundary from './ErrorBoundary';
 import TickerLogo from './shared/TickerLogo';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { useApp } from '../context/AppContext';
+import { usePrivacy } from '../context/PrivacyContext';
 import { useChart } from '../context/ChartContext';
 import { getThesis, setThesis } from '../services/journalService';
 import { alignBenchmark } from '../utils/benchmark.js';
@@ -254,9 +256,25 @@ function MiniChart({ data, symbol, period, benchData = [], benchLabel = '', curr
 }
 
 // item.index: indeks giełdowy — sam wykres, bez wskaźników, sprawozdań i notatek.
-export default function StockDetailModal({ item, totalPortfolioValue = 0, initialPeriod = '3M', onClose }) {
+// Błąd przy jednej spółce zostaje w oknie: każda zakładka ma własną granicę, a całość jeszcze jedną
+// (okno otwiera się też z wyszukiwarki i powiadomień, poza granicą błędów strony).
+export default function StockDetailModal(props) {
+  const t = useT();
+  return (
+    <ErrorBoundary
+      name="stock-modal"
+      resetKey={props.item?.symbol}
+      fallback={<Modal size="sm" title={props.item?.symbol ?? ''} description={`${t('err_boundary_title')}. ${t('err_boundary_hint')}`} onClose={props.onClose} />}
+    >
+      <StockDetail {...props} />
+    </ErrorBoundary>
+  );
+}
+
+function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onClose }) {
   const { locale } = useLanguage();
   const t = useT();
+  const { isPrivate } = usePrivacy();
   const { displayCurrency, fxRates, transactions = [] } = useApp();
   const { openChart } = useChart();
   const histFx = useHistoricalFx(transactions);
@@ -482,8 +500,10 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, initia
         {item.qty != null && (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-card-sm bg-panel-2 px-3 py-2 text-small text-dim">
             <span>
-              {item.qty.toLocaleString(locale, { minimumFractionDigits: 0, maximumFractionDigits: 4 })} {t('shares')}
-              {item.avgPrice != null && <> · {t('avg_abbr')} {fmt2(item.avgPrice)} {currency}</>}
+              <span className="privacy-blur">
+                {item.qty.toLocaleString(locale, { minimumFractionDigits: 0, maximumFractionDigits: 4 })} {t('shares')}
+                {item.avgPrice != null && <> · {t('avg_abbr')} {fmt2(item.avgPrice)} {currency}</>}
+              </span>
               {item.valuePLN != null && totalPortfolioValue > 0 && (
                 <> · {formatNumber(((item.valuePLN / totalPortfolioValue) * 100), 1, locale)}% {t('of_portfolio')}</>
               )}
@@ -494,14 +514,14 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, initia
               )}
             </span>
             {item.plPLN != null && (
-              <span className={cx('ml-auto font-semibold tabular-nums', item.plPLN >= 0 ? 'text-up' : 'text-down')}>
+              <span className={cx('privacy-blur ml-auto font-semibold tabular-nums', item.plPLN >= 0 ? 'text-up' : 'text-down')}>
                 {item.plPLN >= 0 ? '+' : ''}{fmt2(item.plPLN / dispFx)} {dispCurrLabel}
                 {plPct != null && <span className="font-normal opacity-80"> ({plPct >= 0 ? '+' : ''}{formatNumber(plPct, 1, locale)}%)</span>}
               </span>
             )}
             {/* Ile z wyniku to spółka, a ile kurs waluty (fxDecompose). */}
             {item.fxEffectPLN != null && item.stockEffectPLN != null && (
-              <span className="basis-full text-right text-tiny">
+              <span className="privacy-blur basis-full text-right text-tiny">
                 {t('fx_split_stock')}{' '}
                 <span className={cx('font-semibold tabular-nums', item.stockEffectPLN >= 0 ? 'text-up' : 'text-down')}>
                   {item.stockEffectPLN >= 0 ? '+' : ''}{fmt2(item.stockEffectPLN / dispFx)} {dispCurrLabel}
@@ -517,7 +537,7 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, initia
               const total = item.plPLN + stats.dividendsPLN;
               const pct = item.costPLN > 0 ? (total / item.costPLN) * 100 : null;
               return (
-                <span className="basis-full text-right text-tiny">
+                <span className="privacy-blur basis-full text-right text-tiny">
                   {t('with_dividends')} ({fmt2(stats.dividendsPLN / dispFx)} {dispCurrLabel}):{' '}
                   <span className={cx('font-semibold tabular-nums', total >= 0 ? 'text-up' : 'text-down')}>
                     {total >= 0 ? '+' : ''}{fmt2(total / dispFx)} {dispCurrLabel}
@@ -544,7 +564,7 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, initia
 
         <TabPanel tabsId="sd" value={activeTab}>
           {activeTab === 'wykres' && (
-            chartLoading ? chartLoadingBox : chartData.length >= 2 || isIntraday ? (
+            <ErrorBoundary name="stock-chart" resetKey={`${chartPeriod}${benchSymbol ?? ''}`}>{chartLoading ? chartLoadingBox : chartData.length >= 2 || isIntraday ? (
               <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
                 {isIntraday && intradayLoading
                   ? chartLoadingBox
@@ -559,8 +579,8 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, initia
                       prevClose={prevClose}
                       isIntraday={isIntraday}
                       height={isFullscreen ? 440 : DEFAULT_CHART_H}
-                      avgPrice={item.qty > 0 ? item.avgPrice : null}
-                      trades={stats.trades}
+                      avgPrice={item.qty > 0 && !isPrivate ? item.avgPrice : null}
+                      trades={isPrivate ? [] : stats.trades}
                     />
                   )}
                 <div className="flex flex-wrap items-center gap-2">
@@ -587,23 +607,23 @@ export default function StockDetailModal({ item, totalPortfolioValue = 0, initia
                   </span>}
                 </div>
               </div>
-            ) : <p className="py-3 text-small text-faint">{t('no_chart_data')}</p>
+            ) : <p className="py-3 text-small text-faint">{t('no_chart_data')}</p>}</ErrorBoundary>
           )}
 
           {/* Zakładki z danymi montowane przy pierwszym otwarciu i trzymane */}
           {wskaznikMounted && (
             <div hidden={activeTab !== 'wskazniki'}>
-              <KeyStatsTab symbol={item.symbol} livePrice={currentPrice} currency={currency} yearChangePct={yearChangePct} />
+              <ErrorBoundary name="stock-keystats"><KeyStatsTab symbol={item.symbol} livePrice={currentPrice} currency={currency} yearChangePct={yearChangePct} /></ErrorBoundary>
             </div>
           )}
           {financialsMounted && (
             <div hidden={activeTab !== 'finanse'}>
-              <FinancialsTab symbol={item.symbol} livePrice={currentPrice} companyName={item.name} />
+              <ErrorBoundary name="stock-financials"><FinancialsTab symbol={item.symbol} livePrice={currentPrice} companyName={item.name} /></ErrorBoundary>
             </div>
           )}
           {summaryMounted && (
             <div hidden={activeTab !== 'ai'}>
-              <SummaryTab symbol={item.symbol} livePrice={currentPrice} name={item.name} />
+              <ErrorBoundary name="stock-summary"><SummaryTab symbol={item.symbol} livePrice={currentPrice} name={item.name} /></ErrorBoundary>
             </div>
           )}
 

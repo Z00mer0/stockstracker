@@ -406,6 +406,10 @@ body.privacy-mode .lg-pct {
 .logo-tile .ticker-logo:has(img) {
   background: #fff !important;
 }
+/* To samo w listach: czarne logo na ciemnym tle (Galaxy Digital) było niewidoczne. */
+.ticker-logo:has(img) {
+  background: #fff !important;
+}
 .ticker-logo-lg {
   width: 56px;
   height: 56px;

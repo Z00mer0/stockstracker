@@ -36,7 +36,7 @@ export default function IkeLimitCard() {
           </span>
         </div>
         <span className="mono" style={{ fontSize: 13, color: over ? 'var(--down)' : 'var(--text)' }}>
-          {fmt(deposits)} zł{limit != null && <span style={{ color: 'var(--text-faint)' }}> / {fmt(limit)} zł</span>}
+          <span className="privacy-blur">{fmt(deposits)} zł</span>{limit != null && <span style={{ color: 'var(--text-faint)' }}> / {fmt(limit)} zł</span>}
         </span>
       </div>
       {limit != null && (

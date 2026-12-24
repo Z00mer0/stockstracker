@@ -131,9 +131,9 @@ export default function MonthlyReport() {
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Stat blur={isPrivate} icon={report.result >= 0 ? TrendingUp : TrendingDown} label={t(report.net ? 'report_result' : 'report_value_change')}
               value={<span className={tone(report.result)}>{money(report.result, true)}</span>} hint={pct(report.pct)} />
-            <Stat blur={isPrivate} icon={Wallet} label={t('report_end_value')} value={money(report.endValue)} hint={`${t('report_start')}: ${money(report.startValue)}`} />
+            <Stat blur={isPrivate} blurHint={isPrivate} icon={Wallet} label={t('report_end_value')} value={money(report.endValue)} hint={`${t('report_start')}: ${money(report.startValue)}`} />
             <Stat blur={isPrivate} icon={ArrowLeftRight} label={t('report_flows')} value={report.net ? money(report.flows, true) : '—'} />
-            <Stat blur={isPrivate} icon={Coins} label={t('report_dividends')} value={money(report.dividends)} hint={`${t('report_realized')}: ${money(report.realized, true)}`} />
+            <Stat blur={isPrivate} blurHint={isPrivate} icon={Coins} label={t('report_dividends')} value={money(report.dividends)} hint={`${t('report_realized')}: ${money(report.realized, true)}`} />
           </div>
 
           <Card title={t('report_vs_market')}>
@@ -167,7 +167,7 @@ export default function MonthlyReport() {
 
           <Card title={t('report_activity')}>
             <p className="px-4 py-3 text-small text-dim">
-              {t('report_activity_line').replace('{buys}', report.buys).replace('{sells}', report.sells).replace('{fees}', money(report.fees))}
+              {t('report_activity_line').replace('{buys}', report.buys).replace('{sells}', report.sells).replace('{fees}', isPrivate ? '•••' : money(report.fees))}
             </p>
           </Card>
           <div className="flex flex-wrap justify-end gap-2">
