@@ -97,6 +97,9 @@ assert g.key_figures(en)[0]['now'] == 6e6
 # KGHM: ta sama kwota → zwykły „Zysk netto”; same akcje i całkowity dochód się nie liczą.
 same = [row('Zysk netto', 7516, 1013), row('Zysk netto przypadający akcjonariuszom Jednostki Dominującej', 7516, 1012), row('Całkowity dochód przypadający akcjonariuszom', 1, 1)]
 assert g.key_figures(same) == [{'key': 'net', 'now': 7516e6, 'prev': 1013e6}]
+# Allegro 2025: przecinek oddziela tysiące
+ale = qs(tr('w tys. PLN'), tr('Operating revenue', '5,594,093', '5,172,250', '1,322,062', '1,197,877'), tr('IV. Net profit / _loss_', '682,273', '588,874', '161,243', '136,381'))
+assert {k['key']: k['now'] for k in g.key_figures(ale['figures'])} == {'revenue': 5_594_093e3, 'net': 682_273e3}, ale
 # Asseco: miliony złotych obok tysięcy euro; PKO: bank bez przychodów
 acp = qs(tr('w mln. PLN'), tr('Przychody operacyjne', '14 205,90', '12 254,50', '3 319 136,00', '2 892 600,00'))
 assert acp['figures'][0]['now'] == 14_205.9e6, acp

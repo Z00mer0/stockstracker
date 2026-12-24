@@ -113,9 +113,11 @@ def _figures(sheet, consolidated, book):
     Szablon KNF: okres bieżący i poprzedni w PLN, potem te same w EUR. Gdy kolumny
     nie układają się w kurs euro, nie wiadomo, co jest czym — wtedy nic."""
     unit, swapped, group, rows = None, False, False, []
+    # Zapis angielski, np. „5,594,093”: przecinek oddziela tysiące w całej tabeli (Allegro).
+    english = re.search(r'>\s*-?\d{1,3}(?:,\d{3}){2,}(?:\.\d+)?\s*<', sheet)
     for r in re.findall(r'<tr[^>]*>(.*?)</tr>', sheet, re.S | re.I):
         cells = [c for c in (_text(c) for c in re.findall(r'<td[^>]*>(.*?)</td>', r, re.S | re.I)) if c]
-        nums = [_number(c) for c in cells[1:5]]
+        nums = [_number(c.replace(',', '') if english else c) for c in cells[1:5]]
         years = [m.group(0) for m in (re.search(r'\b20\d\d\b', c) for c in cells) if m]
         if not rows and len(years) >= 2 and years[0] < years[1]:
             swapped = True

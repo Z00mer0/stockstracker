@@ -10,6 +10,7 @@ import Sidebar from './Sidebar';
 import Header from './Header';
 import BottomNav from './BottomNav';
 import OfflineBanner from './OfflineBanner.jsx';
+import FxMissingBanner from './FxMissingBanner.jsx';
 import SharedBanner from './SharedBanner.jsx';
 import SectionNav from './SectionNav.jsx';
 import WakingBanner from './WakingBanner.jsx';
@@ -176,6 +177,7 @@ export default function Layout() {
             a nagłówek dokładał drugi odstęp — pusty pas na górze. */}
         <OfflineBanner />
         <WakingBanner />
+        <FxMissingBanner />
         <main style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', padding: isMobile ? '16px 16px calc(var(--tabbar-h) + 28px)' : '24px 28px 60px', maxWidth: '1640px', width: '100%', margin: '0 auto', containerType: 'inline-size', containerName: 'app' }}>
           {/* Suspense tutaj, a nie wokół <Routes> — dzięki temu przy przejściu
               między stronami menu i nagłówek zostają na miejscu, a wymienia się

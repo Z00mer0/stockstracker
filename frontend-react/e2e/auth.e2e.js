@@ -105,6 +105,7 @@ test('logowanie dwuetapowe: włączenie, logowanie z kodem, wyłączenie', async
   await page.getByRole('button', { name: 'Włącz logowanie dwuetapowe' }).click();
   await expect(page.getByAltText('Kod QR do aplikacji uwierzytelniającej')).toBeVisible();
   const secret = (await page.locator('span.select-all.font-mono').first().innerText()).replace(/\s/g, '');
+  await page.locator('form').filter({ has: page.getByRole('button', { name: 'Potwierdź i włącz' }) }).getByLabel('Aktualne hasło').fill(user.password);
   await page.getByPlaceholder('123 456').fill('000000');
   await page.getByRole('button', { name: 'Potwierdź i włącz' }).click();
   await expect(page.getByText(/Nieprawidłowy kod/)).toBeVisible();
