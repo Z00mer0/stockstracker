@@ -87,6 +87,7 @@ export default function Pit38Card() {
           <Stat blur={isPrivate} label={t('pit38_income')} value={`${totals.income >= 0 ? '' : '−'}${fmt(Math.abs(totals.income))} zł`} tone={totals.income >= 0 ? 'up' : 'down'} />
           <Stat
             blur={isPrivate}
+            blurHint={isPrivate}
             label={t('pit38_tax')}
             value={pending ? '…' : `${fmt(taxAfter, 0)} zł`}
             tone={taxAfter > 0 ? 'warn' : undefined}
@@ -115,7 +116,7 @@ export default function Pit38Card() {
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <Stat blur={isPrivate} label={t('pit38_revenue')} value={`${fmt(crypto.revenue)} zł`} />
               <Stat
-                blur={isPrivate} label={t('pit38_cost')} value={`${fmt(crypto.cost + crypto.carriedIn)} zł`}
+                blur={isPrivate} blurHint={isPrivate} label={t('pit38_cost')} value={`${fmt(crypto.cost + crypto.carriedIn)} zł`}
                 hint={crypto.carriedIn > 0 ? t('pit38_crypto_carried_in').replace('{v}', fmt(crypto.carriedIn)) : undefined}
               />
               <Stat blur={isPrivate} label={t('pit38_income')} value={`${crypto.income >= 0 ? '' : '−'}${fmt(Math.abs(crypto.income))} zł`} tone={crypto.income >= 0 ? 'up' : 'down'} />

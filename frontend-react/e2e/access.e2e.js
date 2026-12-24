@@ -172,3 +172,17 @@ test('przegląd AI: przed pierwszym wysłaniem danych pyta o zgodę', async ({ p
   await page.getByRole('button', { name: 'Generuj przegląd' }).click();
   await expect(page.getByText('Przegląd gotowy.')).toBeVisible();
 });
+
+test('konto OIPE: zakładanie w oknie, limit wpłat', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {});
+  await openApp(page, user, { portfolioId: p.id, path: '/' });
+  await page.getByRole('button', { name: /Testowy/ }).first().click();
+  await page.getByRole('button', { name: /Nowy portfel/ }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByRole('textbox').first().fill('Emerytura EU');
+  await dlg.getByText('OIPE', { exact: true }).click();
+  await dlg.getByRole('button', { name: 'Utwórz portfel' }).click();
+  await expect.poll(async () => (await (await context.request.get('/api/portfolios')).json()).map(x => x.accountType)).toContain('OIPE');
+  await page.getByRole('link', { name: 'Portfel', exact: true }).first().click();
+  await expect(page.getByText(/28\s260,00\szł/)).toBeVisible();
+});

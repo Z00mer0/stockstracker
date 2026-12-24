@@ -3,7 +3,7 @@ import { Card, SegmentedControl, Stat, Table } from './ui';
 import { cx } from './ui/cx.js';
 
 // „Ty vs indeks" — wynik utils/benchmarkCompare.js.
-export default function BenchmarkCompareCard({ cmp, label, usdIndex, inPLN, onInPLN, currency = 'PLN' }) {
+export default function BenchmarkCompareCard({ cmp, label, usdIndex, inPLN, onInPLN, converted = false, currency = 'PLN' }) {
   const t = useT();
   const { locale } = useLanguage();
   // Znak z wartości po zaokrągleniu — bez „−0,0%".
@@ -54,7 +54,7 @@ export default function BenchmarkCompareCard({ cmp, label, usdIndex, inPLN, onIn
         rowKey={y => y.year}
       />
       <p className="border-t border-line px-4 py-2.5 text-tiny leading-relaxed text-faint">
-        {t('bench_note')}{usdIndex && inPLN ? ` ${t('bench_note_pln')}` : ''}
+        {t('bench_note')}{(usdIndex && inPLN) || converted ? ` ${t('bench_note_pln')}` : ''}
       </p>
     </Card>
   );

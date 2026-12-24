@@ -21,10 +21,10 @@ export default function DividendForecastCard({ forecast, isNet, dispFx, currency
     <Card title={t('divfc_title')} actions={loading && <Spinner size="sm" label={t('loading')} />}>
       <div className="grid gap-3 px-4 pb-4 pt-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Stat blur={isPrivate} icon={Coins} label={t('divfc_total')} value={money(forecast.gross)} hint={`${t('net')}: ${money(forecast.net)}`} />
+          <Stat blur={isPrivate} blurHint={isPrivate} icon={Coins} label={t('divfc_total')} value={money(forecast.gross)} hint={`${t('net')}: ${money(forecast.net)}`} />
           <Stat blur={isPrivate} icon={Wallet} label={t('divfc_monthly_net')} value={money(forecast.net / 12)} />
           <Stat
-            blur={isPrivate} icon={CalendarCheck} label={t('divfc_next')}
+            blur={isPrivate} blurHint={isPrivate} icon={CalendarCheck} label={t('divfc_next')}
             value={forecast.next ? forecast.next.symbol.replace(/\.WA$/, '') : '—'}
             hint={forecast.next ? `${t(forecast.next.isPayDate ? 'divfc_pay' : 'divfc_ex').replace('{date}', formatDate(forecast.next.date, locale))} · ${money(forecast.next[key], 2)}${forecast.next.announced ? '' : ` · ${t('divfc_estimated')}`}` : undefined}
           />

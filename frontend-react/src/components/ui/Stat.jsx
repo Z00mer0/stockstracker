@@ -7,11 +7,12 @@ import Badge from './Badge.jsx';
 //   spark     — mały wykres obok wartości; na telefonie ukryty, bo w
 //               kafelku szerokim na 170 px zasłaniał podpis
 //   blur      — tryb prywatności: rozmywa kwotę i zmianę
+//   blurHint  — tryb prywatności: rozmywa też podpis (gdy są w nim kwoty)
 //   hintTone  — 'warn' dla podpisów-ostrzeżeń (np. nieaktualny kurs walut)
 //   extra     — drugi znacznik obok zmiany (np. stopa roczna przy zysku)
 export default function Stat({
   label, value, delta, deltaTone = 'neutral', extra, hint, hintTone, icon: Icon,
-  tone, spark, hero = false, blur = false, onClick, className,
+  tone, spark, hero = false, blur = false, blurHint = false, onClick, className,
 }) {
   const Tag = onClick ? 'button' : 'div';
   return (
@@ -43,7 +44,7 @@ export default function Stat({
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-dim">
           {delta != null && <Badge tone={deltaTone} className={blur ? 'privacy-blur' : undefined}>{delta}</Badge>}
           {extra}
-          {hint && <span className={cx('min-w-0', hintTone === 'warn' && 'text-warn')}>{hint}</span>}
+          {hint && <span className={cx('min-w-0', hintTone === 'warn' && 'text-warn', blurHint && 'privacy-blur')}>{hint}</span>}
         </div>
       )}
     </Tag>

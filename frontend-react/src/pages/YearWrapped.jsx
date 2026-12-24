@@ -14,7 +14,7 @@ import { api } from '../hooks/useApi';
 import { useHistoricalFx } from '../hooks/useHistoricalFx.js';
 import { dataUrlFor } from '../utils/portfolioView.js';
 import { fetchPriceOnDate } from '../utils/priceOnDate.js';
-import { wig20On } from '../utils/wig20.js';
+import { marketChange } from '../utils/marketChange.js';
 import { changePct } from '../utils/monthlyReport.js';
 import { normalizeType } from '../utils/transactions.js';
 import { localDate } from '../utils/localDate.js';
@@ -71,10 +71,7 @@ function useYearPrices(data, year) {
       const [a, b] = await Promise.all([fetchPriceOnDate(s, start).catch(() => null), fetchPriceOnDate(s, end).catch(() => null)]);
       return { symbol: s, pct: changePct(a?.price, b?.price) };
     })).then(list => { if (!cancelled) setMovers(list); });
-    Promise.all([
-      Promise.all([fetchPriceOnDate('^GSPC', start).catch(() => null), fetchPriceOnDate('^GSPC', end).catch(() => null)]),
-      Promise.all([wig20On(start), wig20On(end)]),
-    ]).then(([[a, b], [w1, w2]]) => { if (!cancelled) setBench({ sp500: changePct(a?.price, b?.price), wig20: changePct(w1, w2) }); });
+    marketChange(start, end).then(m => { if (!cancelled) setBench(m); });
     return () => { cancelled = true; };
   }, [key, start, end]);
   return { movers, bench };

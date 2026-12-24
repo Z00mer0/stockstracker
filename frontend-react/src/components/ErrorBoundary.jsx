@@ -55,7 +55,7 @@ export default class ErrorBoundary extends React.Component {
             background: 'transparent', color: 'var(--text)', cursor: 'pointer', fontSize: 13,
           }}
         >
-          ↻ Spróbuj ponownie
+          ↻ {tStatic('err_boundary_retry')}
         </button>
       </div>
     );
