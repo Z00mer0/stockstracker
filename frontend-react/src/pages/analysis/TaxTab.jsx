@@ -303,7 +303,7 @@ function PositionRow({ r, t, fmt, signed, fmtDate, blur, today, checked, open, o
           <div className="flex flex-wrap items-end gap-3">
             <label className="text-small text-dim">
               <span className="mb-1 block">{t('txo_qty')}</span>
-              <div className="w-32"><Input
+              <div className={cx('w-32', blur, 'focus-within:!filter-none')}><Input
                 type="number" inputMode="decimal" min="0" max={r.qty} step="any"
                 disabled={lotsMode}
                 value={checked && !lotsMode ? sel.qty : r.qty}
@@ -311,7 +311,7 @@ function PositionRow({ r, t, fmt, signed, fmtDate, blur, today, checked, open, o
                 aria-label={t('txo_qty_for').replace('{symbol}', r.symbol)}
               /></div>
             </label>
-            <span className="pb-2 text-small text-faint">{t('txo_of').replace('{all}', qtyStr(r.qty))} · FIFO</span>
+            <span className="pb-2 text-small text-faint"><span className={blur}>{t('txo_of').replace('{all}', qtyStr(r.qty))}</span> · FIFO</span>
             {r.lots.length > 1 && (
               <Button size="sm" variant="secondary" onClick={() => onSel(lotsMode
                 ? { qty: r.qty }

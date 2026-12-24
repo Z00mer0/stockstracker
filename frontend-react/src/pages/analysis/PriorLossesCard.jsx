@@ -15,6 +15,7 @@ export default function PriorLossesCard({ year, stored, loading, historyLosses, 
   const { showToast } = useToast();
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(false);
+  const hidden = isPrivate ? 'privacy-blur focus-within:!filter-none' : undefined;   // edytowane pole widać
   const fromHistory = stored == null;
   const list = (stored ?? historyLosses).filter(l => year - l.year >= 1 && year - l.year <= 5);
   const fmt = v => v.toLocaleString(locale, { maximumFractionDigits: 0 });
@@ -87,13 +88,13 @@ export default function PriorLossesCard({ year, stored, loading, historyLosses, 
                 </label>
                 <label className="text-small text-dim">
                   {t('txo_loss_amount')}
-                  <Input type="number" inputMode="decimal" min="0" step="any" suffix="zł" className="mt-1" aria-label={t('txo_loss_amount')}
-                    value={l.amount} onChange={e => upd(i, { amount: Number(e.target.value) || 0 })} />
+                  <div className={hidden}><Input type="number" inputMode="decimal" min="0" step="any" suffix="zł" className="mt-1" aria-label={t('txo_loss_amount')}
+                    value={l.amount} onChange={e => upd(i, { amount: Number(e.target.value) || 0 })} /></div>
                 </label>
                 <label className="text-small text-dim">
                   {t('txo_loss_deducted')}
-                  <Input type="number" inputMode="decimal" min="0" step="any" suffix="zł" className="mt-1" aria-label={t('txo_loss_deducted')}
-                    value={l.deducted} onChange={e => upd(i, { deducted: Number(e.target.value) || 0 })} />
+                  <div className={hidden}><Input type="number" inputMode="decimal" min="0" step="any" suffix="zł" className="mt-1" aria-label={t('txo_loss_deducted')}
+                    value={l.deducted} onChange={e => upd(i, { deducted: Number(e.target.value) || 0 })} /></div>
                 </label>
                 <label className="col-span-2 flex items-center gap-2 text-small text-dim sm:col-span-1 sm:pb-2">
                   <input type="checkbox" className="h-4 w-4 accent-[var(--accent)]" checked={!!l.oneTimeUsed}

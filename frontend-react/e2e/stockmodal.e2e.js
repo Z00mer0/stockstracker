@@ -68,6 +68,14 @@ test('podpowiedzi symbolu: spóźniona odpowiedź na krótszą frazę nie wraca'
   });
   const p = await seedPortfolio(context.request, { holdings });
   await openApp(page, user, { path: '/transactions', portfolioId: p.id });
+  // Wyszukiwarka w nagłówku
+  const search = page.locator('header input').first();
+  await search.fill('MS'); await wait(500); await search.fill('MSFT');
+  await expect(page.locator('header').getByText('Microsoft')).toBeVisible();
+  await wait(1800);
+  await expect(page.locator('header').getByText('Strategy')).toHaveCount(0);
+  await search.fill(''); await page.keyboard.press('Escape');
+  // Pole symbolu w oknie transakcji
   await page.locator('main').getByRole('button', { name: 'Dodaj', exact: true }).click();
   const input = page.getByRole('dialog').getByRole('combobox').first();
   await input.fill('MS'); await wait(450); await input.fill('MSFT');

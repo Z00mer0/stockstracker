@@ -291,7 +291,8 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
   const [benchLoading, setBenchLoading] = useState(false);
   // Waluta z pozycji; spółka otwarta z wyszukiwarki — z notowań (ETF z Frankfurtu to euro).
   const [quoteCcy, setQuoteCcy] = useState(null);
-  const currency = item.currency || quoteCcy || (item.symbol?.endsWith('.WA') ? 'PLN' : 'USD');
+  // Nieznana zostaje pusta: lepiej bez waluty niż z fałszywym „USD”.
+  const currency = item.currency || quoteCcy || (item.symbol?.endsWith('.WA') ? 'PLN' : '');
   const [prePost, setPrePost] = useState(false);
   const [intradayData, setIntradayData] = useState([]);
   const [intradayLoading, setIntradayLoading] = useState(false);
@@ -350,6 +351,8 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
     let cancelled = false;
     const cancel = () => { cancelled = true; };
     setChartLoading(true);
+    setChartData([]);                                        // kurs i waluta poprzedniej spółki
+    setQuoteCcy(null);
     if (plIndex) {
       fetch(`/api/bench-pl?s=${plIndex}`, { signal: AbortSignal.timeout(15000) })
         .then(r => r.json())
