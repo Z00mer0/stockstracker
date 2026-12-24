@@ -36,6 +36,18 @@ check(len(server._news_apply_ai(c, None)) == 2, 'bez AI zostaje lista po filtrze
 many = [n('AAPL', f'Apple news {i}', f'{10 + i}') for i in range(6)]
 check(len(server._news_apply_ai(many, None)) == 3, 'po 3 na spółkę')
 
+# Porady i rankingi to nie wiadomości; zwykłe nagłówki zostają.
+for bad in ("Not Nvidia. Not Broadcom. Here’s My Top AI Chip Stock to Buy Ahead of 2027", 'Should You Buy Tesla Before January?', 'Better AI Stock: Nvidia vs. AMD', '3 Stocks to Buy Now',
+            'NVIDIA Corporation (NVDA): Underweight Position Weighed on Relative Returns', "If You'd Invested $1,000 in Apple"):
+    check(server._NEWS_ADVICE.search(bad), f'porada przeszła: {bad}')
+for good in ('Nvidia to buy Israeli startup for $700 million', 'Apple tops estimates as iPhone sales rise 8%', 'Tesla stock falls after China sales drop', 'Goldman raises Nvidia target to $250', 'Musk says Tesla will not sell Bitcoin'):
+    check(not server._NEWS_ADVICE.search(good), f'wiadomość odpadła: {good}')
+one = [n('AAPL', 'Apple sales rise 8%', '10', lead='Revenue reached $102 billion.')]
+ai = lambda s: server._news_apply_ai(one, {'items': [{'i': 0, 'relevance': 2, 'sentiment': 'positive', 'summary': s}]})[0]
+check(ai('Sprzedaż wzrosła o 8%, do 102 mld USD.')['summary'], 'liczby ze źródła')
+check(server._pl_units('$1,250.5 billion, $5B, 30-million, 1,000 shares') == '$1250.5 mld, $5 mld, 30 mln, 1000 shares', server._pl_units('$1,250.5 billion, $5B, 30-million, 1,000 shares'))
+check(ai('Sprzedaż wzrosła o 12%.')['summary'] is None and ai('Sprzedaż wzrosła o 12%.')['sentiment'] is None, 'zmyślona liczba')
+
 # Spółki z GPW: raporty ESPI jako wiadomości, po 3 na spółkę, czas w UTC jak w pozostałych.
 rep = lambda sym, at, title='', period=None, **kw: {'symbol': sym, 'at': f'2026-12-{at}:00+01:00', 'title': title, 'period': period, 'summary': 's', 'sentiment': 'positive', 'system': 'ESPI', 'url': 'g', **kw}
 esp = server._news_from_reports([rep('SNT.WA', '23T10:00', 'Umowa'), rep('SNT.WA', '22T23:10', period='annual'), rep('SNT.WA', '21T10:00'), rep('SNT.WA', '20T10:00', 'A'), rep('SNT.WA', '19T10:00', 'B'),

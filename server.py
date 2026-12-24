@@ -328,6 +328,11 @@ def _news_norm_title(t):
     return re.sub(r'[^a-z0-9]+', '', (t or '').lower())
 
 
+# Porady i rankingi zamiast wiadomości („Not Nvidia. Here's My Top AI Stock to Buy”): AI streszczało je na opak.
+_NEWS_ADVICE = re.compile(r"\bstocks? to (?:buy|sell|own|watch|avoid)|\bshould you (?:buy|sell)|\b(?:better|best|top) (?:[\w-]+ ){0,3}(?:stocks?|buy)\b"
+                          r"|\bhere['’]s my\b|\bif you['’]?d? (?:had )?invested|\bmillionaire|^not [\w&.-]+[.,]|\b(?:under|over)weight position", re.I)
+
+
 def _news_candidates(per_symbol, per_sym=4, total=48):
     """Kandydaci do newsfeedu z wiadomości pobranych dla każdej spółki.
     Odrzuca przeglądy rynku: ten sam artykuł przy 3+ spółkach z portfela albo
@@ -342,7 +347,7 @@ def _news_candidates(per_symbol, per_sym=4, total=48):
         seen, picked = set(), []
         for n in sorted(items, key=lambda n: n['publishedAt'], reverse=True):
             key = _news_norm_title(n['title'])
-            if key in seen or len(holders.get(key, ())) >= 3 or len(n.get('related') or ()) > 4:
+            if key in seen or _NEWS_ADVICE.search(n['title']) or len(holders.get(key, ())) >= 3 or len(n.get('related') or ()) > 4:
                 continue
             seen.add(key)
             picked.append(n)
@@ -387,6 +392,14 @@ def _news_reports(symbols, days=30):
         return []
 
 
+def _pl_units(text):
+    """Angielski zapis kwot → polski, do porównania liczb: „$1,250.5 billion” → „$1250.5 mld”."""
+    text = re.sub(r'(?<=\d),(?=\d{3}(?!\d))', '', text)
+    for rx, unit in ((r'trillion|tn|T', 'bln'), (r'billion|bn|B', 'mld'), (r'million|mn|M', 'mln'), (r'thousand|K', 'tys')):
+        text = re.sub(rf'(?<=\d)[\s-]*(?:{rx})\b', f' {unit}', text)
+    return text
+
+
 def _news_apply_ai(items, parsed, per_sym=3):
     """Wynik AI: podsumowanie i sentyment, a wiadomości bez konkretu o spółce
     (relevance 0) wypadają. Po 3 najświeższe na spółkę."""
@@ -397,7 +410,9 @@ def _news_apply_ai(items, parsed, per_sym=3):
         if e is not None:
             if e.get('relevance') == 0:
                 continue
-            n = {**n, 'summary': e.get('summary'), 'sentiment': e.get('sentiment')}
+            # Streszczenie z liczbą, której nie ma w nagłówku ani akapicie, jest zmyślone — zostaje sam nagłówek.
+            ok = gpw_reports.numbers_ok(str(e.get('summary') or ''), _pl_units(f"{n['title']} {n.get('lead') or ''}"))
+            n = {**n, 'summary': e.get('summary') if ok else None, 'sentiment': e.get('sentiment') if ok else None}
         if count.get(n['symbol'], 0) >= per_sym:
             continue
         count[n['symbol']] = count.get(n['symbol'], 0) + 1
@@ -7951,7 +7966,9 @@ class Handler(SimpleHTTPRequestHandler):
                             'wymieniona na liście, przegląd rynku albo brak konkretu o niej.\n'
                             '2. summary (gdy relevance > 0): 1-2 zdania po polsku z KONKRETEM — co się '
                             'stało, liczby (wyniki, %, kwoty, cena docelowa), przyczyna. Nie pisz ogólników '
-                            'typu „spółka wymieniona wśród…” ani nie powtarzaj samego nagłówka.\n'
+                            'typu „spółka wymieniona wśród…” ani nie powtarzaj samego nagłówka. Używaj wyłącznie '
+                            'tego, co jest w nagłówku i akapicie: niczego nie dopowiadaj i nie zgaduj, kto co poleca. Uważaj na zaprzeczenia: '
+                            '„Not Nvidia” znaczy, że autor NIE wybiera Nvidii. Gdy z tekstu nie wynika, co się stało: relevance 0.\n'
                             '3. sentiment DLA TEJ SPÓŁKI: "positive", "negative" albo "neutral".\n\n'
                             'Odpowiedz WYŁĄCZNIE JSON-em w kształcie:\n'
                             '{"items": [{"i": 0, "relevance": 2, "sentiment": "positive", "summary": "…"}, ...]}\n\n'
