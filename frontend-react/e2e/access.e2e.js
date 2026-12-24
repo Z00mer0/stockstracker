@@ -115,3 +115,60 @@ test('zaproszenie przez aplikację: link, przyjęcie, podgląd bez edycji, histo
   await ctx.close();
   await guest.api.dispose();
 });
+
+test('usunięcie konta: hasło, potwierdzenie, dane znikają także osobie z dostępem', async ({ page, context, user, baseURL, ip }) => {
+  const owner = context.request;
+  const { api, username } = await otherUser(baseURL, ip);
+  const mine = await seedPortfolio(owner, { transactions: [tx] });
+  await api.post('/api/invite/accept', { data: { token: await invite(owner, mine.id, 'viewer') } });
+  // Portfel drugiej osoby, w którym właściciel usuwanego konta coś zmienił — ma przetrwać, bez jego nazwy.
+  const theirs = await seedPortfolio(api, { name: 'Cudzy' });
+  await owner.post('/api/invite/accept', { data: { token: await invite(api, theirs.id, 'editor') } });
+  const data = await serverData(owner, theirs.id);
+  expect((await owner.post(`/api/portfolios/${theirs.id}/data`, { data: { ...data, transactions: [tx] } })).ok()).toBeTruthy();
+
+  await openApp(page, user, { path: '/settings' });
+  const form = page.locator('form').filter({ has: page.getByRole('button', { name: 'Usuń konto' }) });
+  const remove = async password => {
+    await form.getByLabel('Aktualne hasło').fill(password);
+    await form.getByRole('button', { name: 'Usuń konto' }).click();
+    await page.getByRole('button', { name: 'Tak, usuń wszystko' }).click();
+  };
+  await remove('zle-haslo-123');
+  await expect(page.getByText('Aktualne hasło jest nieprawidłowe')).toBeVisible();
+  await remove(user.password);
+  await expect(page.getByRole('heading', { name: 'Zaloguj się' })).toBeVisible();
+
+  const login = await owner.post('/api/login', { data: user });
+  expect(login.status()).toBe(401);
+  expect(await (await api.get('/api/shared-portfolios')).json()).toEqual([]);
+  expect((await api.get(`/api/portfolios/${mine.id}/data`)).status()).toBe(403);
+  expect((await serverData(api, theirs.id)).transactions).toHaveLength(1);
+  const [last] = await (await api.get(`/api/portfolios/${theirs.id}/changes`)).json();
+  expect(last.who).toBe('usunięte konto');
+  expect(username).not.toBe(user.username);
+  // Ta sama nazwa założona od nowa jest pusta.
+  expect((await owner.post('/api/register', { data: user })).ok()).toBeTruthy();
+  expect(await (await owner.get('/api/portfolios')).json()).toEqual([]);
+  await api.dispose();
+});
+
+test('przegląd AI: przed pierwszym wysłaniem danych pyta o zgodę', async ({ page, context, user }) => {
+  await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }], transactions: [tx] });
+  let sent = 0;
+  await context.route('**/api/portfolio-review', r => { sent += 1; return r.fulfill({ contentType: 'text/event-stream', body: 'data: {"text":"Przegląd gotowy."}\n\ndata: [DONE]\n\n' }); });
+  await openApp(page, user, { path: '/ai' });
+  const tab = page.getByRole('tab', { name: 'Przegląd portfela' });
+  await tab.click();
+  await page.getByRole('button', { name: 'Generuj przegląd' }).click();
+  await expect(page.getByRole('alertdialog')).toContainText('Groq (USA)');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Anuluj' }).click();
+  expect(sent).toBe(0);
+  await page.getByRole('button', { name: 'Generuj przegląd' }).click();
+  await page.getByRole('button', { name: 'Wyślij i przygotuj przegląd' }).click();
+  await expect(page.getByText('Przegląd gotowy.')).toBeVisible();
+  expect(sent).toBe(1);
+  await page.reload(); await tab.click();
+  await page.getByRole('button', { name: 'Generuj przegląd' }).click();
+  await expect(page.getByText('Przegląd gotowy.')).toBeVisible();
+});

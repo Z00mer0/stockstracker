@@ -2987,6 +2987,26 @@ _DUMMY_HASH = hash_password(secrets.token_hex(16))
 # are purged on the next demo signup.
 _DEMO_TTL = 24 * 3600
 
+# Tabele z danymi jednej osoby (test_account_delete.py pilnuje, żeby żadnej nie brakowało).
+_USER_TABLES = ('portfolios', 'user_watchlist', 'user_goals', 'user_portfolio_groups', 'user_insights', 'user_journal', 'user_tax_losses',
+                'financials_own', 'share_links', 'portfolio_alerts', 'portfolio_reviews', 'push_subscriptions', 'push_sent', 'portfolio_access',
+                'sessions', 'passkeys', 'widget_tokens', 'users')
+
+
+def _delete_user_rows(cur, uname):
+    """Usuwa konto ze wszystkimi danymi. Portfel zabiera ze sobą resztę przez ON DELETE CASCADE."""
+    cur.execute("SELECT id FROM portfolio_list WHERE user_id=%s", (uname,))
+    pids = [r[0] for r in cur.fetchall()]
+    for table in ('portfolio_layouts', 'portfolio_bonds', 'portfolio_import_snapshots', 'portfolio_other_assets', 'share_links'):
+        cur.execute(f"DELETE FROM {table} WHERE portfolio_id = ANY(%s)", (pids,))
+    cur.execute("DELETE FROM portfolio_reviews WHERE portfolio_key = ANY(%s)", (pids,))     # także przeglądy osób z dostępem
+    cur.execute("DELETE FROM portfolio_list WHERE user_id=%s", (uname,))
+    # Historia zmian w cudzych, udostępnionych portfelach zostaje ich właścicielom, ale bez nazwy.
+    cur.execute("UPDATE portfolio_changes SET username='usunięte konto' WHERE username=%s", (uname,))
+    for table in _USER_TABLES:
+        cur.execute(f"DELETE FROM {table} WHERE username=%s", (uname,))
+
+
 def _purge_old_demo_users():
     if not DATABASE_URL:
         return
@@ -3002,31 +3022,7 @@ def _purge_old_demo_users():
                 except (IndexError, ValueError):
                     continue
             for uname in stale:
-                cur.execute("SELECT id FROM portfolio_list WHERE user_id=%s", (uname,))
-                for (pid,) in cur.fetchall():
-                    # these tables have no FK cascade from portfolio_list
-                    cur.execute("DELETE FROM portfolio_layouts WHERE portfolio_id=%s", (pid,))
-                    cur.execute("DELETE FROM portfolio_bonds WHERE portfolio_id=%s", (pid,))
-                    cur.execute("DELETE FROM portfolio_import_snapshots WHERE portfolio_id=%s", (pid,))
-                    cur.execute("DELETE FROM portfolio_other_assets WHERE portfolio_id=%s", (pid,))
-                cur.execute("DELETE FROM portfolio_list WHERE user_id=%s", (uname,))
-                cur.execute("DELETE FROM portfolios WHERE username=%s", (uname,))
-                cur.execute("DELETE FROM user_watchlist WHERE username=%s", (uname,))
-                cur.execute("DELETE FROM user_goals WHERE username=%s", (uname,))
-                cur.execute("DELETE FROM user_portfolio_groups WHERE username=%s", (uname,))
-                cur.execute("DELETE FROM user_insights WHERE username=%s", (uname,))
-                cur.execute("DELETE FROM user_journal WHERE username=%s", (uname,))
-                cur.execute("DELETE FROM user_tax_losses WHERE username=%s", (uname,))
-                cur.execute("DELETE FROM financials_own WHERE username=%s", (uname,))
-                cur.execute("DELETE FROM share_links WHERE username=%s", (uname,))
-                # Bez tych czterech po każdym koncie demo zostawały w bazie
-                # jego alerty, przeglądy i wpisy powiadomień.
-                for table in ('portfolio_alerts', 'portfolio_reviews', 'push_subscriptions', 'push_sent', 'portfolio_access'):
-                    cur.execute(f"DELETE FROM {table} WHERE username=%s", (uname,))
-                cur.execute("DELETE FROM sessions WHERE username=%s", (uname,))
-                cur.execute("DELETE FROM passkeys WHERE username=%s", (uname,))
-                cur.execute("DELETE FROM widget_tokens WHERE username=%s", (uname,))
-                cur.execute("DELETE FROM users WHERE username=%s", (uname,))
+                _delete_user_rows(cur, uname)
         stale_set = set(stale)
         for tok, (u, _) in list(SESSIONS.items()):
             if u in stale_set:
@@ -8301,6 +8297,28 @@ async function doRecover() {
                 self.send_json(400, {'ok': False, 'error': str(e)})
             except Exception as e:
                 self.send_json(400, {'ok': False, 'error': 'Bad request'})
+
+        elif path == '/api/account/delete':
+            username = get_username(self)
+            if not username:
+                self.send_json(401, {'ok': False, 'error': 'unauthorized'}); return
+            if not DATABASE_URL:
+                self.send_json(501, {'ok': False, 'error': 'database required'}); return
+            try:
+                password = _str(self.read_json(_MAX_BODY_AUTH).get('password', ''), 1024, 'password')
+                if not self._password_confirmed(username, password):
+                    return
+                with _conn() as c, c.cursor() as cur:
+                    _delete_user_rows(cur, username)
+                _session_drop_all(username)
+                for k in [k for k in list(_WIDGET_CACHE) if k[0] == username]:
+                    _WIDGET_CACHE.pop(k, None)
+                log.info('[account] konto usunięte na prośbę użytkownika')
+                self.send_json(200, {'ok': True}, cookies=[self.clearing_cookie()])
+            except ValueError as e:
+                self.send_json(400, {'ok': False, 'error': str(e)})
+            except Exception as e:
+                self.send_server_error(e)
 
         elif path == '/api/recovery-codes':
             username = get_username(self)
