@@ -1825,6 +1825,7 @@ if DATABASE_URL:
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS tax_reminder BOOLEAN DEFAULT TRUE")
             # Nowe raporty ESPI spółek z portfela — domyślnie włączone.
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS espi_push BOOLEAN DEFAULT TRUE")
+            cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS session_notice BOOLEAN DEFAULT TRUE")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS market_gpw BOOLEAN DEFAULT FALSE")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS market_us BOOLEAN DEFAULT FALSE")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS earnings_reminder BOOLEAN DEFAULT FALSE")
@@ -5457,7 +5458,7 @@ def _push_check_loop():
 
 
 def _run_push_checks():
-    stats = {'users': 0, 'priceAlerts': 0, 'dividends': 0, 'ike': 0, 'portfolio': 0, 'usSummary': 0, 'bigMove': 0, 'weekly': 0, 'market': 0, 'earnings': 0, 'concentration': 0, 'monthly': 0, 'bonds': 0}
+    stats = {'users': 0, 'priceAlerts': 0, 'dividends': 0, 'ike': 0, 'portfolio': 0, 'usSummary': 0, 'bigMove': 0, 'weekly': 0, 'market': 0, 'earnings': 0, 'concentration': 0, 'monthly': 0, 'bonds': 0, 'sessions': 0}
     with _conn() as c, c.cursor() as cur:
         cur.execute("SELECT DISTINCT username FROM push_subscriptions")
         users = [r[0] for r in cur.fetchall()]
@@ -5590,7 +5591,7 @@ def _run_push_checks():
                 windows = []  # (klucz, tytuł) — okna aktywne w tej chwili
                 if want_us:
                     et_now = datetime.datetime.now(ZoneInfo('America/New_York'))
-                    if et_now.weekday() < 5:
+                    if _ms.is_trading_day(et_now.date(), 'NYSE'):
                         m = et_now.hour * 60 + et_now.minute
                         if 9 * 60 + 30 <= m < 11 * 60 + 30:
                             windows.append((f'ussum:open:{et_now.date().isoformat()}', '🇺🇸 Otwarcie'))
@@ -5598,7 +5599,7 @@ def _run_push_checks():
                             windows.append((f'ussum:close:{et_now.date().isoformat()}', '🏁 Zamknięcie USA'))
                 if want_gpw:
                     pl_now = datetime.datetime.now(ZoneInfo('Europe/Warsaw'))
-                    if pl_now.weekday() < 5:
+                    if _ms.is_trading_day(pl_now.date(), 'GPW'):
                         m = pl_now.hour * 60 + pl_now.minute
                         if 9 * 60 <= m < 11 * 60:
                             windows.append((f'gpwsum:open:{pl_now.date().isoformat()}', '🇵🇱 Otwarcie GPW'))
@@ -5658,6 +5659,21 @@ def _run_push_checks():
                                       f'_send_push zwrócił 0 (brak subskrypcji?) — retry przy następnym cyklu')
         except Exception as e:
             log.warning(f'[push] session summary {username}: {e}')
+
+        # ── 1c'. Jutro giełda zamknięta albo krótsza sesja w USA (domyślnie włączone) ──
+        try:
+            pl_now = datetime.datetime.now(_WARSAW)
+            tomorrow = pl_now.date() + datetime.timedelta(days=1)
+            key = f'session:{tomorrow.isoformat()}'
+            if 18 <= pl_now.hour < 22 and _ms.session_notice(tomorrow) and not _already_sent(username, key):
+                with _conn() as c, c.cursor() as cur:
+                    cur.execute("SELECT session_notice, notification_language FROM portfolio_alerts WHERE username=%s", (username,))
+                    wanted, lang = cur.fetchone() or (True, 'pl')
+                if wanted is not False and _send_push(username, *_ms.session_notice(tomorrow, lang or 'pl'), '/market'):
+                    _mark_sent(username, key)
+                    stats['sessions'] += 1
+        except Exception as e:
+            log.warning(f'[push] dni bez sesji {username}: {e}')
 
         # ── 1d. Auto ±5% ruch (portfel + watchlista) ────────────────────
         # Odpala się bez konfiguracji: dowolny symbol z portfela lub watchlisty
@@ -6317,10 +6333,10 @@ class Handler(SimpleHTTPRequestHandler):
             if not DATABASE_URL:
                 # Tryb plikowy (lokalny dev/demo): brak tabeli portfolio_alerts — zwróć domyślne
                 self.send_json(200, {'enabled': False, 'thresholdPct': 10, 'usSummary': False, 'gpwSummary': False, 'weeklySummary': False,
-                                     'marketGpw': False, 'marketUs': False, 'earnings': False, 'concentrationPct': None, 'monthlyReport': False, 'wholeWealth': False, 'analystAlerts': False, 'taxReminder': True, 'espi': True}); return
+                                     'marketGpw': False, 'marketUs': False, 'earnings': False, 'concentrationPct': None, 'monthlyReport': False, 'wholeWealth': False, 'analystAlerts': False, 'taxReminder': True, 'espi': True, 'sessionNotice': True}); return
             with _conn() as c, c.cursor() as cur:
                 cur.execute("""SELECT enabled, threshold_pct, us_summary, gpw_summary, weekly_summary, market_gpw, market_us,
-                                      earnings_reminder, concentration_pct, monthly_report, analyst_alerts, tax_reminder, whole_wealth, espi_push FROM portfolio_alerts WHERE username=%s""", (username,))
+                                      earnings_reminder, concentration_pct, monthly_report, analyst_alerts, tax_reminder, whole_wealth, espi_push, session_notice FROM portfolio_alerts WHERE username=%s""", (username,))
                 row = cur.fetchone()
             if row:
                 self.send_json(200, {'enabled': bool(row[0]), 'thresholdPct': float(row[1]),
@@ -6328,10 +6344,10 @@ class Handler(SimpleHTTPRequestHandler):
                                      'marketGpw': bool(row[5]), 'marketUs': bool(row[6]), 'earnings': bool(row[7]),
                                      'concentrationPct': float(row[8]) if row[8] is not None else None,
                                      'monthlyReport': bool(row[9]), 'analystAlerts': bool(row[10]), 'taxReminder': row[11] is not False,
-                                     'wholeWealth': bool(row[12]), 'espi': row[13] is not False})
+                                     'wholeWealth': bool(row[12]), 'espi': row[13] is not False, 'sessionNotice': row[14] is not False})
             else:
                 self.send_json(200, {'enabled': False, 'thresholdPct': 10, 'usSummary': False, 'gpwSummary': False, 'weeklySummary': False,
-                                     'marketGpw': False, 'marketUs': False, 'earnings': False, 'concentrationPct': None, 'monthlyReport': False, 'wholeWealth': False, 'analystAlerts': False, 'taxReminder': True, 'espi': True})
+                                     'marketGpw': False, 'marketUs': False, 'earnings': False, 'concentrationPct': None, 'monthlyReport': False, 'wholeWealth': False, 'analystAlerts': False, 'taxReminder': True, 'espi': True, 'sessionNotice': True})
             return
 
         elif path == '/api/market-summary':
@@ -9248,6 +9264,7 @@ async function doRecover() {
                 analyst = bool(body['analystAlerts']) if 'analystAlerts' in body else None
                 tax_rem = bool(body['taxReminder']) if 'taxReminder' in body else None
                 espi = bool(body['espi']) if 'espi' in body else None
+                sessions = bool(body['sessionNotice']) if 'sessionNotice' in body else None
                 # concentrationPct: liczba = włączone z tym progiem, null = wyłączone, brak klucza = bez zmian.
                 conc_given = 'concentrationPct' in body
                 conc = body.get('concentrationPct')
@@ -9289,6 +9306,8 @@ async function doRecover() {
                         cur.execute("UPDATE portfolio_alerts SET tax_reminder=%s WHERE username=%s", (tax_rem, username))
                     if espi is not None:
                         cur.execute("UPDATE portfolio_alerts SET espi_push=%s WHERE username=%s", (espi, username))
+                    if sessions is not None:
+                        cur.execute("UPDATE portfolio_alerts SET session_notice=%s WHERE username=%s", (sessions, username))
                     if conc_given:
                         cur.execute("UPDATE portfolio_alerts SET concentration_pct=%s WHERE username=%s", (conc, username))
                 self.send_json(200, {'ok': True})

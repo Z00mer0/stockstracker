@@ -98,6 +98,53 @@ def is_trading_day(d, calendar):
     return d.weekday() < 5 and d not in holidays(d.year, calendar)
 
 
+
+def early_close(d):
+    """Krótsza sesja w Nowym Jorku (do 13:00, u nas 19:00): Wigilia, dzień po Święcie Dziękczynienia i 3 lipca."""
+    return is_trading_day(d, 'NYSE') and ((d.month, d.day) in ((12, 24), (7, 3))
+                                          or d == _nth_weekday(d.year, 11, 3, 4) + datetime.timedelta(days=1))
+
+
+def next_session(d, calendar):
+    d += datetime.timedelta(days=1)
+    while not is_trading_day(d, calendar):
+        d += datetime.timedelta(days=1)
+    return d
+
+
+_DAYS = {'pl': ('poniedziałek', 'wtorek', 'środa', 'czwartek', 'piątek'), 'en': ('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday')}
+
+
+def session_notice(day, lang='pl'):
+    """(tytuł, treść) na dzień przed `day`, gdy w dzień roboczy któraś giełda nie działa albo USA kończą wcześniej.
+    None w zwykły dzień i w weekend. Ta sama zasada co sessionNotice w utils/marketCalendar.js."""
+    if day.weekday() >= 5:
+        return None
+    gpw, us, short = is_trading_day(day, 'GPW'), is_trading_day(day, 'NYSE'), early_close(day)
+    if gpw and us and not short:
+        return None
+    pl = lang != 'en'
+    fmt = lambda d: f'{_DAYS["pl" if pl else "en"][d.weekday()]} {d.strftime("%d.%m" if pl else "%b %d")}'
+    when = f'Jutro ({day.strftime("%d.%m")})' if pl else f'Tomorrow ({day.strftime("%b %d")})'
+    next_gpw, next_us = next_session(day, 'GPW'), next_session(day, 'NYSE')
+    if not gpw and not us:
+        title = f'🗓️ {when} GPW i giełda w USA zamknięte' if pl else f'🗓️ {when} Warsaw and US markets are closed'
+        body = ((f'Następna sesja: {fmt(next_gpw)}.' if pl else f'Next session: {fmt(next_gpw)}.') if next_gpw == next_us else
+                (f'Następna sesja na GPW: {fmt(next_gpw)}, w USA: {fmt(next_us)}.' if pl else f'Next session in Warsaw: {fmt(next_gpw)}, in the US: {fmt(next_us)}.'))
+    elif not gpw:
+        title = f'🗓️ {when} GPW zamknięta' if pl else f'🗓️ {when} the Warsaw market is closed'
+        usa = (('Giełda w USA działa krócej, do 19:00.' if short else 'Giełda w USA działa normalnie.') if pl else
+               ('US markets close early, at 19:00 Warsaw time.' if short else 'US markets are open as usual.'))
+        body = f'{usa} ' + (f'Następna sesja na GPW: {fmt(next_gpw)}.' if pl else f'Next session in Warsaw: {fmt(next_gpw)}.')
+    elif not us:
+        title = f'🗓️ {when} giełda w USA zamknięta' if pl else f'🗓️ {when} US markets are closed'
+        body = (f'GPW działa normalnie. Następna sesja w USA: {fmt(next_us)}.' if pl else f'Warsaw is open as usual. Next US session: {fmt(next_us)}.')
+    else:
+        title = f'🗓️ {when} krótsza sesja w USA' if pl else f'🗓️ {when} US markets close early'
+        body = 'Giełda w Nowym Jorku kończy o 19:00. GPW działa normalnie.' if pl else 'New York closes at 19:00 Warsaw time. Warsaw is open as usual.'
+    return title, body
+
+
 # ── Liczenie
 
 def _session_date(quotes, tz):

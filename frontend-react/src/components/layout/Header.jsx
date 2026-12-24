@@ -13,6 +13,7 @@ import { Sun, Moon, Eye, EyeOff, Search, CalendarDays, ChevronDown } from 'lucid
 import { Menu } from '../ui';
 import { lsSet } from '../../utils/safeStorage.js';
 import { formatNumber } from '../../utils/format.js';
+import { isEarlyClose } from '../../utils/marketCalendar.js';
 
 function isEuropeDST() {
   const now = new Date();
@@ -73,7 +74,7 @@ function getMarketStatuses() {
   const d = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-${String(now.getUTCDate()).padStart(2, '0')}`;
   return [
     { label: 'GPW',  open: isWd && !GPW_HOLIDAYS.has(d)  && t >= (euDst ? 420 : 480) && t < (euDst ? 905 : 965) },
-    { label: 'NYSE', open: isWd && !NYSE_HOLIDAYS.has(d) && t >= (usDst ? 810 : 870) && t < (usDst ? 1200 : 1260) },
+    { label: 'NYSE', open: isWd && !NYSE_HOLIDAYS.has(d) && t >= (usDst ? 810 : 870) && t < (usDst ? 1200 : 1260) - (isEarlyClose(d) ? 180 : 0) },
     { label: 'LSE',  open: isWd && !LSE_HOLIDAYS.has(d)  && t >= (euDst ? 420 : 480) && t < (euDst ? 930 : 990) },
   ];
 }
