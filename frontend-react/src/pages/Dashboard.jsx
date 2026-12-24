@@ -10,7 +10,7 @@ import { usePrivacy } from '../context/PrivacyContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import Sparkline from '../components/shared/Sparkline';
 import TickerLogo from '../components/shared/TickerLogo';
-import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
+import { calcXIRR, usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
 import useDividendEvents from '../hooks/useDividendEvents';
 import { useOutside } from '../hooks/useBonds';
 import { addOutside } from '../utils/outsideAssets.js';
@@ -55,27 +55,6 @@ import { isAggregateView } from '../utils/portfolioView.js';
 import { localDate } from '../utils/localDate.js';
 import { useIsMobile } from '../hooks/useIsMobile.js';
 import MobileDashboard from './dashboard/MobileDashboard.jsx';
-
-function xirr(cashflows) {
-  if (cashflows.length < 2) return null;
-  const t0 = new Date(cashflows[0].date).getTime();
-  const days = cashflows.map(cf => (new Date(cf.date).getTime() - t0) / 86400000);
-  let rate = 0.1;
-  for (let iter = 0; iter < 100; iter++) {
-    let f = 0, df = 0;
-    for (let i = 0; i < cashflows.length; i++) {
-      const t = days[i] / 365;
-      const denom = Math.pow(1 + rate, t);
-      f  += cashflows[i].amount / denom;
-      df -= t * cashflows[i].amount / (denom * (1 + rate));
-    }
-    if (Math.abs(f) < 1e-7) return rate;
-    const next = rate - f / df;
-    if (!isFinite(next)) return null;
-    rate = next;
-  }
-  return Math.abs(rate) < 50 ? rate : null;
-}
 
 function toPlnRate(currency, fx) {
   return fx[currency] ?? 1;
@@ -323,7 +302,8 @@ export default function Dashboard() {
     if (documented.some(p => p.valuePLN == null) || terminalValue <= sum(allPositions) / 2) return { portfolioIrr: null };
 
     cashflows.push({ amount: terminalValue, date: localDate() });
-    return { portfolioIrr: xirr(cashflows) };
+    const irr = calcXIRR(cashflows);
+    return { portfolioIrr: irr == null ? null : irr / 100 };
   }, [transactions, fxRates, allPositions, histFx, portfolio]);
 
   // ── Snapshot — only save when ALL positions are priced ──────────────────

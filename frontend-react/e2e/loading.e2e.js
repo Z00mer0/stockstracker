@@ -73,3 +73,9 @@ test('chwilowe 503 przy pierwszym wczytaniu: samoczynne ponowienie', async ({ pa
   await openApp(page, user, { portfolioId: p.id });
   await expect(page.locator('main')).toContainText(/6\s200\szł/, { timeout: 15_000 });
 });
+
+test('waluta bez kursu: pasek mówi, że sumy są błędne', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { holdings, cash: { CAD: 100, PLN: 50 } });
+  await openApp(page, user, { portfolioId: p.id });
+  await expect(page.getByText(/^Brak kursu: CAD\./)).toBeVisible();
+});

@@ -1,5 +1,5 @@
-psycopg2-binary
-bcrypt
-groq
-pywebpush
-webauthn
+psycopg2-binary==2.9.13
+bcrypt==5.1.0
+groq==1.7.0
+pywebpush==2.5.0
+webauthn==3.1.0

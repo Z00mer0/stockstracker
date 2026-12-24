@@ -34,13 +34,13 @@ def post(path, body, ip='1.1.1.1', cookie='', hop='9.9.9.9'):
 
 
 login = lambda pw, ip, user='anna', **kw: post('/api/login', {'username': user, 'password': pw}, ip, **kw)
-status, _, phone = post('/api/register', {'username': 'anna', 'password': 'haslo-1'}, '1.0.0.1')
+status, _, phone = post('/api/register', {'username': 'anna', 'password': 'haslo-pierwsze'}, '1.0.0.1')
 assert status == 200 and phone
 
 # 1. Limit prób: osobno dla każdej osoby, choć wszyscy przychodzą przez tego samego pośrednika.
 tries = [login('x', '2.0.0.1', 'ktos')[0] for _ in range(11)]
 assert tries == [401] * 10 + [429], tries
-status, _, laptop = login('haslo-1', '2.0.0.2')
+status, _, laptop = login('haslo-pierwsze', '2.0.0.2')
 assert status == 200, 'cudze próby zablokowały logowanie'
 # Podrabiany adres: zatrzymuje limit pośrednika.
 tries = [login('x', f'3.0.{i}.1', f'nikt{i}', hop='8.8.8.8')[0] for i in range(server._RL_HOP_MAX + 1)]
@@ -50,11 +50,11 @@ assert set(tries[:-1]) == {401} and tries[-1] == 429, tries
 assert post('/api/recovery-codes', {}, cookie=phone)[0] == 403
 assert post('/api/recovery-codes', {'password': 'zle'}, cookie=phone)[0] == 403
 assert 'recovery_codes' not in server.load_users()['anna']
-assert len(post('/api/recovery-codes', {'password': 'haslo-1'}, cookie=phone)[1]['codes']) == 8
+assert len(post('/api/recovery-codes', {'password': 'haslo-pierwsze'}, cookie=phone)[1]['codes']) == 8
 
 # 3. Zmiana hasła kończy inne sesje, obecna działa dalej; cudze konta bez zmian.
-other = post('/api/register', {'username': 'jan', 'password': 'haslo-2'}, '1.0.0.2')[2]
-assert post('/api/change-password', {'current_password': 'haslo-1', 'new_password': 'haslo-3'}, cookie=laptop)[0] == 200
+other = post('/api/register', {'username': 'jan', 'password': 'haslo-drugie'}, '1.0.0.2')[2]
+assert post('/api/change-password', {'current_password': 'haslo-pierwsze', 'new_password': 'haslo-trzecie'}, cookie=laptop)[0] == 200
 codes = lambda cookie: post('/api/recovery-codes', {'password': 'zle'}, cookie=cookie)[0]
 assert (codes(phone), codes(laptop), codes(other)) == (401, 403, 403)
 
@@ -72,6 +72,21 @@ assert post(url, {'portfolio': {'holdings': []}, 'transactions': []}, cookie=lap
 server._rl_store.clear()
 tries = [login('x', f'4.0.0.{i}', hop=f'4.4.4.{i}')[0] for i in range(server._RL_ACC_MAX + 1)]
 assert tries == [401] * server._RL_ACC_MAX + [429], tries
-assert login('haslo-3', '5.0.0.1')[0] == 429 and login('haslo-2', '5.0.0.2', 'jan')[0] == 200
+assert login('haslo-trzecie', '5.0.0.1')[0] == 429 and login('haslo-drugie', '5.0.0.2', 'jan')[0] == 200
+
+# 6. Słabe hasła i adresy powiadomień.
+server._rl_store.clear()
+for i, bad in enumerate(('krotkie', '12345678', 'Haslo123', 'aaaaaaaa', 'nowekonto')):
+    assert post('/api/register', {'username': 'nowekonto', 'password': bad}, f'6.0.0.{i}')[0] == 400, bad
+assert post('/api/change-password', {'current_password': 'haslo-drugie', 'new_password': 'qwerty123'}, cookie=other)[0] == 400
+ok = server._push_endpoint_ok
+assert all(map(ok, ('https://fcm.googleapis.com/fcm/send/a:b', 'https://updates.push.services.mozilla.com/wpush/v2/x', 'https://web.push.apple.com/Q', 'https://wns2-by3p.notify.windows.com/w/?token=x')))
+assert not any(map(ok, ('http://fcm.googleapis.com/x', 'https://127.0.0.1/x', 'https://zla.example/fcm.googleapis.com', 'https://fcm.googleapis.com@zla.example/x',
+                        'https://fcm.googleapis.com:8080/x', 'https://xgoogleapis.com/x', '', None, {}, 'https://[zly')))
+
+# 7. Logowanie dwuetapowe włącza się tylko z hasłem.
+post('/api/2fa/setup', {}, cookie=other)
+assert post('/api/2fa/enable', {'code': '000000'}, '7.0.0.1', other)[0] == 403
+assert post('/api/2fa/enable', {'code': '000000', 'password': 'haslo-drugie'}, '7.0.0.1', other)[0] == 400
 srv.shutdown()
 print('OK test_account_security')

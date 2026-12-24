@@ -177,7 +177,7 @@ function TwoFactorCard() {
   async function confirm(e) {
     e.preventDefault(); setError(null); setLoading(true);
     try {
-      await api.post('/api/2fa/enable', { code: form.code.trim() });
+      await api.post('/api/2fa/enable', { code: form.code.trim(), password: form.password });
       setSetup(null); setEnabled(true); reset(); setDone(t('tfa_enabled_ok'));
     } catch (err) { fail(err); } finally { setLoading(false); }
   }
@@ -226,9 +226,12 @@ function TwoFactorCard() {
             </div>
             <p className="text-small text-dim">{t('tfa_step_code')}</p>
             {codeField}
+            <Field label={t('current_password')}>
+              <Input type="password" autoComplete="current-password" value={form.password} onChange={set('password')} />
+            </Field>
             <Note tone="err">{error}</Note>
             <div className="flex gap-2">
-              <Button type="submit" variant="primary" icon={ShieldCheck} loading={loading} disabled={!form.code.trim()}>{t('tfa_confirm')}</Button>
+              <Button type="submit" variant="primary" icon={ShieldCheck} loading={loading} disabled={!form.code.trim() || !form.password}>{t('tfa_confirm')}</Button>
               <Button variant="ghost" onClick={() => { setSetup(null); reset(); }}>{t('cancel')}</Button>
             </div>
           </form>

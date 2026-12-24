@@ -541,6 +541,32 @@ _MAX_BODY_AUTH   =   4 * 1024   #   4 KB  — login / register / change-password
 # przy 512 KB zapis po imporcie kończył się „too large”.
 _MAX_BODY_DATA   =   8 * 1024 * 1024   #   8 MB  — portfolio JSON
 _MAX_SYMBOLS     = 30
+_COMMON_PASSWORDS = {'password', 'password1', 'password123', 'passw0rd', '12345678', '123456789', '1234567890', '87654321', '0987654321', 'qwertyui',
+                     'qwertyuiop', 'qwerty12', 'qwerty123', '1q2w3e4r', '1qaz2wsx', 'zaq12wsx', 'zaq1@wsx', 'asdfghjk', 'abcd1234', 'abc12345', 'iloveyou',
+                     'haslo123', 'haslo1234', 'hasło123', 'polska123', 'zyskomierz', 'zyskomierz1'}
+
+
+def _weak_password(password, username):
+    """Dlaczego hasło jest za słabe → komunikat albo None."""
+    if len(password) < 8:
+        return 'Hasło musi mieć co najmniej 8 znaków'
+    if password.lower() in _COMMON_PASSWORDS or password.lower() == username or len(set(password)) < 3:
+        return 'To hasło jest zbyt łatwe do odgadnięcia. Wybierz inne.'
+    return None
+
+
+# Adresy powiadomień wydaje przeglądarka i zawsze prowadzą do jednej z tych usług (Google, Mozilla, Apple, Microsoft).
+_PUSH_HOSTS = ('.googleapis.com', '.google.com', '.push.services.mozilla.com', '.push.apple.com', '.notify.windows.com')
+
+
+def _push_endpoint_ok(endpoint):
+    try:
+        u = urllib.parse.urlsplit(endpoint)
+        return u.scheme == 'https' and u.port in (None, 443) and not u.username and ('.' + (u.hostname or '')).endswith(_PUSH_HOSTS)
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
 _USERNAME_RE     = re.compile(r'^[a-z0-9_\-]{1,64}$')
 
 
@@ -8232,8 +8258,8 @@ async function doRecover() {
                 if not _USERNAME_RE.match(username):
                     self.send_json(400, {'ok': False,
                                          'error': 'Nazwa użytkownika: 1–64 znaków, tylko litery/cyfry/-/_'}); return
-                if len(password) < 6:
-                    self.send_json(400, {'ok': False, 'error': 'Hasło musi mieć co najmniej 6 znaków'}); return
+                if weak := _weak_password(password, username):
+                    self.send_json(400, {'ok': False, 'error': weak}); return
                 users = load_users()
                 if username in users:
                     self.send_json(409, {'ok': False, 'error': 'Nazwa użytkownika już zajęta'}); return
@@ -8285,8 +8311,8 @@ async function doRecover() {
                 body       = self.read_json(_MAX_BODY_AUTH)
                 current_pw = _str(body.get('current_password', ''), 1024, 'current_password')
                 new_pw     = _str(body.get('new_password', ''),     1024, 'new_password')
-                if len(new_pw) < 6:
-                    self.send_json(400, {'ok': False, 'error': 'Nowe hasło musi mieć co najmniej 6 znaków'}); return
+                if weak := _weak_password(new_pw, username):
+                    self.send_json(400, {'ok': False, 'error': weak}); return
                 users = load_users()
                 if not self._password_confirmed(username, current_pw):
                     return
@@ -8356,6 +8382,8 @@ async function doRecover() {
                         secret, started = _TOTP_PENDING.get(username, (None, 0))
                     if not secret or time.time() - started > _TOTP_SETUP_TTL:
                         self.send_json(400, {'ok': False, 'error': 'Zacznij włączanie od nowa'}); return
+                    if not self._password_confirmed(username, _str(body.get('password', ''), 1024, 'password')):
+                        return
                     if not totp_verify(username, secret, _str(body.get('code', ''), 32, 'code')):
                         self.send_json(400, {'ok': False, 'error': 'Nieprawidłowy kod — sprawdź godzinę w telefonie'}); return
                     save_totp_secret(username, secret)
@@ -8383,8 +8411,8 @@ async function doRecover() {
                 username = _str(body.get('username', ''), 64, 'username').lower()
                 code     = _str(body.get('recovery_code', ''), 32, 'recovery_code')
                 new_pw   = _str(body.get('new_password', ''), 1024, 'new_password')
-                if len(new_pw) < 6:
-                    self.send_json(400, {'ok': False, 'error': 'Nowe hasło musi mieć co najmniej 6 znaków'}); return
+                if weak := _weak_password(new_pw, username):
+                    self.send_json(400, {'ok': False, 'error': weak}); return
                 if _account_locked(username):
                     self.send_json(429, _ACCOUNT_LOCKED); return
                 users  = load_users()
@@ -9242,7 +9270,7 @@ async function doRecover() {
                 body = self.read_json(max_size=4096)
                 sub = body.get('subscription')
                 endpoint = (sub or {}).get('endpoint', '')
-                if not endpoint or not isinstance(sub, dict):
+                if not _push_endpoint_ok(endpoint):
                     self.send_json(400, {'error': 'invalid subscription'}); return
                 with _conn() as c, c.cursor() as cur:
                     cur.execute("""
