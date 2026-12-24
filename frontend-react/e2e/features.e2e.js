@@ -1174,3 +1174,19 @@ test('fundusz TFI: wybór po nazwie, wycena jednostki', async ({ page, context, 
   await dlg.getByRole('button', { name: 'Dodaj', exact: true }).click();
   await expect.poll(async () => (await serverData(context.request, p.id)).portfolio.holdings.find(h => h.symbol === 'PCS61.TFI')).toMatchObject({ qty: 10, assetType: 'fund', currency: 'PLN' });
 });
+
+test('porównanie IKE, IKZE, OKI i zwykłego konta', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }] });
+  await openApp(page, user, { portfolioId: p.id, path: '/accounts' });
+  const card = key => page.locator(`[data-account="${key}"]`);
+  // 500 zł × 12 × 30 lat = 180 000 zł; od 65. roku życia IKZE i IKE bez kary
+  await expect(page.locator('main')).toContainText(/Przez 30 lat wpłacisz 180\s000\szł/);
+  await expect(card('ike')).toContainText('Bez podatku od zysku');
+  await expect(card('ikze')).toContainText(/720\szł zwrotu z PIT/);
+  await expect(page.getByText('Wypłata przed czasem')).toHaveCount(0);
+  // wypłata w wieku 50 lat: IKE i IKZE tracą zalety, najlepsze jest OKI
+  await page.getByLabel('Wypłacę w wieku').fill('50');
+  await expect(page.getByText('Wypłata przed czasem')).toHaveCount(2);
+  await expect(page.locator('[data-account]').first()).toHaveAttribute('data-account', 'oki');
+  if (process.env.SHOT) { await page.getByLabel('Wypłacę w wieku').fill('65'); await page.waitForTimeout(300); await page.screenshot({ path: process.env.SHOT, fullPage: true }); }
+});

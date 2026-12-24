@@ -28,6 +28,7 @@ const Watchlist       = React.lazy(() => import('./pages/Watchlist'));
 const Alerts          = React.lazy(() => import('./pages/Alerts'));
 const ScenarioLab     = React.lazy(() => import('./pages/ScenarioLab'));
 const OkiCalculator   = React.lazy(() => import('./pages/OkiCalculator'));
+const AccountCompare  = React.lazy(() => import('./pages/AccountCompare'));
 const Analysis        = React.lazy(() => import('./pages/Analysis'));
 const AiInsights      = React.lazy(() => import('./pages/AiInsights'));
 const Espi            = React.lazy(() => import('./pages/Espi'));
@@ -91,6 +92,7 @@ function AppRoutes() {
           <Route path="wrapped"     element={<YearWrapped />} />
           <Route path="alerts"      element={<Alerts />} />
           <Route path="scenario"    element={<ScenarioLab />} />
+          <Route path="accounts"    element={<AccountCompare />} />
           <Route path="oki"         element={<OkiCalculator />} />
           <Route path="analysis"    element={<Analysis />} />
           <Route path="ai"          element={<AiInsights />} />

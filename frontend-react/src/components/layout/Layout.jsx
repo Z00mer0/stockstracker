@@ -39,6 +39,7 @@ const PAGE_HEADINGS = {
   '/dividends':    ['nav_dividends',    'page_sub_dividends'],
   '/news':         ['news_title',       'news_subtitle'],
   '/espi':         ['nav_espi',         'page_sub_espi'],
+  '/accounts':     ['nav_accounts',     'page_sub_accounts'],
   '/oki':          ['nav_oki',          'oki_title'],
   '/scenario':     ['nav_scenario',     'scenario_subtitle'],
   '/calendar':     ['nav_calendar',     'page_sub_calendar'],
