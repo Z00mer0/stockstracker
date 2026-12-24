@@ -36,6 +36,14 @@ check(len(server._news_apply_ai(c, None)) == 2, 'bez AI zostaje lista po filtrze
 many = [n('AAPL', f'Apple news {i}', f'{10 + i}') for i in range(6)]
 check(len(server._news_apply_ai(many, None)) == 3, 'po 3 na spółkę')
 
+# Spółki z GPW: raporty ESPI jako wiadomości, po 3 na spółkę, czas w UTC jak w pozostałych.
+rep = lambda sym, at, title='', period=None, **kw: {'symbol': sym, 'at': f'2026-12-{at}:00+01:00', 'title': title, 'period': period, 'summary': 's', 'sentiment': 'positive', 'system': 'ESPI', 'url': 'g', **kw}
+esp = server._news_from_reports([rep('SNT.WA', '23T10:00', 'Umowa'), rep('SNT.WA', '22T23:10', period='annual'), rep('SNT.WA', '21T10:00'), rep('SNT.WA', '20T10:00', 'A'), rep('SNT.WA', '19T10:00', 'B'),
+                                 rep(None, '23T10:00', 'Spółka bez tickera'), rep('MRB.WA', '18T00:30', 'C')])
+check([(x['symbol'], x['title']) for x in esp] == [('SNT.WA', 'Umowa'), ('SNT.WA', 'Raport roczny'), ('SNT.WA', 'A'), ('MRB.WA', 'C')], f'ESPI: {esp}')
+check(esp[-1]['publishedAt'] == '2026-12-17T23:30:00+00:00' and esp[0]['source'] == 'ESPI', f'czas: {esp[-1]}')
+check(server._news_reports(['AAPL']) == [], 'bez spółek z GPW')
+
 if fails:
     print('FAIL:'); [print(' -', f) for f in fails]; sys.exit(1)
 print('OK test_newsfeed')

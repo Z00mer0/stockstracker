@@ -351,6 +351,42 @@ def _news_candidates(per_symbol, per_sym=4, total=48):
     return out[:total]
 
 
+_NEWS_PERIOD_TITLE = {'annual': 'Raport roczny', 'half': 'Raport półroczny', 'quarter': 'Raport kwartalny'}
+
+
+def _news_from_reports(rows, per_sym=3):
+    """Raporty ESPI/EBI jako wiadomości: dla spółek z GPW Yahoo i Finnhub nie mają żadnych.
+    rows: od najnowszych (_report_rows)."""
+    out, count = [], {}
+    for r in rows:
+        title = r['title'] or _NEWS_PERIOD_TITLE.get(r['period'])
+        if not title or not r['symbol'] or count.get(r['symbol'], 0) >= per_sym:
+            continue
+        count[r['symbol']] = count.get(r['symbol'], 0) + 1
+        out.append({'symbol': r['symbol'], 'title': title, 'summary': r['summary'], 'sentiment': r['sentiment'], 'source': r['system'], 'url': r['url'],
+                    'publishedAt': datetime.datetime.fromisoformat(r['at']).astimezone(datetime.timezone.utc).isoformat()})
+    return out
+
+
+def _news_reports(symbols, days=30):
+    """Raporty z ostatnich `days` dni dla spółek z GPW z listy. Bez bazy albo GPW — pusta lista."""
+    if not DATABASE_URL or not any(s.endswith('.WA') for s in symbols):
+        return []
+    try:
+        known = _gpw_isins()
+        isins = [known[s[:-3]] for s in symbols if s.endswith('.WA') and s[:-3] in known]
+        import concurrent.futures as _cf
+        with _cf.ThreadPoolExecutor(max_workers=4) as ex:
+            for j in [ex.submit(_refresh_reports, i) for i in (None, *isins)]:
+                if j.exception():
+                    log.warning(f'[newsfeed/espi] {type(j.exception()).__name__}: {j.exception()}')
+        since = datetime.datetime.now(_WARSAW).date() - datetime.timedelta(days=days)
+        return _news_from_reports(_report_rows('isin = ANY(%s) AND at >= %s', (isins, since), 200))
+    except Exception as e:
+        log.warning(f'[newsfeed/espi] {type(e).__name__}: {e}')
+        return []
+
+
 def _news_apply_ai(items, parsed, per_sym=3):
     """Wynik AI: podsumowanie i sentyment, a wiadomości bez konkretu o spółce
     (relevance 0) wypadają. Po 3 najświeższe na spółkę."""
@@ -7947,6 +7983,7 @@ class Handler(SimpleHTTPRequestHandler):
                         'publishedAt': n['publishedAt'],
                     })
 
+                items = sorted(items + _news_reports(symbols), key=lambda n: n['publishedAt'], reverse=True)
                 result = {
                     'items': items,
                     'generatedAt': datetime.datetime.now(datetime.timezone.utc).isoformat(),
