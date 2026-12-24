@@ -97,9 +97,9 @@ export default function Pit38Card() {
         {loading && <p className="text-small text-faint">{t('pit38_loading_rates')}</p>}
         {(carry.deduction > 0 || carry.losses.length > 0) && (
           <Callout tone="info" icon={Info}>
-            {carry.deduction > 0 && <p>{t('pit38_loss_deducted').replace('{v}', fmt(carry.deduction)).replace('{base}', fmt(carry.base, 0))}</p>}
+            {carry.deduction > 0 && <p className={blur}>{t('pit38_loss_deducted').replace('{v}', fmt(carry.deduction)).replace('{base}', fmt(carry.base, 0))}</p>}
             {carry.losses.length > 0 && (
-              <p>{t('pit38_loss_left')} {carry.losses.map(l => `${l.year}: ${fmt(l.remaining)} zł`).join(', ')}.</p>
+              <p>{t('pit38_loss_left')} <span className={blur}>{carry.losses.map(l => `${l.year}: ${fmt(l.remaining)} zł`).join(', ')}</span>.</p>
             )}
             <p className="mt-1 text-tiny text-faint">{t(year === currentYear ? 'pit38_loss_note_current' : 'pit38_loss_note')}</p>
           </Callout>
@@ -124,7 +124,7 @@ export default function Pit38Card() {
             </div>
             <p className="text-tiny leading-relaxed text-faint">
               {t('pit38_crypto_note')}
-              {crypto.carryOut > 0 && <> {t('pit38_crypto_carry_out').replace('{v}', fmt(crypto.carryOut))}</>}
+              {crypto.carryOut > 0 && <> <span className={blur}>{t('pit38_crypto_carry_out').replace('{v}', fmt(crypto.carryOut))}</span></>}
             </p>
             {!loading && crypto.missingRates > 0 && (
               <Callout tone="warn" icon={TriangleAlert}>{t('pit38_missing_rates_any').replace('{n}', crypto.missingRates)}</Callout>

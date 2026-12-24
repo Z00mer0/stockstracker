@@ -53,6 +53,43 @@ for (const [name, viewport] of [['komputer', null], ['telefon', { width: 390, he
   });
 }
 
+// Podatki z rozwiniętymi sekcjami: straty z lat ubiegłych, krypto, zakupy pozycji, pola do wpisywania i etykiety.
+test('tryb prywatności ukrywa kwoty w rozwiniętych podatkach', async ({ page, context, user }) => {
+  const y = new Date().getFullYear();
+  const T = (id, type, symbol, qty, price, date) => ({ id: `${id}${Date.now()}`, type, symbol, qty, price, currency: 'PLN', date });
+  const p = await seedPortfolio(context.request, {
+    holdings: [{ symbol: 'PKO.WA', qty: 1377, avgPrice: 71.37, currency: 'PLN' }],
+    transactions: [
+      T('a', 'BUY', 'CDR.WA', 100, 300, `${y - 2}-02-03`), T('b', 'SELL', 'CDR.WA', 100, 200, `${y - 1}-02-03`),
+      T('c', 'BUY', 'PZU.WA', 100, 40, `${y - 2}-02-04`), T('d', 'SELL', 'PZU.WA', 100, 71, `${y}-02-04`),
+      T('e', 'BUY', 'BTC-USD', 1, 90000, `${y}-01-07`), T('f', 'SELL', 'BTC-USD', 0.1, 4000, `${y}-01-08`),
+      T('g', 'BUY', 'PKO.WA', 1000, 70, `${y - 1}-03-03`), T('h', 'BUY', 'PKO.WA', 377, 75, `${y - 1}-05-05`),
+    ],
+  });
+  await page.addInitScript(() => localStorage.setItem('privacyMode', 'true'));
+  await openApp(page, user, { portfolioId: p.id, path: '/closed' });
+  const main = page.locator('main');
+  await expect(main).toContainText('Straty do odliczenia w kolejnych latach');
+  await expect(main).toContainText('Nadwyżka kosztów przechodząca na następny rok');
+  await check(page, 'PIT-38');
+  await page.goto('/analysis');
+  await page.getByRole('tab', { name: 'Podatki' }).click();
+  await main.getByRole('button', { name: /^Zakupy i ilość/ }).first().click();
+  await expect(main).toContainText('z 1377 szt.');
+  const leaks = () => page.evaluate(() => {
+    const hidden = el => { for (let e = el; e; e = e.parentElement) if (/blur/.test(getComputedStyle(e).filter)) return true; return false; };
+    const inputs = [...document.querySelectorAll('main input[type=number]')].filter(i => Number(i.value) > 0 && !hidden(i)).map(i => `pole ${i.getAttribute('aria-label')}: ${i.value}`);
+    const labels = [...document.querySelectorAll('main [title], main [aria-label]')].flatMap(e => [e.getAttribute('title'), e.getAttribute('aria-label')]).filter(v => /\d[\d\s\u00a0\u202f,]*(zł|PLN|szt)/.test(v ?? ''));
+    return [...inputs, ...labels];
+  });
+  await check(page, 'podatki');
+  expect((await main.getByText(/z 1377 szt\./).evaluateAll(els => els.map(e => getComputedStyle(e).filter))).every(f => /blur/.test(f))).toBe(true);
+  expect(await leaks()).toEqual([]);
+  await main.getByRole('button', { name: 'Edytuj', exact: true }).first().click();
+  await expect(main.getByLabel(/strat/i).first()).toBeVisible();
+  expect(await leaks()).toEqual([]);
+});
+
 test('błąd w zakładce spółki zostaje w oknie', async ({ context, user, page: _unused }) => {
   const page = await context.newPage();                        // osobna strona: błąd jest tu celowy
   await context.route(/\/api\/financials\/keystats/, r => r.fulfill({ json: { ttmRevenue: { zly: 'format' }, recommendationKey: 5, targetMeanPrice: 'x', sharesOutstanding: [] } }));
