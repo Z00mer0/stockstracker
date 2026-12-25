@@ -41,6 +41,19 @@ for lang in ('pl', 'en'):
 m.send('jan@example.com', ('t', '<b>x</b>'))
 assert '&lt;b&gt;' in seen[-1][2]['htmlContent']
 
+m.send('jan@example.com', ('t', 'x'), [('formularz.txt', 'zażółć')])
+assert seen[-1][2]['attachment'] == [{'name': 'formularz.txt', 'content': 'emHFvMOzxYLEhw=='}] and 'attachment' not in seen[-2][2]
+
+# E-maile o płatnościach
+os.environ['SELLER'] = 'Anna Testowa, ul. Próbna 1'
+buy = m.purchase_message('sub_1', 'month', '19,99 zł', '1 grudnia 2026 o 10:00', '1 stycznia 2027', '15 grudnia 2026', True)[1]
+assert all(x in buy for x in ('miesięczny', '19,99 zł, 1 stycznia 2027', 'do 15 grudnia 2026', 'regulamin i formularz', 'Anna Testowa, ul. Próbna 1, konto@example.com'))
+assert 'regulamin i' not in m.purchase_message('s', 'year', 'x', 'x', 'x', 'x', False)[1]
+known = m.withdrawal_message('sub_1', 'Jan', '2 grudnia 2026 o 9:00', '16 grudnia 2026', '13,54 zł', '6,45 zł', 10)[1]
+unknown = m.withdrawal_message('sub_1', 'Jan', '2 grudnia 2026 o 9:00', '16 grudnia 2026', None, None, None)[1]
+assert 'Zwrot: 13,54 zł, tą samą' in known and 'Potrącenie: 6,45 zł' in known
+assert 'Zwrot: tą samą' in unknown and 'Potrącenie' not in unknown and 'None' not in unknown
+
 status[0] = 400
 try:
     m.send('jan@example.com', ('t', 'x'))

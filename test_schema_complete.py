@@ -22,7 +22,7 @@ for m in re.finditer(r'ALTER TABLE (\w+) ADD COLUMN IF NOT EXISTS (\w+)', src):
 
 fails = []
 
-used_tables = {m.group(1) for m in re.finditer(r'\b(?:FROM|INTO|UPDATE|JOIN)\s+([a-z]+_[a-z_]+|users|sessions)\b', src)}
+used_tables = {m.group(1) for m in re.finditer(r'(?<!DISTINCT )\b(?:FROM|INTO|UPDATE|JOIN)\s+([a-z]+_[a-z_]+|users|sessions)\b', src)}
 for t in sorted(used_tables - set(cols)):
     fails.append(f'tabela {t} używana, ale nie tworzona przy starcie')
 

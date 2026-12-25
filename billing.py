@@ -101,6 +101,17 @@ def new_customer(ref):
     return call('POST', 'customers', {'metadata': {'ref': ref}}, idempotency=f'customer-{ref}')['id']
 
 
+def close_checkouts(customer):
+    """Unieważnia niedokończone płatności: strona Stripe otwarta w drugiej karcie nie sprzeda już drugiego abonamentu."""
+    for s in call('GET', 'checkout/sessions', {'customer': customer, 'status': 'open', 'limit': 20})['data']:
+        call('POST', f"checkout/sessions/{s['id']}/expire")
+
+
+def customer_email(customer):
+    """Adres podany przy płatności na stronie Stripe."""
+    return call('GET', f'customers/{customer}').get('email')
+
+
 def checkout_url(customer, interval, back):
     return call('POST', 'checkout/sessions', {
         'mode': 'subscription', 'customer': customer, 'locale': 'pl',

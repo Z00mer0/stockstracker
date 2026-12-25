@@ -108,6 +108,9 @@ export const test = base.extend({
 });
 export { expect };
 
+// Wiadomości, które serwer wysłał na ten adres (mailbox.js).
+export const mails = async to => (await fetch(`http://127.0.0.1:8798/?to=${encodeURIComponent(to)}`)).json();
+
 // Portfel z danymi przez API. holdings: [{symbol, qty, avgPrice, currency}]
 export async function seedPortfolio(request, { name = 'Testowy', holdings = [], transactions = [], cash = {}, snapshots, ...rest } = {}) {
   const p = await (await request.post('/api/portfolios', { data: { name, currency: 'PLN', account_type: rest.accountType ?? '' } })).json();

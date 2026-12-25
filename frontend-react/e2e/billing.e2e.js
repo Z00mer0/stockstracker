@@ -1,11 +1,11 @@
 // Plany Darmowy i Pro na prawdziwym serwerze: próba, blokady, zakup, anulowanie, usunięcie konta.
 // Stripe podstawiony małym serwerem (STRIPE_API w playwright.config.js); konto testera: e2e-plan.
 import http from 'node:http';
-import { test, expect, openApp, closeOverlays, seedPortfolio, day } from './fixtures.js';
+import { test, expect, openApp, closeOverlays, seedPortfolio, day, mails } from './fixtures.js';
 
 const DAY = 86400;
 function fakeStripe() {
-  const st = { sub: null, log: [], prices: [], charges: [], refunds: [], down: false };
+  const st = { sub: null, log: [], prices: [], charges: [], refunds: [], sessions: [], email: null, down: false };
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', c => { body += c; }).on('end', () => {
@@ -16,7 +16,13 @@ function fakeStripe() {
       if (path === 'prices' && req.method === 'GET') return send({ data: st.prices });
       if (path === 'prices') { st.prices = [{ id: 'price_1' }]; st.amount = form.unit_amount; return send(st.prices[0]); }
       if (path === 'customers') { st.customer = form; return send({ id: `cus_${Date.now()}` }); }
-      if (path === 'checkout/sessions') return send({ url: `http://localhost:5173/zaplata?ok=${encodeURIComponent(form.success_url)}` });
+      if (path.startsWith('customers/')) return send({ email: st.email });
+      if (path === 'checkout/sessions' && req.method === 'GET') return send({ data: st.sessions.filter(s => s.status === 'open') });
+      if (path === 'checkout/sessions') {
+        const s = { id: `cs_${st.sessions.length}`, status: 'open', url: `http://localhost:5173/zaplata?ok=${encodeURIComponent(form.success_url)}` };
+        st.sessions.push(s); return send(s);
+      }
+      if (path.endsWith('/expire')) { st.sessions.find(s => path.includes(`/${s.id}/`)).status = 'expired'; return send({}); }
       if (path === 'charges') return send({ data: st.charges });
       if (path === 'refunds') {      // ten sam klucz = ten sam zwrot, jak w Stripe
         const key = req.headers['idempotency-key'];
@@ -162,6 +168,65 @@ test('odstąpienie od umowy: zwrot za niewykorzystane dni, potwierdzenie i awari
     const again = await (await api.post('/api/billing/withdraw', { data: { name: 'Jan Testowy', email: 'jan@example.com' } })).json();
     expect(again).toMatchObject({ number: sub, refund: 14492, done: true });
     expect(stripe.state.refunds).toHaveLength(1);
+    expect((await api.post('/api/account/delete', { data: { password: PASSWORD } })).ok()).toBeTruthy();
+  } finally { stripe.close(); }
+});
+
+test('dwie karty z płatnością: ważna jest tylko ostatnia', async ({ context }) => {
+  const stripe = await fakeStripe();
+  try {
+    const api = context.request, buy = () => api.post('/api/billing/checkout', { data: { interval: 'year', terms: true, startNow: true } });
+    await freshTester(api, stripe);
+    for (const r of await Promise.all([buy(), buy(), buy()])) expect(r.status()).toBe(200);      // trzy kliknięcia naraz
+    expect(stripe.state.sessions.map(s => s.status)).toEqual(['expired', 'expired', 'open']);
+    expect(stripe.state.log.filter(l => l === 'POST customers')).toHaveLength(1);
+    // Zapłacone w pierwszej karcie, a druga zamawia jeszcze raz
+    stripe.state.sessions[2].status = 'complete';
+    stripe.state.pay('year', 0, `sub_${Date.now()}`);
+    expect((await buy()).status()).toBe(409);
+    expect(stripe.state.sessions).toHaveLength(3);
+    expect((await api.post('/api/account/delete', { data: { password: PASSWORD } })).ok()).toBeTruthy();
+  } finally { stripe.close(); }
+});
+
+test('e-maile o płatnościach: zakup, odnowienie, odstąpienie, każdy raz', async ({ context }) => {
+  const stripe = await fakeStripe(), id = Date.now(), email = `klient.${id}@example.com`;
+  try {
+    const api = context.request, sync = () => api.get('/api/billing?sync=1');
+    const subjects = async () => (await mails(email)).map(m => m.subject);
+    await freshTester(api, stripe);
+    stripe.state.email = email;                                               // konto bez adresu: bierzemy ten ze strony Stripe
+    expect((await api.post('/api/billing/checkout', { data: { interval: 'year', terms: true, startNow: true } })).ok()).toBeTruthy();
+
+    stripe.state.pay('year', 0, `sub_a${id}`);
+    await Promise.all([sync(), sync()]);
+    await expect.poll(subjects).toEqual(['Potwierdzenie zakupu Zyskomierz Pro']);
+    const [m] = await mails(email);
+    for (const part of [`sub_a${id}`, 'roczny', 'Cena: 149,00 zł', 'bez podawania przyczyny', 'Anna Testowa, ul. Próbna 1, konto@example.com', 'wersja testowa']) expect(m.text).toContain(part);
+    expect(m.files.map(f => f.name)).toEqual(['formularz-odstapienia.txt']);
+    expect(m.files[0].text).toContain(`Numer umowy: sub_a${id}`);
+
+    // Rok prawie minął: przypomnienie; anulowany abonament go nie dostaje
+    stripe.state.pay('year', 356, `sub_b${id}`);
+    stripe.state.sub.cancel_at_period_end = true;
+    await sync(); await sync();
+    expect(await subjects()).toHaveLength(1);
+    stripe.state.sub.cancel_at_period_end = false;
+    await sync(); await sync();
+    await expect.poll(async () => (await mails(email)).length).toBe(2);
+    const reminder = (await mails(email))[1];
+    expect(reminder.subject).toMatch(/^Zyskomierz Pro odnowi się \d+ [a-zśźń]+ \d{4}$/);
+    expect(reminder.text).toContain('149,00 zł');
+
+    // Odstąpienie: potwierdzenie na adres z formularza
+    stripe.state.pay('year', 10, `sub_c${id}`);
+    await sync();
+    expect((await api.post('/api/billing/withdraw', { data: { name: 'Jan Testowy', email } })).ok()).toBeTruthy();
+    await expect.poll(async () => (await subjects()).at(-1)).toBe('Otrzymaliśmy Twoje odstąpienie od umowy');
+    const receipt = (await mails(email)).at(-1).text;
+    for (const part of [`sub_c${id}`, 'Jan Testowy', 'Zwrot: 144,92 zł', 'Potrącenie: 4,08 zł', 'pełne dni: 10']) expect(receipt).toContain(part);
+    await sync(); await sync();
+    expect(await subjects()).toHaveLength(3);
     expect((await api.post('/api/account/delete', { data: { password: PASSWORD } })).ok()).toBeTruthy();
   } finally { stripe.close(); }
 });
