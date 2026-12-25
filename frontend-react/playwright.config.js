@@ -36,7 +36,9 @@ export default defineConfig({
       // (10 prób / 15 min z adresu) liczy wtedy osobno dla każdego testu.
       env: { ...process.env, TRUSTED_PROXY_COUNT: '1', PORT: '8765',
         // e2e/billing.e2e.js: konto testera płatności i podstawiony Stripe
-        BILLING_TESTERS: 'e2e-plan', STRIPE_TEST_KEY: 'sk_test_e2e', STRIPE_API: 'http://127.0.0.1:8799', APP_URL: 'http://localhost:5173' },
+        BILLING_TESTERS: 'e2e-plan', STRIPE_TEST_KEY: 'sk_test_e2e', STRIPE_API: 'http://127.0.0.1:8799', APP_URL: 'http://localhost:5173',
+        // e2e/email.e2e.js: podstawiony dostawca poczty
+        MAIL_API: 'http://127.0.0.1:8798', MAIL_API_KEY: 'e2e', MAIL_FROM: 'Zyskomierz <konto@example.com>' },
     },
     {
       command: 'npx vite --port 5173 --strictPort',

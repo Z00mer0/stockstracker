@@ -48,6 +48,7 @@ export default function AuthScreen({
   onLogin,
   onRegister,
   onResetPassword,
+  onEmailCode,
   onDemo,
   onPasskey,
 }) {
@@ -76,6 +77,10 @@ export default function AuthScreen({
   // Wersja obowiązującego regulaminu; pusta — jeszcze go nie ma i o nic nie pytamy.
   const [termsVersion, setTermsVersion] = useState('');
   const [termsOk, setTermsOk]         = useState(false);
+  // Konta na e-mail (serwer ma skonfigurowaną wysyłkę): najpierw kod z wiadomości, potem konto albo nowe hasło.
+  const [mail, setMail]               = useState(false);
+  const [sentTo, setSentTo]           = useState(null);
+  const [byRecovery, setByRecovery]   = useState(false);
 
   // Notice left by AppContext when a session expired (e.g. backend restart)
   useEffect(() => {
@@ -95,28 +100,45 @@ export default function AuthScreen({
   }, []);
 
   useEffect(() => {
-    fetch(`${import.meta.env.VITE_API_URL ?? ''}/api/terms`).then(r => (r.ok ? r.json() : null)).then(d => setTermsVersion(d?.version || '')).catch(() => {});
+    fetch(`${import.meta.env.VITE_API_URL ?? ''}/api/terms`).then(r => (r.ok ? r.json() : null)).then(d => { setTermsVersion(d?.version || ''); setMail(!!d?.mail); }).catch(() => {});
   }, [serverError]);      // po odmowie jeszcze raz: pierwsze pytanie mogło nie dojść i brakuje pola zgody
 
   const isReg     = mode === "register";
   const isReset   = mode === "reset";
+  const viaMail   = mail && (isReg || (isReset && !byRecovery));
+  const askCode   = viaMail && !sentTo;                    // krok 1: adres i wysłanie kodu
+  const askPw     = !(isReset && askCode) && !(isReg && viaMail && sentTo);
   const strength  = useMemo(() => scorePassword(pw), [pw]);
   const meta      = PW_META[strength];
   const mismatch  = (isReg || isReset) && pw2.length > 0 && pw2 !== pw;
 
+  async function sendCode() {
+    setServerError(null); setInfo(null); setLoading(true);
+    try {
+      const to = username.trim().toLowerCase();
+      await onEmailCode?.({ email: to, kind: mode });
+      setSentTo(to); setCode("");
+      setInfo(t(isReg ? 'auth_mail_sent' : 'auth_mail_sent_reset').replace('{email}', to));
+    } catch (err) { setServerError(err.message); } finally { setLoading(false); }
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
+    if (askCode) {
+      if (!isReg || (!mismatch && pw.length >= 8 && pw === pw2)) await sendCode();
+      return;
+    }
     setServerError(null);
     setInfo(null);
     setLoading(true);
     try {
       if (isReg) {
         if (mismatch || pw.length < 8) return;
-        await onRegister?.({ username, password: pw, terms: termsOk ? termsVersion : undefined });
+        await onRegister?.({ ...(viaMail ? { email: sentTo, code } : { username }), password: pw, terms: termsOk ? termsVersion : undefined });
       } else if (isReset) {
         if (mismatch || pw.length < 8) return;
-        await onResetPassword?.({ username, code, newPassword: pw });
-        setMode("login");
+        await onResetPassword?.({ ...(viaMail ? { email: sentTo } : { username }), code, newPassword: pw });
+        setMode("login"); setSentTo(null);
         setInfo(t('auth_reset_success'));
         setPw(""); setPw2(""); setCode("");
       } else {
@@ -161,6 +183,8 @@ export default function AuthScreen({
   function switchTo(next) {
     setMode(next);
     setNeed2fa(false);
+    setSentTo(null);
+    setByRecovery(false);
     setPw("");
     setPw2("");
     setCode("");
@@ -213,31 +237,33 @@ export default function AuthScreen({
             {isReg ? t('auth_register_title') : isReset ? t('auth_reset_title') : t('auth_login_title')}
           </h1>
           <p className="auth-sub">
-            {isReg ? t('auth_register_sub') : isReset ? t('auth_reset_sub') : t('auth_login_sub')}
+            {isReg ? t('auth_register_sub') : isReset ? t(viaMail ? 'auth_reset_sub_mail' : 'auth_reset_sub') : t('auth_login_sub')}
           </p>
         </div>
 
         {/* form */}
         <form className="auth-form-anim" key={mode} onSubmit={handleSubmit}>
-          <Field label={t('auth_username_label')} lead={<UserIcon />}>
+          {/* Po wysłaniu kodu adres zostaje w formularzu: menedżer haseł zapisuje go razem z hasłem. */}
+          <Field label={t(viaMail ? 'auth_email_label' : mail && mode === "login" ? 'auth_login_label' : 'auth_username_label')} lead={<UserIcon />}
+            link={viaMail && sentTo ? t('auth_mail_change') : undefined} onLink={() => { setSentTo(null); setInfo(null); setServerError(null); }}>
             <input
-              className="auth-input" type="text" placeholder={t('username_placeholder')}
-              autoComplete="username" value={username}
-              onChange={(e) => setUsername(e.target.value)} required
+              className="auth-input" type={viaMail ? "email" : "text"} placeholder={viaMail ? 'jan@example.com' : mail && mode === "login" ? '' : t('username_placeholder')}
+              autoComplete={viaMail ? "email" : "username"} value={username} readOnly={viaMail && !!sentTo}
+              autoCapitalize="none" autoCorrect="off" onChange={(e) => setUsername(e.target.value)} required
             />
           </Field>
 
-          {isReset && (
-            <Field label={t('auth_code_label')} lead={<KeyIcon />}>
+          {(isReset || viaMail) && !askCode && (
+            <Field label={t(viaMail ? 'auth_mail_code_label' : 'auth_code_label')} lead={<KeyIcon />} link={viaMail ? t('auth_mail_again') : undefined} onLink={loading ? undefined : sendCode}>
               <input
-                className="auth-input" type="text" placeholder={t('auth_code_placeholder')}
-                autoComplete="one-time-code" value={code}
+                className="auth-input" type="text" placeholder={viaMail ? '123456' : t('auth_code_placeholder')} inputMode={viaMail ? "numeric" : "text"}
+                autoComplete="one-time-code" value={code} autoFocus={viaMail}
                 onChange={(e) => setCode(e.target.value.toUpperCase())} required
               />
             </Field>
           )}
 
-          <Field
+          {askPw && <Field
             label={isReset ? t('auth_new_pw_label') : t('auth_password_label')} lead={<LockIcon />} hasTrail
             link={mode === "login" ? t('auth_forgot_password') : undefined}
             onLink={() => switchTo("reset")}
@@ -255,7 +281,7 @@ export default function AuthScreen({
               autoComplete={isReg || isReset ? "new-password" : "current-password"}
               value={pw} onChange={(e) => setPw(e.target.value)} required
             />
-          </Field>
+          </Field>}
 
           {need2fa && mode === "login" && (
             <Field label={t('auth_2fa_label')} lead={<KeyIcon />}>
@@ -270,7 +296,7 @@ export default function AuthScreen({
             <div className="field-hint" style={{ marginTop: -6 }}>{t('auth_2fa_hint')}</div>
           )}
 
-          {(isReg || isReset) && pw.length > 0 && (
+          {(isReg || isReset) && askPw && pw.length > 0 && (
             <div className="pw-strength">
               <div className="pw-bars">
                 {[0, 1, 2, 3].map((i) => (
@@ -285,7 +311,7 @@ export default function AuthScreen({
             </div>
           )}
 
-          {(isReg || isReset) && (
+          {(isReg || isReset) && askPw && (
             <Field label={t('auth_repeat_pw')} lead={<LockIcon />}>
               <input
                 className="auth-input"
@@ -295,7 +321,7 @@ export default function AuthScreen({
               />
             </Field>
           )}
-          {(isReg || isReset) && pw2.length > 0 && (
+          {(isReg || isReset) && askPw && pw2.length > 0 && (
             <div className={`field-hint ${mismatch ? 'err' : 'ok'}`} style={{ margin: '-9px 0 16px' }}>{t(mismatch ? 'auth_pw_mismatch' : 'auth_pw_match')}</div>
           )}
 
@@ -309,7 +335,7 @@ export default function AuthScreen({
               </label>
             </div>
           )}
-          {isReg && termsVersion && (
+          {isReg && askPw && termsVersion && (
             <div className="check-row">
               <label className="checkbox" htmlFor={`${uid}-terms`} style={{ alignItems: 'flex-start' }}>
                 <input id={`${uid}-terms`} type="checkbox" checked={termsOk} onChange={(e) => setTermsOk(e.target.checked)} />
@@ -328,7 +354,7 @@ export default function AuthScreen({
           )}
 
           <button type="submit" className="auth-btn" disabled={loading || demoLoading || (isReg && !!termsVersion && !termsOk)}>
-            {loading
+            {askCode ? t(loading ? 'auth_mail_sending' : 'auth_mail_send') : loading
               ? (isReg ? t('auth_creating') : isReset ? t('auth_resetting') : t('auth_logging_in'))
               : (isReg ? t('auth_create_account') : isReset ? t('auth_reset_btn') : t('auth_login_btn'))}
             {!loading && <ArrowRightIcon />}
@@ -357,9 +383,12 @@ export default function AuthScreen({
         {/* footer switch */}
         <div className="auth-foot">
           {isReset ? (
-            <span className="switch" onClick={() => switchTo("login")}>
-              {t('auth_back_to_login')}
-            </span>
+            <>
+              {mail && <><span className="switch" onClick={() => { setByRecovery(!byRecovery); setSentTo(null); setCode(""); setInfo(null); setServerError(null); }}>{t(byRecovery ? 'auth_reset_by_mail' : 'auth_reset_by_code')}</span><br /></>}
+              <span className="switch" onClick={() => switchTo("login")}>
+                {t('auth_back_to_login')}
+              </span>
+            </>
           ) : (
             <>
               {isReg ? t('auth_have_account') : t('auth_no_account')}

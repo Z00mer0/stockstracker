@@ -17,7 +17,7 @@ function totp(secret, offset = 0) {
 }
 
 async function loginForm(page, username, password) {
-  await page.getByPlaceholder(/nazwa|użytkownik|username/i).first().fill(username);
+  await page.locator('input[autocomplete=username]').fill(username);
   await page.locator('input[type=password]').first().fill(password);
   await page.getByRole('button', { name: /^Zaloguj(?! przez)/ }).click();
 }
@@ -31,6 +31,8 @@ async function logout(page) {
 
 test('rejestracja w formularzu pokazuje kody odzyskiwania i wpuszcza do aplikacji', async ({ page }) => {
   const username = `reg${Date.now().toString(36)}`;
+  // Serwer bez skonfigurowanej poczty: konto na nazwę użytkownika (na e-mail: email.e2e.js).
+  await page.route('**/api/terms', r => r.fulfill({ contentType: 'application/json', body: '{"version":"","accepted":true,"mail":false}' }));
   await page.goto('/');
   await page.getByText('Zarejestruj się').click();
   await expect(page.getByRole('heading', { name: 'Załóż konto' })).toBeVisible();
@@ -85,6 +87,7 @@ test('reset hasła kodem odzyskiwania; kod działa tylko raz', async ({ page, co
   await page.goto('/');
   await page.getByText('Zapomniałeś hasła?').click();
   await expect(page.getByRole('heading', { name: 'Odzyskaj dostęp' })).toBeVisible();
+  await page.getByText('Mam kod odzyskiwania').click();
   await page.getByPlaceholder(/nazwa|użytkownik|username/i).first().fill(user.username);
   await page.getByPlaceholder('XXXX-XXXX').fill(codes[0]);
   const pw = page.locator('input[type=password]');

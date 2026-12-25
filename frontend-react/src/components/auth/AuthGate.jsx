@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from '../../hooks/useApi';
 import AuthScreen from './AuthScreen';
 import RecoveryCodes from './RecoveryCodes';
-import { useT } from '../../context/LanguageContext';
+import { useLanguage, useT } from '../../context/LanguageContext';
 import { loginWithPasskey, passkeySupported, isCancel } from '../../services/passkey.js';
 
 /**
@@ -13,6 +13,7 @@ import { loginWithPasskey, passkeySupported, isCancel } from '../../services/pas
  */
 export default function AuthGate({ onLogin }) {
   const t = useT();
+  const { language } = useLanguage();
   // { token, displayName, codes } — set after registration, before entering the app
   const [pendingCodes, setPendingCodes] = useState(null);
 
@@ -29,8 +30,21 @@ export default function AuthGate({ onLogin }) {
     }
   }
 
-  async function handleRegister({ username, password, terms }) {
+  async function handleEmailCode({ email, kind }) {
+    try { await api.post('/api/email/code', { email, kind, lang: language }); } catch (err) {
+      throw new Error(err.response?.data?.error ?? t('auth_mail_err'), { cause: err });
+    }
+  }
+
+  async function handleRegister({ username, email, code, password, terms }) {
     let res;
+    if (email) {      // hasło odzyskuje się e-mailem, więc bez ekranu z kodami odzyskiwania
+      try { res = await api.post('/api/email/register', { email, code, password, ...(terms ? { terms } : {}) }); } catch (err) {
+        throw new Error(err.response?.data?.error ?? t('auth_err_register'), { cause: err });
+      }
+      onLogin(res.data.display_name);
+      return;
+    }
     try {
       res = await api.post('/api/register', {
         username,
@@ -73,9 +87,10 @@ export default function AuthGate({ onLogin }) {
     }
   }
 
-  async function handleResetPassword({ username, code, newPassword }) {
+  async function handleResetPassword({ username, email, code, newPassword }) {
     try {
-      await api.post('/api/reset-password', {
+      if (email) await api.post('/api/email/reset', { email, code, password: newPassword });
+      else await api.post('/api/reset-password', {
         username,
         recovery_code: code,
         new_password: newPassword,
@@ -100,6 +115,7 @@ export default function AuthGate({ onLogin }) {
       onLogin={handleLogin}
       onRegister={handleRegister}
       onResetPassword={handleResetPassword}
+      onEmailCode={handleEmailCode}
       onDemo={handleDemo}
       onPasskey={passkeySupported() ? handlePasskey : undefined}
     />
