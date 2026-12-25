@@ -33,7 +33,7 @@ test('rejestracja w formularzu pokazuje kody odzyskiwania i wpuszcza do aplikacj
   const username = `reg${Date.now().toString(36)}`;
   // Serwer bez skonfigurowanej poczty: konto na nazwę użytkownika (na e-mail: email.e2e.js).
   await page.route('**/api/terms', r => r.fulfill({ contentType: 'application/json', body: '{"version":"","accepted":true,"mail":false}' }));
-  await page.goto('/');
+  await page.goto('/#login');
   await page.getByText('Zarejestruj się').click();
   await expect(page.getByRole('heading', { name: 'Załóż konto' })).toBeVisible();
   await page.getByPlaceholder(/nazwa|użytkownik|username/i).first().fill(username);
@@ -55,7 +55,7 @@ test('logowanie: złe hasło, poprawne hasło, wylogowanie', async ({ page, cont
   // Konto bez portfela dostaje po kreatorze okno „Nowy portfel” — tu niepotrzebne.
   await seedPortfolio(context.request, {});
   await context.clearCookies();
-  await page.goto('/');
+  await page.goto('/#login');
   await loginForm(page, user.username, 'zle-haslo-123');
   await expect(page.getByText('Błędny login lub hasło')).toBeVisible();
   // Lista kont nie jest publiczna (audyt 12.2026: /api/users zwracało loginy bez logowania).
@@ -140,7 +140,7 @@ test('logowanie dwuetapowe: włączenie, logowanie z kodem, wyłączenie', async
 });
 
 test('wersja demo startuje z przykładowym portfelem', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#login');
   await page.getByRole('button', { name: /Wypróbuj wersję demo/ }).click();
   await expect(page.getByRole('link', { name: 'Start', exact: true }).first()).toBeVisible();
   await page.goto('/portfolio');

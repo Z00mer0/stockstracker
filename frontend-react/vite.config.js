@@ -49,6 +49,7 @@ export default defineConfig(({ mode }) => {
           // Te trzy to najcięższe z nich; łapie je runtime cache w sw.js dopiero
           // przy pierwszym wejściu na daną trasę.
           globIgnores: [
+            'start.html', 'start/**',      // strona dla nowych osób, w aplikacji niepotrzebna
             'assets/pdf-*.js',
             'assets/pdfmake-*.js',
             'assets/vfs_fonts-*.js',

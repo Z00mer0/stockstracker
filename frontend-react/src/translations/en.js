@@ -1317,6 +1317,7 @@ export default {
   email_new:            'New e-mail address',
   email_confirm:        'Confirm address',
   email_saved:          'Address saved.',
+  auth_about:           'About the app',
   auth_back_to_login:   'Back to sign in',
   auth_err_reset:       'Password reset failed',
   auth_demo_btn:        'Try the demo',
