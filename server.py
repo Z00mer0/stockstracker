@@ -1903,6 +1903,9 @@ if DATABASE_URL:
                     synced_at     TIMESTAMPTZ
                 )""")
             cur.execute("ALTER TABLE billing ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ")
+            # Wysłane e-maile: dla której umowy poszło potwierdzenie i o którym odnowieniu przypomnieliśmy.
+            cur.execute("ALTER TABLE billing ADD COLUMN IF NOT EXISTS mailed_sub TEXT")
+            cur.execute("ALTER TABLE billing ADD COLUMN IF NOT EXISTS reminded_for TIMESTAMPTZ")
             # Zgody: regulamin (wersja) i żądanie rozpoczęcia abonamentu przed upływem 14 dni.
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS consents (
@@ -1928,6 +1931,7 @@ if DATABASE_URL:
                     days        INTEGER,
                     done        BOOLEAN NOT NULL DEFAULT FALSE
                 )""")
+            cur.execute("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS mailed BOOLEAN NOT NULL DEFAULT FALSE")
             # Widget: same akcje i gotówka (domyślnie) albo cały majątek.
             cur.execute("ALTER TABLE widget_tokens ADD COLUMN IF NOT EXISTS whole_wealth BOOLEAN NOT NULL DEFAULT FALSE")
             cur.execute("""
@@ -3255,7 +3259,7 @@ def _withdrawal(ref):
 
 
 def _finish_withdrawal(w):
-    """Kończy abonament i zwraca pieniądze. Oświadczenie jest już przyjęte: gdy Stripe nie odpowiada, spróbujemy przy następnym wejściu."""
+    """Kończy abonament i zwraca pieniądze. Oświadczenie jest już przyjęte: gdy Stripe nie odpowiada, ponowi to _billing_mails."""
     try:
         q = {'paid': w['paid'], 'refund': w['refund'], 'days': w['days']} if w['paid'] is not None else None
         fresh = billing.quote(w['customer_id'], w['stated_at'])
@@ -3272,6 +3276,98 @@ def _finish_withdrawal(w):
 def _receipt(w):
     return w and {'number': w['sub_id'], 'statedAt': w['stated_at'].isoformat(), 'concludedAt': w['concluded'].isoformat() if w['concluded'] else None,
                   'name': w['full_name'], 'email': w['email'], 'paid': w['paid'], 'refund': w['refund'], 'days': w['days'], 'done': w['done']}
+
+
+_CHECKOUT_LOCKS = {}
+_BILLING_MAIL_LOCK = threading.Lock()
+_MONTHS_PL = ('stycznia', 'lutego', 'marca', 'kwietnia', 'maja', 'czerwca', 'lipca', 'sierpnia', 'września', 'października', 'listopada', 'grudnia')
+
+
+def _day_pl(moment, clock=False):
+    d = moment.astimezone(_WARSAW)
+    return f'{d.day} {_MONTHS_PL[d.month - 1]} {d.year}' + (f' o {d:%H:%M}' if clock else '')
+
+
+def _zl(grosze):
+    return f'{grosze // 100},{grosze % 100:02d} zł'
+
+
+def _terms_file():
+    page = BASE / 'frontend-react/public/regulamin.html'
+    return [('regulamin.html', page.read_text(encoding='utf-8'))] if TERMS_VERSION and page.exists() else []
+
+
+def _billing_mails():
+    """Zaległe zwroty i e-maile o płatnościach. Najpierw wysyłka, potem zapis: po awarii wiadomość pójdzie jeszcze raz, a nie zginie."""
+    def rows(sql, *args):
+        with _conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(sql, args)
+            return cur.fetchall()
+
+    def mark(sql, *args):
+        with _conn() as c, c.cursor() as cur:
+            cur.execute(sql, args)
+
+    def address(row):
+        return (load_users().get(row['username']) or {}).get('email') or billing.customer_email(row['customer_id'])
+
+    def withdrawal(w):
+        if not w['done'] and billing.ready():
+            _finish_withdrawal(w)
+            w = rows('SELECT * FROM withdrawals WHERE sub_id=%s', w['sub_id'])[0]
+            row = _billing_row(customer=w['customer_id'])
+            if w['done'] and row:
+                _billing_sync(row)                           # plan od razu wraca na Darmowy
+        if w['mailed'] or not mailer.ready():
+            return
+        kept = (w['paid'] or 0) - (w['refund'] or 0)
+        mailer.send(w['email'], mailer.withdrawal_message(
+            w['sub_id'], w['full_name'], _day_pl(w['stated_at'], clock=True), _day_pl(w['stated_at'] + datetime.timedelta(days=14)),
+            _zl(w['refund']) if w['refund'] is not None else None, _zl(kept) if kept else None, w['days']))
+        mark('UPDATE withdrawals SET mailed=TRUE WHERE sub_id=%s', w['sub_id'])
+
+    def purchase(row):
+        to, terms = address(row), _terms_file()
+        if not to:
+            return
+        mailer.send(to, mailer.purchase_message(
+            row['sub_id'], row['plan_interval'], _zl(billing.PRICES[row['plan_interval']]), _day_pl(row['started_at'], clock=True), _day_pl(row['period_end']),
+            _day_pl(billing.withdraw_until(row)), bool(terms)), [*terms, ('formularz-odstapienia.txt', mailer.withdrawal_form(row['sub_id']))])
+        mark('UPDATE billing SET mailed_sub=%s WHERE username=%s', row['sub_id'], row['username'])
+
+    def renewal(row):
+        end, row = row['period_end'], _billing_sync(row)     # mógł anulować na stronie Stripe
+        to = address(row)
+        if to and row['period_end'] == end and row['status'] == 'active' and not row['cancel_at_end']:
+            mailer.send(to, mailer.renewal_message(_zl(billing.PRICES['year']), _day_pl(end)))
+            mark('UPDATE billing SET reminded_for=%s WHERE username=%s', end, row['username'])
+
+    with _BILLING_MAIL_LOCK:
+        jobs = [(withdrawal, "SELECT * FROM withdrawals WHERE NOT done OR (NOT mailed AND stated_at > NOW() - INTERVAL '14 days')")]
+        if mailer.ready() and billing.ready():
+            jobs += [(purchase, "SELECT * FROM billing WHERE status='active' AND sub_id IS DISTINCT FROM mailed_sub AND started_at > NOW() - INTERVAL '3 days'"),
+                     # Regulamin obiecuje co najmniej 7 dni; zapas na awarię poczty.
+                     (renewal, "SELECT * FROM billing WHERE status='active' AND plan_interval='year' AND NOT cancel_at_end AND reminded_for IS DISTINCT FROM period_end "
+                               "AND period_end BETWEEN NOW() AND NOW() + INTERVAL '10 days'")]
+        for job, sql in jobs:
+            for row in rows(sql):
+                try:
+                    job(row)
+                except Exception as e:
+                    log.error(f'[billing/e-mail] {job.__name__}: {type(e).__name__}: {e}')
+
+
+def _billing_mails_later():
+    threading.Thread(target=_billing_mails, daemon=True).start()
+
+
+def _billing_mail_loop():
+    while True:
+        time.sleep(1800)
+        try:
+            _billing_mails()
+        except Exception as e:
+            log.warning(f'[billing/e-mail] pętla: {type(e).__name__}: {e}')
 
 
 def _is_pro(username):
@@ -6748,6 +6844,7 @@ class Handler(SimpleHTTPRequestHandler):
             row = _billing_row(customer=customer)
             if row:
                 _billing_sync(row)
+                _billing_mails_later()
             self.send_json(200, {'ok': True}); return
         username = get_username(self)
         if not username:
@@ -6763,6 +6860,7 @@ class Handler(SimpleHTTPRequestHandler):
                 _finish_withdrawal(waiting)
             if row['customer_id'] and billing.ready() and (unfinished or 'sync=1' in self.path or billing.stale(row)):
                 row = _billing_sync(row)
+                _billing_mails_later()
         elif path == '/api/billing/checkout':
             body = self.read_json()
             interval = body.get('interval')
@@ -6772,16 +6870,21 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(400, {'error': 'consents_required'}); return
             if not billing.ready():
                 self.send_json(503, {'error': 'stripe_missing'}); return
-            if not row['customer_id']:
-                with _conn() as c, c.cursor() as cur:
-                    cur.execute('UPDATE billing SET customer_id=%s WHERE username=%s', (billing.new_customer(row['ref']), username))
+            # Dwa abonamenty naraz = podwójna opłata. Po jednym zakupie na raz: najpierw unieważniamy
+            # wcześniejsze strony płatności, dopiero potem pytamy, czy któraś nie została opłacona.
+            with _CHECKOUT_LOCKS.setdefault(username, threading.Lock()):
                 row = _billing_row(username)
-            row = _billing_sync(row)                         # dwa abonamenty naraz = podwójna opłata
-            if row['status'] in ('active', 'trialing', 'past_due'):
-                self.send_json(409, {'error': 'already_active'}); return
-            _save_consent(username, 'terms', TERMS_VERSION or 'projekt')
-            _save_consent(username, 'start_now', f"{interval} {datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')}")
-            self.send_json(200, {'url': billing.checkout_url(row['customer_id'], interval, back)}); return
+                if not row['customer_id']:
+                    with _conn() as c, c.cursor() as cur:
+                        cur.execute('UPDATE billing SET customer_id=%s WHERE username=%s', (billing.new_customer(row['ref']), username))
+                    row = _billing_row(username)
+                billing.close_checkouts(row['customer_id'])
+                row = _billing_sync(row)
+                if row['status'] in ('active', 'trialing', 'past_due'):
+                    self.send_json(409, {'error': 'already_active'}); return
+                _save_consent(username, 'terms', TERMS_VERSION or 'projekt')
+                _save_consent(username, 'start_now', f"{interval} {datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')}")
+                self.send_json(200, {'url': billing.checkout_url(row['customer_id'], interval, back)}); return
         elif path == '/api/billing/withdraw' and self.command == 'GET':
             if not billing.withdraw_until(row):
                 self.send_json(409, {'error': 'too_late'}); return
@@ -6803,6 +6906,7 @@ class Handler(SimpleHTTPRequestHandler):
                 _billing_sync(row)
             except billing.StripeError as e:
                 log.warning(f'[billing/sync] {e}')
+            _billing_mails_later()
             self.send_json(200, _receipt(_withdrawal(row['ref']))); return
         elif path == '/api/billing/portal':
             if not row['customer_id'] or not billing.ready():
@@ -10526,6 +10630,7 @@ if __name__ == '__main__':
         _threading.Thread(target=_espi_push_loop, daemon=True, name='espi-push').start()
         _threading.Thread(target=_push_check_loop, daemon=True, name='push-checks').start()
         _threading.Thread(target=_profile_loop, daemon=True, name='profiles').start()
+        _threading.Thread(target=_billing_mail_loop, daemon=True, name='billing-mails').start()
 
         # Prace porządkowe dopiero po minucie: serwer najczęściej wstaje, bo ktoś
         # właśnie otworzył aplikację, a dziesiątki zapytań do bazy na raz
