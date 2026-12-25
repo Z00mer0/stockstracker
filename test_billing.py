@@ -87,6 +87,33 @@ try:
 except b.StripeError as e:
     assert 'card_error' in str(e) and 'sk_test' not in str(e)
 
+# ── odstąpienie: 14 dni od zawarcia (czas polski), zwrot bez pełnych dni działania ──
+utc = lambda *a: datetime.datetime(*a, tzinfo=b.UTC)
+deal = {'status': 'active', 'started_at': utc(2026, 12, 1, 23, 30)}                      # w Polsce już 2 grudnia
+assert b.withdraw_until(deal, utc(2026, 12, 16, 22, 59)).isoformat() == '2026-12-16T23:59:59+01:00'
+assert b.withdraw_until(deal, utc(2026, 12, 16, 23, 0)) is None and b.withdraw_until({**deal, 'status': 'canceled'}, utc(2026, 12, 2)) is None
+assert b.withdraw_until({'status': 'active', 'started_at': None}, now) is None and b.withdraw_until(None, now) is None
+assert b.state(deal, utc(2026, 12, 5))['withdrawUntil'] == '2026-12-16T23:59:59+01:00' and b.state({}, now)['withdrawUntil'] is None
+ref = lambda paid, days, whole, hours=0: b.refund_for(paid, utc(2026, 1, 1), utc(2026, 1, 1), utc(2026, 1, 1) + datetime.timedelta(days=whole), utc(2026, 1, 1) + datetime.timedelta(days=days, hours=hours))
+assert ref(1999, 0, 31, 20) == (1999, 0) and ref(1999, 10, 31) == (1999 - 645, 10) and ref(14900, 14, 365) == (14900 - 572, 14) and ref(1999, 40, 31) == (0, 40)
+t0 = int(utc(2026, 12, 1).timestamp())
+live = {'id': 'sub_1', 'status': 'active', 'created': t0, 'items': {'data': [{'current_period_start': t0, 'current_period_end': t0 + 31 * 86400}]}}
+charge = lambda i, amount, created, **k: {'id': i, 'amount': amount, 'created': created, 'paid': True, 'status': 'succeeded', **k}
+answers = [{'data': [live]}, {'data': [charge('stara', 14900, t0 - 86400 * 90), charge('ch_1', 1999, t0 + 5), charge('odrzucona', 1999, t0 + 9, paid=False, status='failed')]}]
+q = b.quote('cus_1', utc(2026, 12, 11, 5))
+assert q == {'paid': 1999, 'refund': 1354, 'days': 10, 'charge': 'ch_1', 'refunded': False}, q
+answers = [{'data': [live]}, {'data': []}]
+assert b.quote('cus_1', now) == {'paid': 0, 'refund': 0, 'days': 0, 'charge': None, 'refunded': False}
+answers = [{'data': [live]}, {}, {}]
+b.withdraw('cus_1', 'sub_1', q)
+assert calls[-2][:2] == ('DELETE', 'subscriptions/sub_1') and calls[-1][1] == 'refunds' and calls[-1][2]['amount'] == '1354' and calls[-1][3]['Idempotency-key'] == 'refund-sub_1'
+answers = [{'data': [{**live, 'status': 'canceled'}]}, {}]
+b.withdraw('cus_1', 'sub_1', q)                                                          # ponowienie: sam zwrot, z tym samym kluczem
+assert calls[-1][3]['Idempotency-key'] == 'refund-sub_1' and calls[-2][0] == 'GET'
+answers, n = [{'data': [live]}, {'data': [charge('ch_1', 1999, t0 + 5, amount_refunded=1354)]}, {'data': [{**live, 'status': 'canceled'}]}], len(calls)
+b.withdraw('cus_1', 'sub_1', b.quote('cus_1', utc(2026, 12, 11, 5)))                     # Stripe pokazuje, że już zwrócono: nic więcej nie zlecamy
+assert not any(c[1] == 'refunds' for c in calls[n:])
+
 # ── webhook ──
 os.environ['STRIPE_TEST_WEBHOOK_SECRET'] = 'whsec_1'
 body = lambda **k: json.dumps({'livemode': False, 'data': {'object': {'object': 'subscription', 'customer': 'cus_1'}}, **k}).encode()
@@ -108,4 +135,11 @@ assert paths == {'/api/portfolio-review', '/api/analyze', '/api/financials/summa
 assert '_is_pro(username)' in re.search(r'def _run_espi_pushes.*?\ndef ', src, re.S).group(0)
 gone = re.search(r"path == '/api/account/delete':.*?_session_drop_all", src, re.S).group(0)
 assert gone.index('billing.cancel_all') < gone.index('_delete_user_rows')
+# ── zgody: rejestracja i zakup; oświadczenie zapisane, zanim ruszy Stripe, i zostaje po usunięciu konta ──
+assert "body.get('terms') != TERMS_VERSION" in re.search(r"path == '/api/register':.*?save_user", src, re.S).group(0)
+buy = re.search(r"path == '/api/billing/checkout':.*?/api/billing/withdraw", src, re.S).group(0)
+assert buy.index('consents_required') < buy.index("_save_consent(username, 'start_now'") < buy.index('checkout_url')
+out = re.search(r"elif path == '/api/billing/withdraw':.*?/api/billing/portal", src, re.S).group(0)
+assert out.index('INSERT INTO withdrawals') < out.index('_finish_withdrawal')
+assert 'username' not in re.search(r'CREATE TABLE IF NOT EXISTS withdrawals \((.*?)\)"""', src, re.S).group(1)
 print('OK test_billing')

@@ -1885,6 +1885,32 @@ if DATABASE_URL:
                     cancel_at_end BOOLEAN NOT NULL DEFAULT FALSE,
                     synced_at     TIMESTAMPTZ
                 )""")
+            cur.execute("ALTER TABLE billing ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ")
+            # Zgody: regulamin (wersja) i żądanie rozpoczęcia abonamentu przed upływem 14 dni.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS consents (
+                    username    TEXT NOT NULL,
+                    kind        TEXT NOT NULL,
+                    version     TEXT NOT NULL,
+                    accepted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    PRIMARY KEY (username, kind, version)
+                )""")
+            # Oświadczenia o odstąpieniu zostają po usunięciu konta (zwrot, dowód rozliczenia),
+            # dlatego bez nazwy użytkownika: tylko losowy numer klienta (billing.ref).
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS withdrawals (
+                    sub_id      TEXT PRIMARY KEY,
+                    ref         TEXT NOT NULL,
+                    customer_id TEXT NOT NULL,
+                    full_name   TEXT NOT NULL,
+                    email       TEXT NOT NULL,
+                    concluded   TIMESTAMPTZ,
+                    stated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    paid        INTEGER,
+                    refund      INTEGER,
+                    days        INTEGER,
+                    done        BOOLEAN NOT NULL DEFAULT FALSE
+                )""")
             # Widget: same akcje i gotówka (domyślnie) albo cały majątek.
             cur.execute("ALTER TABLE widget_tokens ADD COLUMN IF NOT EXISTS whole_wealth BOOLEAN NOT NULL DEFAULT FALSE")
             cur.execute("""
@@ -3080,7 +3106,7 @@ _DUMMY_HASH = hash_password(secrets.token_hex(16))
 _DEMO_TTL = 24 * 3600
 
 # Tabele z danymi jednej osoby (test_account_delete.py pilnuje, żeby żadnej nie brakowało).
-_USER_TABLES = ('billing', 'portfolios', 'user_watchlist', 'user_goals', 'user_portfolio_groups', 'user_insights', 'user_journal', 'user_tax_losses',
+_USER_TABLES = ('billing', 'consents', 'portfolios', 'user_watchlist', 'user_goals', 'user_portfolio_groups', 'user_insights', 'user_journal', 'user_tax_losses',
                 'financials_own', 'share_links', 'portfolio_alerts', 'portfolio_reviews', 'push_subscriptions', 'push_sent', 'portfolio_access',
                 'sessions', 'passkeys', 'widget_tokens', 'users')
 
@@ -3117,9 +3143,51 @@ def _billing_sync(row):
     """Stan abonamentu prosto ze Stripe → tabela billing."""
     s = billing.subscription(row['customer_id'])
     with _conn() as c, c.cursor() as cur:
-        cur.execute('UPDATE billing SET sub_id=%s, status=%s, plan_interval=%s, period_end=%s, cancel_at_end=%s, synced_at=NOW() WHERE username=%s',
-                    (s.get('sub_id'), s.get('status'), s.get('plan_interval'), s.get('period_end'), s.get('cancel_at_end', False), row['username']))
+        cur.execute('UPDATE billing SET sub_id=%s, status=%s, plan_interval=%s, period_end=%s, cancel_at_end=%s, started_at=%s, synced_at=NOW() WHERE username=%s',
+                    (s.get('sub_id'), s.get('status'), s.get('plan_interval'), s.get('period_end'), s.get('cancel_at_end', False), s.get('started_at'), row['username']))
     return _billing_row(row['username'])
+
+
+# Wersja obowiązującego regulaminu (data). Pusta: regulaminu jeszcze nie opublikowano i nikt o nic nie jest pytany.
+TERMS_VERSION = os.environ.get('TERMS_VERSION', '').strip()
+
+
+def _save_consent(username, kind, version):
+    with _conn() as c, c.cursor() as cur:
+        cur.execute('INSERT INTO consents (username, kind, version) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING', (username, kind, version))
+
+
+def _terms_accepted(username):
+    with _conn() as c, c.cursor() as cur:
+        cur.execute("SELECT 1 FROM consents WHERE username=%s AND kind='terms' AND version=%s", (username, TERMS_VERSION))
+        return cur.fetchone() is not None
+
+
+def _withdrawal(ref):
+    """Ostatnie odstąpienie klienta → potwierdzenie dla aplikacji."""
+    with _conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute('SELECT * FROM withdrawals WHERE ref=%s ORDER BY stated_at DESC LIMIT 1', (ref,))
+        return cur.fetchone()
+
+
+def _finish_withdrawal(w):
+    """Kończy abonament i zwraca pieniądze. Oświadczenie jest już przyjęte: gdy Stripe nie odpowiada, spróbujemy przy następnym wejściu."""
+    try:
+        q = {'paid': w['paid'], 'refund': w['refund'], 'days': w['days']} if w['paid'] is not None else None
+        fresh = billing.quote(w['customer_id'], w['stated_at'])
+        q = {**fresh, **(q or {})}
+        with _conn() as c, c.cursor() as cur:                # kwota ustalona raz, zanim abonament zniknie
+            cur.execute('UPDATE withdrawals SET paid=%s, refund=%s, days=%s WHERE sub_id=%s', (q['paid'], q['refund'], q['days'], w['sub_id']))
+        billing.withdraw(w['customer_id'], w['sub_id'], q)
+        with _conn() as c, c.cursor() as cur:
+            cur.execute('UPDATE withdrawals SET done=TRUE WHERE sub_id=%s', (w['sub_id'],))
+    except billing.StripeError as e:
+        log.error(f"[billing/odstąpienie] zwrot czeka, {w['sub_id']}: {e}")
+
+
+def _receipt(w):
+    return w and {'number': w['sub_id'], 'statedAt': w['stated_at'].isoformat(), 'concludedAt': w['concluded'].isoformat() if w['concluded'] else None,
+                  'name': w['full_name'], 'email': w['email'], 'paid': w['paid'], 'refund': w['refund'], 'days': w['days'], 'done': w['done']}
 
 
 def _is_pro(username):
@@ -6521,12 +6589,19 @@ class Handler(SimpleHTTPRequestHandler):
         row = _billing_row(username, create=True)
         back = f'{_APP_URL}/settings?section=plan'
         if self.command == 'GET' and path == '/api/billing':
-            if row['customer_id'] and billing.ready() and ('sync=1' in self.path or billing.stale(row)):
+            waiting = _withdrawal(row['ref'])
+            unfinished = bool(waiting) and not waiting['done'] and billing.ready()
+            if unfinished:                                   # przed odczytem stanu: inaczej plan zostałby „aktywny”
+                _finish_withdrawal(waiting)
+            if row['customer_id'] and billing.ready() and (unfinished or 'sync=1' in self.path or billing.stale(row)):
                 row = _billing_sync(row)
         elif path == '/api/billing/checkout':
-            interval = self.read_json().get('interval')
+            body = self.read_json()
+            interval = body.get('interval')
             if interval not in billing.PRICES:
                 self.send_json(400, {'error': 'invalid interval'}); return
+            if body.get('terms') is not True or body.get('startNow') is not True:
+                self.send_json(400, {'error': 'consents_required'}); return
             if not billing.ready():
                 self.send_json(503, {'error': 'stripe_missing'}); return
             if not row['customer_id']:
@@ -6536,7 +6611,31 @@ class Handler(SimpleHTTPRequestHandler):
             row = _billing_sync(row)                         # dwa abonamenty naraz = podwójna opłata
             if row['status'] in ('active', 'trialing', 'past_due'):
                 self.send_json(409, {'error': 'already_active'}); return
+            _save_consent(username, 'terms', TERMS_VERSION or 'projekt')
+            _save_consent(username, 'start_now', f"{interval} {datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')}")
             self.send_json(200, {'url': billing.checkout_url(row['customer_id'], interval, back)}); return
+        elif path == '/api/billing/withdraw' and self.command == 'GET':
+            if not billing.withdraw_until(row):
+                self.send_json(409, {'error': 'too_late'}); return
+            q = billing.quote(row['customer_id'])
+            self.send_json(200, {k: q[k] for k in ('paid', 'refund', 'days')}); return
+        elif path == '/api/billing/withdraw':
+            body = self.read_json()
+            name, email = (re.sub(r'\s+', ' ', _str(body.get(k, ''), n, k)).strip() for k, n in (('name', 120), ('email', 200)))
+            if not name or not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email):
+                self.send_json(400, {'error': 'invalid_form'}); return
+            if not billing.withdraw_until(row):
+                done = _withdrawal(row['ref'])               # drugie kliknięcie: to samo potwierdzenie
+                self.send_json(200 if done else 409, _receipt(done) or {'error': 'too_late'}); return
+            with _conn() as c, c.cursor() as cur:
+                cur.execute('INSERT INTO withdrawals (sub_id, ref, customer_id, full_name, email, concluded) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (sub_id) DO NOTHING',
+                            (row['sub_id'], row['ref'], row['customer_id'], name, email, row['started_at']))
+            _finish_withdrawal(_withdrawal(row['ref']))
+            try:
+                _billing_sync(row)
+            except billing.StripeError as e:
+                log.warning(f'[billing/sync] {e}')
+            self.send_json(200, _receipt(_withdrawal(row['ref']))); return
         elif path == '/api/billing/portal':
             if not row['customer_id'] or not billing.ready():
                 self.send_json(409, {'error': 'no_customer'}); return
@@ -6548,7 +6647,8 @@ class Handler(SimpleHTTPRequestHandler):
             row = _billing_row(username)
         else:
             self.send_json(404, {'error': 'not found'}); return
-        self.send_json(200, {'enabled': True, 'test': True, 'ready': billing.ready(), 'prices': billing.PRICES, **billing.state(row)})
+        self.send_json(200, {'enabled': True, 'test': True, 'ready': billing.ready(), 'prices': billing.PRICES, 'termsVersion': TERMS_VERSION,
+                             'withdrawal': _receipt(_withdrawal(row['ref'])), **billing.state(row)})
 
     def _try_billing(self, path):
         try:
@@ -6567,6 +6667,16 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if path.startswith('/api/billing'):
             self._try_billing(path); return
+
+        if path == '/api/terms':
+            # Regulamin: obowiązująca wersja i czy zalogowana osoba ją przyjęła (konta demo nie pytamy).
+            username = get_username(self)
+            try:
+                accepted = not TERMS_VERSION or not DATABASE_URL or not username or username.startswith('demo-') or _terms_accepted(username)
+            except Exception as e:
+                log.warning(f'[terms] {type(e).__name__}')
+                accepted = True
+            self.send_json(200, {'version': TERMS_VERSION, 'accepted': accepted}); return
 
         if path == '/api/health':
             self.send_json(200, {'status': 'ok'}); return
@@ -8400,6 +8510,21 @@ async function doRecover() {
             self._handle_passkey(path)
             return
 
+        if path == '/api/terms':
+            username = get_username(self)
+            if not username:
+                self.send_json(401, {'error': 'unauthorized'}); return
+            try:
+                if not TERMS_VERSION or self.read_json().get('version') != TERMS_VERSION:
+                    self.send_json(409, {'error': 'terms_changed'}); return
+                _save_consent(username, 'terms', TERMS_VERSION)
+                self.send_json(200, {'ok': True})
+            except ValueError as e:
+                self.send_json(400, {'error': str(e)})
+            except Exception as e:
+                self.send_server_error(e)
+            return
+
         if path == '/api/login':
             try:
                 body     = self.read_json(_MAX_BODY_AUTH)
@@ -8457,10 +8582,14 @@ async function doRecover() {
                                          'error': 'Nazwa użytkownika: 1–64 znaków, tylko litery/cyfry/-/_'}); return
                 if weak := _weak_password(password, username):
                     self.send_json(400, {'ok': False, 'error': weak}); return
+                if TERMS_VERSION and body.get('terms') != TERMS_VERSION:
+                    self.send_json(400, {'ok': False, 'error': 'Żeby założyć konto, zaakceptuj regulamin.'}); return
                 users = load_users()
                 if username in users:
                     self.send_json(409, {'ok': False, 'error': 'Nazwa użytkownika już zajęta'}); return
                 save_user(username, display_name or username, hash_password(password))
+                if TERMS_VERSION and DATABASE_URL:
+                    _save_consent(username, 'terms', TERMS_VERSION)
                 token = secrets.token_hex(24)
                 _session_put(token, username)
                 self.send_json(200, {'ok': True, 'display_name': display_name or username},
@@ -8534,6 +8663,11 @@ async function doRecover() {
                 paid = _billing_row(username)
                 if paid and paid['customer_id']:
                     try:
+                        waiting = _withdrawal(paid['ref'])
+                        if waiting and not waiting['done']:
+                            _finish_withdrawal(waiting)
+                            if not _withdrawal(paid['ref'])['done']:
+                                raise billing.StripeError('zwrot po odstąpieniu jeszcze nie wyszedł')
                         billing.cancel_all(paid['customer_id'])
                     except billing.StripeError as e:         # konto by zniknęło, a karta dalej była obciążana
                         log.warning(f'[billing/usuwanie konta] {e}')

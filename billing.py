@@ -16,8 +16,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from zoneinfo import ZoneInfo
 
 TRIAL_DAYS = 14
+WITHDRAW_DAYS = 14          # prawo odstąpienia od umowy zawartej na odległość
 GRACE_DAYS = 7              # nieudana płatność: Stripe ponawia, dostęp jeszcze zostaje
 CURRENCY = 'pln'
 PRICES = {'month': 1999, 'year': 14900}      # grosze
@@ -25,6 +27,7 @@ _LOOKUP = {'month': 'zyskomierz_pro_month_1999', 'year': 'zyskomierz_pro_year_14
 _API = os.environ.get('STRIPE_API', 'https://api.stripe.com').rstrip('/')
 _VERSION = '2025-03-31.basil'
 UTC = datetime.timezone.utc
+_WARSAW = ZoneInfo('Europe/Warsaw')
 
 
 def testers():
@@ -131,7 +134,8 @@ def subscription(customer):
     item = (s.get('items', {}).get('data') or [{}])[0]
     return {'sub_id': s['id'], 'status': s['status'], 'plan_interval': ((item.get('price') or {}).get('recurring') or {}).get('interval'),
             'period_end': _when(item.get('current_period_end') or s.get('current_period_end')),
-            'cancel_at_end': bool(s.get('cancel_at_period_end') or s.get('cancel_at'))}
+            'cancel_at_end': bool(s.get('cancel_at_period_end') or s.get('cancel_at')),
+            'started_at': _when(s.get('start_date') or s.get('created')), 'period_start': _when(item.get('current_period_start') or s.get('current_period_start'))}
 
 
 def cancel_all(customer):
@@ -139,6 +143,46 @@ def cancel_all(customer):
     for s in call('GET', 'subscriptions', {'customer': customer, 'status': 'all', 'limit': 20})['data']:
         if s['status'] not in ('canceled', 'incomplete_expired'):
             call('DELETE', f"subscriptions/{s['id']}")
+
+
+def withdraw_until(row, now=None):
+    """Do kiedy można odstąpić od umowy: koniec 14. dnia po jej zawarciu (czas polski). None, gdy już nie albo nie ma od czego."""
+    started = (row or {}).get('started_at')
+    if not started or row.get('status') not in ('active', 'trialing', 'past_due'):
+        return None
+    last = started.astimezone(_WARSAW).date() + datetime.timedelta(days=WITHDRAW_DAYS)
+    end = datetime.datetime.combine(last, datetime.time(23, 59, 59), _WARSAW)
+    return end if (now or datetime.datetime.now(UTC)) <= end else None
+
+
+def refund_for(paid, started, start, end, now):
+    """(zwrot, dni działania): potrącamy tylko pełne dni, w których abonament działał na żądanie klienta."""
+    days = max(0, (now - started).days)
+    whole = max(1, (end - start).days)
+    return paid - min(paid, round(paid * days / whole)), days
+
+
+def quote(customer, now=None):
+    """Rozliczenie odstąpienia: ile klient zapłacił i ile dostanie (grosze)."""
+    now = now or datetime.datetime.now(UTC)
+    s = subscription(customer)
+    charges = [c for c in call('GET', 'charges', {'customer': customer, 'limit': 20})['data']
+               if c.get('paid') and c.get('status') == 'succeeded' and s and _when(c['created']) >= s['started_at'] - datetime.timedelta(hours=1)]
+    if not charges:
+        return {'paid': 0, 'refund': 0, 'days': 0, 'charge': None, 'refunded': False}
+    c = max(charges, key=lambda c: c['created'])
+    start = s['period_start'] or s['started_at']
+    refund, days = refund_for(c['amount'], s['started_at'], start, s['period_end'] or start + datetime.timedelta(days=30), now)
+    return {'paid': c['amount'], 'refund': refund, 'days': days, 'charge': c['id'], 'refunded': bool(c.get('amount_refunded'))}
+
+
+def withdraw(customer, sub_id, q):
+    """Koniec abonamentu od razu i zwrot tą samą metodą. Powtórzenie nie zwróci drugi raz."""
+    if any(s['id'] == sub_id and s['status'] not in ('canceled', 'incomplete_expired')
+           for s in call('GET', 'subscriptions', {'customer': customer, 'status': 'all', 'limit': 20})['data']):
+        call('DELETE', f'subscriptions/{sub_id}')
+    if q['charge'] and q['refund'] > 0 and not q['refunded']:
+        call('POST', 'refunds', {'charge': q['charge'], 'amount': q['refund'], 'reason': 'requested_by_customer'}, idempotency=f'refund-{sub_id}')
 
 
 def state(row, now=None):
@@ -150,7 +194,8 @@ def state(row, now=None):
     on_trial = bool(trial) and now < trial
     return {'plan': 'pro' if paid or on_trial else 'free', 'source': 'paid' if paid else 'trial' if on_trial else None,
             'trialEndsAt': trial.isoformat() if trial else None, 'status': status, 'interval': row.get('plan_interval'),
-            'periodEnd': end.isoformat() if end else None, 'cancelAtEnd': bool(row.get('cancel_at_end')), 'hasCustomer': bool(row.get('customer_id'))}
+            'periodEnd': end.isoformat() if end else None, 'cancelAtEnd': bool(row.get('cancel_at_end')), 'hasCustomer': bool(row.get('customer_id')),
+            'withdrawUntil': until.isoformat() if (until := withdraw_until(row, now)) else None}
 
 
 def stale(row, now=None):
