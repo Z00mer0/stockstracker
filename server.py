@@ -30,6 +30,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 import market_summary as _ms
 import billing
+import mailer
 import company_profile
 import company_text
 import fundamentals
@@ -1621,6 +1622,22 @@ if DATABASE_URL:
                 )""")
             cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_codes TEXT")
             cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT")
+            # Potwierdzony adres e-mail (zapisany dopiero po wpisaniu kodu).
+            cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT")
+            cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users (email)")
+            # Kody z e-maili: sam skrót, 15 minut, 5 prób i 6 wysyłek na dobę na adres.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS email_codes (
+                    email      TEXT NOT NULL,
+                    kind       TEXT NOT NULL,
+                    username   TEXT,
+                    code_hash  TEXT NOT NULL,
+                    expires_at TIMESTAMPTZ NOT NULL,
+                    tries      INTEGER NOT NULL DEFAULT 0,
+                    sent       INTEGER NOT NULL DEFAULT 1,
+                    first_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    PRIMARY KEY (email, kind)
+                )""")
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS portfolios (
                     username TEXT PRIMARY KEY,
@@ -2028,11 +2045,11 @@ if DATABASE_URL:
 
     def load_users():
         with _conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            cur.execute("SELECT username, display_name, password_hash, recovery_codes, totp_secret FROM users")
+            cur.execute("SELECT username, display_name, password_hash, recovery_codes, totp_secret, email FROM users")
             return {r['username']: {'display_name': r['display_name'],
                                      'password_hash': r['password_hash'],
                                      'recovery_codes': json.loads(r['recovery_codes']) if r['recovery_codes'] else [],
-                                     'totp_secret': r['totp_secret']}
+                                     'totp_secret': r['totp_secret'], 'email': r['email']}
                     for r in cur.fetchall()}
 
     def save_user(username, display_name, password_hash):
@@ -3106,7 +3123,7 @@ _DUMMY_HASH = hash_password(secrets.token_hex(16))
 _DEMO_TTL = 24 * 3600
 
 # Tabele z danymi jednej osoby (test_account_delete.py pilnuje, żeby żadnej nie brakowało).
-_USER_TABLES = ('billing', 'consents', 'portfolios', 'user_watchlist', 'user_goals', 'user_portfolio_groups', 'user_insights', 'user_journal', 'user_tax_losses',
+_USER_TABLES = ('billing', 'consents', 'email_codes', 'portfolios', 'user_watchlist', 'user_goals', 'user_portfolio_groups', 'user_insights', 'user_journal', 'user_tax_losses',
                 'financials_own', 'share_links', 'portfolio_alerts', 'portfolio_reviews', 'push_subscriptions', 'push_sent', 'portfolio_access',
                 'sessions', 'passkeys', 'widget_tokens', 'users')
 
@@ -3121,8 +3138,72 @@ def _delete_user_rows(cur, uname):
     cur.execute("DELETE FROM portfolio_list WHERE user_id=%s", (uname,))
     # Historia zmian w cudzych, udostępnionych portfelach zostaje ich właścicielom, ale bez nazwy.
     cur.execute("UPDATE portfolio_changes SET username='usunięte konto' WHERE username=%s", (uname,))
+    cur.execute("DELETE FROM email_codes WHERE email=(SELECT email FROM users WHERE username=%s)", (uname,))
     for table in _USER_TABLES:
         cur.execute(f"DELETE FROM {table} WHERE username=%s", (uname,))
+
+
+# ── Konto na e-mail (mailer.py) ──────────────────────────────────────────────
+_CODE_SENDS, _CODE_TRIES = 6, 5
+_BAD_CODE = {'ok': False, 'error': 'Kod jest nieprawidłowy albo wygasł. Sprawdź go lub wyślij nowy.'}
+
+
+def _mail_on():
+    return bool(DATABASE_URL) and mailer.ready()
+
+
+def _email(value):
+    v = _str(value or '', 200, 'email').strip().lower()
+    if not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', v):
+        raise ValueError('Podaj poprawny adres e-mail.')
+    return v
+
+
+def _user_by_email(email):
+    if not DATABASE_URL:
+        return None
+    with _conn() as c, c.cursor() as cur:
+        cur.execute('SELECT username FROM users WHERE email=%s', (email,))
+        row = cur.fetchone()
+    return row and row[0]
+
+
+def _code_hash(email, kind, code):
+    return hashlib.sha256(f'{email}:{kind}:{code}'.encode()).hexdigest()
+
+
+def _new_email_code(email, kind, username):
+    """Nowy kod (poprzedni przestaje działać) albo None po wyczerpaniu wysyłek na ten adres."""
+    code = f'{secrets.randbelow(10 ** 6):06d}'
+    with _conn() as c, c.cursor() as cur:
+        cur.execute("DELETE FROM email_codes WHERE first_at < NOW() - INTERVAL '1 day'")
+        cur.execute("""
+            INSERT INTO email_codes (email, kind, username, code_hash, expires_at) VALUES (%s, %s, %s, %s, NOW() + %s * INTERVAL '1 minute')
+            ON CONFLICT (email, kind) DO UPDATE SET username=EXCLUDED.username, code_hash=EXCLUDED.code_hash, expires_at=EXCLUDED.expires_at, tries=0, sent=email_codes.sent+1
+            WHERE email_codes.sent < %s RETURNING 1""", (email, kind, username, _code_hash(email, kind, code), mailer.CODE_MINUTES, _CODE_SENDS))
+        return code if cur.fetchone() else None
+
+
+def _use_email_code(email, kind, username, code):
+    """Sprawdza kod i zużywa go. Próba liczy się przed porównaniem, więc równoległe zgadywanie nic nie daje."""
+    given = _code_hash(email, kind, re.sub(r'\D', '', code))
+    with _conn() as c, c.cursor() as cur:
+        cur.execute("""UPDATE email_codes SET tries=tries+1 WHERE email=%s AND kind=%s AND username IS NOT DISTINCT FROM %s
+                       AND expires_at > NOW() AND tries < %s RETURNING code_hash""", (email, kind, username, _CODE_TRIES))
+        row = cur.fetchone()
+        if not row or not secrets.compare_digest(row[0], given):
+            return False
+        cur.execute("UPDATE email_codes SET code_hash='' WHERE email=%s AND kind=%s AND code_hash=%s", (email, kind, given))
+        return cur.rowcount == 1
+
+
+def _mail_later(to, message):
+    def run():
+        try:
+            mailer.send(to, message)
+        except mailer.MailError as e:
+            log.error(f'[mail] {e}')
+    threading.Thread(target=run, daemon=True).start()
 
 
 # ── Plany Darmowy i Pro (billing.py) ─────────────────────────────────────────
@@ -3150,6 +3231,9 @@ def _billing_sync(row):
 
 # Wersja obowiązującego regulaminu (data). Pusta: regulaminu jeszcze nie opublikowano i nikt o nic nie jest pytany.
 TERMS_VERSION = os.environ.get('TERMS_VERSION', '').strip()
+
+
+_NO_TERMS = {'ok': False, 'error': 'Żeby założyć konto, zaakceptuj regulamin.'}
 
 
 def _save_consent(username, kind, version):
@@ -6413,7 +6497,7 @@ class Handler(SimpleHTTPRequestHandler):
                     entry = load_users().get(username) or {}
                     opts = generate_registration_options(
                         rp_id=rp_id, rp_name='Zyskomierz',
-                        user_id=username.encode(), user_name=username,
+                        user_id=username.encode(), user_name=entry.get('email') or username,
                         user_display_name=entry.get('display_name') or username,
                         exclude_credentials=[PublicKeyCredentialDescriptor(id=base64url_to_bytes(x)) for x in existing],
                         # Klucz „wykrywalny”: logowanie bez wpisywania nazwy użytkownika.
@@ -6569,6 +6653,90 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_json(402, {'error': 'pro_required'})
         return True
 
+    def _handle_email(self, path):
+        """Zakładanie konta, nowe hasło i dodanie adresu do konta — każde potwierdzone kodem z e-maila."""
+        username = get_username(self)
+        if self.command == 'GET':
+            if not username:
+                self.send_json(401, {'error': 'unauthorized'}); return
+            self.send_json(200, {'enabled': _mail_on(), 'email': (load_users().get(username) or {}).get('email')}); return
+        if not _mail_on():
+            self.send_json(404, {'ok': False, 'error': 'Wysyłka e-maili jest wyłączona'}); return
+        body = self.read_json(_MAX_BODY_AUTH)
+        email, code, lang = _email(body.get('email')), _str(body.get('code', ''), 32, 'code'), 'en' if body.get('lang') == 'en' else 'pl'
+        if path in ('/api/email/link',) or path == '/api/email/code' and body.get('kind') == 'link':
+            if not username or username.startswith('demo-'):
+                self.send_json(401, {'ok': False, 'error': 'unauthorized'}); return
+        owner = _user_by_email(email)
+
+        if path == '/api/email/code':
+            kind = body.get('kind')
+            if kind not in ('register', 'reset', 'link'):
+                self.send_json(400, {'ok': False, 'error': 'Bad request'}); return
+            if kind == 'link':
+                if not self._password_confirmed(username, _str(body.get('password', ''), 1024, 'password')):
+                    return
+                if owner == username:
+                    self.send_json(400, {'ok': False, 'error': 'Ten adres jest już na Twoim koncie.'}); return
+            code = _new_email_code(email, kind, {'reset': owner, 'link': username}.get(kind))
+            if not code:
+                self.send_json(429, {'ok': False, 'error': 'Na ten adres poszło już za dużo kodów. Spróbuj jutro.'}); return
+            # Odpowiedź nie mówi, czy adres ma konto; przy nowym haśle nie zdradza tego też czas wysyłki.
+            if kind == 'reset':
+                if owner:
+                    _mail_later(email, mailer.code_message(kind, code, lang))
+            else:
+                mailer.send(email, mailer.taken_message(lang) if owner else mailer.code_message(kind, code, lang))
+            self.send_json(200, {'ok': True}); return
+
+        if path == '/api/email/link':
+            if not _use_email_code(email, 'link', username, code):
+                self.send_json(400, _BAD_CODE); return
+            old = (load_users().get(username) or {}).get('email')
+            with _conn() as c, c.cursor() as cur:
+                cur.execute('UPDATE users SET email=%s WHERE username=%s', (email, username))
+            if old:
+                _mail_later(old, mailer.moved_message(lang))
+            self.send_json(200, {'ok': True, 'email': email}); return
+
+        password = _str(body.get('password', ''), 1024, 'password')
+        if weak := _weak_password(password, email):
+            self.send_json(400, {'ok': False, 'error': weak}); return
+        if path == '/api/email/reset':
+            if not owner or not _use_email_code(email, 'reset', owner, code):
+                self.send_json(400, _BAD_CODE); return
+            save_user(owner, load_users()[owner]['display_name'], hash_password(password))
+            _session_drop_all(owner)
+            self.send_json(200, {'ok': True}); return
+        if path != '/api/email/register':
+            self.send_json(404, {'error': 'not found'}); return
+        if TERMS_VERSION and body.get('terms') != TERMS_VERSION:
+            self.send_json(400, _NO_TERMS); return
+        if not _use_email_code(email, 'register', None, code):
+            self.send_json(400, _BAD_CODE); return
+        # Klucz konta jest losowy; adresu nie widać w danych ani u osób, którym udostępnisz portfel.
+        username, name = f'u-{secrets.token_hex(6)}', email.split('@')[0][:64]
+        with _conn() as c, c.cursor() as cur:
+            cur.execute('INSERT INTO users (username, display_name, password_hash, email) VALUES (%s, %s, %s, %s)', (username, name, hash_password(password), email))
+        if TERMS_VERSION:
+            _save_consent(username, 'terms', TERMS_VERSION)
+        token = secrets.token_hex(24)
+        _session_put(token, username)
+        self.send_json(200, {'ok': True, 'display_name': name}, cookies=[self.session_cookie(token)])
+
+    def _try_email(self, path):
+        try:
+            self._handle_email(path)
+        except ValueError as e:
+            self.send_json(400, {'ok': False, 'error': str(e)})
+        except mailer.MailError as e:
+            log.error(f'[mail] {e}')
+            self.send_json(502, {'ok': False, 'error': 'Nie udało się wysłać e-maila. Spróbuj za chwilę.'})
+        except psycopg2.errors.UniqueViolation:
+            self.send_json(409, {'ok': False, 'error': 'Ten adres ma już konto. Zaloguj się.'})
+        except Exception as e:
+            self.send_server_error(e)
+
     def _handle_billing(self, path):
         if path == '/api/billing/webhook':
             size = int(self.headers.get('Content-Length', 0) or 0)
@@ -6667,6 +6835,8 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if path.startswith('/api/billing'):
             self._try_billing(path); return
+        if path == '/api/email':
+            self._try_email(path); return
 
         if path == '/api/terms':
             # Regulamin: obowiązująca wersja i czy zalogowana osoba ją przyjęła (konta demo nie pytamy).
@@ -6676,7 +6846,7 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 log.warning(f'[terms] {type(e).__name__}')
                 accepted = True
-            self.send_json(200, {'version': TERMS_VERSION, 'accepted': accepted}); return
+            self.send_json(200, {'version': TERMS_VERSION, 'accepted': accepted, 'mail': _mail_on()}); return
 
         if path == '/api/health':
             self.send_json(200, {'status': 'ok'}); return
@@ -8429,9 +8599,11 @@ async function doRecover() {
             self._try_billing(path); return
 
         if path in ('/api/login', '/api/register', '/api/reset-password', '/api/demo',
-                    '/api/2fa/enable', '/api/2fa/disable', '/api/passkey/login/verify'):
+                    '/api/2fa/enable', '/api/2fa/disable', '/api/passkey/login/verify') or path.startswith('/api/email/'):
             if _too_many_tries(self):
                 self.send_json(429, {'ok': False, 'error': 'Za dużo prób. Spróbuj ponownie za 15 minut.'}); return
+        if path.startswith('/api/email/'):
+            self._try_email(path); return
 
         # Błędy z aplikacji na urządzeniach (services/errorReport.js) → log serwera.
         if path == '/api/widget-token':
@@ -8528,9 +8700,11 @@ async function doRecover() {
         if path == '/api/login':
             try:
                 body     = self.read_json(_MAX_BODY_AUTH)
-                username = _str(body.get('username', ''), 64, 'username').lower()
+                username = _str(body.get('username', ''), 200, 'username').lower()
                 password = _str(body.get('password', ''), 1024, 'password')
-                if not _USERNAME_RE.match(username):
+                if '@' in username:                          # nieznany adres idzie dalej jak nieznana nazwa
+                    username = _user_by_email(username.strip()) or username.strip()
+                elif not _USERNAME_RE.match(username):
                     self.send_json(400, {'ok': False, 'error': 'Nieprawidłowa nazwa użytkownika'}); return
                 if _account_locked(username):
                     self.send_json(429, _ACCOUNT_LOCKED); return
@@ -8583,7 +8757,7 @@ async function doRecover() {
                 if weak := _weak_password(password, username):
                     self.send_json(400, {'ok': False, 'error': weak}); return
                 if TERMS_VERSION and body.get('terms') != TERMS_VERSION:
-                    self.send_json(400, {'ok': False, 'error': 'Żeby założyć konto, zaakceptuj regulamin.'}); return
+                    self.send_json(400, _NO_TERMS); return
                 users = load_users()
                 if username in users:
                     self.send_json(409, {'ok': False, 'error': 'Nazwa użytkownika już zajęta'}); return
@@ -8712,7 +8886,7 @@ async function doRecover() {
                     secret = new_totp_secret()
                     with _TOTP_LOCK:
                         _TOTP_PENDING[username] = (secret, time.time())
-                    uri = ('otpauth://totp/' + urllib.parse.quote(f'Zyskomierz:{username}')
+                    uri = ('otpauth://totp/' + urllib.parse.quote(f"Zyskomierz:{entry.get('email') or username}")
                            + f'?secret={secret}&issuer=Zyskomierz&digits=6&period={_TOTP_STEP}')
                     self.send_json(200, {'ok': True, 'secret': secret, 'uri': uri})
                 elif path == '/api/2fa/enable':

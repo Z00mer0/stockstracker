@@ -135,6 +135,7 @@ jobs:
       - run: python test_yahoo_vercel.py
       - run: python test_fundamentals.py
       - run: python test_billing.py
+      - run: python test_mailer.py
 
   # Testy E2E całej aplikacji w przeglądarce: prawdziwy server.py na Postgresie
   # i Vite, kursy i źródła zewnętrzne podstawione w e2e/fixtures.js.

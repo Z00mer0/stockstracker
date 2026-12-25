@@ -41,6 +41,61 @@ function AccountCard() {
   );
 }
 
+// Adres e-mail do logowania i odzyskiwania hasła. Zapisuje się dopiero po wpisaniu kodu z wiadomości.
+function EmailCard() {
+  const t = useT();
+  const { language } = useLanguage();
+  const [state, setState] = useState(null);      // { enabled, email }
+  const [form, setForm] = useState({ email: '', password: '', code: '' });
+  const [sentTo, setSentTo] = useState(null);
+  const [error, setError] = useState(null);
+  const [done, setDone] = useState(false);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => { api.get('/api/email').then(r => setState(r.data)).catch(() => {}); }, []);
+  if (!state?.enabled) return null;
+  const set = field => e => setForm(f => ({ ...f, [field]: e.target.value }));
+
+  async function submit(e) {
+    e.preventDefault();
+    setError(null); setDone(false); setLoading(true);
+    const email = form.email.trim().toLowerCase();
+    try {
+      if (!sentTo) {
+        await api.post('/api/email/code', { kind: 'link', email, password: form.password, lang: language });
+        setSentTo(email);
+      } else {
+        const { data } = await api.post('/api/email/link', { email: sentTo, code: form.code });
+        setState(s => ({ ...s, email: data.email })); setSentTo(null); setForm({ email: '', password: '', code: '' }); setDone(true);
+      }
+    } catch (err) { setError(err.response?.data?.error ?? t('auth_mail_err')); } finally { setLoading(false); }
+  }
+
+  return (
+    <Card title={t('auth_email_label')}>
+      <form onSubmit={submit} className="grid gap-3 p-4 sm:max-w-sm">
+        <p className="text-small text-dim">{state.email ? t('email_current').replace('{email}', state.email) : t('email_none')}</p>
+        {sentTo ? (
+          <>
+            <Note tone="info">{t('auth_mail_sent').replace('{email}', sentTo)}</Note>
+            <Field label={t('auth_mail_code_label')}><Input value={form.code} onChange={set('code')} inputMode="numeric" autoComplete="one-time-code" /></Field>
+          </>
+        ) : (
+          <>
+            <Field label={t(state.email ? 'email_new' : 'auth_email_label')}><Input type="email" autoComplete="email" value={form.email} onChange={set('email')} /></Field>
+            <Field label={t('current_password')}><Input type="password" autoComplete="current-password" value={form.password} onChange={set('password')} /></Field>
+          </>
+        )}
+        <Note tone="err">{error}</Note>
+        <Note tone="ok">{done && t('email_saved')}</Note>
+        <div className="flex gap-2">
+          <Button type="submit" variant="primary" loading={loading} disabled={sentTo ? !form.code : !form.email || !form.password}>{t(sentTo ? 'email_confirm' : 'auth_mail_send')}</Button>
+          {sentTo && <Button variant="ghost" onClick={() => { setSentTo(null); setError(null); }}>{t('auth_mail_change')}</Button>}
+        </div>
+      </form>
+    </Card>
+  );
+}
+
 function ChangePasswordCard() {
   const t = useT();
   const [form, setForm] = useState({ current: '', next: '', next2: '' });
@@ -729,6 +784,7 @@ export default function AccountSection() {
   return (
     <div className="space-y-4">
       <AccountCard />
+      <EmailCard />
       <ChangePasswordCard />
       <PasskeyCard />
       <TwoFactorCard />
