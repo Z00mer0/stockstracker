@@ -29,13 +29,14 @@ export default function AuthGate({ onLogin }) {
     }
   }
 
-  async function handleRegister({ username, password }) {
+  async function handleRegister({ username, password, terms }) {
     let res;
     try {
       res = await api.post('/api/register', {
         username,
         display_name: username,
         password,
+        ...(terms ? { terms } : {}),
       });
     } catch (err) {
       throw new Error(err.response?.data?.error ?? t('auth_err_register'), { cause: err });

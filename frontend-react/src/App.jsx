@@ -9,6 +9,7 @@ import UpdatePrompt from './components/UpdatePrompt';
 import SetupWizard, { shouldShowWizard } from './components/SetupWizard';
 import RouteFallback from './components/RouteFallback';
 import ErrorBoundary from './components/ErrorBoundary';
+import TermsPrompt from './components/TermsPrompt';
 
 // Strony ładowane na żądanie. Wcześniej wszystkie 15 siedziało w jednej paczce
 // ~2 MB, którą przeglądarka musiała ściągnąć i sparsować, zanim pokazała
@@ -75,7 +76,7 @@ function AppRoutes() {
 
   return (
     <BillingProvider>
-      {showWizard && <SetupWizard onDone={() => setWizardDone(true)} />}
+      {showWizard ? <SetupWizard onDone={() => setWizardDone(true)} /> : <TermsPrompt />}
       <Routes>
         <Route element={<Layout />}>
           <Route index              element={<Dashboard />} />

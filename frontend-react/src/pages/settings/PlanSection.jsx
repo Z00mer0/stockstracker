@@ -4,7 +4,9 @@ import { api } from '../../hooks/useApi.js';
 import { useBilling } from '../../context/BillingContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { Badge, Button, Callout, Card, SegmentedControl } from '../../components/ui';
+import TermsText from '../../components/TermsText.jsx';
 import { Row, Note } from './common.jsx';
+import WithdrawModal, { Receipt, money } from './WithdrawModal.jsx';
 
 const FREE = ['plan_f_portfolio', 'plan_f_quotes', 'plan_f_history', 'plan_f_dividends', 'plan_f_import'];
 const PRO = ['pro_f_pit', 'pro_f_tax', 'pro_f_report', 'pro_f_ai', 'pro_f_espi'];
@@ -13,12 +15,15 @@ const PRO = ['pro_f_pit', 'pro_f_tax', 'pro_f_report', 'pro_f_ai', 'pro_f_espi']
 export default function PlanSection() {
   const t = useT();
   const { locale } = useLanguage();
-  const { plan, source, trialEndsAt, status, interval, periodEnd, cancelAtEnd, hasCustomer, prices, ready, refresh, setData } = useBilling();
+  const { plan, source, trialEndsAt, status, interval, periodEnd, cancelAtEnd, hasCustomer, prices, ready, termsVersion, withdrawUntil, withdrawal, refresh, setData } = useBilling();
   const [period, setPeriod] = useState('year');
   const [busy, setBusy] = useState('');
+  const [terms, setTerms] = useState(false);
+  const [startNow, setStartNow] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
   const [msg, setMsg] = useState(() => (new URLSearchParams(window.location.search).get('billing') === 'cancel' ? { tone: 'info', key: 'plan_cancelled' } : null));
 
-  const zl = grosze => `${(grosze / 100).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} zł`;
+  const zl = grosze => money(grosze, locale);
   const date = iso => new Date(iso).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' });
   const paid = source === 'paid';
   const saving = Math.round((1 - prices.year / (prices.month * 12)) * 100);
@@ -52,6 +57,12 @@ export default function PlanSection() {
               <p className="mt-2 text-small text-faint">{t('plan_manage_hint')}</p>
             </div>
           )}
+          {withdrawUntil && (
+            <div className="border-t border-line pt-3">
+              <Button onClick={() => setWithdrawing(true)}>{t('wd_open')}</Button>
+              <p className="mt-2 text-small text-faint">{t('wd_open_hint').replace('{date}', date(withdrawUntil))}</p>
+            </div>
+          )}
         </div>
       </Card>
 
@@ -82,12 +93,20 @@ export default function PlanSection() {
             <p className="text-[24px] font-bold text-fg">{price(period)}</p>
             {period === 'year' && <p className="text-small text-up">{t('plan_saving').replace('{pct}', saving).replace('{price}', zl(prices.year / 12))}</p>}
             <p className="text-small text-dim">{t(period === 'year' ? 'plan_terms_year' : 'plan_terms_month').replace('{price}', zl(prices[period]))}</p>
-            <Button variant="primary" loading={busy === 'buy'} onClick={() => go('buy', '/api/billing/checkout', { interval: period })}>{t('plan_order')}</Button>
+            {[[terms, setTerms, <TermsText key="t" version={termsVersion} />], [startNow, setStartNow, t('plan_start_now')]].map(([on, set, label], i) => (
+              <label key={i} className="flex cursor-pointer items-start gap-3 text-small text-dim">
+                <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--accent)]" checked={on} onChange={e => set(e.target.checked)} />
+                <span>{label}</span>
+              </label>
+            ))}
+            <Button variant="primary" disabled={!terms || !startNow} loading={busy === 'buy'} onClick={() => go('buy', '/api/billing/checkout', { interval: period, terms, startNow })}>{t('plan_order')}</Button>
             {!ready && <p className="text-small text-warn">{t('plan_err_key')}</p>}
           </div>
         </Card>
       )}
       {msg && <Note tone={msg.tone}>{t(msg.key)}</Note>}
+      {withdrawal && !withdrawing && <Card title={t('wd_receipt')}><div className="p-4"><Receipt r={withdrawal} /></div></Card>}
+      {withdrawing && <WithdrawModal until={withdrawUntil} onClose={() => { setWithdrawing(false); refresh().catch(() => {}); }} />}
 
       {!paid && (
         <Card title={t('plan_tester')}>

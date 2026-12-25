@@ -1,6 +1,7 @@
 import { formatNumber } from '../../utils/format.js';
 import { useEffect, useId, useMemo, useState } from "react";
 import { useT } from "../../context/LanguageContext";
+import TermsText from '../TermsText.jsx';
 import "./auth.css";
 
 /* ---------- GPW session status ---------- */
@@ -72,6 +73,9 @@ export default function AuthScreen({
   const [info, setInfo]               = useState(null);
   const [wig20, setWig20]             = useState(null);
   const uid = useId();
+  // Wersja obowiązującego regulaminu; pusta — jeszcze go nie ma i o nic nie pytamy.
+  const [termsVersion, setTermsVersion] = useState('');
+  const [termsOk, setTermsOk]         = useState(false);
 
   // Notice left by AppContext when a session expired (e.g. backend restart)
   useEffect(() => {
@@ -90,6 +94,10 @@ export default function AuthScreen({
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    fetch(`${import.meta.env.VITE_API_URL ?? ''}/api/terms`).then(r => (r.ok ? r.json() : null)).then(d => setTermsVersion(d?.version || '')).catch(() => {});
+  }, [serverError]);      // po odmowie jeszcze raz: pierwsze pytanie mogło nie dojść i brakuje pola zgody
+
   const isReg     = mode === "register";
   const isReset   = mode === "reset";
   const strength  = useMemo(() => scorePassword(pw), [pw]);
@@ -104,7 +112,7 @@ export default function AuthScreen({
     try {
       if (isReg) {
         if (mismatch || pw.length < 8) return;
-        await onRegister?.({ username, password: pw });
+        await onRegister?.({ username, password: pw, terms: termsOk ? termsVersion : undefined });
       } else if (isReset) {
         if (mismatch || pw.length < 8) return;
         await onResetPassword?.({ username, code, newPassword: pw });
@@ -285,10 +293,10 @@ export default function AuthScreen({
                 placeholder={t('auth_repeat_pw')} autoComplete="new-password"
                 value={pw2} onChange={(e) => setPw2(e.target.value)} required
               />
-              {mismatch
-                ? <div className="field-hint err">{t('auth_pw_mismatch')}</div>
-                : pw2.length > 0 ? <div className="field-hint ok">{t('auth_pw_match')}</div> : null}
             </Field>
+          )}
+          {(isReg || isReset) && pw2.length > 0 && (
+            <div className={`field-hint ${mismatch ? 'err' : 'ok'}`} style={{ margin: '-9px 0 16px' }}>{t(mismatch ? 'auth_pw_mismatch' : 'auth_pw_match')}</div>
           )}
 
           {mode === "login" && (
@@ -301,6 +309,15 @@ export default function AuthScreen({
               </label>
             </div>
           )}
+          {isReg && termsVersion && (
+            <div className="check-row">
+              <label className="checkbox" htmlFor={`${uid}-terms`} style={{ alignItems: 'flex-start' }}>
+                <input id={`${uid}-terms`} type="checkbox" checked={termsOk} onChange={(e) => setTermsOk(e.target.checked)} />
+                <span className="box" style={{ flexShrink: 0 }}><CheckIcon /></span>
+                <span><TermsText version={termsVersion} /></span>
+              </label>
+            </div>
+          )}
           {(isReg || isReset) && <div style={{ height: 4 }} />}
 
           {serverError && (
@@ -310,7 +327,7 @@ export default function AuthScreen({
             <div className="auth-server-info">{info}</div>
           )}
 
-          <button type="submit" className="auth-btn" disabled={loading || demoLoading}>
+          <button type="submit" className="auth-btn" disabled={loading || demoLoading || (isReg && !!termsVersion && !termsOk)}>
             {loading
               ? (isReg ? t('auth_creating') : isReset ? t('auth_resetting') : t('auth_logging_in'))
               : (isReg ? t('auth_create_account') : isReset ? t('auth_reset_btn') : t('auth_login_btn'))}
