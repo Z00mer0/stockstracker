@@ -1,8 +1,4 @@
-# Landing page (stockstracker-app.vercel.app)
+# Dawna strona powitalna (stockstracker-app.vercel.app)
 
-Statyczny one-pager marketingowy Zyskomierz.
-
-- Jeden plik: `index.html` (bez build stepu).
-- Deploy: projekt Vercel `myfund-landing` (domeny: stockstracker-app.vercel.app,
-  myfund-landing.vercel.app). Lokalnie: folder `~/myfund-landing` zlinkowany
-  z projektem — `vercel deploy --prod` po skopiowaniu tam aktualnego index.html.
+Obecna strona to `frontend-react/public/start.html` (wdraża się razem z aplikacją).
+Tutaj zostało tylko przekierowanie na nią, na wypadek ponownego wdrożenia projektu Vercel `myfund-landing`.

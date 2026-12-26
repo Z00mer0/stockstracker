@@ -41,7 +41,7 @@ test('konto na e-mail: kod, błędny kod, wejście, wylogowanie i nowe hasło', 
   // Nowe hasło kodem z e-maila; stare przestaje działać, a otwarta sesja się kończy
   await context.clearCookies();
   await page.evaluate(() => localStorage.clear());
-  await page.goto('/');
+  await page.goto('/#login'); await page.reload();
   await page.getByText('Zapomniałeś hasła?').click();
   await page.getByPlaceholder('jan@example.com').fill(email);
   await page.getByRole('button', { name: 'Wyślij kod' }).click();

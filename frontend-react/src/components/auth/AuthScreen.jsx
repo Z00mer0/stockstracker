@@ -400,7 +400,7 @@ export default function AuthScreen({
         </div>
 
         <div className="auth-legal">
-          <a href="/polityka-prywatnosci.html" target="_blank" rel="noopener">{t('auth_privacy')}</a>
+          <a href="/start.html">{t('auth_about')}</a> · <a href="/polityka-prywatnosci.html" target="_blank" rel="noopener">{t('auth_privacy')}</a>
         </div>
       </div>
     </div>
