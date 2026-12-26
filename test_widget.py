@@ -28,6 +28,14 @@ check(abs(s['dayChangePct'] - round((d_cdr + d_aapl) / (6750 - d_cdr - d_aapl) *
 check([m['symbol'] for m in s['movers']] == ['CDR.WA', 'AAPL'], f"ruchy: {s['movers']}")
 check(s['partial'] is True and s['positions'] == 3, f"partial/positions: {s}")
 
+# Lista spółek (?holdings=1): od największej, zysk od zakupu w walucie pozycji, udział z gotówką
+hold = {i['symbol']: i for i in s['holdings']}
+check([i['symbol'] for i in s['holdings']] == ['CDR.WA', 'AAPL', 'XYZ.WA'], f"kolejność spółek: {s['holdings']}")
+check(hold['CDR.WA'] == {'symbol': 'CDR.WA', 'currency': 'PLN', 'qty': 15, 'price': 250.0, 'value': 3750.0, 'gain': -550.0,
+                         'gainPct': round(-550 / 4300 * 100, 2), 'changePct': 2.0, 'change': round(d_cdr, 2), 'weight': 55.6}, f"CDR: {hold['CDR.WA']}")
+check(hold['AAPL']['gain'] == 100.0 and hold['AAPL']['gainPct'] == 33.33 and hold['AAPL']['value'] == 1600.0, f"AAPL: {hold['AAPL']}")
+check(hold['XYZ.WA'] == {'symbol': 'XYZ.WA', 'currency': 'PLN', 'qty': 4, 'value': 200.0, 'weight': 3.0}, f"bez notowania: {hold['XYZ.WA']}")
+
 s2 = server._widget_summary_from([], [], {}, rates)
 check(s2['value'] == 0 and s2['dayChangePct'] is None and s2['movers'] == [], f'pusty: {s2}')
 

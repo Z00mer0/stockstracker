@@ -449,6 +449,9 @@ test('widget na iPhone\'a: klucz w Ustawieniach, skrypt, dane, nowy klucz i wył
   // PKO 10 szt. (cena z atrap niedostępna dla serwera → po średniej 50) + 1000 zł gotówki
   expect(d.value).toBeGreaterThan(1000);
   expect(d).toMatchObject({ currency: 'PLN', positions: 1 });
+  expect(d.holdings).toBeUndefined();
+  const full = await (await anon.get('/api/widget?holdings=1', { headers: { Authorization: `Bearer ${token}` } })).json();
+  expect(full.holdings).toMatchObject([{ symbol: 'PKO.WA', qty: 10 }]);
   expect((await get('Bearer mfw_zly_klucz_1234567890abcdef')).status()).toBe(401);
   expect((await get('')).status()).toBe(401);
 
