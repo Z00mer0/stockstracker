@@ -4184,7 +4184,7 @@ def _widget_summary_from(holdings, cash, quotes, rates):
             d = v - v / (1 + chg / 100)
             item.update(changePct=round(chg, 2), change=round(d, 2))
             day += d
-            movers.append({'symbol': sym, 'changePct': round(chg, 2), 'change': round(d, 2)})
+            movers.append({'symbol': sym, 'changePct': round(chg, 2), 'change': round(d, 2), 'time': q.get('marketTime')})
     for ccy, amount in cash:
         fx = rates.get(ccy or 'PLN')
         if fx is not None:

@@ -17,7 +17,7 @@ holdings = [
     ('XYZ.WA', 4, 'PLN', 50),                                  # bez notowania → po średniej
     ('OLD', 0, 'PLN', 10),                                     # sprzedana
 ]
-quotes = {'CDR.WA': {'price': 250.0, 'changePct': 2.0}, 'AAPL': {'price': 200.0, 'changePct': -1.0}, 'XYZ.WA': None}
+quotes = {'CDR.WA': {'price': 250.0, 'changePct': 2.0, 'marketTime': 1798000000}, 'AAPL': {'price': 200.0, 'changePct': -1.0}, 'XYZ.WA': None}
 s = server._widget_summary_from(holdings, [('PLN', 1000), ('USD', 50)], quotes, rates)
 # 15 × 250 + 2 × 200 × 4 + 4 × 50 + 1000 + 50 × 4 = 3750 + 1600 + 200 + 1000 + 200
 check(s['value'] == 6750.0, f"wartość: {s['value']}")
@@ -26,6 +26,7 @@ d_aapl = 1600 - 1600 / 0.99
 check(abs(s['dayChange'] - round(d_cdr + d_aapl, 2)) < 0.011, f"zmiana dnia: {s['dayChange']}")
 check(abs(s['dayChangePct'] - round((d_cdr + d_aapl) / (6750 - d_cdr - d_aapl) * 100, 2)) < 0.011, f"zmiana %: {s['dayChangePct']}")
 check([m['symbol'] for m in s['movers']] == ['CDR.WA', 'AAPL'], f"ruchy: {s['movers']}")
+check([m['time'] for m in s['movers']] == [1798000000, None], f"czas transakcji: {s['movers']}")
 check(s['partial'] is True and s['positions'] == 3, f"partial/positions: {s}")
 
 # Lista spółek (?holdings=1): od największej, zysk od zakupu w walucie pozycji, udział z gotówką
