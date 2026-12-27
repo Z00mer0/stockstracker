@@ -6868,10 +6868,11 @@ class Handler(SimpleHTTPRequestHandler):
         back = f'{_APP_URL}/settings?section=plan'
         if self.command == 'GET' and path == '/api/billing':
             waiting = _withdrawal(row['ref'])
-            unfinished = bool(waiting) and not waiting['done'] and billing.ready()
-            if unfinished:                                   # przed odczytem stanu: inaczej plan zostałby „aktywny”
+            if waiting and not waiting['done'] and billing.ready():      # przed odczytem stanu: inaczej plan zostałby „aktywny”
                 _finish_withdrawal(waiting)
-            if row['customer_id'] and billing.ready() and (unfinished or 'sync=1' in self.path or billing.stale(row)):
+            # Zwrot mogło dokończyć zadanie w tle, zanim zapisało nowy stan planu.
+            closing = bool(waiting) and (not waiting['done'] or waiting['sub_id'] == row['sub_id'] and row['status'] != 'canceled')
+            if row['customer_id'] and billing.ready() and (closing or 'sync=1' in self.path or billing.stale(row)):
                 row = _billing_sync(row)
                 _billing_mails_later()
         elif path == '/api/billing/checkout':
