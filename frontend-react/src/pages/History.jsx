@@ -16,6 +16,7 @@ import { Button, Callout, Card, EmptyState, SegmentedControl, Select, Spinner, S
 import { cx } from '../components/ui/cx.js';
 import { fxForSnapshot } from '../utils/investedAtDate.js';
 import WealthScope from '../components/WealthScope.jsx';
+import HistoryRebuild from '../components/HistoryRebuild.jsx';
 import { useOutside, useWealthScope } from '../hooks/useBonds.js';
 import { addOutside, withoutFixed } from '../utils/outsideAssets.js';
 import MonthList from './history/MonthList.jsx';
@@ -285,7 +286,7 @@ export default function History() {
   if (loading && !snapshots.length) return <PageSkeleton />;
 
   if (!allRows.length) {
-    return <EmptyState icon={ChartLine} title={t('no_history')} description={t('history_first_refresh')} className="py-16" />;
+    return <div className="space-y-4"><HistoryRebuild full /><EmptyState icon={ChartLine} title={t('no_history')} description={t('history_first_refresh')} className="py-16" /></div>;
   }
 
   // Wiersze tabeli: najnowsze na górze, Δ względem poprzedniego snapshotu.
@@ -301,7 +302,7 @@ export default function History() {
     const prev    = rowsDesc[i + 1];
     const prevTot = prev != null ? toDispAt(prev.total, prev) : null;
     const delta   = prevTot != null && totDisp != null ? totDisp - prevTot : null;
-    return { key: s.date + i, date: s.date, totDisp, capDisp, estimated: s.capitalEstimated, pl, pct, delta };
+    return { key: s.date + i, date: s.date, totDisp, capDisp, estimated: s.capitalEstimated || s.rebuilt, pl, pct, delta };
   });
 
   const blur = isPrivate ? 'privacy-blur' : undefined;
@@ -364,6 +365,7 @@ export default function History() {
         </div>
       </div>
       {outside.rows.length > 0 && <WealthScope scope={scope} onChange={setScope} fixed={filteredLast?.fixed > 0} />}
+      <HistoryRebuild full />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <Stat

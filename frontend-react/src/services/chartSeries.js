@@ -29,6 +29,21 @@ const getJson = async url => {
 export const loadSeries = (symbol, range, interval = '1d') => cached(`${symbol}|${range}|${interval}`,
   async () => chartPoints(await getJson(`/api/chart?symbol=${encodeURIComponent(symbol)}&interval=${interval}&range=${range}`)));
 
+// Kursy zamknięcia po splitach, bez korekty o dywidendy (te są osobno w transakcjach), z walutą
+// notowań. null — źródło nie zna symbolu; błąd — źródło nie odpowiada.
+export const loadCloses = (symbol, range) => cached(`${symbol}|${range}|close`, async () => {
+  const r = await fetch(`/api/chart?symbol=${encodeURIComponent(symbol)}&interval=1d&range=${range}`, { signal: AbortSignal.timeout(20000) });
+  const data = await r.json().catch(() => null);
+  if (!r.ok) {
+    if (/HTTP (400|404)/.test(data?.error ?? '')) return null;
+    throw new Error(`HTTP ${r.status}`);
+  }
+  const result = data?.chart?.result?.[0], closes = result?.indicators?.quote?.[0]?.close ?? [];
+  const raw = result?.meta?.currency, pence = raw === 'GBp' || raw === 'GBX';
+  const points = (result?.timestamp ?? []).map((s, i) => ({ date: sessionDate(s, result.meta), price: pence ? closes[i] / 100 : closes[i] })).filter(p => p.price > 0);
+  return points.length && raw ? { currency: pence ? 'GBP' : raw, points } : null;
+});
+
 export const loadWig = () => cached('WIG', async () => {
   const pts = await getJson('/api/bench-pl?s=WIG');
   return Array.isArray(pts) ? pts : [];

@@ -1652,6 +1652,8 @@ if DATABASE_URL:
                     created_at TIMESTAMP DEFAULT NOW()
                 )""")
             cur.execute("ALTER TABLE portfolio_list ADD COLUMN IF NOT EXISTS data_version BIGINT NOT NULL DEFAULT 0")
+            # Z czego odtworzono dawną wartość portfela (utils/rebuildHistory.js).
+            cur.execute("ALTER TABLE portfolio_list ADD COLUMN IF NOT EXISTS history_meta TEXT")
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS portfolio_holdings (
                     id           TEXT PRIMARY KEY,
@@ -1713,6 +1715,8 @@ if DATABASE_URL:
             # Liczy go klient (frontend-react/src/utils/capital.js).
             cur.execute("ALTER TABLE portfolio_snapshots ADD COLUMN IF NOT EXISTS capital NUMERIC")
             cur.execute("ALTER TABLE portfolio_snapshots ADD COLUMN IF NOT EXISTS capital_native TEXT")
+            # Dzień odtworzony z transakcji, a nie zapisany tego dnia.
+            cur.execute("ALTER TABLE portfolio_snapshots ADD COLUMN IF NOT EXISTS rebuilt BOOLEAN NOT NULL DEFAULT FALSE")
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS portfolio_cash (
                     portfolio_id TEXT NOT NULL REFERENCES portfolio_list(id) ON DELETE CASCADE,
@@ -2142,7 +2146,7 @@ if DATABASE_URL:
             # przy każdym odczycie danych. Dla dat, których NBP nie zna, kończyło
             # się to serią zapytań do NBP przy każdym wejściu na stronę — teraz
             # robi to _backfill_all_snapshot_fx w wątku w tle (patrz start serwera).
-            cur.execute("SELECT date::text, total, invested, fx_json, capital, capital_native FROM portfolio_snapshots WHERE portfolio_id=%s ORDER BY date", (portfolio_id,))
+            cur.execute("SELECT date::text, total, invested, fx_json, capital, capital_native, rebuilt FROM portfolio_snapshots WHERE portfolio_id=%s ORDER BY date", (portfolio_id,))
             snaps_rows = cur.fetchall()
             snapshots = {r['date']: float(r['total']) for r in snaps_rows if r['total'] is not None}
             snapshots_inv = {r['date']: float(r['invested']) for r in snaps_rows if r['invested'] is not None}
@@ -2186,7 +2190,11 @@ if DATABASE_URL:
                 bonds = json.loads(row['bonds_json']) if row else []
             except Exception:
                 bonds = []
+            cur.execute("SELECT history_meta FROM portfolio_list WHERE id=%s", (portfolio_id,))
+            row = cur.fetchone()
+            history_meta = json.loads(row['history_meta']) if row and row['history_meta'] else None
         return {'portfolio': {'holdings': holdings}, 'transactions': transactions,
+                'snapshotsRebuilt': [r['date'] for r in snaps_rows if r['rebuilt']], 'historyMeta': history_meta,
                 'snapshots': snapshots, 'snapshotsInvested': snapshots_inv,
                 'snapshotsFx': snapshots_fx, 'snapshotsCapital': snapshots_cap,
                 'snapshotsCapitalNative': snapshots_cap_native, 'cash': cash,
@@ -2315,14 +2323,19 @@ if DATABASE_URL:
                                broker_position_id=EXCLUDED.broker_position_id, extra_json=EXCLUDED.extra_json""",
                     _transaction_rows(portfolio_id, transactions), page_size=1000)
             cur.execute("DELETE FROM portfolio_snapshots WHERE portfolio_id=%s", (portfolio_id,))
+            rebuilt, rows = set(data.get('snapshotsRebuilt') or []), []
             for date, total in snapshots.items():
                 inv = snapshots_inv.get(date)
                 fx  = snapshots_fx.get(date)
                 fx_str = json.dumps(fx) if isinstance(fx, dict) and fx else None
                 cap_native = snapshots_cap_native.get(date)
                 cap_native_str = json.dumps(cap_native) if isinstance(cap_native, dict) else None
-                cur.execute("INSERT INTO portfolio_snapshots (portfolio_id, date, total, invested, fx_json, capital, capital_native) VALUES (%s,%s,%s,%s,%s,%s,%s)",
-                            (portfolio_id, date, total, inv, fx_str, snapshots_cap.get(date), cap_native_str))
+                rows.append((portfolio_id, date, total, inv, fx_str, snapshots_cap.get(date), cap_native_str, date in rebuilt))
+            # Paczkami, jak transakcje: odtworzona historia to nawet 2,5 tysiąca dni.
+            if rows:
+                psycopg2.extras.execute_values(cur, "INSERT INTO portfolio_snapshots (portfolio_id, date, total, invested, fx_json, capital, capital_native, rebuilt) VALUES %s", rows, page_size=1000)
+            meta = data.get('historyMeta')
+            cur.execute("UPDATE portfolio_list SET history_meta=%s WHERE id=%s", (json.dumps(meta, ensure_ascii=False) if isinstance(meta, dict) else None, portfolio_id))
             cur.execute("DELETE FROM portfolio_cash WHERE portfolio_id=%s", (portfolio_id,))
             for cur_code, amount in cash.items():
                 cur.execute("INSERT INTO portfolio_cash (portfolio_id, currency, amount) VALUES (%s,%s,%s)",
@@ -2356,7 +2369,7 @@ if DATABASE_URL:
             cur.execute("""INSERT INTO portfolio_snapshots (portfolio_id, date, total, invested, fx_json, capital, capital_native)
                            VALUES (%s,%s,%s,%s,%s,%s,%s)
                            ON CONFLICT (portfolio_id, date) DO UPDATE SET
-                           total=EXCLUDED.total, invested=EXCLUDED.invested,
+                           total=EXCLUDED.total, invested=EXCLUDED.invested, rebuilt=FALSE,
                            fx_json=COALESCE(EXCLUDED.fx_json, portfolio_snapshots.fx_json),
                            capital=COALESCE(EXCLUDED.capital, portfolio_snapshots.capital),
                            capital_native=COALESCE(EXCLUDED.capital_native, portfolio_snapshots.capital_native)""",
@@ -2974,10 +2987,15 @@ def load_aggregate_data(username, only_ids=None):
     # Pozycje każdego portfela osobno — podatek (FIFO, IKE/IKZE) liczy się per
     # rachunek, a merged_holdings łączy tę samą spółkę ze wszystkich portfeli.
     holdings_by_portfolio = []
+    # Dni z własnym zapisem każdego portfela i to, z czego odtworzono wcześniejsze (utils/rebuildHistory.js).
+    rebuilt_dates, history_by_portfolio = set(), {}
 
     loaded = [(p, load_portfolio_data(p['id'])) for p in portfolios]
     all_dates = {d for _, data in loaded for d in data.get('snapshots', {})}
     for p, data in loaded:
+        own_rebuilt = set(data.get('snapshotsRebuilt') or [])
+        rebuilt_dates |= own_rebuilt
+        history_by_portfolio[p['id']] = {'dates': sorted(set(data.get('snapshots', {})) - own_rebuilt), 'meta': data.get('historyMeta')}
         for h in data.get('portfolio', {}).get('holdings', []):
             holdings_by_portfolio.append({**h, '_portfolioId': p['id'], '_portfolioName': p['name']})
             key = h['symbol']
@@ -3040,6 +3058,8 @@ def load_aggregate_data(username, only_ids=None):
         'snapshotsInvested': merged_snaps_inv,
         'snapshotsCapital': {d: v for d, v in merged_snaps_cap.items() if d not in cap_incomplete},
         'snapshotsCapitalNative': {d: v for d, v in merged_snaps_cap_native.items() if d not in cap_incomplete},
+        'snapshotsRebuilt': sorted(rebuilt_dates & set(merged_snaps)),
+        'historyByPortfolio': history_by_portfolio,
         'cash': merged_cash,
         'bonds': merged_bonds,
         'otherAssets': merged_other,
@@ -8298,6 +8318,13 @@ class Handler(SimpleHTTPRequestHandler):
                             rates[d.isoformat()] = float(r)
 
                 missing = [d for d in dates if d not in rates]
+                # Setki dni (odtwarzanie historii): jedno zapytanie do NBP na rok, nie na każdy dzień.
+                today_w = datetime.datetime.now(_WARSAW).date().isoformat()
+                if DATABASE_URL and len(missing) > 20:
+                    for d, day in _nbp_historical_rates([d for d in missing if d < today_w], (currency,)).items():
+                        if day.get(currency):
+                            rates[d] = day[currency]
+                    missing = [d for d in missing if d >= today_w]
 
                 def _fetch_nbp(date_str):
                     base = datetime.date.fromisoformat(date_str)
@@ -8322,7 +8349,6 @@ class Handler(SimpleHTTPRequestHandler):
                         results = list(ex.map(_fetch_nbp, missing))
                     # Od dziś wzwyż tabela NBP może jeszcze nie istnieć (kurs z dnia
                     # wcześniej) — bez zapisu, inaczej zostałby na stałe zły kurs.
-                    today_w = datetime.datetime.now(_WARSAW).date().isoformat()
                     to_insert = [(currency, d, r) for d, r in results if r is not None and d < today_w]
                     for d, r in results:
                         if r is not None:
