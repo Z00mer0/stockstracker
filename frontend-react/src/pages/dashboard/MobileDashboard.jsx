@@ -7,6 +7,7 @@ import PortfolioHeatmap from '../../components/shared/PortfolioHeatmap';
 import StackedAllocation from '../../components/shared/StackedAllocation';
 import TickerLogo from '../../components/shared/TickerLogo';
 import WrappedBanner from '../../components/WrappedBanner';
+import HistoryRebuild from '../../components/HistoryRebuild';
 import { Button, Card, EmptyState, SegmentedControl } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { formatNumber, formatPercent } from '../../utils/format.js';
@@ -197,6 +198,7 @@ export default function MobileDashboard({
       {sections.slice(0, top).map(show)}
       {alerts}
       {held.length > 0 && <WrappedBanner compact />}
+      <div className="mb-4 empty:hidden"><HistoryRebuild /></div>
       {sections.slice(top).map(show)}
 
       {held.length > 0 && (

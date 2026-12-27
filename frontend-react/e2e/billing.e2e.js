@@ -168,6 +168,12 @@ test('odstąpienie od umowy: zwrot za niewykorzystane dni, potwierdzenie i awari
     const again = await (await api.post('/api/billing/withdraw', { data: { name: 'Jan Testowy', email: 'jan@example.com' } })).json();
     expect(again).toMatchObject({ number: sub, refund: 14492, done: true });
     expect(stripe.state.refunds).toHaveLength(1);
+
+    // Zwrot dokończyło zadanie w tle, a stan planu jest jeszcze stary: odczyt planu sam go odświeża
+    stripe.state.pay('year', 10, sub);
+    await api.get('/api/billing?sync=1');
+    stripe.state.sub.status = 'canceled';
+    expect(await (await api.get('/api/billing')).json()).toMatchObject({ plan: 'free', withdrawal: { done: true } });
     expect((await api.post('/api/account/delete', { data: { password: PASSWORD } })).ok()).toBeTruthy();
   } finally { stripe.close(); }
 });

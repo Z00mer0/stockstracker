@@ -464,6 +464,7 @@ export function AppProvider({ children }) {
   const snapshotsFx = rawData?.snapshotsFx ?? {};
   const snapshotsCap = rawData?.snapshotsCapital ?? {};
   const snapshotsCapNative = rawData?.snapshotsCapitalNative ?? {};
+  const rebuiltDays = new Set(rawData?.snapshotsRebuilt ?? []);
   const snapshots = rawData?.snapshots
     ? Object.entries(rawData.snapshots)
         .map(([date, total]) => ({
@@ -473,6 +474,7 @@ export function AppProvider({ children }) {
           // Kapitał własny w PLN (wpłaty − wypłaty) — patrz utils/capital.js.
           capital: snapshotsCap[date] ?? null,
           capitalNative: snapshotsCapNative[date] ?? null,
+          rebuilt: rebuiltDays.has(date),      // odtworzony z transakcji (utils/rebuildHistory.js)
         }))
     : [];
 
@@ -951,7 +953,7 @@ export function AppProvider({ children }) {
     delete newSnapshotsCap[date];
     delete newSnapshotsCapNative[date];
     const updated = {
-      ...rd, snapshots: newSnapshots, snapshotsInvested: newSnapshotsInv,
+      ...rd, snapshots: newSnapshots, snapshotsRebuilt: (rd?.snapshotsRebuilt ?? []).filter(d => d !== date), snapshotsInvested: newSnapshotsInv,
       snapshotsCapital: newSnapshotsCap, snapshotsCapitalNative: newSnapshotsCapNative,
     };
     await postUpdate(updated);
@@ -966,6 +968,7 @@ export function AppProvider({ children }) {
     const updated = {
       ...rd,
       snapshots: { ...(rd.snapshots ?? {}), [date]: totalValue },
+      snapshotsRebuilt: (rd.snapshotsRebuilt ?? []).filter(d => d !== date),
       snapshotsInvested: { ...(rd.snapshotsInvested ?? {}), [date]: investedValue },
       snapshotsFx: fxSnapshot
         ? { ...(rd.snapshotsFx ?? {}), [date]: fxSnapshot }
@@ -996,6 +999,45 @@ export function AppProvider({ children }) {
       }),
     };
     await postUpdate(updated);
+  }
+
+  // Portfele, których dawną wartość można odtworzyć z transakcji: aktywny albo, w widoku
+  // „Wszystkie”, każdy z osobna. data — tyle, ile potrzebuje rebuildStatus.
+  const historyTargets = useMemo(() => {
+    if (!rawData || stale) return [];
+    if (canWrite) return activePortfolio && !shared ? [{ id: activePortfolioId, name: activePortfolio.name, data: rawData }] : [];
+    if (activePortfolioId !== 'all') return [];
+    return portfolios.map(p => {
+      const h = rawData.historyByPortfolio?.[p.id];
+      return h && { id: p.id, name: p.name, data: {
+        transactions: (rawData.transactions ?? []).filter(t => t._portfolioId === p.id),
+        portfolio: { holdings: (rawData.holdingsByPortfolio ?? []).filter(x => x._portfolioId === p.id) },
+        snapshots: Object.fromEntries(h.dates.map(d => [d, 0])), historyMeta: h.meta,
+      } };
+    }).filter(Boolean);
+  }, [rawData, stale, canWrite, activePortfolio, activePortfolioId, shared, portfolios]);
+
+  // Zmiana całych danych portfela, także innego niż otwarty (w widoku „Wszystkie”).
+  // change(dane) → nowe dane albo null (nic do zmiany).
+  async function rewritePortfolio(id, change) {
+    if (id === activePortfolioId) {      // jak każdy zapis: na bieżącym stanie, więc zmiana zrobiona w międzyczasie zostaje
+      assertLoaded();
+      const next = change(rawDataRef.current);
+      if (next) await postUpdate(next);
+      return !!next;
+    }
+    writeInProgressRef.current += 1;
+    writeGenRef.current += 1;
+    const url = `/api/portfolios/${id}/data`;
+    const run = postChainRef.current.catch(() => {}).then(async () => {
+      const { _version, _role, ...current } = (await api.get(url)).data;
+      const next = change(current);
+      if (next) await api.post(url, { ...next, _baseVersion: _version });
+      return !!next;
+    });
+    postChainRef.current = run;
+    refetchPendingRef.current = true;
+    try { return await run; } finally { endWrite(); }
   }
 
   async function saveBatchSnapshots(snapshotsMap) {
@@ -1134,6 +1176,8 @@ export function AppProvider({ children }) {
     importTransactions,
     saveSnapshot,
     saveBatchSnapshots,
+    historyTargets,
+    rewritePortfolio,
     setSnapshot,
     deleteSnapshot,
     addPosition,

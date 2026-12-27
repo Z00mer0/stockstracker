@@ -111,14 +111,21 @@ export function withCapital(rows, { transactions = [], fxRates = {}, cashPLN = 0
     trades.reduce((s, t) => (t.date <= date ? s + t.pln : s), 0)
     + divs.reduce((s, d) => (d.date <= date ? s + d.pln : s), 0);
 
-  const anchor = rows.find(r => r.capital != null && r.invested != null);
-  const K = anchor ? anchor.capital - anchor.invested + earnedTo(anchor.date) : cashPLN;
-
-  return rows.map(r => {
-    if (r.capital != null) return { ...r, capitalEstimated: false };
-    if (r.invested == null) return { ...r, capital: null, capitalEstimated: true };
-    return { ...r, capital: r.invested - earnedTo(r.date) + K, capitalEstimated: true };
-  });
+  // Najbliższy późniejszy dzień ze znanym kapitałem: po odtworzeniu dawnej historii
+  // (utils/rebuildHistory.js) znany bywa też kapitał sprzed luki.
+  const known = r => r.capital != null && r.invested != null;
+  const cashAt = r => r.capital - r.invested + earnedTo(r.date);
+  const last = [...rows].reverse().find(known);
+  let K = last ? cashAt(last) : cashPLN;
+  const out = [];
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    if (r.capital != null) {
+      if (known(r) && i > 0 && rows[i - 1].capital == null) K = cashAt(r);
+      out.push({ ...r, capitalEstimated: false });
+    } else out.push({ ...r, capital: r.invested == null ? null : r.invested - earnedTo(r.date) + K, capitalEstimated: true });
+  }
+  return out.reverse();
 }
 
 // Snapshoty rosnąco z kursem dnia, kosztem pozycji i kapitałem własnym —

@@ -34,6 +34,7 @@ import PortfolioHeatmap from '../components/shared/PortfolioHeatmap';
 import LogoGrid from '../components/shared/LogoGrid';
 import SessionNotice from '../components/SessionNotice';
 import WrappedBanner from '../components/WrappedBanner';
+import HistoryRebuild from '../components/HistoryRebuild';
 import HistoryChart from '../components/HistoryChart';
 import UnrealizedPnlBar from '../components/shared/UnrealizedPnlBar';
 import { computePortfolioValue, dailyChangePLN } from '../utils/portfolioValue.js';
@@ -726,6 +727,7 @@ export default function Dashboard() {
       />
 
       <WrappedBanner />
+      <div className="mb-4 empty:hidden"><HistoryRebuild /></div>
 
       {alerts}
 
