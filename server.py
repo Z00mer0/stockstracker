@@ -4159,6 +4159,7 @@ def _widget_summary_from(holdings, cash, quotes, rates):
     value = day = 0.0
     missing = 0
     movers = []
+    items = []
     for sym, p in pos.items():
         fx = rates.get(p['ccy'])
         q = quotes.get(sym)
@@ -4168,14 +4169,22 @@ def _widget_summary_from(holdings, cash, quotes, rates):
         if not q or not q.get('price'):
             missing += 1
             value += p['cost'] * fx
+            items.append({'symbol': sym, 'currency': p['ccy'], 'qty': round(p['qty'], 6), 'value': round(p['cost'] * fx, 2)})
             continue
-        v = p['qty'] * (_price_in(sym, q['price'], p['ccy'], rates) or 0) * fx
+        price = _price_in(sym, q['price'], p['ccy'], rates) or 0
+        v = p['qty'] * price * fx
         value += v
+        gain = p['qty'] * price - p['cost']
+        # zysk od zakupu w walucie pozycji: bez kursu z dnia zakupu kwota w PLN by myliła
+        item = {'symbol': sym, 'currency': p['ccy'], 'qty': round(p['qty'], 6), 'price': round(price, 4), 'value': round(v, 2),
+                'gain': round(gain, 2), 'gainPct': round(gain / p['cost'] * 100, 2) if p['cost'] > 0 else None}
+        items.append(item)
         chg = q.get('changePct')
         if chg is not None and chg > -100:
             d = v - v / (1 + chg / 100)
+            item.update(changePct=round(chg, 2), change=round(d, 2))
             day += d
-            movers.append({'symbol': sym, 'changePct': round(chg, 2), 'change': round(d, 2)})
+            movers.append({'symbol': sym, 'changePct': round(chg, 2), 'change': round(d, 2), 'time': q.get('marketTime')})
     for ccy, amount in cash:
         fx = rates.get(ccy or 'PLN')
         if fx is not None:
@@ -4184,6 +4193,9 @@ def _widget_summary_from(holdings, cash, quotes, rates):
     gainers = sorted((m for m in movers if m['change'] > 0), key=lambda m: -m['change'])[:3]
     losers = sorted((m for m in movers if m['change'] < 0), key=lambda m: m['change'])[:3]
     movers.sort(key=lambda m: -abs(m['changePct']))
+    items.sort(key=lambda i: -i['value'])
+    for i in items:
+        i['weight'] = round(i['value'] / value * 100, 1) if value > 0 else None
     return {
         'currency': 'PLN',
         'value': round(value, 2),
@@ -4194,6 +4206,7 @@ def _widget_summary_from(holdings, cash, quotes, rates):
         'gainers': gainers,
         'losers': losers,
         'positions': len(pos),
+        'holdings': items,
         'partial': missing > 0,
     }
 
@@ -7075,6 +7088,9 @@ class Handler(SimpleHTTPRequestHandler):
                     data = _widget_summary(username, qs.get('portfolio', '')[:100])
                 except KeyError:
                     self.send_json(404, {'error': f"Nie ma portfela „{qs.get('portfolio', '')[:60]}”"}); return
+                # pełna lista spółek tylko na życzenie (zegarek): widgetom wystarczą największe ruchy
+                if qs.get('holdings') != '1':
+                    data = {k: v for k, v in data.items() if k != 'holdings'}
                 self.send_json(200, data)
             except Exception as e:
                 self.send_server_error(e)
