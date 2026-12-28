@@ -79,7 +79,33 @@ export function degiroRows(headers, rows) {
   });
 }
 
-// Skrócone nazwy z GPW (tak podają je biura) → ticker, gdy różnią się od niego.
+// Kod giełdy w zapisie „IS3N GR ETF” → sufiks Yahoo; USA bez sufiksu.
+const VENUE_SUFFIX = { GR: '.DE', GY: '.DE', LN: '.L', FP: '.PA', NA: '.AS', IM: '.MI', SM: '.MC', SW: '.SW', PW: '.WA', US: '', UN: '', UQ: '', UW: '', UP: '' };
+const venueTicker = name => {
+  const m = /^([A-Z0-9]{1,6}) ([A-Z]{2}) (ETF|ETC|ETN|EQUITY)$/.exec(String(name).toUpperCase().trim());
+  return m && m[2] in VENUE_SUFFIX ? m[1] + VENUE_SUFFIX[m[2]] : '';
+};
+
+// Historia z mBanku: kurs jest w walucie giełdy, a wartość i prowizja zwykle w złotych — tyle
+// naprawdę zeszło z rachunku. Zwraca { headers, rows } albo null, gdy to nie ten plik.
+export function mbankRows(headers, rows) {
+  const names = headers.map(h => h.toLowerCase());
+  const at = ['czas transakcji', 'papier', 'k/s', 'liczba', 'kurs', 'prowizja', 'wartość'].map(n => names.indexOf(n));
+  const [date, name, side, qty, price, fee, total] = at;
+  if (at.some(i => i < 0) || [price, fee, total].some(i => names[i + 1] !== 'waluta')) return null;
+  const num = v => parseFloat(String(v ?? '').replace(/\s/g, '').replace(',', '.')) || 0;
+  return {
+    headers: ['date', 'type', 'symbol', 'name', 'qty', 'price', 'currency', 'fee', 'total', 'currency (total)'],
+    rows: rows.map(r => {
+      const cur = r[price + 1], paid = num(r[total]), cost = num(r[fee]), sold = /^s$/i.test(r[side] ?? '');
+      const inTrade = r[fee + 1] === cur || !paid ? cost : cost * num(r[qty]) * num(r[price]) / paid;
+      const settled = r[fee + 1] === r[total + 1] ? paid + (sold ? -cost : cost) : paid;
+      return [r[date], r[side], venueTicker(r[name]), r[name], r[qty], r[price], cur, inTrade ? inTrade.toFixed(2) : '', settled ? settled.toFixed(2) : '', r[total + 1]];
+    }),
+  };
+}
+
+// Skrócone nazwy z GPW (tak podają je biura) → ticker, gdy różnią się od niego. ETF-y mają nazwę równą tickerowi.
 const GPW_NAMES = {
   PKOBP: 'PKO', PKNORLEN: 'PKN', ORLEN: 'PKN', PEKAO: 'PEO', KGHM: 'KGH', CDPROJEKT: 'CDR', DINOPL: 'DNP', ALLEGRO: 'ALE',
   MBANK: 'MBK', ALIOR: 'ALR', KRUK: 'KRU', KETY: 'KTY', TAURONPE: 'TPE', ENEA: 'ENA', CYFRPLSAT: 'CPS', ORANGEPL: 'OPL',
@@ -88,7 +114,7 @@ const GPW_NAMES = {
   DOMDEV: 'DOM', DEVELIA: 'DVL', AMREST: 'EAT', WIRTUALNA: 'WPL', KERNEL: 'KER', BENEFIT: 'BFT', RAINBOW: 'RBW', NEUCA: 'NEU',
   AUTOPARTN: 'APR', INTERCARS: 'CAR', COGNOR: 'COG', SYNEKTIK: 'SNT', CREOTECH: 'CRI', LUBAWA: 'LBW', ASBIS: 'ASB', ATAL: '1AT',
 };
-export const gpwTicker = name => { const t = GPW_NAMES[String(name).toUpperCase().replace(/\s/g, '')]; return t ? `${t}.WA` : null; };
+export const gpwTicker = name => { const key = String(name).toUpperCase().replace(/\s/g, ''), t = GPW_NAMES[key] ?? (/^ETF[A-Z0-9]+$/.test(key) ? key : null); return t ? `${t}.WA` : null; };
 
 const EXCHANGE_BY_CCY = { PLN: /\.WA$/, USD: /^[^.]+$/, GBP: /\.L$/, EUR: /\.(DE|AS|PA|MI|MC|BR|LS|HE|VI)$/, CHF: /\.SW$/, SEK: /\.ST$/, DKK: /\.CO$/, NOK: /\.OL$/, CZK: /\.PR$/ };
 
