@@ -1,4 +1,4 @@
-import { dateAxisLabels, roundTicks } from '../utils/axisLabels.js';
+import { axisDate, dateAxisLabels, roundTicks } from '../utils/axisLabels.js';
 import { formatDate } from '../utils/format.js';
 import { useRef, useState, useEffect } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
@@ -31,12 +31,6 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
     const dayFx = d?.fx?.[displayCurrency];
     return (dayFx && dayFx > 0) ? dayFx : (fxRate || 1);
   };
-
-  function fmtXDate(iso) {
-    if (!iso) return '';
-    const [y, m, d] = iso.split('-');
-    return new Date(+y, +m - 1, +d).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
-  }
 
   function fmtVal(n) {
     if (n == null || isNaN(n)) return '—';
@@ -194,7 +188,7 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
         {/* X-axis date labels */}
         {dateLabels.map(({ i, date, anchor, dx }) => (
           <text key={i} x={xScale(i) + (dx ?? 0)} y={M.top + H + 17} fill={compact ? 'var(--text-dim)' : 'var(--text-faint)'} fontSize={compact ? 12 : 9} textAnchor={anchor}>
-            {fmtXDate(date)}
+            {axisDate(date, data, locale)}
           </text>
         ))}
       </svg>

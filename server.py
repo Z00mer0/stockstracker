@@ -902,6 +902,10 @@ _CRYPTO_TTL   = 300  # 5 minutes
 # więc cache'ujemy tylko te pierwsze i schodzimy do jednego zapytania na spółkę.
 _FH_METRIC_CACHE = _BoundedCache(512)   # { 'AAPL': {'data': {...}, 'ts': float} }
 _FH_METRIC_TTL   = 12 * 3600   # 12 hours
+# Kurs przez chwilę wspólny dla wszystkich: otwarta aplikacja odświeża się sama i gestem,
+# a limit 60/min jest jeden na cały serwer.
+_FH_QUOTE_CACHE  = _BoundedCache(512)
+_FH_QUOTE_TTL    = 45
 
 # Licznik zapytań do Finnhuba w oknie minuty. Musi być wspólny dla całego
 # procesu, bo frontend przy 41 pozycjach wysyła dwie paczki równolegle —
@@ -7536,9 +7540,12 @@ class Handler(SimpleHTTPRequestHandler):
 
             def _fh_quote(sym):
                 try:
-                    return sym, _fh_get(f'https://finnhub.io/api/v1/quote?symbol={sym}&token={token}')
+                    q = _fh_get(f'https://finnhub.io/api/v1/quote?symbol={sym}&token={token}')
                 except Exception:
                     return sym, None
+                if q and q.get('c'):
+                    _FH_QUOTE_CACHE[sym] = {'data': q, 'ts': time.time()}
+                return sym, q
 
             def _fh_metric(sym):
                 try:
@@ -7567,10 +7574,17 @@ class Handler(SimpleHTTPRequestHandler):
                 # pozycja ma cenę. Wskaźniki dobieramy dopiero z reszty budżetu,
                 # żeby przy pustym cache'u nie wypchnęły kursów poza limit 60/min.
                 # Nieobsłużone w tej rundzie dojdą przy kolejnym wejściu.
-                _fh_note(len(symbols))
+                ask = []
+                for s in symbols:
+                    entry = _FH_QUOTE_CACHE.get(s)
+                    if entry and now - entry['ts'] < _FH_QUOTE_TTL:
+                        data[s]['quote'] = entry['data']
+                    else:
+                        ask.append(s)
+                _fh_note(len(ask))
                 budget = _fh_reserve(len(stale))
                 with _cf.ThreadPoolExecutor(max_workers=6) as ex:
-                    for sym, q in ex.map(_fh_quote, symbols):
+                    for sym, q in ex.map(_fh_quote, ask):
                         data[sym]['quote'] = q
                     for sym, m in ex.map(_fh_metric, stale[:budget]):
                         if m is not None:

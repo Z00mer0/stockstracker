@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Bell, BellRing, Eye, Plus, Search, Trash2 } from 'lucide-react';
 import { isAuthed } from '../utils/auth.js';
 import { useApp } from '../context/AppContext';
+import { usePull } from '../hooks/useRefresh.js';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useToast } from '../context/ToastContext';
@@ -123,16 +124,17 @@ export default function Watchlist() {
   // Sama liczba nie wystarczała — zamiana jednej spółki na inną zostawiała
   // nową bez kursu.
   const watchSymbolsKey = [...new Set(watchItems.map(w => w.symbol))].join(',');
+  const loadPrices = () => Promise.allSettled(watchSymbolsKey.split(',').filter(Boolean).map(async sym => ({ sym, data: await fetchLivePrice(sym) }))).then(results => {
+    const prices = {};
+    results.forEach(r => { if (r.status === 'fulfilled' && r.value.data) prices[r.value.sym] = r.value.data; });
+    return prices;
+  });
   useEffect(() => {
     if (!watchSymbolsKey) return;
     setLoading(true);
-    const symbols = watchSymbolsKey.split(',');
-    Promise.allSettled(symbols.map(async sym => ({ sym, data: await fetchLivePrice(sym) }))).then(results => {
-      const prices = {};
-      results.forEach(r => { if (r.status === 'fulfilled' && r.value.data) prices[r.value.sym] = r.value.data; });
-      setLivePrices(prices);
-    }).finally(() => setLoading(false));
-  }, [watchSymbolsKey]);
+    loadPrices().then(setLivePrices).finally(() => setLoading(false));
+  }, [watchSymbolsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  usePull(() => loadPrices().then(prices => setLivePrices(prev => ({ ...prev, ...prices }))));
 
   async function addWatchItem() {
     const sym = inputTicker.trim().toUpperCase();
