@@ -17,12 +17,13 @@ import { cashAmount, incompleteHistory } from './ledger.js';
 import { capitalNative } from './capital.js';
 import { coverShortfall } from './importApply.js';
 import { avgAfterSell } from './weightedAvg.js';
-import { normalizeType, buyUnitCost, divNet } from './transactions.js';
+import { normalizeType, buyUnitCost, divNet, cashResult } from './transactions.js';
 
 const MAX_YEARS = 10;          // tyle dziennych kursów daje źródło notowań
 const MIN_GAP_DAYS = 4;        // dłuższy weekend to jeszcze nie luka
 const FRESH_DAYS = 7;          // nowe konto: odtwarzamy bez pytania
 const DAY = 864e5;
+const VERSION = '2\n';          // zmiana sposobu liczenia — odtworzone dni policzą się od nowa
 const addDays = (iso, n) => new Date(Date.parse(iso) + n * DAY).toISOString().slice(0, 10);
 const round = v => Math.round(v * 100) / 100;
 const affectsCash = t => !t.fromClosedPosition && !t.skipCashAdjust && !t.fromSnapshot;
@@ -31,7 +32,7 @@ const dated = txs => txs.filter(t => t.date).map(t => ({ ...t, type: normalizeTy
 
 /** Odcisk transakcji do dnia `until` — po ich zmianie odtworzone dni trzeba policzyć od nowa. */
 export function historyKey(transactions, until) {
-  const rows = dated(transactions).filter(t => t.date <= until)
+  const rows = VERSION + dated(transactions).filter(t => t.date <= until)
     .map(t => [t.date, t.type, t.symbol, t.qty, t.price, t.currency, t.fee, t.tax, t.ratio, t.cashAmount].join('|')).sort().join('\n');
   let h = 2166136261;
   for (let i = 0; i < rows.length; i++) h = Math.imul(h ^ rows.charCodeAt(i), 16777619);
@@ -118,7 +119,7 @@ export function simulate(transactions, dates, { price, rate }) {
   let native = {}, capital = 0, e = 0, g = 0;
 
   function apply(t) {
-    if (t.type === 'CASH') { if (!t.fromSnapshot) add(cash, t.currency, Number(t.price) || 0); return; }
+    if (t.type === 'CASH') { if (!t.fromSnapshot) { add(cash, t.currency, Number(t.price) || 0); add(earned, t.currency, cashResult(t)); } return; }
     if (t.type === 'DIV') { if (!t.fromSnapshot) { add(cash, t.currency, divNet(t)); add(earned, t.currency, divNet(t)); } return; }
     if (!(t.qty > 0)) return;
     const p = pos.get(t.symbol) ?? { qty: 0, cost: 0, currency: t.currency || 'PLN' };
