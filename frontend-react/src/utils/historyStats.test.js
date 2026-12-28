@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { drawdownSeries, historyStats, profitDrawdown, maxDrawdown, twrSeries, mwrPct } from './historyStats.js';
+import { drawdownSeries, historyStats, maxDrawdown, twrSeries, mwrPct } from './historyStats.js';
 
 const row = (date, total, capital) => ({ date, total, capital });
 
@@ -99,12 +99,13 @@ describe('mwrPct (zmodyfikowany Dietz)', () => {
 });
 
 it('drawdownSeries: spadek od dotychczasowego szczytu, dno jak w maxDrawdown', () => {
-  const s = [['2026-01-01', 1], ['2026-01-02', 1.25], ['2026-01-03', 1], ['2026-01-04', 1.1], ['2026-01-05', 1.3]].map(([date, index]) => ({ date, index }));
+  const s = [1000, 1250, 1000, 1100, 1300].map((v, i) => row(`2026-01-0${i + 1}`, v, 1000));
   const dd = drawdownSeries(s);
-  expect(dd.map(p => Math.round(p.dd * 10) / 10)).toEqual([0, 0, -20, -12, 0]);
+  expect(dd.map(p => p.dd)).toEqual([0, 0, -20, -12, 0]);
   expect(dd[3].peak).toBe('2026-01-02');
-  expect(maxDrawdown(s).pct).toBeCloseTo(-Math.min(...dd.map(p => p.dd)), 9);
+  expect(maxDrawdown(s)).toEqual({ pct: 20, from: '2026-01-02', to: '2026-01-03' });
   expect(drawdownSeries([])).toEqual([]);
+  expect(maxDrawdown([])).toBeNull();
 });
 
 it('puste konto: grosze po wypłacie nie robią skoku stopy zwrotu', () => {
@@ -112,8 +113,15 @@ it('puste konto: grosze po wypłacie nie robią skoku stopy zwrotu', () => {
   expect(s.at(-1).index).toBeCloseTo(1.1, 3);
 });
 
-it('profitDrawdown: ubytek zysku w kwocie, wpłata i wypłata go nie zmieniają', () => {
-  const dd = profitDrawdown([row('2026-01-01', 1000, 1000), row('2026-01-02', 1200, 1000), row('2026-01-03', 900, 1000), row('2026-01-04', 1900, 2000), row('2026-01-05', 400, 500), row('2026-01-06', 800, 500)]);
-  expect(dd.map(p => p.dd)).toEqual([0, 0, -300, -300, -300, 0]);
+it('obsunięcie: wpłata i wypłata nie zmieniają straty, duża wpłata zmniejsza jej udział', () => {
+  const dd = drawdownSeries([row('2026-01-01', 1000, 1000), row('2026-01-02', 1200, 1000), row('2026-01-03', 900, 1000), row('2026-01-04', 4500, 4600), row('2026-01-05', 500, 600), row('2026-01-06', 900, 600)]);
+  expect(dd.map(p => p.loss)).toEqual([0, 0, -300, -300, -300, 0]);
+  expect(dd.map(p => p.dd)).toEqual([0, 0, -25, -6.25, -6.25, 0]);      // 300 z 1200, potem 300 z 4800
   expect(dd[4].peak).toBe('2026-01-02');
+});
+
+it('obsunięcie: konto opróżnione po stracie i zasilone od nowa nie zostaje przy −99%', () => {
+  const rows = [row('2026-01-01', 1000, 1000), row('2026-01-02', 100, 1000), row('2026-01-03', 0, 900), row('2026-01-04', 9000, 9900), row('2026-01-05', 8000, 9900)];
+  expect(drawdownSeries(rows).map(p => +p.dd.toFixed(1))).toEqual([0, -90, -90, -9.1, -19.2]);
+  expect(maxDrawdown(rows).pct).toBe(90);
 });

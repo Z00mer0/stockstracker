@@ -7,7 +7,7 @@ import { cx } from '../../components/ui/cx.js';
 import { axisProps, gridProps, tooltipProps } from '../../components/charts/theme.js';
 import { useApp } from '../../context/AppContext';
 import { periodStart, TWR_PERIODS, useFlowRows } from '../../hooks/useTwrSeries.js';
-import { drawdownSeries, profitDrawdown, twrSeries } from '../../utils/historyStats.js';
+import { drawdownSeries } from '../../utils/historyStats.js';
 import { currencyLabel } from '../../utils/portfolioView.js';
 import { lsSet } from '../../utils/safeStorage.js';
 import { axisDate } from '../../utils/axisLabels.js';
@@ -15,11 +15,10 @@ import { formatDate, formatNumber, formatPercent } from '../../utils/format.js';
 
 const UNIT_KEY = 'myfund_drawdown_unit';
 
-// Obsunięcie: o ile portfel jest poniżej swojego szczytu. Akcje i gotówka bez
+// Obsunięcie: o ile zysk jest poniżej swojego szczytu. Akcje i gotówka bez
 // wpłat i wypłat — ta sama seria co „Największy spadek” w Analizie → Ryzyko.
 // Szczyt liczymy z całej historii, okres tylko przycina wykres.
-// Kwota: ile zysku ubyło od najlepszego dnia. Po dawnej dużej stracie na małym koncie procent
-// zostaje przy −99% na zawsze, choć dziś pracują zupełnie inne pieniądze.
+// Procent i kwota mówią o tej samej stracie (utils/historyStats.js).
 export default function DrawdownCard({ headClass }) {
   const t = useT();
   const { locale } = useLanguage();
@@ -32,9 +31,8 @@ export default function DrawdownCard({ headClass }) {
 
   const flows = useFlowRows();
   const dd = useMemo(() => {
-    if (!amount) return drawdownSeries(twrSeries(flows));
-    const rate = fxRates[displayCurrency] || 1;
-    return profitDrawdown(flows).map(p => ({ ...p, dd: p.dd / rate }));
+    const rate = fxRates[displayCurrency] || 1, series = drawdownSeries(flows);
+    return amount ? series.map(p => ({ ...p, dd: p.loss / rate })) : series;
   }, [flows, amount, fxRates, displayCurrency]);
   const from = periodStart(period);
   const rows = dd.filter(p => p.date >= from);

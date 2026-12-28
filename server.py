@@ -6166,33 +6166,36 @@ def _run_push_checks():
                     if (row[3] or 'PLN') != ccy:         # szczyt zapisany w innej walucie — liczymy od nowa
                         ath = None
                         sets.append('ath_currency=%s'); params.append(ccy)
-                    # Wypłata to nie strata: szczyt maleje (a po wpłacie rośnie) w tej samej proporcji co portfel.
+                    # Jak karta „Obsunięcie od szczytu” (historyStats.js): sama wpłata i wypłata nie zmienia straty.
+                    # `out` — wypłacone od szczytu; wpłata najpierw je oddaje, a nadwyżka podnosi szczyt.
                     state, old_state = _holdings_state(username), json.loads(row[4]) if row[4] else None
-                    if state != old_state:
-                        flow = _state_flow(old_state, state, price_cache, fx_rates) if old_state else 0.0
+                    out = old_state.pop('out', 0.0) if old_state else 0.0
+                    if old_state and state != old_state:
+                        flow = _state_flow(old_state, state, price_cache, fx_rates)
                         if flow is None:
                             raise RuntimeError('brak kursu do rozliczenia wpłat')
-                        if ath is not None and abs(flow) >= 1:
-                            before = value - flow
-                            ath = float(ath) * value / before if before > 0 else None
-                            if ath is not None:
-                                sets.append('ath_value=%s'); params.append(ath)
-                        sets.append('ath_state=%s'); params.append(json.dumps(state))
+                        out -= flow / fx_rates[ccy]
                     value /= fx_rates[ccy]
-                    if ath is None or value > float(ath):
-                        ath = value
-                        sets.append('ath_value=%s'); params.append(value)
+                    peak = float(ath) if ath is not None else None
+                    if peak is not None and out < 0:
+                        peak, out = peak - out, 0.0
+                    if peak is None or value + out >= peak - 0.005:
+                        peak, out = value, 0.0
                         if was_triggered:               # nowy szczyt = pełne odrobienie
                             sets.append('triggered=FALSE'); was_triggered = False
-                    ath = float(ath)
-                    if not was_triggered and value <= ath * (1 - threshold / 100):
-                        dd = (1 - value / ath) * 100
+                    if ath is None or peak != float(ath):
+                        sets.append('ath_value=%s'); params.append(peak)
+                    saved = json.dumps({**state, 'out': round(out, 2)})
+                    if saved != row[4]:
+                        sets.append('ath_state=%s'); params.append(saved)
+                    level = value + out
+                    if not was_triggered and level <= peak * (1 - threshold / 100):
                         label = 'zł' if ccy == 'PLN' else ccy
-                        _send_push(username, f'📉 Portfel −{_num_txt(dd, 1)}% od szczytu',
-                                   f'Wartość: {_num_txt(value)} {label} (szczyt: {_num_txt(ath)} {label})', '/')
+                        _send_push(username, f'📉 Portfel −{_num_txt((1 - level / peak) * 100, 1)}% od szczytu',
+                                   f'Wartość: {_num_txt(value)} {label}, strata od szczytu: {_num_txt(peak - level)} {label}', '/')
                         sets.append('triggered=TRUE'); sets.append('last_sent_at=NOW()')
                         stats['portfolio'] += 1
-                    elif was_triggered and value >= ath * (1 - threshold / 200):
+                    elif was_triggered and level >= peak * (1 - threshold / 200):
                         sets.append('triggered=FALSE')  # odrobił połowę — uzbrój ponownie
                     if sets:
                         with _conn() as c, c.cursor() as cur:

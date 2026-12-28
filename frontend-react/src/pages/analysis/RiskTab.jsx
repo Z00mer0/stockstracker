@@ -8,8 +8,8 @@ import { fxBreakdown } from '../../hooks/useFxBreakdown';
 import { Card, EmptyState, Stat, Table } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { formatNumber, formatPercent } from '../../utils/format.js';
-import { useTwrSeries } from '../../hooks/useTwrSeries.js';
-import { maxDrawdown } from '../../utils/historyStats.js';
+import { useFlowRows } from '../../hooks/useTwrSeries.js';
+import { maxDrawdown, twrSeries } from '../../utils/historyStats.js';
 import { dailyReturns, volatility, sharpe, sortino, beta } from '../../utils/riskMetrics.js';
 import { benchInBase } from '../../utils/benchmarkCompare.js';
 import { chartPoints, loadMany } from '../../services/chartSeries.js';
@@ -25,7 +25,8 @@ function RiskCard() {
   const t = useT();
   const { locale } = useLanguage();
   const { snapshots, fxRates, displayCurrency } = useApp();
-  const series = useTwrSeries();
+  const flows = useFlowRows();
+  const series = useMemo(() => twrSeries(flows), [flows]);
   const returns = useMemo(() => dailyReturns(series), [series]);
   const daySpan = series.length >= 2
     ? Math.round((new Date(series[series.length - 1].date) - new Date(series[0].date)) / 86400000)
@@ -68,7 +69,7 @@ function RiskCard() {
   }
 
   const vol = volatility(returns);
-  const mdd = maxDrawdown(series);
+  const mdd = maxDrawdown(flows);
   const sh = sharpe(returns);
   const so = sortino(returns);
   const ratioTone = v => (v == null ? undefined : v >= 1 ? 'up' : v < 0 ? 'down' : undefined);
