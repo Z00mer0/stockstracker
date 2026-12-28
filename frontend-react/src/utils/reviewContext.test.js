@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildReviewContext } from './reviewContext.js';
+import { buildReviewContext, contextIn } from './reviewContext.js';
 
 const fxRates = { PLN: 1, USD: 4 };
 const base = {
@@ -50,5 +50,11 @@ describe('buildReviewContext', () => {
 
   it('pusty portfel → null', () => {
     expect(buildReviewContext({ fxRates })).toBeNull();
+  });
+
+  it('kwoty w walucie portfela, bez dopisku PLN w nazwach', () => {
+    const ctx = contextIn({ ...buildReviewContext({ fxRates, portfolio: [{ symbol: 'AAPL', qty: 10, avgPrice: 100, currency: 'USD' }], cash: { USD: 500 } }), currency: 'USD' }, 4);
+    expect(ctx).toMatchObject({ currency: 'USD', totalValue: 1500, positions: [{ symbol: 'AAPL', currency: 'USD', value: 1000 }] });
+    expect(JSON.stringify(ctx)).not.toContain('PLN');
   });
 });

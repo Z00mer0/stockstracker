@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { RotateCcw, Search, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { currencyLabel } from '../utils/portfolioView.js';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { fetchOptionChain, getMdApiKey } from '../services/MarketDataService';
 import {
@@ -491,6 +492,7 @@ export default function ScenarioLab() {
 function RunwayCalculator() {
   const t = useT();
   const { locale } = useLanguage();
+  const cur = currencyLabel(useApp().displayCurrency);
   const [capital,    setCapital]    = useState(500000);
   const [monthly,    setMonthly]    = useState(5000);
   const [returnPct,  setReturnPct]  = useState(5);
@@ -520,8 +522,8 @@ function RunwayCalculator() {
     <Card title={t('runway_title')}>
       <div className="grid gap-4 p-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {input(t('runway_capital'), capital, setCapital, { min: '0', step: '10000' })}
-          {input(t('runway_monthly_exp'), monthly, setMonthly, { min: '0', step: '100' })}
+          {input(t('runway_capital').replace('{cur}', cur), capital, setCapital, { min: '0', step: '10000' })}
+          {input(t('runway_monthly_exp').replace('{cur}', cur), monthly, setMonthly, { min: '0', step: '100' })}
           {input(t('runway_return_pct'), returnPct, setReturnPct, { min: '0', max: '100', step: '0.5' })}
           {input(t('runway_inflation'), inflation, setInflation, { min: '0', max: '50', step: '0.5' })}
         </div>
@@ -543,7 +545,7 @@ function RunwayCalculator() {
       <Table
         columns={[
           { key: 'yr', header: t('runway_year_col'), mobile: 'title', render: row => <span className="font-semibold text-fg">{row.yr}</span> },
-          { key: 'remaining', header: t('runway_remaining_capital'), align: 'right', render: row => <span className="tabular-nums">{row.remaining > 0 ? `${fmt(row.remaining)} zł` : '—'}</span> },
+          { key: 'remaining', header: t('runway_remaining_capital'), align: 'right', render: row => <span className="tabular-nums">{row.remaining > 0 ? `${fmt(row.remaining)} ${cur}` : '—'}</span> },
           {
             key: 'status', header: t('runway_status_col'), align: 'right', mobile: 'aside',
             render: row => {

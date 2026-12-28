@@ -79,11 +79,12 @@ export function exportTransactions(transactions, t, format) {
   return save(format, transactionHeaders(t), transactionRows(transactions), 'Transakcje', 'transakcje');
 }
 
-export function exportSnapshots(snapshots, t, format) {
-  const headers = [t('col_date'), t('value_pln_header'), t('invested_pln_header')];
+export function exportSnapshots(snapshots, t, format, currency = 'PLN', fx = 1) {
+  const at = s => (currency === 'PLN' ? 1 : s.fx?.[currency] || fx), money = (s, v) => (v == null ? '' : Math.round(v / at(s) * 100) / 100);
+  const headers = [t('col_date'), t('value_pln_header').replace('PLN', currency), t('invested_pln_header').replace('PLN', currency)];
   const rows = snapshots
     .slice()
     .sort((a, b) => a.date.localeCompare(b.date))
-    .map(s => [s.date, s.total ?? '', s.invested ?? '']);
+    .map(s => [s.date, money(s, s.total), money(s, s.invested)]);
   return save(format, headers, rows, 'Historia', 'historia');
 }

@@ -1997,6 +1997,7 @@ if DATABASE_URL:
                     last_sent_at  TIMESTAMPTZ
                 )""")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS us_summary BOOLEAN DEFAULT FALSE")
+            cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS ath_currency TEXT")      # waluta zapisanego szczytu; pusta = PLN
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS gpw_summary BOOLEAN DEFAULT FALSE")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS weekly_summary BOOLEAN DEFAULT FALSE")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS monthly_report BOOLEAN DEFAULT FALSE")
@@ -5806,13 +5807,38 @@ def _analyst_signal(symbol, today):
     return sig
 
 
+def _account_currency(username):
+    """Waluta kwot dla całego konta: wspólna waluta wszystkich portfeli, a przy różnych — złoty
+    (jak currencyOf w utils/portfolioView.js)."""
+    with _conn() as c, c.cursor() as cur:
+        cur.execute("SELECT DISTINCT COALESCE(NULLIF(currency, ''), 'PLN') FROM portfolio_list WHERE user_id=%s", (username,))
+        found = [r[0] for r in cur.fetchall()]
+    return found[0] if len(found) == 1 else 'PLN'
+
+
+def _snapshots_for_push(username, since, until, ccy, rates):
+    """{portfel: [(data, wartość, kapitał | None)]} z dni (since, until], w walucie ccy."""
+    with _conn() as c, c.cursor() as cur:
+        # Wpłaty w innej walucie liczą się od pierwszego zapisu.
+        cur.execute("""SELECT s.portfolio_id, s.date, s.total, s.capital, s.fx_json, s.capital_native
+                       FROM portfolio_snapshots s JOIN portfolio_list p ON p.id = s.portfolio_id
+                       WHERE p.user_id=%s AND s.date <= %s AND s.total IS NOT NULL AND (%s OR s.date > %s)
+                       ORDER BY s.date""", (username, until, ccy != 'PLN', since))
+        rows = cur.fetchall()
+    rows = [r[:4] for r in rows] if ccy == 'PLN' else [r for r in _widget_snapshots_in(rows, ccy, rates) if r[1] > since]
+    out = {}
+    for pid, d, total, cap in rows:
+        out.setdefault(pid, []).append((d, float(total), float(cap) if cap is not None else None))
+    return out
+
+
 def _amount_label(en, whole):
     if whole:
         return 'All assets' if en else 'Cały majątek'
     return 'Portfolio' if en else 'Portfel'
 
 
-def _monthly_report_text(summary, month_start, dividends, lang, kind='month', whole=False):
+def _monthly_report_text(summary, month_start, dividends, lang, kind='month', whole=False, cur='zł'):
     """Tytuł i treść pusha z raportem za miesiąc, kwartał (month_start = pierwszy
     dzień kwartału) albo rok. dividends: netto w zł. whole: kwoty całego majątku."""
     en = lang == 'en'
@@ -5826,26 +5852,26 @@ def _monthly_report_text(summary, month_start, dividends, lang, kind='month', wh
         name = name[0].upper() + name[1:]
     r = summary['result']
     pct = f" ({_num_txt(summary['pct'], 1, lang, True)}%)" if summary['pct'] is not None else ''
-    title = f"📅 {name}: {_num_txt(r, sign=True)} zł{pct}"
-    parts = [f"{_amount_label(en, whole)}: {summary['end']:,.0f} zł".replace(',', ' ')]
+    title = f"📅 {name}: {_num_txt(r, sign=True)} {cur}{pct}"
+    parts = [f"{_amount_label(en, whole)}: {summary['end']:,.0f} {cur}".replace(',', ' ')]
     if summary['net'] and abs(summary['flows']) >= 1:
-        parts.append(f"{'Deposits' if en else 'Wpłaty'}: {summary['flows']:+,.0f} zł".replace(',', ' '))
+        parts.append(f"{'Deposits' if en else 'Wpłaty'}: {summary['flows']:+,.0f} {cur}".replace(',', ' '))
     if dividends >= 1:
-        parts.append(f"{'Dividends' if en else 'Dywidendy'}: {dividends:,.0f} zł".replace(',', ' '))
+        parts.append(f"{'Dividends' if en else 'Dywidendy'}: {dividends:,.0f} {cur}".replace(',', ' '))
     parts.append('See the full report' if en else 'Zobacz pełny raport')
     return title, ' · '.join(parts)
 
 
-def _weekly_summary_text(summary, movers, lang, whole=False):
+def _weekly_summary_text(summary, movers, lang, whole=False, cur='zł'):
     """movers: {symbol: zmiana % tygodnia}. Zwraca (tytuł, treść)."""
     en = lang == 'en'
     r = summary['result']
     pct = f" ({_num_txt(summary['pct'], 2, lang, True)}%)" if summary['pct'] is not None else ''
     label = ('Week' if en else 'Tydzień') if summary['net'] else ('Value change' if en else 'Zmiana wartości')
-    title = f"{'📈' if r >= 0 else '📉'} {label}: {_num_txt(r, sign=True)} zł{pct}"
-    lines = [f"{_amount_label(en, whole)}: {summary['end']:,.0f} zł".replace(',', ' ')]
+    title = f"{'📈' if r >= 0 else '📉'} {label}: {_num_txt(r, sign=True)} {cur}{pct}"
+    lines = [f"{_amount_label(en, whole)}: {summary['end']:,.0f} {cur}".replace(',', ' ')]
     if summary['net'] and abs(summary['flows']) >= 1:
-        lines.append(f"{'Deposits' if en else 'Wpłaty'}: {summary['flows']:+,.0f} zł".replace(',', ' '))
+        lines.append(f"{'Deposits' if en else 'Wpłaty'}: {summary['flows']:+,.0f} {cur}".replace(',', ' '))
     ranked = sorted(movers.items(), key=lambda kv: kv[1])
     if len(ranked) >= 2:
         (w_sym, w), (b_sym, b) = ranked[0], ranked[-1]
@@ -6084,13 +6110,20 @@ def _run_push_checks():
         # ── 1b. Alert spadku portfela (drawdown od ATH) ──────────────────
         try:
             with _conn() as c, c.cursor() as cur:
-                cur.execute("SELECT threshold_pct, triggered, ath_value FROM portfolio_alerts WHERE username=%s AND enabled", (username,))
+                cur.execute("SELECT threshold_pct, triggered, ath_value, ath_currency FROM portfolio_alerts WHERE username=%s AND enabled", (username,))
                 row = cur.fetchone()
             if row:
                 threshold, was_triggered, ath = float(row[0]), bool(row[1]), row[2]
                 value = _portfolio_market_value(username, price_cache, fx_rates)
                 if value is not None and value > 0:
                     sets, params = [], []
+                    ccy = _account_currency(username)
+                    if not fx_rates.get(ccy):
+                        ccy = row[3] or 'PLN'            # NBP milczy: bez zmiany waluty szczytu
+                    if (row[3] or 'PLN') != ccy:         # szczyt zapisany w innej walucie — liczymy od nowa
+                        ath = None
+                        sets.append('ath_currency=%s'); params.append(ccy)
+                    value /= fx_rates.get(ccy) or 1.0
                     if ath is None or value > float(ath):
                         ath = value
                         sets.append('ath_value=%s'); params.append(value)
@@ -6099,8 +6132,9 @@ def _run_push_checks():
                     ath = float(ath)
                     if not was_triggered and value <= ath * (1 - threshold / 100):
                         dd = (1 - value / ath) * 100
+                        label = 'zł' if ccy == 'PLN' else ccy
                         _send_push(username, f'📉 Portfel −{_num_txt(dd, 1)}% od szczytu',
-                                   f'Wartość: {_num_txt(value)} zł (szczyt: {_num_txt(ath)} zł)', '/')
+                                   f'Wartość: {_num_txt(value)} {label} (szczyt: {_num_txt(ath)} {label})', '/')
                         sets.append('triggered=TRUE'); sets.append('last_sent_at=NOW()')
                         stats['portfolio'] += 1
                     elif was_triggered and value >= ath * (1 - threshold / 200):
@@ -6182,8 +6216,10 @@ def _run_push_checks():
                         if have_all_chg and prev_total > 0:
                             pct = (value / prev_total - 1) * 100
                         body = f'Zmiana dziś: {_num_txt(pct, 2, sign=True)}%' if pct is not None else 'Poziom wartości portfela'
+                        ccy = _account_currency(username)
+                        shown = f'{_num_txt(value)} zł' if ccy == 'PLN' or not fx_rates.get(ccy) else f'{_num_txt(value / fx_rates[ccy])} {ccy}'
                         for key, title in windows:
-                            sent = _send_push(username, f'{title} — portfel {_num_txt(value)} zł', body, '/')
+                            sent = _send_push(username, f'{title} — portfel {shown}', body, '/')
                             if sent > 0:
                                 _mark_sent(username, key)  # dopiero po realnej wysyłce
                                 stats['usSummary'] += 1
@@ -6283,15 +6319,12 @@ def _run_push_checks():
                                 (username,))
                     wrow = cur.fetchone()
                 if wrow and wrow[0] and not _already_sent(username, key):
+                    # „Cały majątek” dolicza obligacje i inne aktywa w złotych, więc zostaje w złotych.
+                    ccy = 'PLN' if wrow[2] else _account_currency(username)
+                    if not fx_rates.get(ccy):
+                        ccy = 'PLN'
+                    snaps = _snapshots_for_push(username, now_warsaw.date() - datetime.timedelta(days=16), now_warsaw.date(), ccy, fx_rates)
                     with _conn() as c, c.cursor() as cur:
-                        cur.execute("""SELECT s.portfolio_id, s.date, s.total, s.capital
-                                       FROM portfolio_snapshots s JOIN portfolio_list p ON p.id = s.portfolio_id
-                                       WHERE p.user_id=%s AND s.date > %s AND s.total IS NOT NULL
-                                       ORDER BY s.date""",
-                                    (username, now_warsaw.date() - datetime.timedelta(days=16)))
-                        snaps = {}
-                        for pid, d, total, cap in cur.fetchall():
-                            snaps.setdefault(pid, []).append((d, float(total), float(cap) if cap is not None else None))
                         cur.execute("""SELECT DISTINCT h.symbol FROM portfolio_holdings h
                                        JOIN portfolio_list p ON p.id = h.portfolio_id
                                        WHERE p.user_id=%s AND h.qty > 0""", (username,))
@@ -6303,7 +6336,7 @@ def _run_push_checks():
                     summary = _week_result(pairs, snaps)
                     if summary:
                         movers = {s: ch for s in held if (ch := _fetch_week_change(s)) is not None}
-                        title, body = _weekly_summary_text(summary, movers, wrow[1] or 'pl', bool(wrow[2]))
+                        title, body = _weekly_summary_text(summary, movers, wrow[1] or 'pl', bool(wrow[2]), 'zł' if ccy == 'PLN' else ccy)
                         if _send_push(username, title, body, f"/history?scope={'all' if wrow[2] else 'listed'}"):
                             _mark_sent(username, key)
                             stats['weekly'] += 1
@@ -6324,15 +6357,11 @@ def _run_push_checks():
                 for kind, period_start, key, period_param in (_report_periods(month_end) if mrow_m and mrow_m[0] else []):
                     if _already_sent(username, key):
                         continue
+                    ccy = 'PLN' if mrow_m[2] else _account_currency(username)
+                    if not fx_rates.get(ccy):
+                        ccy = 'PLN'
+                    snaps = _snapshots_for_push(username, period_start - datetime.timedelta(days=15), month_end, ccy, fx_rates)
                     with _conn() as c, c.cursor() as cur:
-                        cur.execute("""SELECT s.portfolio_id, s.date, s.total, s.capital
-                                       FROM portfolio_snapshots s JOIN portfolio_list p ON p.id = s.portfolio_id
-                                       WHERE p.user_id=%s AND s.date > %s AND s.date <= %s AND s.total IS NOT NULL
-                                       ORDER BY s.date""",
-                                    (username, period_start - datetime.timedelta(days=15), month_end))
-                        snaps = {}
-                        for pid, d, total, cap in cur.fetchall():
-                            snaps.setdefault(pid, []).append((d, float(total), float(cap) if cap is not None else None))
                         cur.execute("""SELECT t.price, t.qty, t.currency, t.extra_json FROM portfolio_transactions t
                                        JOIN portfolio_list p ON p.id = t.portfolio_id
                                        WHERE p.user_id=%s AND upper(t.type) IN ('DIV','DIVIDEND') AND t.date BETWEEN %s AND %s""",
@@ -6343,12 +6372,12 @@ def _run_push_checks():
                         pairs += _outside_pair(username, snaps, pairs, period_start - datetime.timedelta(days=1), month_end, fx_rates, price_cache)
                     summary = _week_result(pairs, snaps)
                     if summary:
-                        fx = _nbp_rates() if any((r[2] or 'PLN') != 'PLN' for r in div_rows) else {}
+                        fx = _nbp_rates() if any((r[2] or 'PLN') != ccy for r in div_rows) else {}
                         dividends = 0.0
                         for price, qty, cur_code, extra in div_rows:
                             tax = (json.loads(extra or '{}') or {}).get('tax') or 0
-                            dividends += ((float(qty) if qty else 1) * float(price or 0) - float(tax)) * fx.get(cur_code or 'PLN', 1.0)
-                        title, body = _monthly_report_text(summary, period_start, dividends, mrow_m[1] or 'pl', kind, bool(mrow_m[2]))
+                            dividends += ((float(qty) if qty else 1) * float(price or 0) - float(tax)) * (1.0 if (cur_code or 'PLN') == ccy else fx.get(cur_code or 'PLN', 1.0) / fx.get(ccy, 1.0))
+                        title, body = _monthly_report_text(summary, period_start, dividends, mrow_m[1] or 'pl', kind, bool(mrow_m[2]), 'zł' if ccy == 'PLN' else ccy)
                         if _send_push(username, title, body, f"/report?m={period_param}&scope={'all' if mrow_m[2] else 'listed'}"):
                             _mark_sent(username, key)
                             stats['monthly'] += 1
@@ -9926,6 +9955,7 @@ async function doRecover() {
             if not api_key:
                 self.send_json(503, {'error': 'err_no_groq_key'}); return
 
+            cur_code = ctx.get('currency') if re.fullmatch(r'[A-Z]{3}', str(ctx.get('currency') or '')) else 'PLN'
             system_prompt = (
                 'Jesteś doświadczonym zarządzającym portfelem (Portfolio Manager) w polskim domu maklerskim. '
                 'Piszesz okresowy przegląd portfela klienta indywidualnego. '
@@ -9935,7 +9965,7 @@ async function doRecover() {
                 'Odpowiadaj wyłącznie po polsku, w Markdownie. Zwięźle: maksymalnie ~400 słów.'
             )
             user_prompt = (
-                f'Dane portfela (wartości w PLN):\n\n{json.dumps(ctx, ensure_ascii=False)}\n\n'
+                f'Dane portfela (wszystkie kwoty w {cur_code}, w tej walucie pisz też kwoty w przeglądzie):\n\n{json.dumps(ctx, ensure_ascii=False)}\n\n'
                 'Napisz przegląd portfela według struktury:\n\n'
                 '### 1. STRUKTURA I KONCENTRACJA\n'
                 '(ocena alokacji między klasy aktywów, wskazanie zbyt dużych pozycji)\n'

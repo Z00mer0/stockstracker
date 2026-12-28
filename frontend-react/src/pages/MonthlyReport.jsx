@@ -84,9 +84,9 @@ function Report() {
       const [a, b] = await Promise.all([fetchPriceOnDate(s, prevEnd).catch(() => null), fetchPriceOnDate(s, until).catch(() => null)]);
       return { symbol: s, pct: changePct(a?.price, b?.price) };
     })).then(list => { if (!cancelled) setMovers(list.filter(m => m.pct != null).sort((x, y) => y.pct - x.pct)); });
-    marketChange(prevEnd, until).then(m => { if (!cancelled) setBench(m); });
+    marketChange(prevEnd, until, displayCurrency).then(m => { if (!cancelled) setBench(m); });
     return () => { cancelled = true; };
-  }, [symbols.join(','), prevEnd, until]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [symbols.join(','), prevEnd, until, displayCurrency]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dispFx = fxRates[displayCurrency] ?? 1;
   const cur = displayCurrency === 'PLN' ? 'zł' : displayCurrency;
@@ -148,7 +148,7 @@ function Report() {
                 </div>
               ))}
             </div>
-            <p className="px-4 pb-3 text-center text-tiny text-faint">{t('bench_tr_note')}</p>
+            <p className="px-4 pb-3 text-center text-tiny text-faint">{t('bench_tr_note').replace('{cur}', cur)}</p>
           </Card>
 
           <div className="grid gap-4 md:grid-cols-2">

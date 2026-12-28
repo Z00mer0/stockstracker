@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Layers, TrendingUp, TrendingDown, Percent, TriangleAlert, Sparkles, Info } from 'lucide-react';
+import { currencyLabel } from '../../utils/portfolioView.js';
 import { useApp } from '../../context/AppContext';
 import { usePrivacy } from '../../context/PrivacyContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
@@ -30,7 +31,7 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
   const attr = useMemo(() => attribution(enriched, transactions, fxRates, histFx), [enriched, transactions, fxRates, histFx]);
   const sources = useMemo(() => sourceBreakdown(enriched, transactions, fxRates, histFx), [enriched, transactions, fxRates, histFx]);
   const dispFx = fxRates[displayCurrency] ?? 1;
-  const currLabel = displayCurrency === 'PLN' ? 'zł' : displayCurrency;
+  const currLabel = currencyLabel(displayCurrency);
   const fmt = (n, d = 0) => (n == null || isNaN(n) ? '—' : n.toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d }));
 
   const withReturn = useMemo(() => enriched
@@ -49,8 +50,8 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
   const etfs = useEtfHoldings(enriched);
   const insights = useMemo(() => buildInsights(
     enriched.map(p => ({ ...p, pnlPLN: p.plPLN ?? 0, pnlPct: p.costPLN > 0 ? ((p.plPLN ?? 0) / p.costPLN) * 100 : 0 })),
-    { t, locale, realizedYtdPLN, taxable, etfs },
-  ), [enriched, t, locale, realizedYtdPLN, taxable, etfs]);
+    { t, locale, realizedYtdPLN, taxable, etfs, fx: fxRates[displayCurrency] ?? 1, cur: currencyLabel(displayCurrency) },
+  ), [enriched, t, locale, realizedYtdPLN, taxable, etfs, fxRates, displayCurrency]);
 
   const blur = isPrivate ? 'privacy-blur' : undefined;
   const sign = v => (v >= 0 ? '+' : '');

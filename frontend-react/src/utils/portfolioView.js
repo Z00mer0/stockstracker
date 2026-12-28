@@ -12,3 +12,14 @@ export function dataUrlFor(id, groups = []) {
   }
   return `/api/portfolios/${id}/data`;
 }
+
+// Waluta kwot dla portfela albo widoku zbiorczego: wspólna waluta wszystkich portfeli w nim, a przy różnych — złoty.
+export function currencyOf(id, portfolios = [], groups = []) {
+  const own = portfolios.find(p => p.id === id);
+  if (own) return own.currency || 'PLN';
+  const ids = groupIdOf(id) ? groups.find(g => g.id === groupIdOf(id))?.portfolioIds ?? [] : null;
+  const all = new Set(portfolios.filter(p => !ids || ids.includes(p.id)).map(p => p.currency || 'PLN'));
+  return all.size === 1 ? [...all][0] : 'PLN';
+}
+
+export const currencyLabel = currency => (currency === 'PLN' ? 'zł' : currency);

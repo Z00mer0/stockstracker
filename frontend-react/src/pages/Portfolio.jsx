@@ -247,7 +247,7 @@ export default function Portfolio() {
   function handleExport(kind, format, sortedPositions) {
     if (kind === 'positions') exportPositions(sortedPositions, t, format, displayCurrency, portFx);
     else if (kind === 'transactions') exportTransactions(transactions, t, format);
-    else exportSnapshots(snapshots, t, format);
+    else exportSnapshots(snapshots, t, format, displayCurrency, fxRates[displayCurrency] ?? 1);
   }
 
   if (loading && !portfolio.length) return <PageSkeleton />;

@@ -3,7 +3,7 @@ import { Compass, RefreshCw, Sparkles, TriangleAlert } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { valueBond, fetchBondIndexes } from '../services/bondService';
-import { AI_REVIEW_KEY, buildReviewContext } from '../utils/reviewContext.js';
+import { AI_REVIEW_KEY, buildReviewContext, contextIn } from '../utils/reviewContext.js';
 import { Button, Callout, Card, Spinner } from './ui';
 import AiText from './shared/AiText';
 import ConfirmModal from './ConfirmModal';
@@ -13,7 +13,7 @@ const consented = () => { try { return localStorage.getItem(AI_REVIEW_KEY) === '
 export default function PortfolioReview() {
   const {
     portfolio, bonds, otherAssets, cash, fxRates, transactions,
-    activePortfolio, activePortfolioId,
+    activePortfolio, activePortfolioId, displayCurrency,
   } = useApp();
   const t = useT();
   const { locale } = useLanguage();
@@ -42,10 +42,11 @@ export default function PortfolioReview() {
         bondItems = bonds.map(b => ({ type: b.type, valuePLN: (Number(b.count) || 0) * (b.nominal || 100) }));
       }
     }
-    return buildReviewContext({
+    const ctx = buildReviewContext({
       portfolio, bonds: bondItems, cash, otherAssets, fxRates, transactions,
       accountType: activePortfolio?.accountType || '',
     });
+    return ctx && contextIn({ ...ctx, currency: displayCurrency }, fxRates[displayCurrency] ?? 1);
   }
 
   async function generate(force = false) {
@@ -56,7 +57,7 @@ export default function PortfolioReview() {
       const resp = await fetch('/api/portfolio-review', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', },
-        body: JSON.stringify({ context: ctx, portfolioKey: activePortfolioId || 'all', force }),
+        body: JSON.stringify({ context: ctx, portfolioKey: `${activePortfolioId || 'all'}${displayCurrency === 'PLN' ? '' : `:${displayCurrency}`}`, force }),
       });
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({}));
