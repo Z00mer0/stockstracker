@@ -4083,6 +4083,24 @@ _PROFILE_MEM = _BoundedCache(2048)     # tryb bez bazy: symbol → (ts, sektor, 
 _PROFILE_FETCH_MAX = 12                # nowych spółek na jedno zapytanie (czas odpowiedzi)
 
 
+# Branża według Finnhuba → sektor (nazwy jak w Yahoo): zapas, gdy Yahoo nie zna spółki.
+_FH_SECTORS = {
+    'Technology': ('Technology', 'Semiconductors', 'Communications'),
+    'Financial Services': ('Financial Services', 'Banking', 'Insurance'),
+    'Healthcare': ('Health Care', 'Biotechnology', 'Pharmaceuticals', 'Life Sciences Tools & Services'),
+    'Communication Services': ('Media', 'Telecommunication'),
+    'Consumer Cyclical': ('Retail', 'Automobiles', 'Auto Components', 'Hotels, Restaurants & Leisure', 'Leisure Products',
+                          'Textiles, Apparel & Luxury Goods', 'Diversified Consumer Services', 'Distributors', 'Packaging'),
+    'Consumer Defensive': ('Beverages', 'Food Products', 'Tobacco', 'Consumer products'),
+    'Industrials': ('Aerospace & Defense', 'Airlines', 'Building', 'Commercial Services & Supplies', 'Construction', 'Electrical Equipment',
+                    'Industrial Conglomerates', 'Logistics & Transportation', 'Machinery', 'Marine', 'Professional Services', 'Road & Rail',
+                    'Trading Companies & Distributors', 'Transportation Infrastructure'),
+    'Basic Materials': ('Chemicals', 'Metals & Mining', 'Paper & Forest'),
+    'Energy': ('Energy',), 'Utilities': ('Utilities',), 'Real Estate': ('Real Estate',),
+}
+_SECTOR_OF_INDUSTRY = {i: s for s, names in _FH_SECTORS.items() for i in names}
+
+
 def _fetch_symbol_profile(symbol):
     """(sektor, branża) z Yahoo assetProfile; dla USA bez wyniku — branża
     z Finnhub profile2. (None, None), gdy nic nie wiadomo."""
@@ -4147,7 +4165,7 @@ def _symbol_profiles(symbols):
         else:
             for sym, (sector, industry) in fetched.items():
                 _PROFILE_MEM[sym] = (time.time(), sector, industry)
-    return known
+    return {sym: {**p, 'sector': p['sector'] or _SECTOR_OF_INDUSTRY.get(p['industry'])} for sym, p in known.items()}
 
 
 # ── Widget na iPhone'a (Scriptable) ──────────────────────────────────────────

@@ -177,10 +177,19 @@ export function xtbSplits(txs, lots) {
     if (r.unitsDate < s.until) s.until = r.unitsDate;
     found.set(r.symbol, s);
   }
-  // Pierwszy dzień na pewno po splicie: zamknięcie pozycji już przeliczonej albo późniejszy zakup w nowych cenach.
+  // Dzień splitu leży między ostatnią transakcją w starych cenach a pierwszą w nowych. Zakup nieprzeliczony
+  // po pewnym splicie był już w nowych; pozostałe (np. kupione i sprzedane jeszcze przed splitem) poznajemy po cenie.
   return [...found].filter(([, s]) => s.ratios.size === 1).map(([symbol, s]) => {
-    const next = buys.filter(t => t.symbol === symbol && t.date > s.before).reduce((m, t) => (t.date < m ? t.date : m), s.until);
-    return { id: newId(), type: 'SPLIT', symbol, qty: null, price: null, ratio: s.ratio, currency: buys.find(t => t.symbol === symbol).currency, date: next === '9999' ? localDate() : next, after: s.before, note: '' };
+    const own = txs.filter(t => t.symbol === symbol && ['BUY', 'SELL'].includes(t.type) && !t.fromClosedPosition && t.kind !== 'cfd' && t.price > 0).sort((a, b) => a.date.localeCompare(b.date));
+    const later = new Set(rows.filter(r => r.symbol === symbol && r.unitsDate >= s.until).map(r => r.position));
+    let { before, until } = s, old = own.filter(t => t.date <= before).at(-1).price;
+    for (const t of own) {
+      if (t.date <= before || t.date >= until) continue;
+      const near = p => Math.abs(Math.log(t.price / p));
+      if ((t.type === 'BUY' && later.has(t.position)) || near(old / s.ratio) < near(old)) until = t.date;
+      else { before = t.date; old = t.price; }
+    }
+    return { id: newId(), type: 'SPLIT', symbol, qty: null, price: null, ratio: s.ratio, currency: own[0].currency, date: until === '9999' ? localDate() : until, after: before, note: '' };
   });
 }
 

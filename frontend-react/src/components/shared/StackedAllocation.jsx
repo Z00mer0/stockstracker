@@ -74,7 +74,7 @@ export default function StackedAllocation({ positions = [], totalValue, currency
               style={{ flex: s.value, background: s.color }}
               title={`${s.label}: ${pctStr}`}
             >
-              {s.ratio > 0.05 ? pctStr : ''}
+              {s.ratio > 0.09 ? pctStr : ''}
             </div>
           );
         })}
