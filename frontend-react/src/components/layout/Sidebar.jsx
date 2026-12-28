@@ -1,12 +1,13 @@
 // src/components/layout/Sidebar.jsx
 import { Fragment, useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { TrendingUp, LogOut, X, ChevronDown, Plus, PanelLeftClose, PanelLeftOpen, Sun, Moon } from 'lucide-react';
+import { TrendingUp, LogOut, X, ChevronDown, Pencil, Plus, PanelLeftClose, PanelLeftOpen, Sun, Moon } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useT } from '../../context/LanguageContext';
 import { getMenu, getNavBottom } from './navItems.jsx';
 import IconButton from '../ui/IconButton.jsx';
 import { cx } from '../ui/cx.js';
+import RenamePortfolioModal from '../RenamePortfolioModal.jsx';
 
 // Menu boczne. Na komputerze można je zwinąć do paska ikon (`collapsed`) —
 // wtedy etykiety znikają, a nazwa strony zostaje w dymku i dla czytnika
@@ -54,6 +55,7 @@ export default function Sidebar({ isMobile, isOpen, onClose, onNewPortfolio, col
   const NAV_ITEMS = getMenu(t).filter(i => i.to !== '/clients' || sharedPortfolios.length > 0);
   const NAV_BOTTOM = getNavBottom(t);
   const [portfolioOpen, setPortfolioOpen] = useState(false);
+  const [renaming, setRenaming] = useState(null);
   const rail = collapsed && !isMobile;
 
   const allLabel = t('nav_all');
@@ -121,20 +123,22 @@ export default function Sidebar({ isMobile, isOpen, onClose, onNewPortfolio, col
         {portfolioOpen && !rail && (
           <div className="mt-1 flex flex-col gap-px pl-2">
             {allItems.map(p => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => { switchPortfolio(p.id); setPortfolioOpen(false); closeOnMobile?.(); }}
-                aria-current={activePortfolioId === p.id || undefined}
-                className={cx(
-                  'flex w-full items-center gap-2 rounded-card-sm px-2.5 py-1.5 touch:min-h-11 text-left text-ui font-medium transition-colors',
-                  activePortfolioId === p.id ? 'bg-panel text-fg' : 'text-dim hover:bg-panel-hover hover:text-fg',
-                )}
-              >
-                <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                {(p.owner || p.currency) && <span className="max-w-[45%] shrink-0 truncate text-tiny text-faint">{p.owner || p.currency}</span>}
-                {p.group && <span className="shrink-0 text-tiny text-faint">{t('group_badge')}</span>}
-              </button>
+              <div key={p.id} className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => { switchPortfolio(p.id); setPortfolioOpen(false); closeOnMobile?.(); }}
+                  aria-current={activePortfolioId === p.id || undefined}
+                  className={cx(
+                    'flex min-w-0 flex-1 items-center gap-2 rounded-card-sm px-2.5 py-1.5 touch:min-h-11 text-left text-ui font-medium transition-colors',
+                    activePortfolioId === p.id ? 'bg-panel text-fg' : 'text-dim hover:bg-panel-hover hover:text-fg',
+                  )}
+                >
+                  <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                  {(p.owner || p.currency) && <span className="max-w-[45%] shrink-0 truncate text-tiny text-faint">{p.owner || p.currency}</span>}
+                  {p.group && <span className="shrink-0 text-tiny text-faint">{t('group_badge')}</span>}
+                </button>
+                {portfolios.includes(p) && <IconButton icon={Pencil} size="sm" label={`${t('pfl_rename')}: ${p.name}`} onClick={() => { setRenaming(p); setPortfolioOpen(false); closeOnMobile?.(); }} />}
+              </div>
             ))}
             <button
               type="button"
@@ -199,7 +203,8 @@ export default function Sidebar({ isMobile, isOpen, onClose, onNewPortfolio, col
     </aside>
   );
 
-  if (!isMobile) return content;
+  const rename = renaming && <RenamePortfolioModal portfolio={renaming} onClose={() => setRenaming(null)} />;
+  if (!isMobile) return <>{content}{rename}</>;
 
   // Telefon: szuflada nad treścią. Zamknięta jest `inert` — inaczej Tab
   // wędrował po niewidocznych linkach schowanych za lewą krawędzią.
@@ -212,6 +217,7 @@ export default function Sidebar({ isMobile, isOpen, onClose, onNewPortfolio, col
       >
         {content}
       </div>
+      {rename}
     </>
   );
 }

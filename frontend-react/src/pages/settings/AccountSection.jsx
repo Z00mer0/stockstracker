@@ -1,15 +1,16 @@
 import { parseLabels } from '../../utils/labels.js';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { RefreshCw, LogOut, KeyRound, Download, Upload, Copy, Check, ShieldCheck, ShieldOff, Smartphone, Trash2, Plus, UserPlus } from 'lucide-react';
+import { RefreshCw, LogOut, KeyRound, Download, Upload, Copy, Check, ShieldCheck, ShieldOff, Smartphone, Trash2, Plus, UserPlus, Pencil } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { api } from '../../hooks/useApi';
-import { Button, Card, Field, Input, Modal, SegmentedControl, Select, useToast } from '../../components/ui';
+import { Button, Card, Field, IconButton, Input, Modal, SegmentedControl, Select, useToast } from '../../components/ui';
 import { ACCOUNT_TYPES } from '../../utils/accounts.js';
 import { Row, Note, download } from './common.jsx';
 import AccessModal from '../../components/AccessModal';
 import ConfirmModal from '../../components/ConfirmModal';
+import RenamePortfolioModal from '../../components/RenamePortfolioModal';
 import { buildBackup, parseBackup } from '../../utils/backup.js';
 import { localDate } from '../../utils/localDate.js';
 import { passkeySupported, registerPasskey, isCancel } from '../../services/passkey.js';
@@ -461,6 +462,7 @@ function PortfoliosCard() {
   const { showToast } = useToast();
   const [target, setTarget] = useState(null);
   const [access, setAccess] = useState(null);
+  const [renaming, setRenaming] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
   const last = portfolios.length <= 1;
@@ -495,7 +497,10 @@ function PortfoliosCard() {
         <Note tone="err">{error}</Note>
         {portfolios.map(p => (
           <div key={p.id} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-card-sm border border-line px-3 py-2">
-            <span className="min-w-0 flex-1 basis-full truncate text-fg sm:basis-0">{p.name}</span>
+            <span className="flex min-w-0 flex-1 basis-full items-center gap-1 text-fg sm:basis-0">
+              <span className="truncate">{p.name}</span>
+              <IconButton icon={Pencil} size="sm" label={`${t('pfl_rename')}: ${p.name}`} onClick={() => setRenaming(p)} />
+            </span>
             <span className="shrink-0 text-small text-faint max-sm:flex-1">{p.currency}</span>
             <Select
               aria-label={t('pfl_type_for').replace('{name}', p.name)}
@@ -521,6 +526,7 @@ function PortfoliosCard() {
         {last && <p className="text-small text-faint">{t('pfl_delete_last')}</p>}
         <p className="text-small text-faint">{t('pfl_type_hint')}</p>
       </div>
+      {renaming && <RenamePortfolioModal portfolio={renaming} onClose={() => setRenaming(null)} />}
       {access && <AccessModal portfolio={access} onClose={() => setAccess(null)} />}
       {target && (
         <ConfirmModal
