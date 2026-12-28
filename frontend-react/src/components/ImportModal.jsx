@@ -21,23 +21,24 @@ import { Badge, Button, Callout, Field, FileDrop, Input, Modal, SegmentedControl
 
 const FIELD_LABEL = {
   date: 'col_date', type: 'col_type', symbol: 'col_symbol', name: 'col_name', isin: 'csv_isin', qty: 'col_qty', price: 'col_price',
-  total: 'col_value', currency: 'col_currency', totalCurrency: 'csv_total_currency', fee: 'fee_label', tax: 'div_tax_label', note: 'col_note',
+  total: 'col_value', currency: 'col_currency', totalCurrency: 'csv_total_currency', fee: 'fee_label', tax: 'div_tax_label', note: 'col_note', exchange: 'csv_exchange',
 };
 const TYPE_TONE = { BUY: 'up', SELL: 'down', DIV: 'info', CASH: 'warn' };
 const TYPE_LABEL = { BUY: 'type_buy', SELL: 'type_sell', DIV: 'type_div', CASH: 'type_cash' };
 
 // Tickery wskazane przy poprzednich importach ({ ISIN albo nazwa: symbol }).
 const SYMBOLS_KEY = 'myfund_csv_symbols';
-const loadSymbols = () => { try { return JSON.parse(localStorage.getItem(SYMBOLS_KEY) || '{}'); } catch { return {}; } };
+// Bez samych końcówek giełdy („.DE”), które starsza wersja przyjmowała jako ticker.
+const loadSymbols = () => { try { return Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem(SYMBOLS_KEY) || '{}')).filter(([, v]) => /^[^.]/.test(v))); } catch { return {}; } };
 
 const search = async q => {
   const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(8000) });
   return r.ok ? (await r.json()).results ?? [] : [];
 };
 // Najpierw po ISIN, potem po nazwie; pusto, gdy nic nie pasuje do waluty.
-async function suggest({ isin, name, symbol, currency }) {
+async function suggest({ isin, name, symbol, currency, suffix }) {
   for (const q of [isin, symbol, name].filter(Boolean)) {
-    const found = pickSymbol(await search(q).catch(() => []), currency);
+    const found = pickSymbol(await search(q).catch(() => []), currency, suffix);
     if (found) return found;
   }
   return '';
@@ -202,7 +203,7 @@ export default function ImportModal({ onClose }) {
     setSaving(true); setError('');
     try {
       const r = await importTransactions(incoming, options);
-      if (unresolved.length) lsSet(SYMBOLS_KEY, JSON.stringify(Object.fromEntries(Object.entries(symbols).filter(([, v]) => v))));
+      if (unresolved.length) lsSet(SYMBOLS_KEY, JSON.stringify(Object.fromEntries(Object.entries(symbols).filter(([, v]) => /^[^.]/.test(v) && !quotes[v]?.missing))));
       setDone({ ...r, positions: plan.holdings.length, gaps: [...incompleteHistory(plan.transactions, plan.holdings)].sort(), apply: options.apply, diffs: !empty && options.apply ? plan.diffs ?? [] : [], fixed: false });
       refresh();
     } catch (e) {
@@ -341,7 +342,7 @@ export default function ImportModal({ onClose }) {
                 <h3 className="text-small font-semibold text-fg">{t('csv_symbols_title')}</h3>
                 <p className="text-tiny text-faint">{t(unresolved.length ? 'csv_symbols_hint' : 'imp_tickers_hint')}</p>
                 <ul className="grid max-h-72 gap-2 overflow-y-auto">
-                  {unresolved.map(u => tickerRow(u.key, u.name || u.symbol || u.isin, [u.isin, u.currency].filter(Boolean).join(' · '), (
+                  {unresolved.map(u => tickerRow(u.key, u.name || u.symbol || u.isin, [u.isin, u.currency, quotes[symbols[u.key]]?.missing && t('imp_no_quote')].filter(Boolean).join(' · '), (
                     <Input aria-label={`${t('col_symbol')}: ${u.name || u.key}`} placeholder={u.symbol || t('col_symbol')} value={symbols[u.key] ?? ''} onChange={setTicker(setSymbols, u.key)} />
                   )))}
                   {noQuote.filter(s => !unresolved.some(u => symbols[u.key] === s)).map(s => tickerRow(s, s, t('imp_no_quote'), (

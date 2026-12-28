@@ -471,6 +471,7 @@ export default {
   csv_dupes: 'Już w portfelu: {n}',
   csv_missing: 'Bez tickera, nie wejdą: {n}',
   csv_symbols_title: 'Sprawdź tickery',
+  csv_exchange: 'Giełda',
   csv_symbols_hint: 'Biuro podaje nazwę spółki zamiast tickera. Podpowiedzi są z wyszukiwarki — popraw je, jeśli trzeba. Wpisz cały ticker z końcówką giełdy, np. PKO.WA (Warszawa), SAP.DE (Frankfurt), CSPX.L (Londyn). Zapamiętamy je na następny raz.',
   csv_mapping_title:    'Dopasowanie kolumn',
   csv_mapping_hint:     'Wskaż, która kolumna pliku zawiera dane pole. Podgląd poniżej odświeża się od razu.',

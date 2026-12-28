@@ -471,6 +471,7 @@ export default {
   csv_dupes: 'Already in portfolio: {n}',
   csv_missing: 'No ticker, will be skipped: {n}',
   csv_symbols_title: 'Check the tickers',
+  csv_exchange: 'Exchange',
   csv_symbols_hint: 'Your broker gives company names instead of tickers. Suggestions come from search — correct them if needed. Type the whole ticker with the exchange ending, e.g. PKO.WA (Warsaw), SAP.DE (Frankfurt), CSPX.L (London). We will remember them for next time.',
   csv_mapping_title:    'Column matching',
   csv_mapping_hint:     'Choose which column of the file holds each field. The preview below updates right away.',
