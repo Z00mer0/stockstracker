@@ -1,7 +1,7 @@
 // Import z pliku (components/ImportModal.jsx) na prawdziwym serwerze: każdy rodzaj pliku,
 // pusty i pełny portfel, cofnięcie. Kursy i wyszukiwarka podstawione.
 import writeXlsxFile from 'write-excel-file/node';
-import { test, expect, openApp, seedPortfolio, serverData, closeOverlays, USD_PLN } from './fixtures.js';
+import { test, expect, openApp, seedPortfolio, serverData, closeOverlays, day, USD_PLN } from './fixtures.js';
 
 const pos = (d, s) => d.portfolio.holdings.find(h => h.symbol === s);
 const csv = (name, ...lines) => ({ name, mimeType: 'text/csv', buffer: Buffer.from(lines.join('\n')) });
@@ -140,6 +140,48 @@ test('XTB na raty: najpierw ostatni okres, potem starszy; cofnięcie oddaje stan
   expect(await state()).toEqual([[['PKO.WA', 5, 20]], { PLN: 510 }, [['BUY', 10], ['CASH', null], ['SELL', 2], ['SELL', 3]]]);
   await done.getByRole('button', { name: /Cofnij/ }).click();
   await expect.poll(state).toEqual(first);
+});
+
+// Portfel wczytany dawną wersją: bez numerów pozycji, brakuje 5 akcji sprzed okresu, wykres i notatka zebrane po drodze.
+test('stary portfel: ten sam plik zastępuje historię bez usuwania portfela; cofnięcie oddaje poprzedni stan', async ({ page, context, user }) => {
+  const old = (id, type, symbol, qty, price, date, x = {}) => ({ id: `s${id}${Date.now()}`, type, symbol, qty, price, currency: 'PLN', date, brokerPositionId: String(id), importId: 'imp_1', ...x });
+  const snapshots = Object.fromEntries([9, 8, 7, 6, 5, 4, 3, 2].map(n => [day(-n), 700 + n]));
+  const p = await seedPortfolio(context.request, {
+    holdings: [{ symbol: 'PKO.WA', qty: 8, avgPrice: 50, currency: 'PLN' }], cash: { PLN: 620 }, snapshots,
+    transactions: [old(701, 'CASH', '', null, 1000, '2026-01-10'), old(702, 'BUY', 'PKO.WA', 10, 50, '2026-01-12', { cashAmount: -500, cashCurrency: 'PLN', labels: ['długi termin'] }), old(703, 'SELL', 'PKO.WA', 2, 60, '2026-02-02', { cashAmount: 120, cashCurrency: 'PLN' })],
+  });
+  await openApp(page, user, { portfolioId: p.id, path: '/transactions' });
+  const file = await xlsx('xtb.xlsx', {
+    'Closed Positions': [['Closed Positions'], ['Instrument', 'Ticker', 'Category', 'Type', 'Volume', 'Open Price', 'Open Time (UTC)', 'Close Price', 'Close Time (UTC)', 'Profit/Loss', 'Position ID'], ['A', 'PKO.PL', 'STOCK', 'BUY', 2, 20, '2025-06-01 10:00:00', 60, '2026-02-02 10:00:00', 80, 11]],
+    'Cash Operations': [['Type', 'Instrument', 'Ticker', 'Category', 'Time', 'Amount', 'ID', 'Comment', 'Product', 'Position ID'],
+      ['Stocks/ETF sale', 'A', 'PKO.PL', 'STOCK', '2026-02-02 10:00:00', 120, 703, 'CLOSE BUY PKO.PL 2/7 @ 60.00', 'My Trades', 11], ['Stock purchase', 'A', 'PKO.PL', 'STOCK', '2026-01-12 10:00:00', -500, 702, 'OPEN BUY PKO.PL 10 @ 50.00', 'My Trades', 12], ['Deposit', '', '', '', '2026-01-10 10:00:00', 1000, 701, 'x', '', '']],
+    'Open Positions': [['Product', 'Instrument/Position', 'Ticker', 'Category', 'Type', 'Volume', 'Current price', 'Open price', 'Open time (UTC)'], ['My Trades', '11', 'PKO.PL', '', 'BUY', 5, 62, 20, '2025-06-01 10:00:00'], ['My Trades', '12', 'PKO.PL', '', 'BUY', 10, 62, 50, '2026-01-12 10:00:00']],
+  });
+  await closeOverlays(page);
+  let dlg = await open(page);
+  await upload(dlg, file);
+  await expect(dlg.getByRole('button', { name: 'Zastąp historię' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dlg.getByRole('region', { name: 'Po imporcie' })).toContainText('8 → 15');
+  // Inny tryb: podpowiedź, dlaczego lepiej zastąpić
+  await dlg.getByRole('button', { name: 'Tylko dopisz do historii' }).click();
+  await expect(dlg).toContainText('Najlepiej wybierz „Zastąp historię”');
+  await dlg.getByRole('button', { name: 'Zastąp historię' }).click();
+  const done = await finish(page, dlg, /^Importuj/);
+  let d = await serverData(context.request, p.id);
+  expect(d.portfolio.holdings.map(h => [h.symbol, h.qty, h.avgPrice])).toEqual([['PKO.WA', 15, 40]]);
+  expect(d.cash).toEqual({ PLN: 620 });
+  expect(d.transactions.filter(t => t.type === 'SELL')).toHaveLength(1);
+  expect(d.transactions.find(t => t.price === 50).labels).toEqual(['długi termin']);
+  for (const [date, v] of Object.entries(snapshots)) expect(d.snapshots[date]).toBe(v);
+  await done.getByRole('button', { name: /Cofnij/ }).click();
+  await expect.poll(async () => { d = await serverData(context.request, p.id); return [d.portfolio.holdings[0].qty, d.cash.PLN, d.transactions.length, d.transactions.filter(t => t.importId === 'imp_1').length]; }).toEqual([8, 620, 3, 3]);
+
+  // Plik krótszy niż historia w portfelu: zastąpienia nie ma, jest podpowiedź, od kiedy eksportować
+  dlg = page.getByRole('dialog', { name: 'Import z pliku' });
+  await upload(dlg, await xlsx('krotki.xlsx', { 'Cash Operations': [['Type', 'Instrument', 'Ticker', 'Category', 'Time', 'Amount', 'ID', 'Comment', 'Product', 'Position ID'], ['Stocks/ETF sale', 'A', 'PKO.PL', 'STOCK', '2026-02-02 10:00:00', 120, 703, 'CLOSE BUY PKO.PL 2/7 @ 60.00', 'My Trades', 11], ['Deposit', '', '', '', '2026-02-01 10:00:00', 5, 799, 'x', '', '']],
+    'Open Positions': [['Product', 'Instrument/Position', 'Ticker', 'Category', 'Type', 'Volume', 'Current price', 'Open price', 'Open time (UTC)'], ['My Trades', '11', 'PKO.PL', '', 'BUY', 5, 62, 20, '2025-06-01 10:00:00']] }));
+  await expect(dlg).toContainText('wyeksportuj z XTB okres od');
+  await expect(dlg.getByRole('button', { name: 'Zastąp historię' })).toHaveCount(0);
 });
 
 test('akcje wpisane ręcznie: plik z ich historią nie dodaje ich drugi raz', async ({ page, context, user }) => {
