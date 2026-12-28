@@ -363,6 +363,13 @@ export function AppProvider({ children }) {
     switchPortfolio(newP.id);
   }
 
+  // Portfel z przykładowymi danymi do obejrzenia aplikacji (powitanie).
+  async function createExample(name) {
+    const { data } = await api.post('/api/portfolios', { name, currency: 'PLN', example: true });
+    setPortfolios(prev => [...prev, data]);
+    switchPortfolio(data.id);
+  }
+
   // Odtworzenie kopii (utils/backup.js): każdy portfel z pliku jako NOWY
   // portfel — istniejących nie ruszamy. Zwraca liczbę utworzonych.
   async function restorePortfolios(entries) {
@@ -1065,6 +1072,7 @@ export function AppProvider({ children }) {
     displayCurrency: activePortfolio?.currency || 'PLN',
     switchPortfolio,
     createPortfolio,
+    createExample,
     restorePortfolios,
     updatePortfolio,
     deletePortfolio,

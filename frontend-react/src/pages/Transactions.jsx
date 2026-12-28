@@ -205,8 +205,8 @@ export default function Transactions() {
       description={filter === 'all' ? t('tx_empty_hint') : undefined}
       action={filter === 'all' && canWrite && (
         <div className="flex flex-wrap justify-center gap-2">
-          <Button variant="primary" icon={Plus} onClick={() => setShowAdd(true)}>{t('add_transaction_title')}</Button>
-          <Button icon={Upload} onClick={() => quickAction('import')}>{t('imp_title')}</Button>
+          <Button variant="primary" icon={Upload} onClick={() => quickAction('import')}>{t('imp_title')}</Button>
+          <Button icon={Plus} onClick={() => setShowAdd(true)}>{t('add_transaction_title')}</Button>
         </div>
       )}
     />

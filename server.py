@@ -3433,80 +3433,88 @@ def _purge_old_demo_users():
         log.warning(f'[demo] purge failed: {e}')
 
 
-def _demo_seed_data():
-    """Sample portfolio: GPW blue chips + one US stock, ~10 months of history."""
+_DEMO_BUYS = [('PKO.WA', 100, 290), ('PKN.WA', 80, 260), ('CDR.WA', 50, 230), ('ALE.WA', 120, 180), ('AAPL', 6, 150)]      # spółka, ilość, ile dni temu
+_DEMO_PRICES = {'PKO.WA': 52.30, 'PKN.WA': 61.20, 'CDR.WA': 132.00, 'ALE.WA': 33.40, 'AAPL': 185.00, 'USDPLN=X': 4.0}
+_demo_closes = {}      # {'day': data, 'closes': {symbol: [(data, kurs)]}}
+
+
+def _demo_price_at():
+    """Funkcja (symbol, data) → kurs zamknięcia z tamtego dnia. Prawdziwe notowania, bo z wymyślonymi
+    wykres skakał na końcu do dzisiejszego kursu. Bez źródła — stałe ceny z łagodnym wzrostem."""
+    import concurrent.futures as _cf
     today = datetime.date.today()
 
-    def d(days_ago):
-        return (today - datetime.timedelta(days=days_ago)).isoformat()
+    def load(sym):
+        req = urllib.request.Request(f'{QUOTES_BASE}/api/chart?symbol={urllib.parse.quote(sym)}&interval=1d&range=2y', headers={'User-Agent': _YF_UA, 'Accept': 'application/json'})
+        with urllib.request.urlopen(req, timeout=6) as r:
+            result = json.loads(r.read())['chart']['result'][0]
+        closes = result['indicators']['quote'][0]['close']
+        rows = [(datetime.datetime.fromtimestamp(t, datetime.timezone.utc).date(), c) for t, c in zip(result['timestamp'], closes) if c]
+        if len(rows) < 150 or rows[0][0] > today - datetime.timedelta(days=300):
+            raise ValueError(f'{sym}: za krótka historia')
+        return sym, rows
 
-    transactions = [
-        {'id': 'demo-cash-1', 'type': 'CASH', 'symbol': None, 'qty': 1, 'price': 30000.0,
-         'currency': 'PLN', 'date': d(300), 'note': 'Wpłata początkowa'},
-        {'id': 'demo-buy-1', 'type': 'BUY', 'symbol': 'PKO.WA', 'qty': 100, 'price': 52.30,
-         'currency': 'PLN', 'date': d(290), 'note': ''},
-        {'id': 'demo-buy-2', 'type': 'BUY', 'symbol': 'PKN.WA', 'qty': 80, 'price': 61.20,
-         'currency': 'PLN', 'date': d(260), 'note': ''},
-        {'id': 'demo-buy-3', 'type': 'BUY', 'symbol': 'CDR.WA', 'qty': 50, 'price': 132.00,
-         'currency': 'PLN', 'date': d(230), 'note': ''},
-        {'id': 'demo-buy-4', 'type': 'BUY', 'symbol': 'ALE.WA', 'qty': 120, 'price': 33.40,
-         'currency': 'PLN', 'date': d(180), 'note': ''},
-        {'id': 'demo-buy-5', 'type': 'BUY', 'symbol': 'AAPL', 'qty': 6, 'price': 185.00,
-         'currency': 'USD', 'date': d(150), 'note': ''},
-        {'id': 'demo-div-1', 'type': 'DIV', 'symbol': 'PKO.WA', 'qty': 100, 'price': 2.59,
-         'currency': 'PLN', 'date': d(120), 'note': 'Dywidenda PKO BP'},
-        {'id': 'demo-sell-1', 'type': 'SELL', 'symbol': 'CDR.WA', 'qty': 20, 'price': 155.00,
-         'currency': 'PLN', 'date': d(90), 'note': 'Częściowa realizacja zysku', 'costBasis': 132.00},
-        {'id': 'demo-div-2', 'type': 'DIV', 'symbol': 'AAPL', 'qty': 6, 'price': 0.25,
-         'currency': 'USD', 'date': d(60), 'note': ''},
-    ]
-    holdings = [
-        {'id': 'demo-h-1', 'symbol': 'PKO.WA', 'qty': 100, 'avgPrice': 52.30, 'currency': 'PLN', 'name': ''},
-        {'id': 'demo-h-2', 'symbol': 'PKN.WA', 'qty': 80,  'avgPrice': 61.20, 'currency': 'PLN', 'name': ''},
-        {'id': 'demo-h-3', 'symbol': 'CDR.WA', 'qty': 30,  'avgPrice': 132.00, 'currency': 'PLN', 'name': ''},
-        {'id': 'demo-h-4', 'symbol': 'ALE.WA', 'qty': 120, 'avgPrice': 33.40, 'currency': 'PLN', 'name': ''},
-        {'id': 'demo-h-5', 'symbol': 'AAPL',   'qty': 6,   'avgPrice': 185.00, 'currency': 'USD', 'name': ''},
-    ]
-    # daily value history: invested capital steps up with each buy (USD ≈ 4 PLN),
-    # market value drifts up ~14% with mild deterministic noise
-    buy_steps = [(290, 5230.0), (260, 4896.0), (230, 6600.0), (180, 4008.0), (150, 4440.0)]
-    # Gotówka jak w transakcjach: wpłata 30 000 zł, zakupy GPW z gotówki, AAPL
-    # kupione spoza konta (1110 $ — druga wpłata), sprzedaż CDR i dywidendy
-    # na konto. Snapshot = pozycje + gotówka, tak jak zapisuje go Dashboard
-    # i scheduler; kapitał = wpłaty (patrz frontend-react/src/utils/capital.js).
-    cash_steps = [(290, -5230.0), (260, -4896.0), (230, -6600.0), (180, -4008.0),
-                  (120, 259.0), (90, 3100.0), (60, 1.5 * 4.0)]
-    snapshots, snapshots_inv, snapshots_cap, snapshots_cap_native = {}, {}, {}, {}
-    for days_ago in range(300, -1, -1):
-        invested = sum(cost for step_day, cost in buy_steps if days_ago <= step_day)
-        if days_ago <= 90:
-            invested -= 2640.0  # sold 20 × CDR.WA @ cost 132
-        if invested <= 0:
-            continue
-        progress = (300 - days_ago) / 300.0
-        noise = ((days_ago * 7919) % 200 - 100) / 100.0 * 0.015
-        date = d(days_ago)
-        cash_pln = 30000.0 + sum(v for step_day, v in cash_steps if days_ago <= step_day)
-        native = {'PLN': 30000.0, **({'USD': 1110.0} if days_ago <= 150 else {})}
-        snapshots[date] = round(invested * (1 + 0.14 * progress + noise) + cash_pln, 2)
-        snapshots_inv[date] = round(invested, 2)
-        snapshots_cap[date] = native['PLN'] + native.get('USD', 0) * 4.0
-        snapshots_cap_native[date] = native
-    # Ids must be unique per signup: portfolio_holdings/transactions PKs are the
-    # bare id, so a second concurrent demo account would collide (or hijack rows).
+    if _demo_closes.get('day') != today:
+        try:
+            with _cf.ThreadPoolExecutor(max_workers=6) as ex:
+                _demo_closes.update(closes=dict(ex.map(load, _DEMO_PRICES)), day=today)
+        except Exception as e:
+            log.warning(f'[demo] bez dawnych kursów: {type(e).__name__}: {e}')
+
+            def flat(sym, day):
+                ago = (today - day).days
+                drift = 0 if sym == 'USDPLN=X' else 0.14 * (300 - ago) / 300 + ((ago * 7919) % 200 - 100) / 100 * 0.015
+                return round(_DEMO_PRICES[sym] * (1 + drift), 2)
+            return flat
+    closes = _demo_closes['closes']
+    return lambda sym, day: round(next(c for d, c in reversed(closes[sym]) if d <= day), 4 if sym == 'USDPLN=X' else 2)
+
+
+def _demo_seed_data():
+    """Przykładowy portfel: cztery spółki z GPW i Apple, dziesięć miesięcy historii, wszystko policzone z transakcji."""
+    today, price = datetime.date.today(), _demo_price_at()
+
+    def on(days_ago):
+        return today - datetime.timedelta(days=days_ago)
+
+    def up(v, step):
+        return float(-(-v // step) * step)
+
+    paid = {s: price(s, on(ago)) for s, _, ago in _DEMO_BUYS}
+    in_pln = sum(q * paid[s] for s, q, _ in _DEMO_BUYS if s.endswith('.WA'))
+    events = [(300, 'CASH', '', 1, up(in_pln + 4000, 1000), 'PLN', {'note': 'Wpłata początkowa'}),
+              (151, 'CASH', '', 1, up(6 * paid['AAPL'], 100), 'USD', {'note': 'Wpłata w dolarach'}),
+              *[(ago, 'BUY', s, q, paid[s], 'PLN' if s.endswith('.WA') else 'USD', {}) for s, q, ago in _DEMO_BUYS],
+              (120, 'DIV', 'PKO.WA', 100, 2.59, 'PLN', {'note': 'Dywidenda PKO BP'}),
+              (90, 'SELL', 'CDR.WA', 20, price('CDR.WA', on(90)), 'PLN', {'note': 'Sprzedaż części akcji', 'costBasis': paid['CDR.WA']}),
+              (60, 'DIV', 'AAPL', 6, 0.25, 'USD', {})]
+    # Identyfikatory są unikalne w całej bazie, nie w koncie: bez losowej końcówki drugie demo przejęłoby wiersze pierwszego.
     uid = secrets.token_hex(4)
-    for tx in transactions:
-        tx['id'] = f"{tx['id']}-{uid}"
-    for h in holdings:
-        h['id'] = f"{h['id']}-{uid}"
+    transactions = [{'id': f'demo-{n}-{uid}', 'type': typ, 'symbol': s, 'qty': q, 'price': p, 'currency': cur, 'date': on(ago).isoformat(), 'note': '', **extra}
+                    for n, (ago, typ, s, q, p, cur, extra) in enumerate(sorted(events, key=lambda e: -e[0]))]
+
+    out = {k: {} for k in ('snapshots', 'snapshotsInvested', 'snapshotsFx', 'snapshotsCapital', 'snapshotsCapitalNative')}
+    held, cash, native, capital = {}, {'PLN': 0.0, 'USD': 0.0}, {'PLN': 0.0}, 0.0
+    for ago in range(300, -1, -1):
+        day = on(ago)
+        fx = {'PLN': 1.0, 'USD': price('USDPLN=X', day)}
+        for when, typ, s, q, p, cur, _ in events:
+            if when != ago:
+                continue
+            cash[cur] += -q * p if typ == 'BUY' else q * p
+            if typ == 'CASH':
+                native = {**native, cur: native.get(cur, 0.0) + p}
+                capital += p * fx[cur]
+            elif typ in ('BUY', 'SELL'):
+                held[s] = held.get(s, 0) + (q if typ == 'BUY' else -q)
+        rate = {s: fx['PLN' if s.endswith('.WA') else 'USD'] for s in held}
+        key = day.isoformat()
+        out['snapshots'][key] = round(sum(q * price(s, day) * rate[s] for s, q in held.items()) + sum(v * fx[c] for c, v in cash.items()), 2)
+        out['snapshotsInvested'][key] = round(sum(q * paid[s] * rate[s] for s, q in held.items()), 2)
+        out['snapshotsFx'][key], out['snapshotsCapital'][key], out['snapshotsCapitalNative'][key] = fx, round(capital, 2), native
     return {
-        'portfolio': {'holdings': holdings},
-        'transactions': transactions,
-        'snapshots': snapshots,
-        'snapshotsInvested': snapshots_inv,
-        'snapshotsCapital': snapshots_cap,
-        'snapshotsCapitalNative': snapshots_cap_native,
-        'cash': {'PLN': 12625.0, 'USD': 1.50},
+        'portfolio': {'holdings': [{'id': f'demo-h{n}-{uid}', 'symbol': s, 'qty': q, 'avgPrice': paid[s], 'currency': 'PLN' if s.endswith('.WA') else 'USD', 'name': ''} for n, (s, q) in enumerate(held.items())]},
+        'transactions': transactions, **out, 'cash': {c: round(v, 2) for c, v in cash.items()},
     }
 
 
@@ -9265,6 +9273,8 @@ async function doRecover() {
             pid = secrets.token_hex(12)
             try:
                 create_portfolio(username, pid, name, currency, account_type)
+                if body.get('example') is True:
+                    save_portfolio_data(pid, _demo_seed_data())
                 self.send_json(201, {'id': pid, 'name': name, 'currency': currency, 'accountType': account_type})
             except Exception as e:
                 self.send_server_error(e)
@@ -9490,7 +9500,8 @@ async function doRecover() {
                 if not any(p['id'] == pid for p in portfolios):
                     self.send_json(403, {'error': 'forbidden'}); return
                 if method == 'DELETE':
-                    if len(portfolios) <= 1:
+                    # Przykład z powitania znika także jako ostatni: po nim zaczyna się własny portfel.
+                    if len(portfolios) <= 1 and not any(str(x['id']).startswith('demo-') for x in load_portfolio_data(pid)['transactions']):
                         self.send_json(400, {'error': 'Nie można usunąć ostatniego portfela'}); return
                     delete_portfolio(pid, username)
                     _public_dir_cache['at'] = 0   # usunięty portfel znika z katalogu od razu

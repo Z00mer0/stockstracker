@@ -27,6 +27,7 @@ import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
 import { historyStats } from '../utils/historyStats.js';
 import { formatPercent } from '../utils/format.js';
 import { localDate } from '../utils/localDate.js';
+import StartActions from '../components/StartActions';
 
 function fmt(n, decimals = 0, locale = 'pl-PL') {
   if (n == null || isNaN(n)) return '—';
@@ -286,7 +287,7 @@ export default function History() {
   if (loading && !snapshots.length) return <PageSkeleton />;
 
   if (!allRows.length) {
-    return <div className="space-y-4"><HistoryRebuild full /><EmptyState icon={ChartLine} title={t('no_history')} description={t('history_first_refresh')} className="py-16" /></div>;
+    return <div className="space-y-4"><HistoryRebuild full /><EmptyState icon={ChartLine} title={t('no_history')} description={t(portfolio.length ? 'history_first_refresh' : 'start_hint')} action={!portfolio.length && <StartActions />} className="py-16" /></div>;
   }
 
   // Wiersze tabeli: najnowsze na górze, Δ względem poprzedniego snapshotu.

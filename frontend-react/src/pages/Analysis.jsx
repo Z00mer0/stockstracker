@@ -17,6 +17,7 @@ import TaxTab from './analysis/TaxTab.jsx';
 import FireTab from './analysis/FireTab.jsx';
 import ProGate from '../components/ProGate.jsx';
 import { isBelkaFree } from '../utils/accounts.js';
+import StartActions from '../components/StartActions';
 
 const TAB_KEY = 'myfund_analysis_tab';
 const TABS = ['overview', 'allocation', 'risk', 'tax', 'fire'];
@@ -57,7 +58,7 @@ export default function Analysis() {
   if (loading && !portfolio.length) return <PageSkeleton />;
   // Same obligacje, PPK albo lokaty: bez zakładek o akcjach, ale podział majątku jest.
   if (!portfolio.length && (bonds.length || otherAssets.length)) return <div className="space-y-4"><AssetClassesCard positions={enriched} min={1} /><FireTab positions={enriched} /></div>;
-  if (!portfolio.length) return <EmptyState icon={ChartPie} title={t('no_portfolio_data')} className="py-16" />;
+  if (!portfolio.length) return <EmptyState icon={ChartPie} title={t('no_portfolio_data')} description={t('start_hint')} action={<StartActions />} className="py-16" />;
 
   const tabs = [
     { value: 'overview', label: t('an_tab_overview') },

@@ -141,6 +141,7 @@ export default function ImportModal({ onClose }) {
   // Podpowiedzi tickerów z wyszukiwarki, po cztery naraz.
   const unresolved = read.flatMap(s => s.unresolved ?? []);
   const asked = useRef(new Set());
+  const [suggesting, setSuggesting] = useState(0);
   const todo = unresolved.filter(u => symbols[u.key] == null && !asked.current.has(u.key));
   const todoKey = todo.map(u => u.key).join('|');
   useEffect(() => {
@@ -152,7 +153,9 @@ export default function ImportModal({ onClose }) {
         if (symbol) setSymbols(prev => (prev[u.key] == null ? { ...prev, [u.key]: symbol } : prev));
       }
     };
-    for (let i = 0; i < 4; i++) worker();
+    if (!queue.length) return;
+    setSuggesting(n => n + 1);
+    Promise.all([1, 2, 3, 4].map(worker)).finally(() => setSuggesting(n => n - 1));
   }, [todoKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Notowania wszystkich spółek z pliku.
@@ -171,6 +174,8 @@ export default function ImportModal({ onClose }) {
     }, 400);
     return () => clearTimeout(timer);
   }, [checkKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Zanim wiadomo, jakie to tickery i w jakiej walucie są notowane, zapis byłby niepełny albo w złej walucie.
+  const waiting = needRates || checking || !!checkKey || suggesting > 0;
   const held = new Set(portfolio.map(h => h.symbol));
   // Do poprawienia warto dać tylko to, co zostaje w portfelu; dawno sprzedane i tak nie ma dziś kursu.
   const after = new Set((plan?.holdings ?? []).map(h => h.symbol));
@@ -265,7 +270,7 @@ export default function ImportModal({ onClose }) {
       footer={<>
         <Button variant="ghost" onClick={onClose}>{t('cancel_btn')}</Button>
         {usable && (
-          <Button variant="primary" icon={Upload} loading={saving} disabled={!plan || nothing || loading || needRates || !!status} onClick={handleImport}>
+          <Button variant="primary" icon={Upload} loading={saving} disabled={!plan || nothing || loading || waiting || !!status} onClick={handleImport}>
             {loading ? t('bi_loading_portfolio') : plan?.added ? t('ci_import_n').replace('{n}', plan.added) : t('imp_update')}
           </Button>
         )}
@@ -377,7 +382,7 @@ export default function ImportModal({ onClose }) {
                     {t('imp_after')}
                     {plan.added > 0 && <Badge tone="up">{t('imp_n_new').replace('{n}', plan.added)}</Badge>}
                     {duplicates > 0 && <Badge>{t('csv_dupes').replace('{n}', duplicates)}</Badge>}
-                    {(needRates || checking) && <Spinner size="sm" />}
+                    {waiting && <Spinner size="sm" />}
                   </h3>
                   {needRates && <p className="text-tiny text-faint">{t('imp_rates')}</p>}
                   {nothing && <p className="text-small text-dim">{t(duplicates > 0 ? 'imp_all_known' : 'imp_nothing')}</p>}

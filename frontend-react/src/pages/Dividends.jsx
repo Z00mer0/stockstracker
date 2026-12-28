@@ -35,6 +35,7 @@ import {
   DIV_MODE_KEY,
 } from '../services/dividendService';
 import { localDate } from '../utils/localDate.js';
+import StartActions from '../components/StartActions';
 
 // Strona dywidend. Układ: przełącznik brutto/netto i „Dodaj" na górze (dotyczą
 // całej strony), jeden rząd kafelków, cel dochodu, kula śnieżna (DRIP),
@@ -669,7 +670,7 @@ export default function Dividends() {
             icon={Sprout}
             title={t('div_empty_title')}
             description={t('no_div_hint')}
-            action={!viewOnly && <Button variant="primary" icon={Plus} onClick={openAdd}>{t('div_add')}</Button>}
+            action={portfolio.length ? !viewOnly && <Button variant="primary" icon={Plus} onClick={openAdd}>{t('div_add')}</Button> : <StartActions />}
           />
         ) : (
           <>

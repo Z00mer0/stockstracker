@@ -70,7 +70,7 @@ export default function Layout() {
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
   const [showNewPortfolio, setShowNewPortfolio] = useState(false);
 
-  const { portfolios, shared, sharedPortfolios, isAuthenticated, loading, error, portfolio, addPosition, refresh } = useApp();
+  const { portfolios, shared, sharedPortfolios, activePortfolioId, switchPortfolio, isAuthenticated, loading, error, portfolio, addPosition, refresh } = useApp();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteStock, setPaletteStock] = useState(null);
   const [paletteAdd, setPaletteAdd] = useState(false);
@@ -102,19 +102,21 @@ export default function Layout() {
     const open = { add: setPaletteAdd, import: setShowImport }[action];
     if (open && loading && !portfolios.length) return;      // jeszcze nie wiadomo, czy jest już portfel
     if (open && !portfolios.length && !shared) { setAfterCreate(action); setShowNewPortfolio(true); }
-    else if (open) open(true);
+    else if (open) {
+      if (activePortfolioId === 'all' && portfolios.length === 1) switchPortfolio(portfolios[0].id);      // jest tylko jedno miejsce zapisu
+      open(true);
+    }
     else if (action === 'search') setPaletteOpen(true);
     params.delete('action');
     navigate({ pathname: location.pathname, search: params.toString() }, { replace: true });
-  }, [location.search, location.pathname, navigate, loading, portfolios.length, shared]);
+  }, [location.search, location.pathname, navigate, loading, portfolios, shared, activePortfolioId]); // eslint-disable-line react-hooks/exhaustive-deps
   const heading = PAGE_HEADINGS[location.pathname.replace(/\/$/, '')];
 
   // Auto-open new portfolio modal only for genuinely new users (after data loads).
   // Guard against backend errors (503/timeouts): portfolios stays [] on a failed
   // fetch, so we'd otherwise pop the "create portfolio" modal at users who already
   // have data — during a Render cold start, for example.
-  // Nowe konto: najpierw kreator powitalny, potem to okno (wybrana tam
-  // waluta jest domyślną walutą portfela).
+  // Nowe konto: najpierw powitanie, potem to okno.
   const [wizardTick, setWizardTick] = useState(0);
   useEffect(() => {
     const onDone = () => setWizardTick(n => n + 1);

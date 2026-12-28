@@ -14,6 +14,7 @@ import { useHistoricalFx } from '../hooks/useHistoricalFx.js';
 import Pit38Card from '../components/Pit38Card.jsx';
 import ProGate from '../components/ProGate.jsx';
 import { loadJournal } from '../services/journalService';
+import StartActions from '../components/StartActions';
 
 const CUR_SYMBOLS = { PLN: 'zł', USD: '$', EUR: '€', GBP: '£' };
 
@@ -109,7 +110,7 @@ export default function ClosedPositions() {
         <Stat icon={Hash} label={t('closed_trades_count')} value={trades.length} />
       </div>
 
-      {trades.length === 0 && <EmptyState icon={Archive} title={t('no_closed_positions')} />}
+      {trades.length === 0 && <EmptyState icon={Archive} title={t('no_closed_positions')} action={!transactions.length && <StartActions />} />}
 
       {journalStats && (
         <Card title={<span className="inline-flex items-center gap-2"><BookOpen size={15} aria-hidden className="text-accent-text" />{t('journal_stats_title')}</span>} collapsible collapseKey="cp_journal">
