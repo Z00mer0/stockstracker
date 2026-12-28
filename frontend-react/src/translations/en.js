@@ -448,6 +448,7 @@ export default {
   dd_from_peak: 'from the peak on {date}',
   dd_at_peak: 'Portfolio is at its peak',
   dd_worst: 'Largest: {pct} ({from} – {to}). Excludes deposits and withdrawals.',
+  dd_unit: 'Unit',
   dd_below_peak: 'below peak',
   pf_realized_ytd:      'Realized gain YTD',
   pf_realized_sub:      'Cumulative P&L from sales in {year}',

@@ -27,6 +27,10 @@ describe('withQuoteCurrency', () => {
     const other = { type: 'BUY', symbol: 'BP.L', currency: 'GBP' };
     expect(withQuoteCurrency([div, other], cur)).toEqual([div, other]);
   });
+  it('CFD na złoto (GOLD) to nie spółka z USA: wynik zostaje w walucie rachunku', () => {
+    const cfd = { type: 'SELL', kind: 'cfd', symbol: 'GOLD', currency: 'PLN', overridePL: 100 };
+    expect(withQuoteCurrency([cfd], { GOLD: 'USD' })).toEqual([cfd]);
+  });
 });
 
 describe('fetchQuoteCurrencies', () => {

@@ -19,6 +19,9 @@
 
 const DAY = 86400000;
 
+// Puste konto (parę groszy po wypłacie) nie daje stopy: 0,08 zł → 1,19 zł to nie +1400%.
+const EMPTY = 10;
+
 // Indeks TWR: 1 w pierwszym dniu. Wpłata pracuje od początku dnia, wypłata
 // wychodzi na koniec: r = (V_t − V_{t−1} − F_t) / (V_{t−1} + wpłata).
 // Wcześniej wpłata też liczyła się od końca dnia — 100 tys. dopłacone do
@@ -32,11 +35,21 @@ export function twrSeries(rows) {
       const prev = rows[i - 1];
       const flow = r.capital != null && prev.capital != null ? r.capital - prev.capital : 0;
       const base = (prev.total ?? 0) + Math.max(flow, 0);
-      if (base > 0 && prev.total != null && r.total != null) index *= Math.max(0, 1 + (r.total - prev.total - flow) / base);
+      if (base >= EMPTY && prev.total != null && r.total != null) index *= Math.max(0, 1 + (r.total - prev.total - flow) / base);
     }
     out.push({ date: r.date, index });
   }
   return out;
+}
+
+// Obsunięcie w kwocie: o ile zysk (wartość − wpłaty netto) jest poniżej najwyższego dotąd.
+export function profitDrawdown(rows) {
+  let top = null;
+  return rows.filter(r => r.capital != null).map(r => {
+    const profit = r.total - r.capital;
+    if (!top || profit > top.profit) top = { date: r.date, profit };
+    return { date: r.date, dd: profit - top.profit, peak: top.date };
+  });
 }
 
 // Obsunięcie dzień po dniu: dd ≤ 0 (% poniżej dotychczasowego szczytu), peak — dzień szczytu.
