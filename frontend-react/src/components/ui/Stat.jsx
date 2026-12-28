@@ -9,10 +9,11 @@ import Badge from './Badge.jsx';
 //   blur      — tryb prywatności: rozmywa kwotę i zmianę
 //   blurHint  — tryb prywatności: rozmywa też podpis (gdy są w nim kwoty)
 //   hintTone  — 'warn' dla podpisów-ostrzeżeń (np. nieaktualny kurs walut)
+//   footer    — dodatkowa linia na dole
 //   extra     — drugi znacznik obok zmiany (np. stopa roczna przy zysku)
 export default function Stat({
   label, value, delta, deltaTone = 'neutral', extra, hint, hintTone, icon: Icon,
-  tone, spark, hero = false, blur = false, blurHint = false, onClick, className,
+  tone, spark, hero = false, blur = false, blurHint = false, onClick, className, footer,
 }) {
   const Tag = onClick ? 'button' : 'div';
   return (
@@ -47,6 +48,7 @@ export default function Stat({
           {hint && <span className={cx('min-w-0', hintTone === 'warn' && 'text-warn', blurHint && 'privacy-blur')}>{hint}</span>}
         </div>
       )}
+      {footer}
     </Tag>
   );
 }

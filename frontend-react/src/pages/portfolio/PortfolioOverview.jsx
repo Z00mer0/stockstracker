@@ -8,6 +8,7 @@ import { LayoutGrid, Check, RotateCcw, LineChart, SlidersHorizontal } from 'luci
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { lsSet } from '../../utils/safeStorage.js';
 import HistoryChart from '../../components/HistoryChart';
+import { ExtendedTotal } from '../../components/ExtendedHours';
 import PortfolioPieChart from '../../components/PortfolioPieChart';
 import StackedAllocation from '../../components/shared/StackedAllocation';
 import UnrealizedPnlBar from '../../components/shared/UnrealizedPnlBar';
@@ -218,6 +219,7 @@ export default function PortfolioOverview({
                         {dailyChangePLN >= 0 ? '+' : ''}{fmt(portToDisp(dailyChangePLN), 2, locale)} {portCurrLabel} {t('today')}
                       </div>
                     )}
+                    {!staleTotal && <ExtendedTotal positions={positions} totalPLN={totalValuePLN} fx={fxRates[displayCurrency] ?? 1} label={portCurrLabel} className="pv-total mt-0.5 !text-small" />}
                   </div>
                   <SegmentedControl options={TF_OPTIONS} value={tf} onChange={setTf} />
                 </div>

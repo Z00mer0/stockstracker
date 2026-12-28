@@ -6,6 +6,7 @@ import KeyStatsTab from './KeyStatsTab';
 import SummaryTab from './SummaryTab';
 import ProGate from './ProGate.jsx';
 import ErrorBoundary from './ErrorBoundary';
+import { ExtendedPct } from './ExtendedHours';
 import TickerLogo from './shared/TickerLogo';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { useApp } from '../context/AppContext';
@@ -491,6 +492,7 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
               {pastSession && <span className="font-normal"> · {pastSession}</span>}
             </span>
           )}
+          {!prePost && <ExtendedPct ext={item.ext} price className="block" />}
         </span>
       )}
       <IconButton

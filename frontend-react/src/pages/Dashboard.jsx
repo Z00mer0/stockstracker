@@ -11,6 +11,9 @@ import { useLanguage, useT } from '../context/LanguageContext';
 import Sparkline from '../components/shared/Sparkline';
 import TickerLogo from '../components/shared/TickerLogo';
 import { calcXIRR, usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
+import { useExtendedHours } from '../hooks/useExtendedHours.js';
+import { withExtended } from '../utils/extendedHours.js';
+import { ExtendedTotal } from '../components/ExtendedHours';
 import useDividendEvents from '../hooks/useDividendEvents';
 import { useOutside } from '../hooks/useBonds';
 import { addOutside } from '../utils/outsideAssets.js';
@@ -186,10 +189,11 @@ export default function Dashboard() {
   const nextDividend = allCalendarEvents.find(e => e.date >= todayStr);
 
   // ── Live positions (market prices + enrichment) ──────────────────────────
+  const extQuotes = useExtendedHours(portfolio);
   const allPositions = useMemo(
-    () => portfolio.map(pos => enrichPosition(pos)),
+    () => withExtended(portfolio.map(pos => enrichPosition(pos)), extQuotes),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [portfolio, fxRates, enrichPosition]
+    [portfolio, fxRates, enrichPosition, extQuotes]
   );
 
   const topMovers = useMemo(() => {
@@ -534,6 +538,7 @@ export default function Dashboard() {
           deltaTone={dailyChange.pln >= 0 ? 'up' : 'down'}
           hint={valueHint}
           hintTone={valueHintWarn ? 'warn' : undefined}
+          footer={!kpi.staleTotal && <ExtendedTotal positions={allPositions} totalPLN={kpi.totalValue} fx={dispFx} label={currLabel} blur={blur} className="!text-small" />}
           spark={kpi.sparkValues.length >= 2 ? <Sparkline data={kpi.sparkValues.slice(-24)} width={72} height={26} /> : null}
           onClick={() => navigate('/portfolio')}
         />

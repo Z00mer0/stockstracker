@@ -77,6 +77,19 @@ export function isEarlyClose(isoDate) {
   return isoDate.endsWith('-12-24') || isoDate.endsWith('-07-03') || isoDate === afterThanksgiving;
 }
 
+// Handel poza sesją w Nowym Jorku (czas nowojorski): 4:00–9:30 przed sesją,
+// po niej do 20:00 (przy krótszej sesji do 17:00). null — sesja, noc, weekend, święto.
+export function usExtendedSession(now = new Date()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(now).map(x => [x.type, x.value]));
+  const day = `${p.year}-${p.month}-${p.day}`;
+  if (!isTradingDay(day, 'NYSE')) return null;
+  const min = +p.hour * 60 + +p.minute;
+  const [close, end] = isEarlyClose(day) ? [13 * 60, 17 * 60] : [16 * 60, 20 * 60];
+  return min >= 4 * 60 && min < 9 * 60 + 30 ? 'pre' : min >= close && min < end ? 'post' : null;
+}
+
 export function nextSession(isoDate, market) {
   let d = isoDate;
   do d = iso(addDays(new Date(`${d}T00:00:00Z`), 1)); while (!isTradingDay(d, market));

@@ -25,6 +25,8 @@ import { PageSkeleton } from '../components/RouteFallback';
 import { Button, Callout, EmptyState } from '../components/ui';
 import { cashflowPLN } from '../utils/fxHistory.js';
 import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
+import { useExtendedHours } from '../hooks/useExtendedHours.js';
+import { withExtended } from '../utils/extendedHours.js';
 import useDividendEvents from '../hooks/useDividendEvents';
 import { useSplitDetector } from '../hooks/useSplitDetector';
 import { addRetro, loadJournal, setThesis } from '../services/journalService';
@@ -148,10 +150,11 @@ export default function Portfolio() {
     return points;
   }, [transactions, fxRates, displayCurrency, histFx]);
 
+  const extQuotes = useExtendedHours(portfolio);
   const enriched = useMemo(
-    () => portfolio.map(pos => enrichPosition(pos)),
+    () => withExtended(portfolio.map(pos => enrichPosition(pos)), extQuotes),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [portfolio, fxRates, enrichPosition]
+    [portfolio, fxRates, enrichPosition, extQuotes]
   );
 
   // Unrealized (paper) P&L on open positions, in display currency
