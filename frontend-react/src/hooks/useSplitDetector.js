@@ -18,6 +18,8 @@ function dismiss(key) {
   lsSet(DISMISS_KEY, JSON.stringify([...s]));
 }
 
+const shiftYear = iso => `${+iso.slice(0, 4) + 1}${iso.slice(4)}`;
+
 // Splity z /api/splits, które mogą dotyczyć pozycji: jest zakup sprzed daty
 // splitu, a split nie został jeszcze zastosowany (brak wpisu SPLIT) ani
 // odrzucony („ilość jest już po splicie").
@@ -31,8 +33,9 @@ export function detectSplits(portfolio, transactions, splitsBySymbol, dismissed 
       const key = `${sym}_${split.date}`;
       const ratio = splitRatio(split.numerator, split.denominator);
       if (!ratio || ratio === 1 || dismissed.has(key)) continue;
-      // Split z pliku biura zna tylko przedział: po ostatniej transakcji w starych cenach (`after`).
-      if (txs.some(t => isSplit(t) && (t.date === split.date || (t.after && t.after < split.date && split.date <= t.date && Math.abs(t.ratio / ratio - 1) < 0.01)))) continue;
+      // Split z pliku biura zna tylko przedział: po ostatniej transakcji w starych cenach (`after`). Zapisany
+      // przy wcześniejszych importach mógł mieć za wczesną datę — ten sam przelicznik w ciągu roku to ten sam split.
+      if (txs.some(t => isSplit(t) && (t.date === split.date || (t.after && t.after < split.date && split.date <= shiftYear(t.date) && Math.abs(t.ratio / ratio - 1) < 0.01)))) continue;
       // Akcje trzymane w dniu splitu, liczone w starych jednostkach. Zakup z arkusza pozycji XTB jest już przeliczony (`unitsDate`).
       const before = txs.filter(t => (t.date || '') < split.date && !(t.unitsDate >= split.date)).map(t => ({ ...t, type: normalizeType(t.type) }));
       if (!(holdingsAt(before).get(sym)?.qty > 1e-6)) continue;

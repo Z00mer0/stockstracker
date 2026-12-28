@@ -139,7 +139,7 @@ describe('XTB: arkusze połączone numerem pozycji', () => {
         ['Stock purchase', 'BBB.US', '2026-10-02 10:00:00', -80.4, 'OPEN BUY BBB.US 0.1 @ 804.00', 202], ['Stock purchase', 'BBB.US', '2026-10-01 10:00:00', -40, 'OPEN BUY BBB.US 0.05 @ 800.00', 201], ['Stock purchase', 'BBB.US', '2026-09-01 10:00:00', -70, 'OPEN BUY BBB.US 0.1 @ 700.00', 199]],
       [lot(202, 'BBB.US', 0.8, 100.5, '2026-10-02'), lot(203, 'BBB.US', 1, 105, '2026-11-20')]));
     const split = p.plan.transactions.filter(t => t.type === 'SPLIT');
-    expect(split).toMatchObject([{ symbol: 'BBB', ratio: 8, date: '2026-11-20', after: '2026-10-02' }]);
+    expect(split).toMatchObject([{ symbol: 'BBB', ratio: 8, date: '2026-11-20', after: '2026-10-10' }]);
     expect([p.plan.diffs, p.pos]).toEqual([[], { BBB: [1.8, 103, 'USD'] }]);
     expect(p.plan.transactions.find(t => t.date === '2025-05-01')).toMatchObject({ qty: 0.1, price: 720 });       // zakup sprzed okresu w jednostkach z tamtego dnia
     expect(computeRealizedTrades(p.plan.transactions, { USD: 1 }).map(t => +t.plNative.toFixed(6)).sort((a, b) => a - b)).toEqual([4, 12, 16]);
@@ -147,6 +147,22 @@ describe('XTB: arkusze połączone numerem pozycji', () => {
     const known = { BBB: [{ date: '2026-11-16', numerator: 8, denominator: 1, ratio: '8:1' }] };
     expect(detectSplits(p.plan.holdings, p.plan.transactions, known)).toEqual([]);
     expect(dedupeAgainstExisting(split, [{ type: 'SPLIT', symbol: 'BBB', ratio: 8, date: '2026-11-16' }])).toEqual([]);
+  });
+
+  // Partia 401 przetrwała split, a kupno i sprzedaż 402 (po dniu 401) były jeszcze przed nim: split leży dopiero po 402.
+  it('split 10:1, a przed nim krótkie transakcje: data po ostatniej transakcji w starych cenach', () => {
+    const p = portfolio(file(
+      [closed('DDD.US', 1, 110, '2025-10-01', 112, '2025-12-10', 2, 401), closed('DDD.US', 0.2, 1120, '2025-11-05', 1130, '2025-11-06', 2, 402), closed('DDD.US', 1, 109, '2025-11-20', 111, '2025-12-10', 2, 403)],
+      [['Stock purchase', 'DDD.US', '2025-10-01 10:00:00', -110, 'OPEN BUY DDD.US 0.1 @ 1100.00', 401], ['Stock purchase', 'DDD.US', '2025-11-05 10:00:00', -224, 'OPEN BUY DDD.US 0.2 @ 1120.00', 402],
+        ['Stocks/ETF sale', 'DDD.US', '2025-11-06 10:00:00', 226, 'CLOSE BUY DDD.US 0.2 @ 1130.00', 402], ['Stock purchase', 'DDD.US', '2025-11-20 10:00:00', -109, 'OPEN BUY DDD.US 1 @ 109.00', 403],
+        ['Stocks/ETF sale', 'DDD.US', '2025-12-10 10:00:00', 112, 'CLOSE BUY DDD.US 1/2 @ 112.00', 401], ['Stocks/ETF sale', 'DDD.US', '2025-12-10 10:00:00', 111, 'CLOSE BUY DDD.US 1/2 @ 111.00', 403],
+        ['Stock purchase', 'DDD.US', '2026-03-02 10:00:00', -240, 'OPEN BUY DDD.US 4 @ 60.00', 404]],
+      [lot(404, 'DDD.US', 4, 60, '2026-03-02')]));
+    expect(p.plan.transactions.filter(t => t.type === 'SPLIT')).toMatchObject([{ symbol: 'DDD', ratio: 10, after: '2025-11-06', date: '2025-11-20' }]);
+    expect([p.plan.diffs, p.pos]).toEqual([[], { DDD: [4, 60, 'USD'] }]);
+    expect(positionMismatches(p.plan.transactions, p.plan.holdings)).toEqual([]);
+    expect(computeRealizedTrades(p.plan.transactions, { USD: 1 }).map(t => +t.plNative.toFixed(6))).toEqual([2, 2, 2]);
+    expect(detectSplits(p.plan.holdings, p.plan.transactions, { DDD: [{ date: '2025-11-17', numerator: 10, denominator: 1, ratio: '10:1' }] })).toEqual([]);
   });
 
   it('zakup sprzed okresu jest już w nowych jednostkach: bez propozycji splitu', () => {

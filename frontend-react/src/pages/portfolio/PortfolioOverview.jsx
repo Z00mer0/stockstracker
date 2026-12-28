@@ -55,7 +55,8 @@ const DASH_MOBILE_LAYOUT = [
   { i: 'dd',      x: 0, y: 22, w: 12, h: 8,  minW: 12, minH: 7, maxH: 20 },
   { i: 'pie',     x: 0, y: 30, w: 12, h: 10, minW: 12, minH: 9, maxH: 20 },
   { i: 'alloc',   x: 0, y: 40, w: 12, h: 8,  minW: 12, minH: 8, maxH: 20 },
-  { i: 'realytd', x: 0, y: 48, w: 12, h: 8,  minW: 12, minH: 5, maxH: 20 },
+  // Dziesięć słupków z podpisami; przy h: 8 kwoty nachodziły na siebie.
+  { i: 'realytd', x: 0, y: 48, w: 12, h: 10, minW: 12, minH: 10, maxH: 20 },
 ];
 
 // Zapisany układ z localStorage wygrywa z domyślnym, więc samo podniesienie

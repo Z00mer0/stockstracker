@@ -46,6 +46,12 @@ describe('findMissingDividends', () => {
     expect(findMissingDividends(tx, h, { today: TODAY, dismissed: new Set(['PKO.WA|2026-06-20']) })).toEqual([]);
   });
 
+  it('pomija wypłaty poniżej grosza (ułamek akcji)', () => {
+    const h = { NVDA: [{ date: '2026-09-12', amount: 0.01 }] };
+    expect(findMissingDividends([buy('NVDA', '2026-01-10', 0.5)], h, { today: TODAY })).toEqual([]);
+    expect(findMissingDividends([buy('NVDA', '2026-01-10', 1)], h, { today: TODAY })).toHaveLength(1);
+  });
+
   it('widok „Wszystkie": każdy portfel ma własny zapis', () => {
     const tx = [buy('PKO.WA', '2026-01-10', 100, { _portfolioId: 'a' }), buy('PKO.WA', '2026-01-10', 20, { _portfolioId: 'b' }),
       { ...div('PKO.WA', '2026-06-20', 5.47, 100), _portfolioId: 'a' }];

@@ -44,6 +44,12 @@ many = [f'X{i}' for i in range(30)]
 server._symbol_profiles(many)
 check(len(calls) == server._PROFILE_FETCH_MAX, f'limit: {len(calls)}')
 
+# Yahoo milczy, a Finnhub zna tylko branżę — sektor z branży; nieznana branża zostaje bez sektora
+for sym, industry, want in (('IREN', 'Semiconductors', 'Technology'), ('XX', 'Coś nowego', None)):
+    server._PROFILE_MEM[sym] = (time.time(), None, industry)
+    got = server._symbol_profiles([sym])
+    check(got == {sym: {'sector': want, 'industry': industry}}, f'sektor z branży: {got}')
+
 if fails:
     print('FAIL:'); [print(' -', f) for f in fails]; sys.exit(1)
 print('OK test_profiles')

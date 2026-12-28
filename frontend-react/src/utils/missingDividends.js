@@ -57,7 +57,8 @@ export function findMissingDividends(transactions = [], history = {}, { dismisse
         if (match) { used.add(match); continue; }
         if (dismissed.has(`${symbol}|${ev.date}`)) continue;
         const qty = sharesHeldBefore(adjusted, symbol, ev.date);
-        if (qty > 0) out.push({ symbol, exDate: ev.date, perShare: ev.amount, qty, gross: qty * ev.amount, ...(portfolioId != null ? { portfolioId } : {}) });
+        // Poniżej grosza (0,1 akcji × 0,01 $) biuro nic nie wypłaca.
+        if (qty * ev.amount >= 0.01) out.push({ symbol, exDate: ev.date, perShare: ev.amount, qty, gross: qty * ev.amount, ...(portfolioId != null ? { portfolioId } : {}) });
       }
     }
   }
