@@ -106,6 +106,12 @@ export function dedupeBatch(perSheetTransactions) {
   return out;
 }
 
+// Zakup sprzed okresu z pliku, znany z arkusza pozycji XTB (importApply.js: openingBuys, lotTx).
+export const isOpeningBuy = t => t.type === 'BUY' && !!t.skipCashAdjust && !!t.position;
+// Pozycje, których prawdziwy zakup (z gotówki) jest na liście.
+export const cashBuyPositions = txs => new Set(txs.filter(t => t.type === 'BUY' && t.position && !t.fromClosedPosition && !t.skipCashAdjust).map(t => t.position));
+const partKey = t => `${t.position}|${t.closedOn ?? t.unitsDate ?? ''}|${(t.qty * t.price).toFixed(1)}`;
+
 // Odfiltrowuje transakcje już zaimportowane wcześniej.
 // Multiset difference: jeśli w historii są 2 wystąpienia klucza, pomijamy
 // dokładnie 2 z partii — trzecie identyczne przechodzi jako nowe.
@@ -118,7 +124,13 @@ export function dedupeAgainstExisting(txs, existingTransactions) {
   // Used to reconcile a new AGGREGATED closed-position row against per-fill cash rows
   // already in history (import Cash Ops one session, Closed Positions the next).
   const cashPool = new Map();
+  // Partia znana dotąd tylko z arkusza pozycji ustępuje prawdziwemu zakupowi z gotówki (planImport ją zastąpi).
+  const cashBuys = cashBuyPositions(txs), bought = cashBuyPositions(existingTransactions), parts = new Map();
   for (const t of existingTransactions) {
+    if (isOpeningBuy(t)) {
+      parts.set(partKey(t), (parts.get(partKey(t)) ?? 0) + 1);
+      if (cashBuys.has(t.position)) continue;
+    }
     const k = txKey(t);
     existingCounts.set(k, (existingCounts.get(k) ?? 0) + 1);
     if (!t.fromClosedPosition && (t.type === 'BUY' || t.type === 'SELL') && t.qty > 0) {
@@ -142,6 +154,12 @@ export function dedupeAgainstExisting(txs, existingTransactions) {
   return txs.filter(tx => {
     // Split wywnioskowany z pliku ma datę pierwszej transakcji po nim — zastosowany wcześniej mógł mieć dokładną.
     if (tx.type === 'SPLIT' && splits.some(s => s.symbol === tx.symbol && Math.abs(s.ratio / tx.ratio - 1) < 0.01 && s.date > tx.after && s.date <= tx.date)) return false;
+    // Pozycja zamykana w kilku ratach to kilka wierszy z tym samym numerem: poznajemy je po dniu zamknięcia i wartości.
+    if (isOpeningBuy(tx)) {
+      const left = parts.get(partKey(tx)) ?? 0;
+      if (left > 0) parts.set(partKey(tx), left - 1);
+      return !left && !bought.has(tx.position);
+    }
     if (tx.brokerPositionId && existingIds.has(tx.brokerPositionId)) return false;
     // Cross-session reconciliation for aggregated closed rows.
     if (tx.fromClosedPosition && (tx.type === 'BUY' || tx.type === 'SELL') && Number(tx.qty) > 0) {

@@ -779,7 +779,7 @@ export function AppProvider({ children }) {
     assertLoaded();
     const rd = rawDataRef.current;
     const effects = rd?.importSnapshots?.[importId]?.effects;
-    const filtered = (rd?.transactions ?? []).filter(t =>
+    const filtered = [...(rd?.importSnapshots?.[importId]?.replaced ?? []), ...(rd?.transactions ?? [])].filter(t =>
       importId ? t.importId !== importId : !String(t.note ?? '').startsWith('Import brokera')
     ).map(({ effect, ...t }) => { const e = effects && t.id in effects ? effects[t.id] : effect; return e ? { ...t, effect: e } : t; });
 
