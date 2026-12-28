@@ -1,18 +1,12 @@
 // Odtworzenie dawnej wartości portfela: pobranie kursów i zapis (obliczenia: utils/rebuildHistory.js).
 import { api } from '../hooks/useApi.js';
-import { fetchFxRates } from '../hooks/useFxBreakdown.js';
+import { loadDayRates, pool } from './dayRates.js';
 import { loadCloses } from './chartSeries.js';
 import { isFundSymbol } from '../utils/funds.js';
 import { localDate } from '../utils/localDate.js';
 import { currenciesNeeded, fxDates, rebuildStatus, withRebuilt } from '../utils/rebuildHistory.js';
 
 const pause = ms => new Promise(r => setTimeout(r, ms));
-
-// Po kilka naraz: źródło notowań ogranicza liczbę zapytań na minutę.
-async function pool(items, size, work) {
-  const queue = [...items];
-  await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => { while (queue.length) await work(queue.shift()); }));
-}
 
 /** Zwraca true, gdy zapisano. Rzuca, gdy źródło notowań albo serwer nie odpowiada. */
 export async function rebuildHistory(id, { rewritePortfolio, fxRates, onProgress = () => {} }) {
@@ -31,9 +25,7 @@ export async function rebuildHistory(id, { rewritePortfolio, fxRates, onProgress
     onProgress(++ready, symbols.length);
   });
 
-  const days = fxDates(data, status, series, today), fx = {}, jobs = [];
-  for (const c of currenciesNeeded(data.transactions, series)) for (let i = 0; i < days.length; i += 400) jobs.push([c, days.slice(i, i + 400)]);
-  await pool(jobs, 3, async ([c, part]) => { const got = await fetchFxRates(c, part); fx[c] = { ...fx[c], ...got }; });
+  const fx = await loadDayRates(currenciesNeeded(data.transactions, series), fxDates(data, status, series, today));
   const foreign = new Set([...data.transactions.map(t => t.currency), ...Object.values(series).map(s => s.currency)]);
   for (const c of Object.keys(fx)) if (!Object.values(fx[c]).some(r => r > 0)) {
     if (foreign.has(c)) throw new Error(`brak kursów ${c}`);

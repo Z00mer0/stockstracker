@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { brokerCurrency, normalizeSymbol, suggestYahooSymbol, parseBrokerRows, parseBrokerCsv, computePortfolioPreview, cashKind } from './brokerImport.js';
+import { brokerCurrency, normalizeSymbol, suggestYahooSymbol, parseBrokerRows, brokerCsvRows, cashKind } from './brokerImport.js';
+import { applyImport } from './importApply.js';
 import { dedupeAgainstExisting } from './brokerDedupe.js';
 
+const parseBrokerCsv = (text, currency) => parseBrokerRows(brokerCsvRows(text), currency);
 const strip = txs => txs.map(({ id: _id, ...rest }) => rest);
 
 describe('brokerCurrency', () => {
@@ -238,25 +240,22 @@ describe('Cash Operations — eksport xStation', () => {
   });
 
   it('pełna sprzedaż w ułamkach (0.1 + 0.2 − 0.3) nie zostawia pozycji „0.0000”', () => {
-    const p = computePortfolioPreview([
+    const p = applyImport({}, [
       { type: 'BUY', symbol: 'CRWD', qty: 0.1, price: 300, currency: 'USD', date: '2026-01-01' },
       { type: 'BUY', symbol: 'CRWD', qty: 0.2, price: 300, currency: 'USD', date: '2026-01-02' },
       { type: 'SELL', symbol: 'CRWD', qty: 0.3, price: 350, currency: 'USD', date: '2026-01-03' },
-    ], [], {});
-    expect(p.added).toEqual([]);
+    ]);
+    expect(p.holdings).toEqual([]);
   });
 
   it('chronologicznie z godziną: kupno i sprzedaż z jednego dnia nie zostawiają pozycji', () => {
-    const p = computePortfolioPreview(r.transactions, [], {});
-    expect(p.added.map(x => x.symbol)).not.toContain('ZAL.DE');
+    expect(applyImport({}, r.transactions).holdings.map(x => x.symbol)).not.toContain('ZAL.DE');
   });
 
-  it('podgląd: zakup zdejmuje euro (Amount), dywidenda wpływa po podatku', () => {
-    const p = computePortfolioPreview(r.transactions, [], {});
-    // −399.43 + 500 − 111.25 + 26.28 + (12.8 − 3.84) + (4.8 − 1.44) − 2 + 15.17 − 0.01 − 94.62
-    expect(p.cashRemoved.EUR).toBeCloseTo(-(-399.43 + 500 - 111.25 + 26.28 - 26.4 + 8.96 + 3.36 - 2 + 15.17 - 0.01 - 94.62), 6);
-    expect(p.cashAdded).toEqual({});
-    expect(p.cashRemoved.USD).toBeUndefined();
+  it('zakup zdejmuje euro (Amount), dywidenda wpływa po podatku', () => {
+    const p = applyImport({ cash: { EUR: 1000 } }, r.transactions);
+    // −399.43 + 500 − 111.25 + 26.28 − 26.4 + (12.8 − 3.84) + (4.8 − 1.44) − 2 + 15.17 − 0.01 − 94.62
+    expect(p.cash).toEqual({ EUR: expect.closeTo(1000 - 399.43 + 500 - 111.25 + 26.28 - 26.4 + 8.96 + 3.36 - 2 + 15.17 - 0.01 - 94.62, 6) });
   });
 });
 
@@ -272,6 +271,10 @@ describe('CSV zapisany w polskim Excelu (przecinek dziesiętny)', () => {
 });
 
 describe('cashKind', () => {
+  it('nazwy po polsku', () => {
+    expect(['Zakup akcji/ETF', 'Sprzedaż akcji/ETF', 'Dywidenda', 'Podatek u źródła', 'Odsetki od wolnych środków', 'Podatek od odsetek', 'Wpłata', 'Wypłata', 'Prowizja'].map(x => cashKind(x, 1)))
+      .toEqual(['BUY', 'SELL', 'DIV', 'wht', 'interest', 'tax', 'deposit', 'deposit', 'fee']);
+  });
   it('starsze i nowsze nazwy typów', () => {
     expect(cashKind('Stock purchase')).toBe('BUY');
     expect(cashKind('DIVIDENT')).toBe('DIV');
@@ -282,32 +285,5 @@ describe('cashKind', () => {
     expect(cashKind('Close trade')).toBe('cfd');
     expect(cashKind('Correction')).toBe('correction');
     expect(cashKind('Coś nowego')).toBeNull();
-  });
-});
-
-describe('computePortfolioPreview', () => {
-  it('dokupienie uśrednia, sprzedaż zmniejsza, gotówka liczona z qty·price', () => {
-    const holdings = [{ symbol: 'AAPL', qty: 10, avgPrice: 100, currency: 'USD' }];
-    const txs = [
-      { type: 'CASH', price: 1000, currency: 'USD', date: '2024-01-01' },
-      { type: 'BUY', symbol: 'AAPL', qty: 10, price: 130, currency: 'USD', date: '2024-01-02' },
-      { type: 'SELL', symbol: 'AAPL', qty: 5, price: 150, currency: 'USD', date: '2024-01-03' },
-      { type: 'BUY', symbol: 'MSFT', qty: 1, price: 400, currency: 'USD', date: '2024-01-04' },
-      { type: 'DIV', price: 7, currency: 'USD', date: '2024-01-05' },
-    ];
-    const p = computePortfolioPreview(txs, holdings, { USD: 100 });
-    // AAPL: (10·100 + 10·130)/20 = 115, potem 20 − 5 = 15 szt.
-    expect(p.modified).toEqual([{ symbol: 'AAPL', qty: 15, avgPrice: 115, currency: 'USD', oldQty: 10 }]);
-    expect(p.added).toEqual([{ symbol: 'MSFT', qty: 1, avgPrice: 400, currency: 'USD' }]);
-    // 100 + 1000 − 1300 + 750 − 400 + 7 = 157 → +57
-    expect(p.cashAdded.USD).toBeCloseTo(57, 8);
-  });
-
-  it('pozycje z Closed Positions nie ruszają gotówki ani istniejącej średniej', () => {
-    const holdings = [{ symbol: 'AAPL', qty: 10, avgPrice: 100, currency: 'USD' }];
-    const txs = [{ type: 'BUY', symbol: 'AAPL', qty: 2, price: 180, currency: 'USD', date: '2024-01-15', fromClosedPosition: true }];
-    const p = computePortfolioPreview(txs, holdings, { USD: 100 });
-    expect(p.modified).toEqual([]);
-    expect(p.cashAdded).toEqual({});
   });
 });

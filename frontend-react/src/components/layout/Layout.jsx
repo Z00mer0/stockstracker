@@ -16,6 +16,7 @@ import SectionNav from './SectionNav.jsx';
 import WakingBanner from './WakingBanner.jsx';
 import useViewportReset from '../../hooks/useViewportReset.js';
 import NewPortfolioModal from '../NewPortfolioModal.jsx';
+import { HistoryAutoRebuild } from '../HistoryRebuild.jsx';
 import { wizardPending, WIZARD_DONE_EVENT } from '../SetupWizard.jsx';
 import { useApp } from '../../context/AppContext';
 import { lsSet } from '../../utils/safeStorage.js';
@@ -25,6 +26,7 @@ import { useIsMobile } from '../../hooks/useIsMobile.js';
 const CommandPalette = lazy(() => import('../CommandPalette.jsx'));
 const StockDetailModal = lazy(() => import('../StockDetailModal.jsx'));
 const AddStockModal = lazy(() => import('../AddStockModal.jsx'));
+const ImportModal = lazy(() => import('../ImportModal.jsx'));
 
 const THEME_KEY = 'myfund_theme';
 const COLLAPSE_KEY = 'myfund_sidebar_collapsed';
@@ -68,10 +70,12 @@ export default function Layout() {
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
   const [showNewPortfolio, setShowNewPortfolio] = useState(false);
 
-  const { portfolios, sharedPortfolios, isAuthenticated, loading, error, portfolio, addPosition, refresh } = useApp();
+  const { portfolios, shared, sharedPortfolios, isAuthenticated, loading, error, portfolio, addPosition, refresh } = useApp();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteStock, setPaletteStock] = useState(null);
   const [paletteAdd, setPaletteAdd] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const [afterCreate, setAfterCreate] = useState(null);      // co otworzyć po utworzeniu pierwszego portfela
   useViewportReset();
 
   // ⌘K / Ctrl+K — paleta poleceń (wcześniej tylko fokus na wyszukiwarce).
@@ -93,12 +97,16 @@ export default function Layout() {
 
   // Skróty z ikony aplikacji na telefonie (manifest → shortcuts): /?action=…
   useEffect(() => {
-    const action = new URLSearchParams(location.search).get('action');
+    const params = new URLSearchParams(location.search), action = params.get('action');
     if (!action) return;
-    if (action === 'add') setPaletteAdd(true);
+    const open = { add: setPaletteAdd, import: setShowImport }[action];
+    if (open && loading && !portfolios.length) return;      // jeszcze nie wiadomo, czy jest już portfel
+    if (open && !portfolios.length && !shared) { setAfterCreate(action); setShowNewPortfolio(true); }
+    else if (open) open(true);
     else if (action === 'search') setPaletteOpen(true);
-    navigate(location.pathname, { replace: true });
-  }, [location.search, location.pathname, navigate]);
+    params.delete('action');
+    navigate({ pathname: location.pathname, search: params.toString() }, { replace: true });
+  }, [location.search, location.pathname, navigate, loading, portfolios.length, shared]);
   const heading = PAGE_HEADINGS[location.pathname.replace(/\/$/, '')];
 
   // Auto-open new portfolio modal only for genuinely new users (after data loads).
@@ -206,7 +214,14 @@ export default function Layout() {
         </main>
       </div>
       {isMobile && <BottomNav onMore={() => setSidebarOpen(o => !o)} moreOpen={sidebarOpen} />}
-      {showNewPortfolio && <NewPortfolioModal onClose={() => setShowNewPortfolio(false)} />}
+      <HistoryAutoRebuild />
+      {showNewPortfolio && (
+        <NewPortfolioModal
+          forImport={afterCreate === 'import'}
+          onCreated={() => { if (afterCreate) navigate({ search: `?action=${afterCreate}` }, { replace: true }); }}
+          onClose={() => { setShowNewPortfolio(false); setAfterCreate(null); }}
+        />
+      )}
       <Suspense fallback={null}>
         {paletteOpen && (
           <CommandPalette
@@ -220,6 +235,7 @@ export default function Layout() {
         {paletteStock && (
           <StockDetailModal item={paletteStock} onClose={() => setPaletteStock(null)} />
         )}
+        {showImport && <ImportModal onClose={() => setShowImport(false)} />}
         {paletteAdd && (
           <AddStockModal
             existingPortfolio={portfolio}

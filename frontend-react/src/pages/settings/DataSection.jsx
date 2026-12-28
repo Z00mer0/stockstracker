@@ -1,17 +1,14 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
-import { Upload, FileText, Undo2, Pencil, Trash2, Plus, Save, X, Link2, Copy, Check, Info } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Upload, Undo2, Pencil, Trash2, Plus, Save, X, Link2, Copy, Check, Info } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import ConfirmModal from '../../components/ConfirmModal';
 import { Badge, Button, Callout, Card, Field, IconButton, Input, Select, Table } from '../../components/ui';
 import { Note } from './common.jsx';
-import { applyBrokerQuantities } from '../../utils/brokerReconcile.js';
+import { changedSinceImport } from '../../utils/importApply.js';
+import useQuickAction from '../../hooks/useQuickAction.js';
 import useShareLink from '../../hooks/useShareLink';
 import { localDate } from '../../utils/localDate.js';
-
-// Oba okna ciągną ciężkie parsery (xlsx, pdfjs, tesseract) — ładowane dopiero po otwarciu.
-const BrokerImportModal = lazy(() => import('../../components/BrokerImportModal'));
-const SnapshotImportModal = lazy(() => import('../../components/SnapshotImportModal'));
 
 function fmtDate(iso) {
   if (!iso) return '—';
@@ -19,12 +16,11 @@ function fmtDate(iso) {
   return `${d}.${m}.${y}`;
 }
 
-function BrokerImportCard() {
+function ImportCard() {
   const t = useT();
   const { locale } = useLanguage();
-  const { transactions, portfolio, cash, importBrokerTransactions, clearBrokerImport, saveHoldings, canWrite, shared } = useApp();
-  const [showBroker, setShowBroker] = useState(false);
-  const [showStatement, setShowStatement] = useState(false);
+  const quickAction = useQuickAction();
+  const { transactions, portfolio, cash, importSnapshots, clearBrokerImport, canWrite, shared } = useApp();
   const [clearingId, setClearingId] = useState(null);
   const [confirm, setConfirm] = useState(null);
 
@@ -52,21 +48,18 @@ function BrokerImportCard() {
   }
 
   return (
-    <Card title={t('broker_import')}>
+    <Card title={t('imp_title')}>
       <div className="grid gap-3 p-4">
-        <p className="text-small text-dim">{t('import_csv')}</p>
+        <p className="text-small text-dim">{t('imp_supported')} {t('imp_where')}</p>
         {!canWrite && !shared && <Callout tone="info" icon={Info}>{t('settings_pick_portfolio')}</Callout>}
-        <div className="flex flex-wrap gap-2">
-          <Button variant="primary" icon={Upload} disabled={!canWrite} onClick={() => setShowBroker(true)}>{t('import_csv_btn').replace(/^↑\s*/, '')}</Button>
-          <Button icon={FileText} disabled={!canWrite} onClick={() => setShowStatement(true)}>{t('import_statement_btn')}</Button>
-        </div>
+        <Button variant="primary" icon={Upload} className="justify-self-start" disabled={!canWrite} onClick={() => quickAction('import')}>{t('imp_choose_files')}</Button>
         {batches.length > 0 && (
           <div className="grid gap-1.5">
             <p className="text-label font-semibold uppercase text-faint">{t('import_history')}</p>
             {batches.map(b => (
               <div key={b.importId} className="flex items-center justify-between gap-2 rounded-card-sm bg-panel-2 px-3 py-2">
                 <span className="flex min-w-0 flex-wrap items-center gap-2 text-small text-dim">
-                  <Badge tone={b.isStatement ? 'info' : 'neutral'}>{b.isStatement ? t('import_kind_statement') : 'CSV'}</Badge>
+                  <Badge tone={b.isStatement ? 'info' : 'neutral'}>{b.isStatement ? t('import_kind_statement') : t('imp_kind_history')}</Badge>
                   {b.when}
                   <span className="text-tiny text-faint">{b.count} {t('transactions_short')}</span>
                 </span>
@@ -78,28 +71,11 @@ function BrokerImportCard() {
           </div>
         )}
       </div>
-      <Suspense fallback={null}>
-        {showBroker && (
-          <BrokerImportModal
-            existingTransactions={transactions}
-            existingPortfolio={portfolio}
-            existingCash={cash}
-            onSave={async newTxs => { await importBrokerTransactions(newTxs); }}
-            onReconcile={diffs => saveHoldings(applyBrokerQuantities(portfolio, diffs))}
-            onClose={() => setShowBroker(false)}
-          />
-        )}
-        {showStatement && (
-          <SnapshotImportModal
-            onSave={async newTxs => { await importBrokerTransactions(newTxs); }}
-            onClose={() => setShowStatement(false)}
-          />
-        )}
-      </Suspense>
       {confirm && (
         <ConfirmModal
           danger
           message={`${t('delete')} ${confirm.count} ${t('delete_import_confirm')}`}
+          detail={importSnapshots?.[confirm.importId] ? t(changedSinceImport(importSnapshots[confirm.importId], { holdings: portfolio, cash }) ? 'imp_undo_changed' : 'imp_undo_detail') : undefined}
           onConfirm={() => doClear(confirm.importId)}
           onCancel={() => setConfirm(null)}
         />
@@ -260,7 +236,7 @@ function ShareLinkCard() {
 export default function DataSection() {
   return (
     <div className="space-y-4">
-      <BrokerImportCard />
+      <ImportCard />
       <SnapshotManagerCard />
       <ShareLinkCard />
     </div>

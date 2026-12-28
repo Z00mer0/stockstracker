@@ -7,7 +7,8 @@ import { BASE_CURRENCY_KEY } from './SetupWizard.jsx';
 
 const CURRENCIES = ['PLN', 'USD', 'EUR', 'GBP'];
 
-export default function NewPortfolioModal({ onClose }) {
+// forImport — portfel powstaje pod plik z biura: liczy się waluta tego rachunku.
+export default function NewPortfolioModal({ onClose, onCreated, forImport = false }) {
   const { createPortfolio } = useApp();
   const t = useT();
   const [name, setName]         = useState('');
@@ -26,6 +27,7 @@ export default function NewPortfolioModal({ onClose }) {
     try {
       await createPortfolio(name.trim(), currency, accountType);
       onClose();
+      onCreated?.();
     } catch (err) {
       setError(err.response?.data?.error || err.message || t('save_error'));
     } finally {
@@ -49,7 +51,7 @@ export default function NewPortfolioModal({ onClose }) {
         <Field label={t('portfolio_name')} error={error || undefined}>
           <Input placeholder={t('portfolio_name_ph')} value={name} onChange={e => { setName(e.target.value); setError(''); }} />
         </Field>
-        <Field label={t('base_currency')}>
+        <Field label={t('base_currency')} hint={forImport ? t('np_import_currency') : undefined}>
           <SegmentedControl block aria-label={t('base_currency')} options={CURRENCIES} value={currency} onChange={setCurrency} />
         </Field>
         <Field label={t('account_type_label')} hint={t('account_type_hint')}>

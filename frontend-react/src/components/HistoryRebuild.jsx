@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { History as HistoryIcon, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
@@ -12,33 +12,36 @@ import { Button, Callout, IconButton } from './ui';
 const OFF = id => `myfund_history_off:${id}`;
 const isOff = id => { try { return localStorage.getItem(OFF(id)) === '1'; } catch { return false; } };
 const tried = new Set();      // automatycznie najwyżej raz na ten sam stan transakcji
-let busy = false;             // Start i Historia pokazują to samo — liczy tylko jedno z nich
 
-// Wykres od pierwszej transakcji. Nowe konto (i zmiana dawnych transakcji) — samo, w tle;
-// konto z własną historią — po kliknięciu. full: strona Historia, także z opisem odtworzonej części.
-export default function HistoryRebuild({ full = false }) {
-  const t = useT();
-  const { locale } = useLanguage();
+// Jedno przeliczanie na całą aplikację: trwa dalej po przejściu na inną stronę, a każda pokazuje ten sam postęp.
+let job = { progress: null, failed: false };      // progress: { done, total }
+const listeners = new Set();
+const setJob = next => { job = { ...job, ...next }; listeners.forEach(f => f()); };
+const subscribe = f => { listeners.add(f); return () => listeners.delete(f); };
+const useJob = () => useSyncExternalStore(subscribe, () => job);
+
+function useTargets() {
   const { historyTargets, rewritePortfolio, fxRates } = useApp();
-  const [progress, setProgress] = useState(null);      // { done, total }
-  const [failed, setFailed] = useState(false);
-  const [, redraw] = useState(0);
   const today = localDate();
   const list = useMemo(() => historyTargets.map(x => ({ ...x, st: rebuildStatus(x.data, today) })).filter(x => x.st), [historyTargets, today]);
-  const date = iso => new Date(iso).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' });
-
   async function run(targets) {
-    if (busy) return;
-    busy = true; setFailed(false); setProgress({ done: 0, total: 0 });
+    if (job.progress) return;
+    setJob({ failed: false, progress: { done: 0, total: 0 } });
     try {
       for (const x of targets) {
         tried.add(`${x.id}|${historyKey(x.data.transactions, x.st.until)}`);
-        await rebuildHistory(x.id, { rewritePortfolio, fxRates, onProgress: (done, total) => setProgress({ done, total }) });
+        await rebuildHistory(x.id, { rewritePortfolio, fxRates, onProgress: (done, total) => setJob({ progress: { done, total } }) });
       }
-    } catch { setFailed(true); } finally { busy = false; setProgress(null); }
+    } catch { setJob({ failed: true }); } finally { setJob({ progress: null }); }
   }
+  return { list, run, rewritePortfolio };
+}
 
-  const auto = list.filter(x => !x.st.blocked.length && !isOff(x.id) && (x.st.stale || (x.st.fresh && !x.st.done)) && !tried.has(`${x.id}|${historyKey(x.data.transactions, x.st.until)}`));
+// Nowe konto i zmiana dawnych transakcji: samo, na każdej stronie (Layout).
+export function HistoryAutoRebuild() {
+  const { list, run } = useTargets();
+  const { progress } = useJob();
+  const auto = progress ? [] : list.filter(x => !x.st.blocked.length && !isOff(x.id) && (x.st.stale || (x.st.fresh && !x.st.done)) && !tried.has(`${x.id}|${historyKey(x.data.transactions, x.st.until)}`));
   const autoKey = auto.map(x => `${x.id}|${historyKey(x.data.transactions, x.st.until)}`).join();
   useEffect(() => {
     if (!autoKey) return undefined;
@@ -46,6 +49,18 @@ export default function HistoryRebuild({ full = false }) {
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoKey]);
+  return null;
+}
+
+// Wykres od pierwszej transakcji: postęp, a na koncie z własną historią przycisk. full: strona Historia, także z opisem odtworzonej części;
+// progressOnly: Portfel, na który trafia się prosto z importu.
+export default function HistoryRebuild({ full = false, progressOnly = false }) {
+  const t = useT();
+  const { locale } = useLanguage();
+  const { list, run, rewritePortfolio } = useTargets();
+  const { progress, failed } = useJob();
+  const [, redraw] = useState(0);
+  const date = iso => new Date(iso).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' });
 
   const todo = list.filter(x => !x.st.done && !x.st.blocked.length && (full || !isOff(x.id)));
   const blocked = full ? list.filter(x => !x.st.done && x.st.blocked.length) : [];
@@ -58,6 +73,7 @@ export default function HistoryRebuild({ full = false }) {
       </Callout>
     );
   }
+  if (progressOnly) return null;
   return (
     <>
       {todo.length > 0 && (
@@ -79,7 +95,7 @@ export default function HistoryRebuild({ full = false }) {
         <p key={id} className="text-small text-faint">
           {t('hr_done').replace('{name}', name).replace('{from}', date(meta.from)).replace('{until}', date(meta.until))}
           {meta.approx?.length > 0 && ` ${t('hr_approx').replace('{list}', meta.approx.join(', '))}`}{' '}
-          <button type="button" className="font-medium text-accent-text" onClick={() => { lsSet(OFF(id), '1'); rewritePortfolio(id, withoutRebuilt).catch(() => setFailed(true)); }}>{t('hr_remove')}</button>
+          <button type="button" className="font-medium text-accent-text" onClick={() => { lsSet(OFF(id), '1'); rewritePortfolio(id, withoutRebuilt).catch(() => setJob({ failed: true })); }}>{t('hr_remove')}</button>
         </p>
       ))}
     </>

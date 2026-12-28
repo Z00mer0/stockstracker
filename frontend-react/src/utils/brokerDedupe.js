@@ -23,7 +23,7 @@ export function txKey(tx) {
 }
 
 // Klucz bez ilości — do dopasowywania zagregowanych wierszy między arkuszami.
-function coarseKey(tx) {
+export function coarseKey(tx) {
   const price = Number(tx.price);
   // Symbol po zamianie XTB → Yahoo: wcześniejszy import zapisał CSPX.UK,
   // nowy daje CSPX.L — to te same transakcje.
@@ -120,6 +120,16 @@ export function dedupeAgainstExisting(txs, existingTransactions) {
   }
   const usedCount = new Map();
   const usedPool  = new Map();
+  // Ticker poprawiony po imporcie (w portfelu jest VUAA.DE, w pliku nadal VUAA): ta sama
+  // data, ilość i cena pod symbolem, którego w tym portfelu jeszcze nie ma.
+  const known = new Set(existingTransactions.map(t => normalizeSymbol(t.symbol ?? '')));
+  const anySymbol = t => (t.symbol && t.qty > 0 ? txKey({ ...t, symbol: '*' }) : null);
+  const renamed = new Map();
+  const incoming = new Set(txs.map(t => normalizeSymbol(t.symbol ?? '')));
+  for (const t of existingTransactions) {
+    const k = anySymbol(t);
+    if (k && !incoming.has(normalizeSymbol(t.symbol))) renamed.set(k, (renamed.get(k) ?? 0) + 1);
+  }
   return txs.filter(tx => {
     if (tx.brokerPositionId && existingIds.has(tx.brokerPositionId)) return false;
     // Cross-session reconciliation for aggregated closed rows.
@@ -136,6 +146,11 @@ export function dedupeAgainstExisting(txs, existingTransactions) {
     const u = usedCount.get(k) ?? 0;
     if (u < (existingCounts.get(k) ?? 0)) {
       usedCount.set(k, u + 1);
+      return false;
+    }
+    const any = anySymbol(tx);
+    if (any && !known.has(normalizeSymbol(tx.symbol)) && renamed.get(any) > 0) {
+      renamed.set(any, renamed.get(any) - 1);
       return false;
     }
     return true;

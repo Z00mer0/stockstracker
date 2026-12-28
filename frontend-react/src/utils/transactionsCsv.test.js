@@ -49,7 +49,9 @@ describe('mapType', () => {
     expect(mapType('CASH TOP-UP')).toBe('CASH_IN');
     expect(mapType('Wypłata')).toBe('CASH_OUT');
     expect(mapType('CASH WITHDRAWAL')).toBe('CASH_OUT');
-    expect(mapType('CUSTODY FEE')).toBeNull();
+    expect(mapType('CUSTODY FEE')).toBe('FEE');
+    expect(mapType('Interest on cash')).toBe('INTEREST');
+    expect(mapType('Currency conversion')).toBeNull();
     expect(mapType('')).toBe('BUY');
   });
 });
@@ -67,14 +69,15 @@ describe('import z wyciągów', () => {
       'Interest on cash,2026-03-31 10:00:00,,,,,,,,1.10,PLN,,,,,i1',
     ].join('\n');
     const { valid, skippedCount } = parseTransactionsCsv(csv, id);
-    expect(skippedCount).toBe(1);
+    expect(skippedCount).toBe(0);
     expect(strip(valid)).toEqual([
       { date: '2026-01-02', type: 'CASH', symbol: '', qty: null, price: 5000, currency: 'PLN', note: '' },
-      { date: '2026-01-03', type: 'BUY', symbol: 'AAPL', qty: 2.5, price: 185.2, currency: 'USD', note: '', fee: 1.2 },
+      { date: '2026-01-03', type: 'BUY', symbol: 'AAPL', qty: 2.5, price: 185.2, currency: 'USD', note: '', fee: 1.2, cashAmount: -1856.7, cashCurrency: 'PLN' },
       { date: '2026-01-04', type: 'BUY', symbol: 'CDR.WA', qty: 10, price: 132.5, currency: 'PLN', note: '' },
       { date: '2026-02-15', type: 'DIV', symbol: 'AAPL', qty: 2.5, price: 0.25, currency: 'USD', note: '', tax: 0.09 },
-      { date: '2026-03-01', type: 'SELL', symbol: 'AAPL', qty: 1, price: 200, currency: 'USD', note: '' },
+      { date: '2026-03-01', type: 'SELL', symbol: 'AAPL', qty: 1, price: 200, currency: 'USD', note: '', cashAmount: 800, cashCurrency: 'PLN' },
       { date: '2026-03-02', type: 'CASH', symbol: '', qty: null, price: -300, currency: 'PLN', note: '' },
+      { date: '2026-03-31', type: 'CASH', kind: 'interest', symbol: '', qty: null, price: 1.1, currency: 'PLN', note: 'Interest on cash' },
     ]);
   });
 
@@ -87,12 +90,19 @@ describe('import z wyciągów', () => {
       '2026-02-28T10:00:00.000Z,,CUSTODY FEE,,,USD -0.12,USD,1.0',
     ].join('\n');
     const { valid, skippedCount } = parseTransactionsCsv(csv, id);
-    expect(skippedCount).toBe(1);
+    expect(skippedCount).toBe(0);
     expect(strip(valid)).toEqual([
       { date: '2026-01-05', type: 'CASH', symbol: '', qty: null, price: 1000, currency: 'USD', note: '' },
       { date: '2026-01-05', type: 'BUY', symbol: 'MSFT', qty: 2, price: 410.5, currency: 'USD', note: '' },
       { date: '2026-02-20', type: 'DIV', symbol: 'MSFT', qty: null, price: 1.49, currency: 'USD', note: '' },
+      { date: '2026-02-28', type: 'CASH', kind: 'fee', symbol: '', qty: null, price: -0.12, currency: 'USD', note: 'CUSTODY FEE' },
     ]);
+  });
+
+  it('opłaty bez minusa schodzą z gotówki; przy znakach plus to zwrot', () => {
+    const fees = rows => parseTransactionsCsv(['Data;Typ;Kwota;Waluta', ...rows].join('\n'), id).valid.map(x => [x.kind, x.price]);
+    expect(fees(['2026-01-02;Opłata za rachunek;5;PLN', '2026-01-03;Odsetki;2,5;PLN'])).toEqual([['fee', -5], ['interest', 2.5]]);
+    expect(fees(['2026-01-02;Prowizja;-5;PLN', '2026-01-03;Zwrot opłaty;5;PLN'])).toEqual([['fee', -5], ['fee', 5]]);
   });
 
   it('polski wyciąg: średnik, przecinek dziesiętny, cena z wartości', () => {
@@ -109,7 +119,7 @@ describe('import z wyciągów', () => {
     expect(mapping.symbol).toBeNull();
     const fixed = { ...mapping, date: 0, symbol: 1, qty: 2, price: 3 };
     expect(strip(rowsToTransactions(rows, fixed, id).valid)).toEqual([
-      { date: '2026-05-01', type: 'SELL', symbol: 'NVDA', qty: 3, price: 120, currency: 'PLN', note: '' },
+      { date: '2026-05-01', type: 'SELL', symbol: 'NVDA', qty: 3, price: 120, currency: 'USD', note: '' },
     ]);
   });
 
@@ -177,9 +187,9 @@ describe('import z wyciągów', () => {
       'Interest,Header,Currency,Date,Description,Amount', 'Interest,Data,USD,2026-02-04,Credit Interest,3.2', 'Interest,Data,Total,,,3.2',
       'Corporate Actions,Header,Asset Category,Currency,Report Date,Date/Time,Description,Quantity', 'Corporate Actions,Data,Stocks,USD,2026-06-10,"2026-06-09, 20:25:00",NVDA Split 10 for 1,90', 'Corporate Actions,Data,Total,,,,,',
     ].join('\n'), id);
-    expect(valid.map(x => [x.type, x.symbol, x.price])).toEqual([['BUY', 'NVR', 7250], ['DIV', 'AAPL', 1250], ['CASH', '', 5000], ['CASH', '', -2000]]);
-    expect(skippedCount).toBe(3);
-    expect(skippedTypes.map(x => x.type)).toEqual(['Equity and Index Options', 'Interest', 'Corporate Actions']);
+    expect(valid.map(x => [x.type, x.symbol, x.price])).toEqual([['BUY', 'NVR', 7250], ['DIV', 'AAPL', 1250], ['CASH', '', 5000], ['CASH', '', -2000], ['CASH', '', 3.2]]);
+    expect(skippedCount).toBe(2);
+    expect(skippedTypes.map(x => x.type)).toEqual(['Equity and Index Options', 'Corporate Actions']);
   });
 
   it('amerykański plik: jedna data z dniem powyżej 12 wystarczy, by miesiąc czytać jako pierwszy', () => {

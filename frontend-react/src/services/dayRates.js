@@ -1,0 +1,15 @@
+// Kursy NBP z wielu dni naraz: { USD: { '2024-03-05': 3.98 } }.
+import { fetchFxRates } from '../hooks/useFxBreakdown.js';
+
+// Po kilka naraz: źródła ograniczają liczbę zapytań na minutę.
+export async function pool(items, size, work) {
+  const queue = [...items];
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => { while (queue.length) await work(queue.shift()); }));
+}
+
+export async function loadDayRates(currencies, days) {
+  const fx = {}, jobs = [];
+  for (const c of currencies) for (let i = 0; i < days.length; i += 400) jobs.push([c, days.slice(i, i + 400)]);
+  await pool(jobs, 3, async ([c, part]) => { const got = await fetchFxRates(c, part); fx[c] = { ...fx[c], ...got }; });
+  return fx;
+}

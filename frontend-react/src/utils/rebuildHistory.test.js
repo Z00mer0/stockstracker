@@ -1,6 +1,6 @@
 // Odtwarzanie dawnej wartości portfela: kwoty policzone ręcznie na małych przykładach.
 import { describe, it, expect } from 'vitest';
-import { rebuildStatus, withRebuilt, withoutRebuilt, historyKey, simulate, pricer } from './rebuildHistory.js';
+import { rebuildStatus, withRebuilt, withoutOrphanedHistory, withoutRebuilt, historyKey, simulate, pricer } from './rebuildHistory.js';
 import { historyStats } from './historyStats.js';
 import { snapshotRows, todayCapital } from './capital.js';
 
@@ -147,4 +147,13 @@ it('5000 transakcji i 10 lat liczy się szybko', () => {
   const t0 = performance.now();
   simulate(txs, days, { ...pricer(txs, s, () => 1), rate: () => 1 });
   expect(performance.now() - t0).toBeLessThan(3000);
+});
+
+describe('withoutOrphanedHistory', () => {
+  it('bez transakcji odtworzone dni znikają, prawdziwe zostają', () => {
+    const data = { transactions: [], snapshots: { '2024-01-02': 5, '2024-05-05': 9 }, snapshotsRebuilt: ['2024-01-02'], historyMeta: { from: '2024-01-02', until: '2024-05-04', key: 'x', shift: null, filled: [], approx: [] } };
+    expect(withoutOrphanedHistory(data, '2024-05-06')).toMatchObject({ snapshots: { '2024-05-05': 9 }, snapshotsRebuilt: [], historyMeta: null });
+    const kept = { ...data, transactions: [{ type: 'BUY', symbol: 'PKO.WA', qty: 1, price: 5, currency: 'PLN', date: '2024-01-02' }] };
+    expect(withoutOrphanedHistory(kept, '2024-05-06')).toBe(kept);
+  });
 });

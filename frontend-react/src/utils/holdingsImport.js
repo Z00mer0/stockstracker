@@ -1,39 +1,7 @@
-// Import pozycji: CSV wklejony ręcznie albo arkusz „Open Position" z XTB.
-// Wydzielone z CsvImportModal, żeby dało się je przetestować.
-import { readSheets, excelSerialToISO } from './spreadsheet.js';
-import { brokerCurrency, normalizeSymbol } from './brokerImport.js';
+// Otwarte pozycje z arkusza „Open Position" z XTB: każdy zakup osobno, z datą i ceną.
+import { excelSerialToISO } from './spreadsheet.js';
+import { brokerCurrency, normalizeSymbol, num } from './brokerImport.js';
 import { localDate } from './localDate.js';
-
-// „1 234,50" → 1234.5. Wcześniej spacja tysięcy ucinała liczbę do 1.
-function num(str) {
-  return parseFloat(String(str).replace(/[\s\u00a0]/g, '').replace(',', '.'));
-}
-
-export function parseCsv(text) {
-  const lines = text.trim().split(/\r?\n/).filter(l => l.trim());
-  if (!lines.length) return [];
-  const sep = lines[0].includes(';') ? ';' : ',';
-  const firstField = lines[0].split(sep)[0].trim();
-  const start = /^[a-zA-Z]/.test(firstField) && isNaN(parseFloat(lines[0].split(sep)[1])) ? 1 : 0;
-  const results = [];
-  for (let i = start; i < lines.length; i++) {
-    const cols = lines[i].split(sep).map(c => c.trim().replace(/^"(.+)"$/, '$1'));
-    const [symbol, qtyStr, priceStr, currency, date] = cols;
-    if (!symbol || !qtyStr || !priceStr) continue;
-    const qty = num(qtyStr);
-    const avgPrice = num(priceStr);
-    if (isNaN(qty) || isNaN(avgPrice)) continue;
-    results.push({
-      id: Math.random().toString(36).slice(2, 10),
-      symbol: symbol.toUpperCase().trim(), qty, avgPrice,
-      currency: (currency || 'USD').toUpperCase().trim(),
-      // Data w ISO także z „15.01.2024" — wcześniej zapisywana dosłownie.
-      date: parseDate(date?.trim()) || localDate(),
-      name: '',
-    });
-  }
-  return results;
-}
 
 function parseDate(val) {
   if (!val) return null;
@@ -48,10 +16,11 @@ function parseDate(val) {
   return str.slice(0, 10).replace(/\//g, '-');
 }
 
-export async function parseXtbExcel(file) {
+// sheets: [{ name, rows }] z readSheets albo z pliku CSV.
+export function xtbOpenPositions(sheets) {
   const results = [];
 
-  for (const { name: sheetName, rows } of await readSheets(file)) {
+  for (const { name: sheetName, rows } of sheets) {
     // Only process "OPEN POSITION" sheets
     if (!sheetName.toUpperCase().includes('OPEN POSITION')) continue;
 

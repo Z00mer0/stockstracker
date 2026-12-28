@@ -1,0 +1,246 @@
+// Wpływ importu na portfel: pozycje, gotówka i historia. To samo liczy podgląd
+// w oknie importu i zapis (AppContext), więc podgląd nie może obiecać czego innego.
+//
+// Zasady:
+//   • sprzedaż większa niż stan (akcje kupione przed okresem z pliku) nie przerywa
+//     importu — zdejmuje, co jest, a spółka trafia na listę `short`;
+//   • gotówka na minusie na koniec dnia: najpierw wymiana z innej waluty na koncie,
+//     reszta to wpłata, której biuro nie podało (tak samo liczy rebuildHistory.js);
+//   • `effect` przy transakcji mówi, co zmieniła — usunięcie cofa dokładnie to.
+import { weightedAvg } from './weightedAvg.js';
+import { baseSymbol, positionMismatches } from './ledger.js';
+import { buyUnitCost, divNet, normalizeType, txAmount, txFee } from './transactions.js';
+import { normalizeSymbol, QTY_EPS } from './brokerImport.js';
+import { mergeBySymbol } from './holdingsImport.js';
+import { applyBrokerQuantities, reconcileHoldings } from './brokerReconcile.js';
+import { coarseKey, dedupeAgainstExisting } from './brokerDedupe.js';
+import { holdingsAt } from './investedAtDate.js';
+
+const CENT = 0.005;
+const newId = () => Math.random().toString(36).slice(2, 10);
+
+export const isEmptyPortfolio = ({ holdings = [], cash = {} }) => !holdings.length && Object.values(cash).every(v => Math.abs(v || 0) < CENT);
+
+// Closed Positions: gotówkę zmieniły Cash Operations; zestawienie: stan, nie ruch.
+const touchesCash = tx => !tx.fromClosedPosition && !tx.skipCashAdjust && !tx.fromSnapshot;
+
+// PKO.PL i PKO.WA to ta sama spółka; ING.WA (złotówki) i ING z USA — nie.
+export function findHolding(holdings, symbol, currency) {
+  const exact = holdings.findIndex(h => h.symbol === symbol);
+  if (exact >= 0) return exact;
+  const same = holdings.findIndex(h => normalizeSymbol(h.symbol) === normalizeSymbol(symbol));
+  return same >= 0 ? same : holdings.findIndex(h => h.currency === currency && baseSymbol(h.symbol) === baseSymbol(symbol));
+}
+
+/** Pokrywa niedobór waluty `cur`: { waluta: ile zdjęto }, reszta to wpłata. rate(waluta) → zł. */
+export function coverShortfall(cash, cur, missing, rate) {
+  const taken = {};
+  let need = missing * rate(cur);
+  for (const other of Object.keys(cash).sort((a, b) => (b === 'PLN') - (a === 'PLN'))) {
+    if (other === cur || !(cash[other] > 0) || need <= 1e-9) continue;
+    const take = Math.min(need, cash[other] * rate(other));
+    taken[other] = take / rate(other);
+    cash[other] -= taken[other];
+    need -= take;
+  }
+  return { taken, deposit: Math.max(0, need) / rate(cur) };
+}
+
+/** Transakcje na stan portfela, dzień po dniu. rate(waluta, dzień) → zł.
+ *  → { holdings, cash, txs (z `effect`), short: [{ symbol, qty }], deposits: { waluta: kwota }, converted } */
+export function applyImport({ holdings: start = [], cash: startCash = {} }, txs, rate = () => 1) {
+  let holdings = start.map(h => ({ ...h }));
+  const cash = { ...startCash }, deposits = {}, short = new Map(), effects = new Map();
+  const heldBefore = new Set(start.map(h => normalizeSymbol(h.symbol)));
+  let converted = false;
+
+  const days = new Map();
+  for (const tx of [...txs].sort((a, b) => (a.date || '').localeCompare(b.date || ''))) {
+    if (!days.has(tx.date)) days.set(tx.date, []);
+    days.get(tx.date).push(tx);
+  }
+
+  for (const [day, list] of days) {
+    const moved = new Map();       // tx → { waluta: zmiana gotówki }
+    const move = (tx, cur, v) => {
+      if (!v) return;
+      const m = moved.get(tx) ?? {};
+      m[cur] = (m[cur] ?? 0) + v;
+      moved.set(tx, m);
+      cash[cur] = (cash[cur] ?? 0) + v;
+    };
+    const effect = (tx, e) => effects.set(tx, { ...effects.get(tx), ...e });
+
+    const sell = (tx, last) => {
+      const i = findHolding(holdings, tx.symbol, tx.currency || 'PLN');
+      const have = i >= 0 ? holdings[i].qty : 0;
+      if (have + QTY_EPS < tx.qty && !last) return false;       // zakup z tego samego dnia może stać niżej w pliku
+      const qty = Math.min(tx.qty, have);
+      if (tx.qty - qty > QTY_EPS) short.set(tx.symbol, (short.get(tx.symbol) ?? 0) + tx.qty - qty);
+      if (i >= 0) {
+        effect(tx, { qty: -qty, avg: holdings[i].avgPrice });
+        holdings = have - qty <= QTY_EPS ? holdings.filter((_, k) => k !== i) : holdings.map((h, k) => (k === i ? { ...h, qty: have - qty } : h));
+      }
+      if (touchesCash(tx)) move(tx, tx.cashAmount != null ? tx.cashCurrency : tx.currency || 'PLN', tx.cashAmount ?? txAmount(tx) - txFee(tx));
+      return true;
+    };
+
+    const later = [];
+    for (const tx of list) {
+      const type = normalizeType(tx.type), cur = tx.currency || 'PLN';
+      if (type === 'CASH') { if (!tx.fromSnapshot) move(tx, cur, Number(tx.price) || 0); continue; }
+      if (type === 'DIV') { if (!tx.fromSnapshot) move(tx, cur, divNet(tx)); continue; }
+      const i = findHolding(holdings, tx.symbol, cur);
+      if (type === 'SPLIT') {
+        if (i < 0 || !(tx.ratio > 0)) continue;
+        holdings = holdings.map((h, k) => (k === i ? { ...h, qty: h.qty * tx.ratio, avgPrice: h.avgPrice / tx.ratio } : h));
+        effect(tx, { ratio: tx.ratio });
+        continue;
+      }
+      if (!(tx.qty > 0) || !(tx.price >= 0)) continue;
+      if (type === 'SELL') { if (!sell(tx, false)) later.push(tx); continue; }
+      if (type !== 'BUY') continue;
+      // Zakup z Closed Positions spółki, która była w portfelu przed importem: te akcje już w nim są.
+      if (tx.fromClosedPosition && heldBefore.has(normalizeSymbol(tx.symbol))) continue;
+      if (i < 0) {
+        holdings = [...holdings, { id: newId(), symbol: tx.symbol, qty: tx.qty, avgPrice: buyUnitCost(tx), currency: cur, date: tx.date, name: '' }];
+      } else {
+        const h = holdings[i];
+        const unit = h.currency && h.currency !== cur ? buyUnitCost(tx) * rate(cur, day) / rate(h.currency, day) : buyUnitCost(tx);
+        holdings = holdings.map((x, k) => (k !== i ? x
+          : tx.fromSnapshot ? { ...x, symbol: tx.symbol, qty: tx.qty, avgPrice: tx.price, currency: cur }      // zestawienie to stan, nie zakup
+            : { ...x, qty: x.qty + tx.qty, avgPrice: weightedAvg(x.qty, x.avgPrice, tx.qty, unit) }));
+      }
+      if (!tx.fromSnapshot) effect(tx, { qty: tx.qty });
+      if (touchesCash(tx)) move(tx, tx.cashAmount != null ? tx.cashCurrency : cur, tx.cashAmount ?? -(txAmount(tx) + txFee(tx)));
+    }
+    for (const tx of later) sell(tx, true);
+
+    for (const cur of Object.keys(cash)) {
+      const floor = Math.min(0, startCash[cur] ?? 0);        // minus, który był przed importem, zostaje
+      let missing = floor - cash[cur];
+      if (!(missing > 1e-9)) continue;
+      cash[cur] = floor;
+      const { taken, deposit } = coverShortfall(cash, cur, missing, c => rate(c, day));
+      if (Object.keys(taken).length) converted = true;
+      if (deposit > CENT) deposits[cur] = (deposits[cur] ?? 0) + deposit;
+      // Kto wyciągnął gotówkę na minus — od ostatniej transakcji dnia.
+      const whole = missing;
+      for (const tx of [...list].reverse()) {
+        const m = moved.get(tx);
+        if (!(m?.[cur] < 0) || missing <= 1e-9) continue;
+        const part = Math.min(-m[cur], missing);
+        m[cur] += part;
+        for (const [o, v] of Object.entries(taken)) m[o] = (m[o] ?? 0) - v * part / whole;
+        missing -= part;
+      }
+    }
+    for (const [tx, m] of moved) {
+      const own = tx.currency || 'PLN', rest = Object.entries(m).filter(([c, v]) => c !== own && Math.abs(v) > 1e-9);
+      effect(tx, { ...(Math.abs(m[own] ?? 0) > 1e-9 ? { cash: m[own] } : {}), ...(rest.length ? { other: Object.fromEntries(rest) } : {}) });
+    }
+  }
+
+  for (const c of Object.keys(cash)) {
+    if (Math.abs(cash[c]) < 1e-6 && !(c in startCash)) delete cash[c];
+    else cash[c] = Math.round(cash[c] * 1e6) / 1e6;
+  }
+  return {
+    holdings, cash, deposits, converted,
+    txs: txs.map(({ effect: _old, ...tx }, i) => { const e = effects.get(txs[i]); return e && Object.keys(e).length ? { ...tx, effect: e } : tx; }),
+    short: [...short].map(([symbol, qty]) => ({ symbol, qty })),
+  };
+}
+
+// Zakup z Closed Positions, którego sprzedaż jest w Cash Operations, to zwykły zakup sprzed
+// okresu eksportu: bez niego historia sprzedawałaby akcje, których nie kupiono.
+export function openingBuys(txs) {
+  const sells = new Map(), k = t => `${normalizeSymbol(t.symbol)}|${Number(t.qty).toFixed(4)}`;
+  for (const t of txs) if (t.fromClosedPosition && t.type === 'SELL') sells.set(k(t), (sells.get(k(t)) ?? 0) + 1);
+  return txs.map(t => {
+    if (!t.fromClosedPosition || t.type !== 'BUY') return t;
+    if (sells.get(k(t)) > 0) { sells.set(k(t), sells.get(k(t)) - 1); return t; }
+    const { fromClosedPosition: _closed, ...rest } = t;
+    return { ...rest, skipCashAdjust: true };
+  });
+}
+
+const lotTx = lot => ({ id: newId(), type: 'BUY', symbol: lot.symbol, qty: lot.qty, price: lot.avgPrice, currency: lot.currency, date: lot.date, note: '', skipCashAdjust: true });
+
+// Otwarte pozycje kupione przed okresem eksportu: arkusz Open Positions zna ich datę i cenę.
+function lotsBeforeHistory(diffs, lots, known) {
+  const seen = new Set(known.map(coarseKey)), out = [];
+  for (const d of diffs) {
+    if (!(d.diff > QTY_EPS)) continue;
+    const extra = lots.filter(l => normalizeSymbol(l.symbol) === normalizeSymbol(d.symbol)).map(lotTx).filter(t => !seen.has(coarseKey(t)));
+    if (extra.length && extra.reduce((s, t) => s + t.qty, 0) <= d.diff + QTY_EPS) out.push(...extra);
+  }
+  return out;
+}
+
+/** Portfel po imporcie.
+ *  incoming — nowe transakcje (bez powtórek), lots — otwarte pozycje z pliku ({ symbol, qty, avgPrice, currency, date }),
+ *  apply — zmienić pozycje i gotówkę (inaczej sama historia), positionsOnly — plik podaje stan, nie historię,
+ *  replace — przy positionsOnly: portfel ma być taki jak plik, importId — znacznik do cofnięcia. */
+export function planImport({ transactions = [], holdings = [], cash = {} }, { incoming = [], lots = [], apply = true, positionsOnly = false, replace = false, importId, rate } = {}) {
+  const tag = list => (importId ? list.map(t => ({ ...t, importId })) : list);
+  const none = { short: [], deposits: {}, converted: false, diffs: null };
+  if (positionsOnly) {
+    const target = mergeBySymbol(lots), added = [];
+    const history = holdingsAt(transactions);
+    for (const p of target) {
+      const buys = dedupeAgainstExisting(lots.filter(l => l.symbol === p.symbol).map(lotTx), transactions);
+      const known = [...history].filter(([s]) => normalizeSymbol(s) === normalizeSymbol(p.symbol)).reduce((s, [, h]) => s + h.qty, 0);
+      if (Math.abs(known + buys.reduce((s, t) => s + t.qty, 0) - p.qty) <= QTY_EPS) added.push(...buys);
+    }
+    const next = target.map(p => { const i = findHolding(holdings, p.symbol, p.currency); return i >= 0 ? { ...holdings[i], symbol: p.symbol, qty: p.qty, avgPrice: p.avgPrice, currency: p.currency } : { ...p }; });
+    const others = replace ? [] : holdings.filter(h => !target.some(p => findHolding([h], p.symbol, p.currency) === 0));
+    return { ...none, holdings: [...others, ...next], cash, transactions: [...transactions, ...tag(added)], added: added.length };
+  }
+  if (!apply) return { ...none, holdings, cash, transactions: [...transactions, ...tag(incoming)], added: incoming.length };
+
+  // Pusty portfel liczymy z całej historii, także z tej dopisanej wcześniej bez pozycji.
+  const fresh = isEmptyPortfolio({ holdings, cash });
+  const run = extra => {
+    const r = applyImport({ holdings, cash }, [...(fresh ? transactions : []), ...tag([...incoming, ...extra])], rate);
+    return { ...r, transactions: fresh ? r.txs : [...transactions, ...r.txs] };
+  };
+  let r = run([]), diffs = null, extra = [];
+  if (lots.length) {
+    const broker = mergeBySymbol(lots);
+    extra = lotsBeforeHistory(reconcileHoldings(r.holdings, broker), lots, [...transactions, ...incoming]);
+    if (extra.length) r = run(extra);
+    diffs = reconcileHoldings(r.holdings, broker);
+    if (fresh && diffs.length) r = { ...r, holdings: applyBrokerQuantities(r.holdings, diffs) };
+  }
+  return { ...r, diffs, added: incoming.length + extra.length };
+}
+
+/** Czy import ma domyślnie zmienić pozycje. Pusty portfel — tak. Portfel zgodny z historią —
+ *  tak (kolejny wyciąg). Pozycje wpisane ręcznie, a plik je właśnie objaśnia — nie, weszłyby drugi raz. */
+export function suggestApply({ transactions = [], holdings = [], cash = {} }, incoming) {
+  if (isEmptyPortfolio({ holdings, cash })) return true;
+  const off = positionMismatches(transactions, holdings);
+  if (transactions.length && !off.length) return true;
+  const touched = new Set(incoming.filter(t => t.symbol && t.type !== 'DIV').map(t => baseSymbol(t.symbol)));
+  const count = list => list.filter(m => touched.has(baseSymbol(m.symbol))).length;
+  return count(off) < count(positionMismatches([...transactions, ...incoming], holdings));
+}
+
+const quantities = ({ holdings = [], cash = {} }) => ({ holdings: Object.fromEntries(holdings.map(h => [h.symbol, h.qty])), cash });
+
+/** Zapis potrzebny do cofnięcia importu: stan sprzed niego i skrót stanu po nim. */
+export function undoPoint(before, after) {
+  const redone = isEmptyPortfolio(before) && before.transactions?.length > 0;      // stara historia też dostała `effect`
+  return {
+    holdings: before.holdings, cash: before.cash, after: quantities(after),
+    ...(redone ? { effects: Object.fromEntries(before.transactions.map(t => [t.id, t.effect ?? null])) } : {}),
+  };
+}
+
+/** Czy po imporcie zmieniły się pozycje albo gotówka — cofnięcie skasuje też te zmiany. */
+export function changedSinceImport(point, state) {
+  if (!point?.after) return false;
+  const now = quantities(state), same = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].every(k => Math.abs((a[k] ?? 0) - (b[k] ?? 0)) < CENT);
+  return !same(now.holdings, point.after.holdings) || !same(now.cash, point.after.cash);
+}
