@@ -13,6 +13,7 @@ import { isPositionList, readImportFile, readTableSource } from '../utils/import
 import { incompleteHistory } from '../utils/ledger.js';
 import { fromQuote, withQuoteCurrency } from '../utils/quoteCurrency.js';
 import { isAggregateView } from '../utils/portfolioView.js';
+import { maskFileName } from '../utils/importNote.js';
 import { lsSet } from '../utils/safeStorage.js';
 import { CSV_FIELDS } from '../utils/transactionsCsv.js';
 import { normalizeType } from '../utils/transactions.js';
@@ -312,7 +313,7 @@ export default function ImportModal({ onClose }) {
                 <div key={i} className="flex items-start gap-2 rounded-card-sm border border-line bg-panel-2 px-3 py-2 text-small">
                   <FileText size={14} aria-hidden className="mt-0.5 shrink-0 text-dim" />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold text-dim">{s.name}</p>
+                    <p className="truncate font-semibold text-dim">{maskFileName(s.name)}</p>
                     {s.kind === 'error'
                       ? <p role="alert" className="text-down">{t(s.error)}{s.detail ? `: ${s.detail}` : ''}</p>
                       : <p className="text-faint">{sourceLabel(s)} · {sourceCount(s)}</p>}

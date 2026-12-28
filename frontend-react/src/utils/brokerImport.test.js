@@ -236,7 +236,7 @@ describe('Cash Operations — eksport xStation', () => {
     expect(byNote('Free-funds Interest 2024').map(t => [t.type, t.kind, t.price])).toEqual([['CASH', 'interest', 15.17]]);
     expect(byNote('Free-funds Interest Tax').map(t => [t.kind, t.price])).toEqual([['tax', -2]]);
     expect(byNote('SEC fee').map(t => [t.kind, t.price])).toEqual([['fee', -0.01]]);
-    expect(byNote('JP_MORGAN').map(t => [t.type, t.kind, t.price, t.currency])).toEqual([['CASH', undefined, 500, 'EUR']]);
+    expect(byNote('Deposit').map(t => [t.type, t.kind, t.price, t.currency])).toEqual([['CASH', undefined, 500, 'EUR']]);
   });
 
   it('powtórzony wiersz (to samo ID) liczony raz, nieznany typ zgłoszony', () => {

@@ -10,6 +10,7 @@ import { COMMON_HEADERS, degiroRows, gpwTicker, ibkrRows, mbankRows } from './cs
 import { localDate } from './localDate.js';
 import { excelSerialToISO } from './spreadsheet.js';
 import { brokerCurrency, normalizeSymbol } from './brokerImport.js';
+import { cleanNote } from './importNote.js';
 
 export const CSV_FIELDS = ['date', 'type', 'symbol', 'name', 'isin', 'qty', 'price', 'total', 'currency', 'totalCurrency', 'fee', 'tax', 'note'];
 
@@ -27,7 +28,7 @@ const SYNONYMS = {
   totalCurrency: ['currency (total)'],
   fee: ['prowizja', 'fee', 'fees', 'commission', 'charge amount', 'opłata', 'oplata'],
   tax: ['withholding tax', 'podatek', 'tax', 'podatek u źródła', 'podatek pobrany', 'tax withheld'],
-  note: ['uwaga', 'notatka', 'note', 'notes', 'komentarz', 'comment', 'opis'],
+  note: ['uwaga', 'notatka', 'note', 'notes'],      // bez „komentarz”/„opis”: biura wpisują tam dane przelewu
 };
 const HEADER_FIELD = Object.fromEntries(Object.entries(SYNONYMS).flatMap(([f, names]) => names.map(n => [n, f])));
 const normHeader = h => String(h ?? '').replace(/['"]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -246,7 +247,7 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
       qty: isCash || isNaN(qty) || qty === 0 ? null : qty,
       price,
       currency,
-      note: cell(row, 'note') || (kind ? String(cell(row, 'type')).trim() : ''),
+      note: (type === 'CASH_IN' || type === 'CASH_OUT' ? '' : cleanNote(cell(row, 'note'))) || (kind ? String(cell(row, 'type')).trim() : ''),
       ...(kind ? { kind } : {}),
       ...(!isCash && !symbol ? { missing: name || isin } : {}),
       ...(!isCash && type !== 'DIV' && fee > 0 ? { fee } : {}),
