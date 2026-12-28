@@ -22,6 +22,11 @@ describe('normalizeSymbol — sufiksy XTB → Yahoo', () => {
       .toEqual(['CSPX.L', 'MC.PA', 'ASML.AS', 'SAN.MC', 'ENI.MI', 'NOVOB.CO', 'NESN.SW', 'TXT.WA', 'AAPL', 'SPYL.DE', 'PKO.WA', 'CSPX.L']);
   });
 
+  it('CCC na GPW to od 2026 Modivo; amerykańskie CCC zostaje', () => {
+    expect(['CCC.PL', 'CCC.WA', 'CCC.US'].map(normalizeSymbol)).toEqual(['MDV.WA', 'MDV.WA', 'CCC']);
+    expect(suggestYahooSymbol('CCC.WA')).toBe('MDV.WA');
+  });
+
   it('Samsung (GDR, Londyn IOB): SMSN.UK i SMSN.L → SMSN.IL w USD', () => {
     expect(normalizeSymbol('SMSN.UK')).toBe('SMSN.IL');
     expect(normalizeSymbol('SMSN.L')).toBe('SMSN.IL');
@@ -283,7 +288,35 @@ describe('cashKind', () => {
     expect(cashKind('Transfer')).toBe('deposit');
     expect(cashKind('Profit/Loss (FX/CFD)')).toBe('cfd');
     expect(cashKind('Close trade')).toBe('cfd');
+    expect(['Option bto raw premium', 'Option stc raw premium', 'Rollover'].map(x => cashKind(x, -1))).toEqual(['cfd', 'cfd', 'cfd']);
     expect(cashKind('Correction')).toBe('correction');
     expect(cashKind('Coś nowego')).toBeNull();
+  });
+});
+
+describe('opcje i rolowanie z XTB', () => {
+  const cash = [
+    ['Type', 'Instrument', 'Ticker', 'Time', 'Amount', 'ID', 'Comment'],
+    ['Deposit', '', '', '2026-01-02 10:00:00', 1000, 1, 'x'],
+    ['Option bto raw premium', '', '', '2026-01-05 10:00:00', -120, 2, 'x'],
+    ['Option stc raw premium', '', '', '2026-01-08 10:00:00', 90, 3, 'x'],
+    ['Rollover', '', '', '2026-01-09 10:00:00', -5, 4, 'x'],
+  ];
+  it('zmieniają gotówkę, bez pozycji; opcja z zamkniętych niesie sam wynik', () => {
+    const r = parseBrokerRows(cash, 'PLN');
+    expect(r.skipped ?? []).toEqual([]);
+    expect(applyImport({}, r.transactions)).toMatchObject({ holdings: [], cash: { PLN: 965 } });
+    const closed = parseBrokerRows([
+      ['Instrument', 'Category', 'Ticker', 'Type', 'Volume', 'Open Price', 'Open Time (UTC)', 'Close Price', 'Close Time (UTC)', 'Profit/Loss', 'Position ID'],
+      ['Opcja', 'OPTION', 'AAA.US', 'BUY', 1, 1.2, '2026-01-05 10:00:00', 0.9, '2026-01-08 10:00:00', -30, 7],
+    ], 'PLN');
+    expect(closed.transactions.map(t => t.kind)).toEqual(['cfd', 'cfd']);
+    expect(closed.transactions[1].overridePL).toBe(-30);
+  });
+  it('ponowny import po starszej wersji dokłada same brakujące operacje', () => {
+    const all = parseBrokerRows(cash, 'PLN').transactions, old = all.filter(t => t.kind !== 'cfd');
+    const before = applyImport({}, old), fresh = dedupeAgainstExisting(parseBrokerRows(cash, 'PLN').transactions, old);
+    expect(fresh.map(t => t.price)).toEqual([-120, 90, -5]);
+    expect(applyImport({ holdings: before.holdings, cash: before.cash, transactions: old }, fresh).cash).toEqual({ PLN: 965 });
   });
 });

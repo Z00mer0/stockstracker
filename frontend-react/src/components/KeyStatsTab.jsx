@@ -278,7 +278,7 @@ const SYMBOL_NAMES = {
   '11B.WA': '11 bit studios', 'PLW.WA': 'PlayWay',         'ATG.WA': 'Artifex Mundi',
   'PKO.WA': 'PKO BP',         'PEO.WA': 'Bank Pekao',      'MBK.WA': 'mBank',
   'SPL.WA': 'Santander Polska','ING.WA': 'ING Bank Śląski','LPP.WA': 'LPP',
-  'CCC.WA': 'CCC',            'KGH.WA': 'KGHM',            'PKN.WA': 'PKN Orlen',
+  'MDV.WA': 'Modivo',         'KGH.WA': 'KGHM',            'PKN.WA': 'PKN Orlen',
   'PZU.WA': 'PZU',            'ALE.WA': 'Allegro',         'OPL.WA': 'Orange Polska',
   'JSW.WA': 'JSW',            'GPW.WA': 'GPW',             'PCO.WA': 'Pepco Group',
   'EMP.WA': 'Emperia Holding','BDX.WA': 'Budimex',         'DOM.WA': 'Dom Development',
@@ -342,11 +342,11 @@ const PEERS_BY_SYMBOL = {
     { name: 'mBank',            ticker: 'MBK.WA' },
   ],
   'LPP.WA': [
-    { name: 'CCC',              ticker: 'CCC.WA' },
+    { name: 'Modivo (CCC)',     ticker: 'MDV.WA' },
     { name: 'Inditex (Zara)',   ticker: 'ITX.MC' },
     { name: 'H&M',              ticker: 'HM-B.ST' },
   ],
-  'CCC.WA': [
+  'MDV.WA': [
     { name: 'LPP',              ticker: 'LPP.WA' },
     { name: 'Inditex (Zara)',   ticker: 'ITX.MC' },
     { name: 'H&M',              ticker: 'HM-B.ST' },
