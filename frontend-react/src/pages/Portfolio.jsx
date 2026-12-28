@@ -398,7 +398,7 @@ export default function Portfolio() {
   return (
     <div className="space-y-4 overflow-x-hidden">
       <ExampleBanner />
-      <HistoryRebuild progressOnly />
+      <HistoryRebuild compact />
       <IkeLimitCard />
       <OkiAccountCard positions={enriched} />
       {splitAlerts.map(alert => (
