@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { compareWithBenchmark, benchInPLN, priceAt } from './benchmarkCompare.js';
+import { compareWithBenchmark, benchInPLN, priceAt, profitInIndex, profitSince } from './benchmarkCompare.js';
 
 const series = [
   { date: '2024-03-01', index: 1.0 },
@@ -43,5 +43,24 @@ describe('benchInPLN', () => {
       [{ date: '2024-03-01', rate: 4 }, { date: '2024-05-01', rate: 3.5 }]);
     expect(out.map(p => p.price)).toEqual([40, 35]);
     expect(priceAt([], '2024-01-01')).toBeNull();
+  });
+});
+
+describe('te same wpłaty w indeksie', () => {
+  const row = (date, total, capital) => ({ date, total, capital });
+  const index = [100, 200, 100, 110].map((price, i) => ({ date: `2026-01-0${i + 1}`, price }));
+  it('wpłata kupuje, wypłata sprzedaje po kursie z dnia', () => {
+    const rows = [row('2026-01-01', 1000, 1000), row('2026-01-02', 500, 1000), row('2026-01-03', 10400, 11000), row('2026-01-04', 5400, 6000)];
+    expect(profitSince(rows)).toEqual([0, -500, -600, -600]);
+    // 10 szt. → 2000; 10 + 100 szt. po 100 → 11 000; po 110 → 12 100, wypłata 5000 → 7100
+    expect(profitInIndex(rows, index).map(v => +v.toFixed(6))).toEqual([0, 1000, 0, 1100]);
+  });
+  it('wypłata większa niż stan w indeksie: zostaje zero, a nie dług', () => {
+    const rows = [row('2026-01-01', 1000, 1000), row('2026-01-02', 5000, 1000), row('2026-01-03', 2000, -2000), row('2026-01-04', 2000, -2000)];
+    expect(profitInIndex(rows, index).map(v => +v.toFixed(6))).toEqual([0, 1000, 0, 0]);
+  });
+  it('indeks bez kursu z początku okresu i dzień bez znanego kapitału', () => {
+    expect(profitInIndex([row('2025-01-01', 1, 1)], index)).toBeNull();
+    expect(profitSince([row('2026-01-01', 100, null), row('2026-01-02', 120, 90)])).toEqual([0, 20]);
   });
 });

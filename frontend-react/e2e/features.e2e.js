@@ -927,8 +927,8 @@ test('Start pod siebie: ukrycie, kolejność, zapis i powrót do domyślnych', a
   await expect(title('Mapa portfela')).toBeVisible();
   expect(await above('Mapa portfela', 'Alokacja sektorowa')).toBe(true);
   const idx = main.locator('.card', { hasText: 'Ty na tle indeksów' });
-  await expect(idx).toContainText(/Portfel \+\d+,\d%/);
-  for (const name of [/^WIG20 [+-]\d+,\d%/, /^S&P 500 [+-]\d+,\d%/, /^NASDAQ [+-]\d+,\d%/]) await expect(idx.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
+  await expect(idx).toContainText(/Twój wynik \+\d+ zł/);
+  for (const name of [/^WIG20 [+-][\d\s]+ zł/, /^S&P 500 [+-][\d\s]+ zł/, /^NASDAQ [+-][\d\s]+ zł/]) await expect(idx.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
   const lines = idx.locator('svg path[stroke-dasharray]');
   await expect(lines).toHaveCount(3);
   await idx.getByRole('button', { name: /^NASDAQ/ }).click();

@@ -1,15 +1,15 @@
-import { axisDate, dateAxisLabels } from '../utils/axisLabels.js';
+import { axisDate, dateAxisLabels, roundTicks } from '../utils/axisLabels.js';
 import { priceAt } from '../utils/benchmarkCompare.js';
 import { formatDate, formatNumber } from '../utils/format.js';
 import { Fragment, useRef, useState, useEffect, useMemo } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
 
-const M = { top: 10, right: 56, bottom: 28, left: 10 };
 const H = 220;
 
 // benches: [{ label, data: [{ date, price }] rosnąco, color?, dash? }]; legend={false},
-// gdy legendę rysuje karta.
-export default function ReturnRateChart({ data, benches = [], legend = true }) {
+// gdy legendę rysuje karta. unit: zamiast stóp zwrotu gotowe kwoty w tej walucie (data[].total i benches[].values).
+export default function ReturnRateChart({ data, benches = [], legend = true, unit = null }) {
+  const M = { top: 10, right: unit ? 72 : 56, bottom: 28, left: 10 };
   const { locale } = useLanguage();
   const t = useT();
 
@@ -26,18 +26,20 @@ export default function ReturnRateChart({ data, benches = [], legend = true }) {
 
   const baseline = data[0]?.total ?? 0;
   const portfolioPct = useMemo(
-    () => data.map(d => baseline > 0 ? ((d.total ?? 0) / baseline - 1) * 100 : 0),
-    [data, baseline]
+    () => data.map(d => unit ? d.total : baseline > 0 ? ((d.total ?? 0) / baseline - 1) * 100 : 0),
+    [data, baseline, unit]
   );
 
   // Linie porównawcze: [{ label, color, dash, pct: [%] }] — tylko te z danymi od początku okresu.
   const lines = useMemo(() => {
     if (!data.length) return [];
     return benches.flatMap(b => {
+      if (unit) return b.values ? [{ ...b, pct: b.values }] : [];
       const first = priceAt(b.data, data[0].date);
       return first ? [{ ...b, pct: data.map(s => (priceAt(b.data, s.date) / first - 1) * 100) }] : [];
     });
-  }, [benches, data]);
+  }, [benches, data, unit]);
+  const show = (v, d) => `${v >= 0 ? '+' : ''}${formatNumber(v, unit ? 0 : d, locale)}${unit ? ` ${unit}` : '%'}`;
 
   if (!data || data.length < 2) return null;
 
@@ -76,7 +78,7 @@ export default function ReturnRateChart({ data, benches = [], legend = true }) {
 
   const tickCount = 5;
   const tickStep  = (maxVal - minVal) / (tickCount - 1);
-  const yTicks    = Array.from({ length: tickCount }, (_, i) => minVal + i * tickStep);
+  const yTicks    = unit ? roundTicks(minVal, maxVal, tickCount) : Array.from({ length: tickCount }, (_, i) => minVal + i * tickStep);
 
   const dateLabels = dateAxisLabels(data, chartW);
 
@@ -118,7 +120,7 @@ export default function ReturnRateChart({ data, benches = [], legend = true }) {
               <line x1={M.left} x2={svgWidth - M.right} y1={y} y2={y}
                 stroke="var(--border)" strokeDasharray="3,3" strokeWidth={0.5} />
               <text x={svgWidth - M.right + 4} y={y + 4} fill="var(--text-faint)" fontSize={11} textAnchor="start">
-                {v >= 0 ? '+' : ''}{formatNumber(v, 1, locale)}%
+                {unit ? formatNumber(v, 0, locale) : show(v, 1)}
               </text>
             </g>
           );
@@ -167,13 +169,13 @@ export default function ReturnRateChart({ data, benches = [], legend = true }) {
           <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-slate-400">
             <span>{t('nav_portfolio')}</span>
             <span className={`text-right font-semibold ${(tooltip.portfolioPct ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-              {(tooltip.portfolioPct ?? 0) >= 0 ? '+' : ''}{formatNumber((tooltip.portfolioPct ?? 0), 2, locale)}%
+              {show(tooltip.portfolioPct ?? 0, 2)}
             </span>
             {lines.map(l => (
               <Fragment key={l.label}>
                 <span>{l.label}</span>
                 <span className="text-right text-slate-200">
-                  {l.pct[tooltip.idx] >= 0 ? '+' : ''}{formatNumber(l.pct[tooltip.idx], 2, locale)}%
+                  {show(l.pct[tooltip.idx], 2)}
                 </span>
               </Fragment>
             ))}

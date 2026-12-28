@@ -8,7 +8,7 @@ import { fxBreakdown } from '../../hooks/useFxBreakdown';
 import { Card, EmptyState, Stat, Table } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { formatNumber, formatPercent } from '../../utils/format.js';
-import { useFlowRows } from '../../hooks/useTwrSeries.js';
+import { useFlowRows } from '../../hooks/useFlowRows.js';
 import { maxDrawdown, twrSeries } from '../../utils/historyStats.js';
 import { dailyReturns, volatility, sharpe, sortino, beta } from '../../utils/riskMetrics.js';
 import { benchInBase } from '../../utils/benchmarkCompare.js';

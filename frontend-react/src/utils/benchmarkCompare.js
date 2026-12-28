@@ -35,6 +35,30 @@ export function benchInBase(bench, ccy, base, snapshots, fxRates) {
   return benchInPLN(bench, rates.length ? rates : [{ date: '1970-01-01', rate: (of(fxRates, ccy) ?? 1) / (of(fxRates, base) ?? 1) }]);
 }
 
+// Zysk dzień po dniu, gdyby te same pieniądze pracowały w indeksie: na początku tyle, ile wart był
+// portfel, potem każda wpłata kupuje indeks, a wypłata go sprzedaje po kursie z tego dnia. Gdy wypłata
+// jest większa niż to, co w indeksie zostało, wypłacamy wszystko.
+//   rows: [{ date, total, capital }] rosnąco, w walucie notowań `bench`. null — indeks bez kursu z początku.
+export function profitInIndex(rows, bench) {
+  const first = rows.length ? priceAt(bench, rows[0].date) : null;
+  if (!(first > 0)) return null;
+  let units = rows[0].total / first, paid = rows[0].total;
+  return rows.map((r, i) => {
+    const price = priceAt(bench, r.date), flow = Math.max(flowOf(rows, i), -units * price);
+    units += flow / price;
+    paid += flow;
+    return units * price - paid;
+  });
+}
+
+/** Zysk portfela od pierwszego dnia, bez wpłat i wypłat. */
+export function profitSince(rows) {
+  let sum = 0;
+  return rows.map((r, i) => (sum += i ? r.total - rows[i - 1].total - flowOf(rows, i) : 0));
+}
+
+const flowOf = (rows, i) => (i && rows[i].capital != null && rows[i - 1].capital != null ? rows[i].capital - rows[i - 1].capital : 0);
+
 const pct = (a, b) => (a != null && b != null && b > 0 ? (a / b - 1) * 100 : null);
 
 export function compareWithBenchmark(series, bench) {
