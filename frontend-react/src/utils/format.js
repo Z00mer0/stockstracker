@@ -13,7 +13,9 @@ export function formatPercent(value, opts = {}) {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });
-  const sign = value < 0 ? '-' : (showSign ? '+' : '');
+  // −0,003% po zaokrągleniu to zero, a nie „-0,00%”.
+  const zero = Number(abs.toFixed(decimals)) === 0;
+  const sign = zero ? '' : value < 0 ? '-' : (showSign ? '+' : '');
   return `${sign}${body}%`;
 }
 

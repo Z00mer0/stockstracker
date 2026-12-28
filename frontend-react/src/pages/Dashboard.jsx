@@ -47,7 +47,7 @@ import { normalizeType, divNet } from '../utils/transactions.js';
 import { computeRealizedTrades } from '../utils/realizedPL.js';
 import { cashflowPLN, rateOfTx } from '../utils/fxHistory.js';
 import { baseSymbol, incompleteHistory } from '../utils/ledger.js';
-import { isTradingDay } from '../utils/marketCalendar.js';
+import { anySessionOpen, isTradingDay } from '../utils/marketCalendar.js';
 import { driftAlerts, loadTargets, loadDriftThreshold } from '../utils/rebalance.js';
 import { lsSet } from '../utils/safeStorage.js';
 import { PageSkeleton } from '../components/RouteFallback';
@@ -410,6 +410,7 @@ export default function Dashboard() {
   // (weekend albo święto na obu giełdach).
   const dayIn = tz => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
   const isWeekend = !isTradingDay(dayIn('Europe/Warsaw'), 'GPW') && !isTradingDay(dayIn('America/New_York'), 'NYSE');
+  const live = anySessionOpen(portfolio.map(p => p.symbol));
 
   // Niezrealizowany P&L per pozycja (waluta wyświetlania) — top 5 + worst 5
   const unrealRows = (() => {
@@ -619,8 +620,8 @@ export default function Dashboard() {
           title={t('top_movers_today')}
           actions={
             <span className="flex items-center gap-1.5 text-tiny text-dim">
-              <span className={isWeekend ? 'dot-status closed' : 'dot-status'} />
-              {isWeekend ? t('market_closed_status') : t('market_live')}
+              <span className={live ? 'dot-status' : 'dot-status closed'} />
+              {t(live ? 'market_live' : 'market_closed_status')}
             </span>
           }
         >

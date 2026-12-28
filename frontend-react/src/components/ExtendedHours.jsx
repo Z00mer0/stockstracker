@@ -3,7 +3,7 @@ import { formatNumber, formatPercent } from '../utils/format.js';
 import { extendedChange } from '../utils/extendedHours.js';
 import { cx } from './ui/cx.js';
 
-const tone = v => (v >= 0 ? 'text-up' : 'text-down');
+const tone = pct => (Math.abs(pct) < 0.005 ? undefined : pct > 0 ? 'text-up' : 'text-down');
 
 // „przed sesją −2,71%” przy spółce; `price` — także kurs.
 export function ExtendedPct({ ext, price = false, className }) {
@@ -29,7 +29,7 @@ export function ExtendedTotal({ positions, totalPLN, fx, label, blur, className 
     <span className={cx('block text-ui text-dim', className)} title={t('ext_hint')}>
       {t(c.session === 'pre' ? 'ext_total_pre' : 'ext_total_post')}{' '}
       <span className={blur ? 'privacy-blur' : undefined}>
-        {money(c.total)} <span className={cx('whitespace-nowrap', tone(c.pln))}>({c.pln > 0 ? '+' : ''}{money(c.pln)}, {formatPercent(c.pct, { locale, decimals: 2 })})</span>
+        {money(c.total)} <span className={cx('whitespace-nowrap', tone(c.pct))}>({c.pln > 0 ? '+' : ''}{money(c.pln)}, {formatPercent(c.pct, { locale, decimals: 2 })})</span>
       </span>
     </span>
   );

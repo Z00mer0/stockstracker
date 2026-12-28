@@ -505,7 +505,7 @@ def _client_addrs(handler):
 # produkcji i tak nie podpisze nic dla innej domeny.
 _PASSKEY_EXTRA_ORIGINS = {
     'https://myfund-app.vercel.app', 'https://stockstracker-ai.vercel.app', 'https://stockstracker-mu.vercel.app',
-    'http://localhost:5173', 'http://127.0.0.1:5173',
+    'https://zyskomierz.com', 'https://www.zyskomierz.com', 'http://localhost:5173', 'http://127.0.0.1:5173',
 } | {o.strip() for o in os.environ.get('PASSKEY_ORIGINS', '').split(',') if o.strip()}
 _PASSKEY_CHALLENGES = {}                 # klucz → (challenge, czas, username|None, origin)
 _PASSKEY_LOCK = __import__('threading').Lock()

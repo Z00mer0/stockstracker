@@ -60,7 +60,7 @@ export function renderCell(key, pos, fxRates, divBySymbol, locale, displayCurren
       return <span className={v >= 0 ? 'text-up' : 'text-down'}>{v >= 0 ? '+' : ''}{fmt(v, 2, locale)} {currLabel}</span>;
     }
     case 'period':
-      return <span className="text-dim">{fmtPeriod(pos.periodDays)}</span>;
+      return <span className="text-dim">{fmtPeriod(pos.periodDays, locale)}</span>;
     case 'moic':
       return pos.moic != null ? <span className="text-fg">{fmt(pos.moic, 2, locale)}x</span> : <Dash />;
     case 'irr':
