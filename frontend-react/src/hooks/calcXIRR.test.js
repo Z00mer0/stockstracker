@@ -74,9 +74,10 @@ describe('calcXIRR', () => {
 
 describe('fmtPeriod', () => {
   it('dni, miesiące i lata', () => {
-    expect(fmtPeriod(12)).toBe('12d');
-    expect(fmtPeriod(90)).toBe('3mo');
-    expect(fmtPeriod(730)).toBe('2.0yr');
+    expect(fmtPeriod(12, 'en-GB')).toBe('12d');
+    expect(fmtPeriod(90, 'en-GB')).toBe('3mo');
+    expect(fmtPeriod(730, 'en-GB')).toBe('2.0yr');
+    expect([1, 12, 90, 511].map(d => fmtPeriod(d))).toEqual(['1 dzień', '12 dni', '3 mies.', '1,4 roku']);
   });
 
   it('brak danych to myślnik', () => {

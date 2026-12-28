@@ -1,4 +1,5 @@
 // frontend-react/src/hooks/usePortfolioMetrics.js
+import { formatNumber } from '../utils/format.js';
 import { useSymbolProfiles } from './useSymbolProfiles.js';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { usePull, useVisibleInterval } from './useRefresh.js';
@@ -67,11 +68,12 @@ export function calcXIRR(cashFlows) {
 }
 
 // ── Period formatter ─────────────────────────────────────────────────────────
-export function fmtPeriod(days) {
+export function fmtPeriod(days, locale = 'pl-PL') {
   if (days == null) return '—';
-  if (days < 30) return `${days}d`;
-  if (days < 365) return `${Math.round(days / 30.4)}mo`;
-  return `${(days / 365).toFixed(1)}yr`;
+  const [d, m, y] = locale.startsWith('en') ? ['d', 'mo', 'yr'] : [' dni', ' mies.', ' roku'];
+  if (days < 30) return days === 1 && d === ' dni' ? '1 dzień' : `${days}${d}`;
+  if (days < 365) return `${Math.round(days / 30.4)}${m}`;
+  return `${formatNumber(days / 365, 1, locale)}${y}`;
 }
 
 // ── Yahoo Finance — Vercel serverless function (different IP, no auth needed) ─

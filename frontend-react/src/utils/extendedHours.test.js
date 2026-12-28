@@ -1,3 +1,4 @@
+import { formatPercent } from './format.js';
 import { describe, expect, it } from 'vitest';
 import { parseExtended } from '../../../api/_extended.js';
 import { usExtendedSession } from './marketCalendar.js';
@@ -59,4 +60,8 @@ describe('wycena po kursach spoza sesji', () => {
     expect(extendedChange(pos, 20000)).toBeNull();
     expect(extendedChange(out, null)).toBeNull();
   });
+});
+
+it('zmiana zaokrąglona do zera jest bez znaku', () => {
+  expect([-0.003, 0, 0.004, -0.006].map(v => formatPercent(v))).toEqual(['0,00%', '0,00%', '0,00%', '-0,01%']);
 });
