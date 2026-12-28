@@ -4239,6 +4239,25 @@ def _widget_summary_from(holdings, cash, quotes, rates):
     }
 
 
+def _widget_snapshots_in(rows, ccy, rates):
+    """Dzienne zapisy przeliczone na walutę portfela, jak withCapital w utils/capital.js:
+    wartość po kursie z dnia zapisu, a wpłaty po kursie z dnia wpłaty.
+    rows: [(portfolio_id, data, wartość PLN, kapitał PLN, fx_json, capital_native)]."""
+    out, prev, known = [], {}, {}
+    for pid, d, total, cap, fx, native in sorted(rows, key=lambda r: r[1]):
+        fx = json.loads(fx or '{}')
+        at = known[pid] = float(fx.get(ccy) or known.get(pid) or rates[ccy])
+        rate = lambda c: 1.0 if c == 'PLN' else at if c == ccy else float(fx.get(c) or rates.get(c) or 1)
+        own = None
+        if cap is not None and native:
+            native = json.loads(native)
+            before, base = prev.get(pid, ({}, 0.0))
+            own = base + sum((native.get(c, 0) - before.get(c, 0)) * rate(c) / at for c in {*native, *before})
+            prev[pid] = (native, own)
+        out.append((pid, d, None if total is None else float(total) / at, own))
+    return out
+
+
 def _widget_history(snapshots, today, value_now, extra=None):
     """Wykres 30 dni i zyski z dziennych zapisów wartości portfeli.
     snapshots: [(portfolio_id, data, wartość PLN, kapitał PLN | None)].
@@ -4372,12 +4391,15 @@ def _widget_pick_portfolio(portfolios, wanted):
     raise KeyError(w)
 
 
-def _widget_summary(username, wanted=''):
+def _widget_summary(username, wanted='', own_currency=False):
+    """own_currency: kwoty jednego portfela w jego walucie (zegarek). Bez tego i dla wszystkich razem — PLN."""
     with _conn() as c, c.cursor() as cur:
-        cur.execute("SELECT id, name FROM portfolio_list WHERE user_id=%s ORDER BY created_at", (username,))
-        portfolios = cur.fetchall()
+        cur.execute("SELECT id, name, currency FROM portfolio_list WHERE user_id=%s ORDER BY created_at", (username,))
+        rows = cur.fetchall()
+    portfolios = [(r[0], r[1]) for r in rows]
     picked = _widget_pick_portfolio(portfolios, wanted)          # KeyError → 404
-    key = (username, picked[0] if picked else '')
+    ccy = next((r[2] for r in rows if own_currency and picked and r[0] == picked[0]), None) or 'PLN'
+    key = (username, picked[0] if picked else '', ccy)
     hit = _WIDGET_CACHE.get(key)
     if hit and time.time() - hit[0] < _WIDGET_TTL:
         return hit[1]
@@ -4389,9 +4411,13 @@ def _widget_summary(username, wanted=''):
         cur.execute("""SELECT currency, SUM(amount) FROM portfolio_cash
                        WHERE portfolio_id = ANY(%s) GROUP BY currency""", (pids,))
         cash = cur.fetchall()
-        cur.execute("""SELECT portfolio_id, date, total, capital FROM portfolio_snapshots
-                       WHERE portfolio_id = ANY(%s) AND date >= %s""",
-                    (pids, datetime.date(datetime.date.today().year - 1, 12, 1)))
+        since = datetime.date(datetime.date.today().year - 1, 12, 1)
+        if ccy == 'PLN':
+            cur.execute("""SELECT portfolio_id, date, total, capital FROM portfolio_snapshots
+                           WHERE portfolio_id = ANY(%s) AND date >= %s""", (pids, since))
+        else:                                    # wpłaty w innej walucie liczą się od pierwszego zapisu
+            cur.execute("""SELECT portfolio_id, date, total, capital, fx_json, capital_native FROM portfolio_snapshots
+                           WHERE portfolio_id = ANY(%s)""", (pids,))
         snaps = cur.fetchall()
         cur.execute("SELECT whole_wealth FROM widget_tokens WHERE username=%s", (username,))
         whole = bool((cur.fetchone() or (False,))[0])
@@ -4404,11 +4430,19 @@ def _widget_summary(username, wanted=''):
         if sym not in quotes:
             quotes[sym] = _fetch_quote(sym)
     rates, today, extra = _nbp_rates(), datetime.datetime.now(_WARSAW).date(), None
-    out = _widget_summary_from(holdings, cash, quotes, rates)
+    fx = 1.0
+    if ccy != 'PLN':
+        if rates.get(ccy):
+            fx = rates[ccy]
+            snaps = [s for s in _widget_snapshots_in(snaps, ccy, rates) if s[1] >= since]
+        else:                                    # NBP milczy: lepiej złotówki niż nic
+            ccy, snaps = 'PLN', [s[:4] for s in snaps if s[1] >= since]
+    out = _widget_summary_from(holdings, cash, quotes, {c: r / fx for c, r in rates.items()})
+    out['currency'] = ccy
     if bonds or assets:
         cpi, nbp = _bond_indexes() if bonds else ({}, [])
         prices = {s: (quotes.get(s) or {}).get('price') for s in futures}
-        extra = lambda d: outside_assets.outside_value(bonds, assets, d, cpi, nbp, rates, prices)
+        extra = lambda d: outside_assets.outside_value(bonds, assets, d, cpi, nbp, rates, prices) / fx
     out.update(_widget_history(snaps, today, out['value'], extra))
     if extra:
         out['value'] = round(out['value'] + extra(today), 2)
@@ -7114,7 +7148,7 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_json(401, {'error': 'invalid widget key'}); return
                 qs = dict(urllib.parse.parse_qsl(self.path.split('?', 1)[1] if '?' in self.path else ''))
                 try:
-                    data = _widget_summary(username, qs.get('portfolio', '')[:100])
+                    data = _widget_summary(username, qs.get('portfolio', '')[:100], qs.get('currency') == 'portfolio')
                 except KeyError:
                     self.send_json(404, {'error': f"Nie ma portfela „{qs.get('portfolio', '')[:60]}”"}); return
                 # pełna lista spółek tylko na życzenie (zegarek): widgetom wystarczą największe ruchy

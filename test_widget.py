@@ -77,6 +77,54 @@ cash_only = server._widget_history(snaps + [('GOT', D(2026, 12, 16), 5000, 5000)
 check(len(cash_only['chart']) == len(h['chart']) and all(cash_only[k]['gain'] == h[k]['gain'] for k in ('totalGain', 'change30', 'ytd')), f'konto gotówkowe: {cash_only}')
 check(server._widget_history([], today, 100) == {'chart': [], 'change30': None, 'totalGain': None, 'ytd': None}, 'bez historii')
 
+# Portfel w USD (?currency=portfolio): wartość po kursie dnia, wpłaty po kursie z dnia wpłaty
+usd = [
+    ('U', D(2025, 12, 31), 4000, 4000, '{"USD": 4.0}', '{"USD": 1000}'),
+    ('U', D(2026, 11, 17), 3960, 4000, '{"USD": 3.6}', '{"USD": 1000}'),
+    ('U', D(2026, 12, 16), 5550, 5850, '{"USD": 3.7}', '{"USD": 1500}'),     # wpłata 500 USD po 3,7
+]
+conv = server._widget_snapshots_in(usd[::-1], 'USD', {'PLN': 1.0, 'USD': 3.5})
+check([(round(v, 6), c) for _, _, v, c in conv] == [(1000, 1000), (1100, 1000), (1500, 1500)], f'zapisy w USD: {conv}')
+hu = server._widget_history(conv, today, value_now=1650)
+# w dolarach zysk jest, choć w złotych spadek dolara zjadł go w całości (1650 × 3,5 − 5850 < 0)
+check(hu['chart'] == [1100.0, 1500.0, 1650.0] and hu['totalGain'] == {'gain': 150.0, 'pct': 10.0}, f'zysk w USD: {hu}')
+check(hu['ytd'] == {'gain': 150.0, 'pct': 12.0} and hu['change30']['gain'] == 50.0, f'okresy w USD: {hu}')
+# gotówka w PLN na koncie w USD: sam ruch kursu nie jest wpłatą; brak kursu dnia → ostatni znany; brak kapitału → None
+mix = server._widget_snapshots_in([('U', D(2026, 1, 1), 800, 800, '{"USD": 4.0}', '{"PLN": 400, "USD": 100}'),
+                                   ('U', D(2026, 1, 2), 800, 800, None, '{"PLN": 400, "USD": 100}'),
+                                   ('U', D(2026, 1, 3), 900, None, '{"USD": 3.0}', None)], 'USD', {'PLN': 1.0, 'USD': 3.0})
+check([r[2:] for r in mix] == [(200.0, 200.0), (200.0, 200.0), (300.0, None)], f'mieszane: {mix}')
+
+# Cała odpowiedź: portfel w swojej walucie, wszystkie razem i bez parametru dalej w złotych
+class _Cur:
+    def __enter__(self): return self
+    def __exit__(self, *a): pass
+    def cursor(self): return self
+    def execute(self, sql, args=()):
+        day = dt.date.today()
+        rows = [('U', day - dt.timedelta(days=2), 4000, 4000, '{"USD": 4.0}', '{"USD": 1000}')]
+        self.rows = ([('U', 'Dolarowy', 'USD'), ('Z', 'Polski', 'PLN')] if 'portfolio_list' in sql
+                     else [('AAPL', 5, 'USD', 150)] if 'portfolio_holdings' in sql
+                     else [('USD', 100), ('PLN', 350)] if 'portfolio_cash' in sql
+                     else (rows if 'fx_json' in sql else [r[:4] for r in rows]) if 'portfolio_snapshots' in sql
+                     else [(False,)])
+    def fetchall(self): return self.rows
+    def fetchone(self): return self.rows[0]
+server._conn = _Cur
+server._prefill_quotes = lambda syms, out: out.update(AAPL={'price': 200.0, 'changePct': 1.0})
+server._widget_market = lambda: []
+nbp = {'PLN': 1.0, 'USD': 3.5}
+server._nbp_rates = lambda: dict(nbp)
+u = server._widget_summary('ja', 'Dolarowy', True)
+z = server._widget_summary('ja', 'Dolarowy')
+check(u['currency'] == 'USD' and u['value'] == 1200.0 and u['dayChange'] == round(1000 - 1000 / 1.01, 2), f"USD: {u}")
+check(u['holdings'][0]['value'] == 1000.0 and u['totalGain'] == {'gain': 200.0, 'pct': 20.0}, f"USD zysk: {u}")
+check(z['currency'] == 'PLN' and z['value'] == 4200.0 and z['totalGain'] == {'gain': 200.0, 'pct': 5.0}, f"PLN: {z}")
+check(z['dayChangePct'] == u['dayChangePct'] and z['holdings'][0]['weight'] == u['holdings'][0]['weight'], 'procent dnia i udziały bez zmian')
+check(server._widget_summary('ja', '', True)['currency'] == 'PLN' and server._widget_summary('ja', 'Polski', True)['currency'] == 'PLN', 'wszystkie i portfel w PLN')
+server._WIDGET_CACHE.clear(); del nbp['USD']
+check(server._widget_summary('ja', 'Dolarowy', True)['currency'] == 'PLN', 'bez kursu USD kwoty w złotych')
+
 # Wybór portfela: id, nazwa bez wielkości liter, pusty = wszystkie, brak = KeyError
 pf = [('p1', 'XTB'), ('p2', 'IKE mBank')]
 check(server._widget_pick_portfolio(pf, '') is None, 'wszystkie')
