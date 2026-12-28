@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowDown, ArrowRight, ArrowUp, BarChart3, CalendarDays, CircleDot, PieChart, Activity, RefreshCw } from 'lucide-react';
 import { api } from '../hooks/useApi';
+import { useRefresh } from '../hooks/useRefresh.js';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { formatPercent } from '../utils/format.js';
 import Sparkline from '../components/shared/Sparkline';
@@ -81,6 +82,9 @@ export default function MarketSummary() {
       .catch(() => { if (!cancelled) setError(true); });
     return () => { cancelled = true; };
   }, [market, reload]);
+  const shown = useRef(market);
+  useEffect(() => { shown.current = market; });
+  useRefresh(() => api.get(`/api/market-summary?market=${market}`).then(r => { if (shown.current === market) { setData(r.data); setError(false); } }, () => {}), 5 * 60 * 1000);
 
   const compact = v => (v == null ? '—' : new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 2 }).format(v));
   const head = data?.indices.find(i => i.name === data.headline);

@@ -1,5 +1,5 @@
 // src/components/layout/Layout.jsx
-import { lazy, useState, useEffect, useCallback } from 'react';
+import { lazy, useState, useEffect, useCallback, useRef } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Suspense } from 'react';
 import RouteFallback from '../RouteFallback';
@@ -14,6 +14,7 @@ import FxMissingBanner from './FxMissingBanner.jsx';
 import SharedBanner from './SharedBanner.jsx';
 import SectionNav from './SectionNav.jsx';
 import WakingBanner from './WakingBanner.jsx';
+import PullToRefresh from './PullToRefresh.jsx';
 import useViewportReset from '../../hooks/useViewportReset.js';
 import NewPortfolioModal from '../NewPortfolioModal.jsx';
 import { HistoryAutoRebuild } from '../HistoryRebuild.jsx';
@@ -76,6 +77,7 @@ export default function Layout() {
   const [paletteAdd, setPaletteAdd] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [afterCreate, setAfterCreate] = useState(null);      // co otworzyć po utworzeniu pierwszego portfela
+  const scroller = useRef(null);
   useViewportReset();
 
   // ⌘K / Ctrl+K — paleta poleceń (wcześniej tylko fokus na wyszukiwarce).
@@ -188,7 +190,9 @@ export default function Layout() {
         <OfflineBanner />
         <WakingBanner />
         <FxMissingBanner />
-        <main style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', padding: isMobile ? '16px 16px calc(var(--tabbar-h) + 28px)' : '24px 28px 60px', maxWidth: '1640px', width: '100%', margin: '0 auto', containerType: 'inline-size', containerName: 'app' }}>
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <PullToRefresh scroller={scroller} />
+        <main ref={scroller} style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', padding: isMobile ? '16px 16px calc(var(--tabbar-h) + 28px)' : '24px 28px 60px', maxWidth: '1640px', width: '100%', margin: '0 auto', containerType: 'inline-size', containerName: 'app' }}>
           {/* Suspense tutaj, a nie wokół <Routes> — dzięki temu przy przejściu
               między stronami menu i nagłówek zostają na miejscu, a wymienia się
               tylko obszar treści. Granica błędu w tym samym miejscu i z tego
@@ -214,6 +218,7 @@ export default function Layout() {
             </Suspense>
           </ErrorBoundary>
         </main>
+        </div>
       </div>
       {isMobile && <BottomNav onMore={() => setSidebarOpen(o => !o)} moreOpen={sidebarOpen} />}
       <HistoryAutoRebuild />

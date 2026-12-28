@@ -1,4 +1,4 @@
-import { dateAxisLabels } from '../utils/axisLabels.js';
+import { axisDate, dateAxisLabels } from '../utils/axisLabels.js';
 import { priceAt } from '../utils/benchmarkCompare.js';
 import { formatDate, formatNumber } from '../utils/format.js';
 import { Fragment, useRef, useState, useEffect, useMemo } from 'react';
@@ -13,11 +13,6 @@ export default function ReturnRateChart({ data, benches = [], legend = true }) {
   const { locale } = useLanguage();
   const t = useT();
 
-  function fmtXDate(iso) {
-    if (!iso) return '';
-    const [y, m, d] = iso.split('-');
-    return new Date(+y, +m - 1, +d).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
-  }
   const containerRef = useRef(null);
   const svgRef       = useRef(null);
   const [svgWidth, setSvgWidth] = useState(800);
@@ -155,7 +150,7 @@ export default function ReturnRateChart({ data, benches = [], legend = true }) {
 
         {dateLabels.map(({ i, date, anchor }) => (
           <text key={i} x={xScale(i)} y={M.top + H + 17} fill="var(--text-faint)" fontSize={11} textAnchor={anchor}>
-            {fmtXDate(date)}
+            {axisDate(date, data, locale)}
           </text>
         ))}
       </svg>

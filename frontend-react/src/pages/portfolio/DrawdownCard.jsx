@@ -7,6 +7,7 @@ import { cx } from '../../components/ui/cx.js';
 import { axisProps, gridProps, tooltipProps } from '../../components/charts/theme.js';
 import { periodStart, TWR_PERIODS, useTwrSeries } from '../../hooks/useTwrSeries.js';
 import { drawdownSeries, maxDrawdown } from '../../utils/historyStats.js';
+import { axisDate } from '../../utils/axisLabels.js';
 import { formatDate, formatPercent } from '../../utils/format.js';
 
 // Obsunięcie: o ile portfel jest poniżej swojego szczytu. Akcje i gotówka bez
@@ -53,7 +54,7 @@ export default function DrawdownCard({ headClass }) {
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={rows} margin={{ top: 8, right: 16, bottom: 4, left: 0 }}>
               <CartesianGrid {...gridProps} />
-              <XAxis dataKey="date" {...axisProps} minTickGap={48} tickFormatter={d => new Date(`${d}T12:00:00`).toLocaleDateString(locale, { day: 'numeric', month: 'short' })} />
+              <XAxis dataKey="date" {...axisProps} minTickGap={48} tickFormatter={d => axisDate(d, rows, locale)} />
               <YAxis {...axisProps} width={52} interval={0} ticks={ticks} domain={[ticks.at(-1), 0]} tickFormatter={v => formatPercent(v, { locale, decimals: 0, showSign: false })} />
               <Tooltip {...tooltipProps} labelFormatter={day} formatter={v => [pct(v), t('dd_below_peak')]} />
               <Area type="linear" dataKey="dd" baseValue={0} stroke="var(--down)" strokeWidth={2} fill="var(--down)" fillOpacity={0.16} isAnimationActive={false} activeDot={{ r: 4 }} />

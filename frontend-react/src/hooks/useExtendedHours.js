@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRefresh } from './useRefresh.js';
 import { usExtendedSession } from '../utils/marketCalendar.js';
 import { usStockSymbols } from '../utils/extendedHours.js';
 
@@ -12,27 +13,23 @@ export function useExtendedHours(positions) {
   const key = usStockSymbols(positions).join(',');
   const [data, setData] = useState({});
 
-  useEffect(() => {
-    if (!key) { setData({}); return undefined; }
-    let cancelled = false;
-    const load = async () => {
-      if (document.visibilityState === 'hidden') return;
-      const session = usExtendedSession();
-      if (!session) { setData({}); return; }
-      const symbols = key.split(',');
-      const chunks = [];
-      for (let i = 0; i < symbols.length; i += CHUNK) chunks.push(symbols.slice(i, i + CHUNK));
-      const parts = await Promise.all(chunks.map(c =>
-        fetch(`/api/quotes?format=extended&symbols=${c.map(encodeURIComponent).join(',')}`, { signal: AbortSignal.timeout(20000) })
-          .then(r => (r.ok ? r.json() : null)).then(j => j?.extended ?? {}).catch(() => ({}))));
-      if (cancelled) return;
-      setData(Object.fromEntries(Object.entries(Object.assign({}, ...parts)).filter(([, q]) => q?.session === session)));
-    };
-    load();
-    const timer = setInterval(load, REFRESH_MS);
-    document.addEventListener('visibilitychange', load);
-    return () => { cancelled = true; clearInterval(timer); document.removeEventListener('visibilitychange', load); };
+  const latest = useRef(key);
+  useEffect(() => { latest.current = key; });
+
+  const load = useCallback(async () => {
+    const session = key && !document.hidden && usExtendedSession();
+    if (!session) { if (!document.hidden) setData({}); return; }
+    const symbols = key.split(',');
+    const chunks = [];
+    for (let i = 0; i < symbols.length; i += CHUNK) chunks.push(symbols.slice(i, i + CHUNK));
+    const parts = await Promise.all(chunks.map(c =>
+      fetch(`/api/quotes?format=extended&symbols=${c.map(encodeURIComponent).join(',')}`, { signal: AbortSignal.timeout(20000) })
+        .then(r => (r.ok ? r.json() : null)).then(j => j?.extended ?? {}).catch(() => ({}))));
+    if (latest.current !== key) return;
+    setData(Object.fromEntries(Object.entries(Object.assign({}, ...parts)).filter(([, q]) => q?.session === session)));
   }, [key]);
+  useEffect(() => { load(); }, [load]);
+  useRefresh(load, REFRESH_MS);
 
   return data;
 }

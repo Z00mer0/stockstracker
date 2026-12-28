@@ -5,6 +5,7 @@ import { resetJournalCache } from '../services/journalService';
 import { migratePortfolioAlertsOnce } from '../services/watchlistService';
 import { weightedAvg } from '../utils/weightedAvg.js';
 import { applyTransaction, revertTransaction } from '../utils/ledger.js';
+import { usePull } from '../hooks/useRefresh.js';
 import { planImport, undoPoint } from '../utils/importApply.js';
 import { withoutOrphanedHistory } from '../utils/rebuildHistory.js';
 import { getWithRetry, readLastKnown } from '../utils/lastKnown.js';
@@ -40,8 +41,8 @@ const DISPLAY_NAME_KEY = 'myfund_display_name';
 //   'fallback' — zaszyte w kodzie stałe, czyli wartości wymyślone
 // Bez tego rozróżnienia awaria /api/fx po cichu przeliczała cały portfel po
 // kursie sprzed nie wiadomo jak dawna, a jedynym śladem był console.warn.
-async function loadFxRates() {
-  try {
+async function loadFxRates({ fresh = false } = {}) {
+  if (!fresh) try {
     const cached = JSON.parse(localStorage.getItem(FX_CACHE_KEY) || 'null');
     if (cached?.ts && Date.now() - cached.ts < FX_CACHE_TTL) return { rates: cached.rates, stale: null };
   } catch {}
@@ -292,6 +293,8 @@ export function AppProvider({ children }) {
   useEffect(() => {
     if (authed) fetchData();
   }, [authed, activePortfolioId, fetchData]);
+  // Pociągnięcie strony w dół: zmiany z innych urządzeń i kursy walut.
+  usePull(() => Promise.all([fetchData(), loadFxRates({ fresh: true }).then(({ rates, stale }) => { if (!stale) { setFxRates(rates); setFxStale(null); } })]));
 
   // Grupy portfeli (np. „Emerytura” = IKE + zwykły) — z serwera, wspólne dla urządzeń.
   useEffect(() => {

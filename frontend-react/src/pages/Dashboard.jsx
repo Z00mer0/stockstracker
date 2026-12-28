@@ -113,6 +113,7 @@ function MoverGroup({ tone, label, items, ...rowProps }) {
   );
 }
 
+let lastSave = {};        // ostatni zapis wartości dnia: { key, at }
 const HOME_KEY = 'myfund_sections_home';
 const HOME_IDS = ['kpi', 'day', 'chart', 'movers', 'wig20', 'dd', 'outside', 'goals', 'logos', 'heatmap', 'unreal', 'alloc', 'winners'];
 const HOME_IDS_MOBILE = ['chart', 'quick', 'kpi', 'stocks', 'wig20', 'dd', 'outside', 'alloc', 'nextdiv', 'goals'];
@@ -336,6 +337,10 @@ export default function Dashboard() {
     const { capital, native } = todayCapital({ snapshots, holdings: portfolio, cash, transactions, fxRates, today });
     // Grupa portfeli: wartości zapisują się per portfel w jego widoku i nocą.
     if (isAggregateView(activePortfolioId) && activePortfolioId !== 'all') return;
+    // Kursy odświeżają się co kilka minut, a zapis wysyła cały portfel: sama zmiana kursów — najwyżej co pół godziny.
+    const saveKey = [activePortfolioId, today, investedValue.toFixed(0), JSON.stringify(cash), transactions.length].join('|');
+    if (lastSave.key === saveKey && Date.now() - lastSave.at < 30 * 60_000) return;
+    lastSave = { key: saveKey, at: Date.now() };
     if (activePortfolioId === 'all') {
       // Widok „Wszystkie" łączy ten sam symbol z kilku portfeli pod jednym
       // _portfolioId i nie zna gotówki per portfel — zapis per portfel był
@@ -347,7 +352,7 @@ export default function Dashboard() {
       });
     } else {
       // Automatyczny zapis — przy konflikcie wersji AppContext sam wczyta świeże dane.
-      saveSnapshot(totalValue, investedValue, fxSnapshot, { capital, native }).catch(() => {});
+      saveSnapshot(totalValue, investedValue, fxSnapshot, { capital, native }).catch(() => { lastSave = {}; });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [positionsValueKey, loading]);

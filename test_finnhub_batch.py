@@ -82,6 +82,7 @@ def reset(limit=60):
     calls['quote'] = calls['metric'] = 0
     LIMIT[0] = limit
     server._FH_METRIC_CACHE.clear()
+    server._FH_QUOTE_CACHE.clear()
     server._fh_calls[:] = []
 
 
@@ -123,6 +124,17 @@ check('przy ostrym limicie kursy nadal dochodza w calosci',
       all(p4[s]['quote'] is not None for s in SYMS),
       sum(1 for s in SYMS if p4[s]['quote'] is None) or 'komplet')
 check('brak wskaznikow nie wywraca odpowiedzi', s4 == 200, f'{s4}')
+
+# ── 3b. odświeżanie: kurs sprzed chwili bez zapytania, starszy — od nowa ─────
+reset()
+call_batch(SYMS)
+before = calls['quote']
+s3, p3 = call_batch(SYMS)
+check('ponowne odswiezenie w 45 s nie pyta o kursy', calls['quote'] == before and all(p3[s]['quote'] for s in SYMS), calls)
+for e in server._FH_QUOTE_CACHE.values():
+    e['ts'] -= 60
+call_batch(SYMS[:3])
+check('po minucie kurs jest pobierany od nowa', calls['quote'] == before + 3, calls)
 
 # ── 4. licznik okna minuty ──────────────────────────────────────────────────
 server._fh_calls[:] = []

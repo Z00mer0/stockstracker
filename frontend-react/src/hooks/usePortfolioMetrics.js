@@ -1,6 +1,7 @@
 // frontend-react/src/hooks/usePortfolioMetrics.js
 import { useSymbolProfiles } from './useSymbolProfiles.js';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { usePull, useVisibleInterval } from './useRefresh.js';
 import { authHeader } from '../utils/auth.js';
 import { lsSet } from '../utils/safeStorage.js';
 import { isTodaysSession, isQuoteStale } from '../utils/marketCalendar.js';
@@ -340,59 +341,78 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
   const histFx = useHistoricalFx(transactions);
   const purchaseFx = useMemo(() => replayFx(splitAdjusted(transactions), histFx).byLot, [transactions, histFx]);
 
-  useEffect(() => {
+  const run = useRef(0), loadedAt = useRef(0);
+
+  // quiet: odświeżenie w tle albo gestem — kursy na ekranie zostają, dopóki nie ma nowych.
+  async function load({ quiet = false } = {}) {
     if (!portfolio.length) return;
-
-    // Bez tego odpowiedź na poprzedni portfel dopisywała się do bieżącego:
-    // przełączenie A → B w trakcie lotu kończyło się tym, że .then() z A
-    // nadpisywał dane B. Okno jest szerokie — fetchAllMetrics ma timeouty
+    // Bez numeru przebiegu odpowiedź na poprzedni portfel dopisywała się do
+    // bieżącego: przełączenie A → B w trakcie lotu kończyło się tym, że dane A
+    // nadpisywały B. Okno jest szerokie — fetchAllMetrics ma timeouty
     // 20-25 s plus 5 s pauzy przed ponowieniem.
-    let cancelled = false;
-
+    const id = ++run.current;
+    const cancelled = () => run.current !== id;
     const cacheKey = `${CACHE_KEY}_${symbolsKey}`;
-    try {
-      const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
-      if (cached?.ts && Date.now() - cached.ts < CACHE_TTL) {
-        setMarketData(cached.data);
-        return;
-      }
-    } catch {}
+    if (!quiet) {
+      try {
+        const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+        if (cached?.ts && Date.now() - cached.ts < CACHE_TTL) {
+          loadedAt.current = cached.ts;
+          setMarketData(cached.data);
+          setMetricsLoading(false);
+          return;
+        }
+      } catch {}
+      setMetricsLoading(true);
+    }
 
     const allSymbols = [...new Set(portfolio.map(p => p.symbol))];
     const cryptoSet = new Set(portfolio.filter(p => p.assetType === 'crypto' || isCryptoSymbol(p.symbol)).map(p => p.symbol));
     const regularSymbols = allSymbols.filter(s => !cryptoSet.has(s));
     const cryptoSymbols  = allSymbols.filter(s => cryptoSet.has(s));
-    setMetricsLoading(true);
-    Promise.all([
-      regularSymbols.length > 0 ? fetchAllMetrics(regularSymbols) : Promise.resolve({}),
-      ...cryptoSymbols.map(s => fetchCryptoPrice(s).then(m => ({ [s]: m ?? { price: null, dailyChg: null, pe: null, peFwd: null, pb: null, sector: 'Cryptocurrency' } }))),
-    ]).then(async ([regularData, ...cryptoResults]) => {
-        if (cancelled) return;
-        const cryptoData = Object.assign({}, ...cryptoResults);
-        const data = { ...regularData, ...cryptoData };
-        setMarketData(data);
-        // Retry only regular symbols with temporary failures (skip notFound — they don't exist)
-        const failed = regularSymbols.filter(s => !data[s]?.price && !data[s]?.notFound);
-        if (failed.length > 0) {
-          await new Promise(r => setTimeout(r, 5000)); // 5s — enough for Render to wake
-          const retry = await fetchAllMetrics(failed);
-          if (cancelled) return;
-          const merged = { ...data, ...retry };
-          setMarketData(merged);
-          writeCache(cacheKey, merged);
-        } else {
-          writeCache(cacheKey, data);
-        }
-      })
+    const show = data => { loadedAt.current = Date.now(); setMarketData(data); writeCache(cacheKey, data); };
+    try {
+      const [regularData, ...cryptoResults] = await Promise.all([
+        regularSymbols.length > 0 ? fetchAllMetrics(regularSymbols) : Promise.resolve({}),
+        ...cryptoSymbols.map(s => fetchCryptoPrice(s).then(m => ({ [s]: m ?? { price: null, dailyChg: null, pe: null, peFwd: null, pb: null, sector: 'Cryptocurrency' } }))),
+      ]);
+      if (cancelled()) return;
+      const data = { ...regularData, ...Object.assign({}, ...cryptoResults) };
+      if (quiet) {
+        // Bez odpowiedzi dla spółki zostaje jej ostatni kurs.
+        setMarketData(prev => {
+          const next = Object.fromEntries(Object.entries(data).map(([s, m]) => [s, m.price == null && prev[s]?.price != null ? prev[s] : m]));
+          writeCache(cacheKey, next);
+          return next;
+        });
+        loadedAt.current = Date.now();
+        return;
+      }
+      // Retry only regular symbols with temporary failures (skip notFound — they don't exist)
+      const failed = regularSymbols.filter(s => !data[s]?.price && !data[s]?.notFound);
+      if (!failed.length) { show(data); return; }
+      setMarketData(data);
+      await new Promise(r => setTimeout(r, 5000)); // 5s — enough for Render to wake
+      const retry = await fetchAllMetrics(failed);
+      if (!cancelled()) show({ ...data, ...retry });
+    } catch (err) {
       // Without this the chain rejected unhandled: marketData stayed empty and
       // the user got a blank dashboard with no signal that anything had failed.
-      .catch((err) => { if (!cancelled) console.error('[usePortfolioMetrics]', err); })
+      if (!cancelled()) console.error('[usePortfolioMetrics]', err);
+    } finally {
       // Bez warunku porzucony przebieg gasił spinner należący już do nowego.
-      .finally(() => { if (!cancelled) setMetricsLoading(false); });
+      if (!cancelled()) setMetricsLoading(false);
+    }
+  }
 
-    return () => { cancelled = true; };
+  useEffect(() => {
+    load();
+    return () => { run.current += 1; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbolsKey]);
+  usePull(() => load({ quiet: true }));
+  // Otwarta strona: co 5 minut i po powrocie do aplikacji, jeśli kursy są starsze.
+  useVisibleInterval(() => { if (loadedAt.current && Date.now() - loadedAt.current >= CACHE_TTL) load({ quiet: true }); }, 60_000);
 
   function enrichPosition(pos) {
     const fx = fxRates[pos.currency] ?? 1;
