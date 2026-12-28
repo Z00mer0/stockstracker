@@ -140,6 +140,24 @@ describe('import z wyciągów', () => {
     expect(done.valid[1].missing).toBeUndefined();
   });
 
+  it('mBank: ETF-y jako „IS3N GR ETF”, kurs w euro, a rachunek w złotych', () => {
+    const { headers, rows } = readCsv([
+      'mBank S.A.;', 'Czas transakcji;Papier;Giełda;K/S;Liczba;Kurs;Waluta;Prowizja;Waluta;Wartość;Waluta',
+      '06.11.2026 13:17:31;AAA1 GR ETF;DEU-XETRA;K;2;40,00;EUR;0,00;PLN;340,00;PLN', '06.11.2026 13:17:31;AAA1 GR ETF;DEU-XETRA;K;2;40,00;EUR;8,50;PLN;340,00;PLN',
+      '07.11.2026 13:17:31;AAA1 GR ETF;DEU-XETRA;S;1;50,00;EUR;4,25;PLN;1 212,50;PLN', '06.11.2026 10:00:00;BBB LN ETF;GBR-LSE;K;10;12,00;USD;0,00;PLN;480,00;PLN',
+      '06.11.2026 10:00:00;CCC US EQUITY;USA-NYSE;K;1;12,00;USD;0,00;PLN;48,00;PLN', '06.11.2026 10:00:00;ETFBW20TR;WWA-GPW;K;1;90,00;PLN;0,00;PLN;90,00;PLN', '06.11.2026 10:00:00;DDD XX ETF;NIEZNANA;K;1;5,00;EUR;0,00;PLN;21,00;PLN',
+    ].join('\n'));
+    const r = rowsToTransactions(rows, guessMapping(headers, rows), id);
+    expect(r.valid.map(t => [t.type, t.symbol, t.price, t.currency, t.fee, t.cashAmount, t.cashCurrency])).toEqual([
+      ['BUY', 'AAA1.DE', 40, 'EUR', undefined, -340, 'PLN'], ['BUY', 'AAA1.DE', 40, 'EUR', 2, -348.5, 'PLN'],
+      ['SELL', 'AAA1.DE', 50, 'EUR', 0.18, 1208.25, 'PLN'], ['BUY', 'BBB.L', 12, 'USD', undefined, -480, 'PLN'],
+      ['BUY', 'CCC', 12, 'USD', undefined, -48, 'PLN'], ['BUY', 'ETFBW20TR.WA', 90, 'PLN', undefined, undefined, undefined], ['BUY', '', 5, 'EUR', undefined, -21, 'PLN'],
+    ]);
+    expect(r.unresolved.map(u => u.key)).toEqual(['DDD XX ETF']);
+    // Sama końcówka giełdy to nie ticker.
+    expect(rowsToTransactions(rows, guessMapping(headers, rows), id, { 'DDD XX ETF': '.DE' }).valid.at(-1)).toMatchObject({ symbol: '', missing: 'DDD XX ETF' });
+  });
+
   it('Bossa: kupno/sprzedaż w kolumnie bez nazwy', () => {
     const csv = 'data;papier;ISIN;ilość;-;kurs;wartość;prowizja;po prowizji;waluta\n2026-04-01;PKOBP;PLPKO0000016;10;K;62,10;621,00;3,00;624,00;PLN\n2026-05-01;PKOBP;PLPKO0000016;4;S;70,00;280,00;3,00;277,00;PLN';
     expect(parseTransactionsCsv(csv, id).valid.map(x => [x.type, x.symbol, x.qty, x.price, x.fee])).toEqual([['BUY', 'PKO.WA', 10, 62.1, 3], ['SELL', 'PKO.WA', 4, 70, 3]]);

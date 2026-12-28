@@ -6,7 +6,7 @@
 // pozwala każde dopasowanie poprawić ręcznie. Liczby „1 234,56", „$12.30",
 // „USD 12.30" i daty „17.10.2026", „2026-10-17 14:30" są rozpoznawane.
 
-import { COMMON_HEADERS, degiroRows, gpwTicker, ibkrRows } from './csvBrokers.js';
+import { COMMON_HEADERS, degiroRows, gpwTicker, ibkrRows, mbankRows } from './csvBrokers.js';
 import { localDate } from './localDate.js';
 import { excelSerialToISO } from './spreadsheet.js';
 import { brokerCurrency, normalizeSymbol } from './brokerImport.js';
@@ -66,7 +66,7 @@ function table(lines) {
   const at = best >= 3 ? top.indexOf(best) : 0;
   const headers = lines[at], rows = lines.slice(at + 1);
   const degiro = degiroRows(headers, rows);
-  return degiro ? { headers: COMMON_HEADERS, rows: degiro } : { headers, rows };
+  return degiro ? { headers: COMMON_HEADERS, rows: degiro } : mbankRows(headers, rows) ?? { headers, rows };
 }
 
 // Arkusz Excela (tablica wierszy) → { headers, rows } jak z CSV. Daty w Excelu bywają liczbą dni.
@@ -223,7 +223,8 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
     // na pięciu giełdach) — bez notowań, dopóki nie wiadomo, o który chodzi.
     if (!isCash && (!symbol || (isin && !symbol.includes('.') && !['USD', 'PLN'].includes(currency)))) {
       if (!unresolved.has(key)) unresolved.set(key, { key, name, isin, currency, symbol });
-      symbol = symbols[key] ?? '';
+      // Sama końcówka giełdy („.DE”) to nie ticker: wszystkie ETF-y z niej zlałyby się w jedną pozycję.
+      symbol = /^\./.test(symbols[key] ?? '') ? '' : symbols[key] ?? '';
     }
 
     if (type === 'CASH_IN') price = Math.abs(price);
