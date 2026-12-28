@@ -158,6 +158,10 @@ describe('suggestApply', () => {
     expect(suggestApply({ holdings: held }, [buy])).toBe(false);
     expect(suggestApply({ holdings: held }, [tx('BUY', 'PKO.WA', 60, 40, '2024-01-03')])).toBe(false);       // tylko część historii
     expect(suggestApply({ holdings: held }, [tx('BUY', 'CDR.WA', 1, 200, '2024-01-03')])).toBe(true);         // nowa spółka
+    // historia z luką: wyciąg z następnego miesiąca zmienia pozycje, wcześniejszy tylko ją uzupełnia
+    const gap = { transactions: [tx('BUY', 'PKO.WA', 40, 45, '2025-01-03')], holdings: held };
+    expect(suggestApply(gap, [tx('BUY', 'PKO.WA', 10, 60, '2025-06-01')])).toBe(true);
+    expect(suggestApply(gap, [tx('BUY', 'PKO.WA', 60, 38, '2024-01-03')])).toBe(false);
   });
 });
 

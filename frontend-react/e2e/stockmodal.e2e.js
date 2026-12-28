@@ -47,8 +47,9 @@ test('spóźniona odpowiedź nie podmienia wykresu', async ({ page, context, use
   await openApp(page, user);
   const d = await openAapl(page), pick = name => d.getByText(name, { exact: true }).first().click();
   // Indeks: S&P 500 odpowiada później niż wybrany po nim WIG20
+  await wait(1000);      // wykres ma się dorysować, zanim go zapamiętamy
   const plain = await line(d);
-  await pick('WIG20'); await expect.poll(() => line(d)).not.toBe(plain);
+  await pick('WIG20'); await expect.poll(() => line(d)).not.toBe(plain); await wait(1000);
   const wig = await line(d);
   await pick('Brak'); await pick('S&P 500'); await pick('WIG20');
   await expect.poll(() => line(d)).toBe(wig);

@@ -168,6 +168,19 @@ test('zakup w dolarach z konta w złotych, brakujące zakupy, zły ticker i niec
   expect(d.portfolio.holdings.map(h => h.symbol).sort()).toEqual(['AAPL', 'MSFT']);
 });
 
+test('ETF z Londynu: zapis czeka na walutę notowania', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {});
+  await context.route(/\/api\/quotes\?.*format=map.*CSPX/, async r => { await new Promise(ok => setTimeout(ok, 2500)); await r.fulfill({ json: { quotes: { 'CSPX.L': { quote: { regularMarketPrice: 600, currency: 'USD' } } } } }); });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const dlg = await open(page);
+  await upload(dlg, csv('xtb.csv', 'ID;Type;Time;Symbol;Comment;Amount', '1;Deposit;12.01.2026 09:00:00;;Wpłata;9000', '2;Stocks/ETF purchase;12.01.2026 10:00:00;CSPX.UK;OPEN BUY 3 @ 590.50;-6900'));
+  await expect(dlg.getByRole('region', { name: 'Po imporcie' })).toContainText('CSPX.L');
+  await expect(dlg.getByRole('button', { name: 'Importuj (2)' })).toBeDisabled();
+  await finish(page, dlg, 'Importuj (2)');
+  const d = await serverData(context.request, p.id);
+  expect([pos(d, 'CSPX.L').currency, pos(d, 'CSPX.L').avgPrice, d.cash]).toEqual(['USD', 590.5, { PLN: 2100 }]);
+});
+
 test('lista pozycji: wklejona do pustego portfela, potem aktualizacja i zastąpienie', async ({ page, context, user }) => {
   const p = await seedPortfolio(context.request, {});
   await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });

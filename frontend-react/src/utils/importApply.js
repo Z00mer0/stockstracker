@@ -216,12 +216,13 @@ export function planImport({ transactions = [], holdings = [], cash = {} }, { in
   return { ...r, diffs, added: incoming.length + extra.length };
 }
 
-/** Czy import ma domyślnie zmienić pozycje. Pusty portfel — tak. Portfel zgodny z historią —
- *  tak (kolejny wyciąg). Pozycje wpisane ręcznie, a plik je właśnie objaśnia — nie, weszłyby drugi raz. */
+/** Czy import ma domyślnie zmienić pozycje. Pusty portfel — tak. Kolejny wyciąg (historia zgodna
+ *  z portfelem albo same transakcje późniejsze od zapisanych) — tak. Pozycje wpisane ręcznie, a plik je właśnie objaśnia — nie, weszłyby drugi raz. */
 export function suggestApply({ transactions = [], holdings = [], cash = {} }, incoming) {
   if (isEmptyPortfolio({ holdings, cash })) return true;
   const off = positionMismatches(transactions, holdings);
-  if (transactions.length && !off.length) return true;
+  const last = transactions.reduce((m, t) => ((t.date ?? '') > m ? t.date : m), '');
+  if (transactions.length && (!off.length || incoming.every(t => t.date >= last))) return true;
   const touched = new Set(incoming.filter(t => t.symbol && t.type !== 'DIV').map(t => baseSymbol(t.symbol)));
   const count = list => list.filter(m => touched.has(baseSymbol(m.symbol))).length;
   return count(off) < count(positionMismatches([...transactions, ...incoming], holdings));
