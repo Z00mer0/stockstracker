@@ -12,7 +12,8 @@ import { usePrivacy } from '../context/PrivacyContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { api } from '../hooks/useApi';
 import { useHistoricalFx } from '../hooks/useHistoricalFx.js';
-import { dataUrlFor } from '../utils/portfolioView.js';
+import { currencyLabel, currencyOf, dataUrlFor } from '../utils/portfolioView.js';
+import { rebaseRows, snapshotRows } from '../utils/capital.js';
 import { fetchPriceOnDate } from '../utils/priceOnDate.js';
 import { marketChange } from '../utils/marketChange.js';
 import { changePct } from '../utils/monthlyReport.js';
@@ -37,11 +38,13 @@ function useScopeData(scope, groups) {
     api.get(dataUrlFor(scope, groups)).then(r => {
       if (cancelled) return;
       const d = r.data || {};
-      const cap = d.snapshotsCapital ?? {};
+      const cap = d.snapshotsCapital ?? {}, at = key => date => d[key]?.[date] ?? null;
+      const invested = at('snapshotsInvested'), fx = at('snapshotsFx'), native = at('snapshotsCapitalNative');
       setData({
         holdings: d.portfolio?.holdings ?? [],
         transactions: d.transactions ?? [],
-        snapshots: Object.entries(d.snapshots ?? {}).map(([date, total]) => ({ date, total, capital: cap[date] ?? null })),
+        snapshots: Object.entries(d.snapshots ?? {}).map(([date, total]) => ({ date, total, capital: cap[date] ?? null, invested: invested(date), fx: fx(date), capitalNative: native(date) })),
+        cash: d.cash ?? {},
       });
     }).catch(() => { if (!cancelled) setData({ holdings: [], transactions: [], snapshots: [], error: true }); });
     return () => { cancelled = true; };
@@ -50,7 +53,7 @@ function useScopeData(scope, groups) {
 }
 
 // Zmiana ceny spółek w roku (gwiazda / rozczarowanie) i rynek (S&P 500, WIG20).
-function useYearPrices(data, year) {
+function useYearPrices(data, year, currency) {
   const [movers, setMovers] = useState([]);
   const [bench, setBench] = useState({});
   const today = localDate();
@@ -71,9 +74,9 @@ function useYearPrices(data, year) {
       const [a, b] = await Promise.all([fetchPriceOnDate(s, start).catch(() => null), fetchPriceOnDate(s, end).catch(() => null)]);
       return { symbol: s, pct: changePct(a?.price, b?.price) };
     })).then(list => { if (!cancelled) setMovers(list); });
-    marketChange(start, end).then(m => { if (!cancelled) setBench(m); });
+    marketChange(start, end, currency).then(m => { if (!cancelled) setBench(m); });
     return () => { cancelled = true; };
-  }, [key, start, end]);
+  }, [key, start, end, currency]);
   return { movers, bench };
 }
 
@@ -88,17 +91,24 @@ export default function YearWrapped() {
   const year = Number(params.get('y')) || defaultWrappedYear(localDate());
   const [scope, setScope] = useState(params.get('p') || 'all');
   const data = useScopeData(scope, groups);
-  const hist = useHistoricalFx(data?.transactions ?? [], 'PLN');
-  const { movers, bench } = useYearPrices(data, year);
+  // Kwoty i wynik w walucie portfela; całe konto w różnych walutach — w złotych.
+  const currency = currencyOf(scope, portfolios, groups);
+  const hist = useHistoricalFx(data?.transactions ?? [], currency);
+  const { movers, bench } = useYearPrices(data, year, currency);
+  const snapshots = useMemo(() => {
+    if (!data || currency === 'PLN') return data?.snapshots;
+    const cashPLN = Object.entries(data.cash ?? {}).reduce((s, [c, a]) => s + (a || 0) * (fxRates[c] ?? 1), 0);
+    return rebaseRows(snapshotRows(data.snapshots, { transactions: data.transactions, fxRates, cashPLN, base: currency }).map(r => (r.capitalEstimated ? { ...r, capital: null } : r)), currency, fxRates);
+  }, [data, currency, fxRates]);
   const stats = useMemo(
-    () => (data ? yearWrapped({ ...data, fxRates, hist, year, movers }) : undefined),
-    [data, fxRates, hist, year, movers],
+    () => (data ? yearWrapped({ ...data, snapshots, fxRates, hist, year, movers }) : undefined),
+    [data, snapshots, fxRates, hist, year, movers],
   );
   const persona = stats ? wrappedPersona(stats, bench) : null;
   const [showAmounts, setShowAmounts] = useState(!isPrivate);
 
   const fmt = (v, d = 0) => Math.abs(v).toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d });
-  const money = (v, sign = true) => (showAmounts ? `${sign ? (v > 0 ? '+' : v < 0 ? '−' : '') : ''}${fmt(v)} zł` : '•••');
+  const money = (v, sign = true) => (showAmounts ? `${sign ? (v > 0 ? '+' : v < 0 ? '−' : '') : ''}${fmt(v / (fxRates[currency] ?? 1))} ${currencyLabel(currency)}` : '•••');
   const pct = (v, d = 1) => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${fmt(v, d)}%`);
   const day = iso => new Date(`${iso}T12:00:00`).toLocaleDateString(locale, { day: 'numeric', month: 'long' });
   const monthName = ym => new Date(`${ym}-15T12:00:00`).toLocaleDateString(locale, { month: 'long' });
@@ -200,7 +210,7 @@ export default function YearWrapped() {
           <h2 className={`wrp-huge ${s.resultPct >= 0 ? 'wrp-up' : 'wrp-down'}`}>{pct(s.resultPct)}</h2>
           <p className="wrp-unit">{showAmounts ? t('wrp_result_amount').replace('{amount}', money(s.result)) : t('wrp_result_no_flows')}</p>
           {(bench.sp500 != null || bench.wig20 != null) && (
-            <p className="wrp-note">{t('wrp_market').replace('{sp}', pct(bench.sp500)).replace('{wig}', pct(bench.wig20))}</p>
+            <p className="wrp-note">{t('wrp_market').replace('{sp}', pct(bench.sp500)).replace('{wig}', pct(bench.wig20)).replace('{cur}', currencyLabel(currency))}</p>
           )}
           {Number.isFinite(market) && <p className="wrp-sub">{t(s.resultPct > market ? 'wrp_beat' : 'wrp_lost')}</p>}
           {s.partialYear && <p className="wrp-note">{t('wrp_partial')}</p>}
@@ -263,7 +273,7 @@ export default function YearWrapped() {
     ) });
     return out;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stats, persona, bench, showAmounts, scope, portfolios, locale]);
+  }, [stats, persona, bench, showAmounts, scope, portfolios, locale, currency]);
 
   const close = () => navigate('/');
   if (data && !stats) {

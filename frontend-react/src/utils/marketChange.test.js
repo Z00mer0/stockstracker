@@ -12,4 +12,9 @@ describe('marketChange', () => {
     expect(r.wig20).toBeCloseTo(25);
   });
   it('bez notowań brak wyniku', async () => expect(await marketChange('a', 'x')).toEqual({ sp500: null, wig20: null }));
+  it('portfel w dolarach: S&P 500 bez przeliczania, WIG20 na dolary', async () => {
+    const r = await marketChange('a', 'b', 'USD');
+    expect(r.sp500).toBeCloseTo(10);
+    expect(r.wig20).toBeCloseTo((250 / 3.6 / (200 / 4) - 1) * 100);
+  });
 });

@@ -73,3 +73,11 @@ export function buildReviewContext({
       : undefined,
   };
 }
+
+// Kwoty kontekstu w walucie portfela: pola „…PLN” przeliczone i bez dopisku.
+export function contextIn(value, fx) {
+  if (Array.isArray(value)) return value.map(v => contextIn(v, fx));
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => (k !== 'PLN' && k.endsWith('PLN') && typeof v === 'number'
+    ? [k.slice(0, -3), Math.round(v / fx)] : [k, contextIn(v, fx)])));
+}

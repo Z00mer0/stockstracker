@@ -10,7 +10,7 @@ import { pack, unpack } from '../utils/pack.js';
 import { planImport, undoPoint } from '../utils/importApply.js';
 import { withoutOrphanedHistory } from '../utils/rebuildHistory.js';
 import { getWithRetry, readLastKnown } from '../utils/lastKnown.js';
-import { isAggregateView, groupIdOf, dataUrlFor } from '../utils/portfolioView.js';
+import { currencyOf, isAggregateView, groupIdOf, dataUrlFor } from '../utils/portfolioView.js';
 import { lsSet } from '../utils/safeStorage.js';
 import * as bondCash from '../utils/bondCash.js';
 import { withDepositValue } from '../utils/deposits.js';
@@ -1080,7 +1080,7 @@ export function AppProvider({ children }) {
     sharedPortfolios,
     refreshShared,
     leavePortfolio,
-    displayCurrency: activePortfolio?.currency || 'PLN',
+    displayCurrency: activePortfolio?.currency || currencyOf(activePortfolioId, portfolios, groups),
     switchPortfolio,
     createPortfolio,
     createExample,

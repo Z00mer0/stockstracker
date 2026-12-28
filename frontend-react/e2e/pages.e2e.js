@@ -1,6 +1,6 @@
 // Przegląd całej aplikacji: każda strona w obu językach (nagłówek, brak
 // NaN/undefined, brak błędów JS), wersja na telefon, kreator powitalny.
-import { test, expect, seedPortfolio, openApp, closeOverlays, day, wizardHandler } from './fixtures.js';
+import { test, expect, seedPortfolio, openApp, closeOverlays, day, wizardHandler, USD_PLN } from './fixtures.js';
 
 const ROUTES = ['/', '/portfolio', '/history', '/transactions', '/closed', '/dividends', '/calendar', '/market', '/watchlist',
   '/moves', '/public', '/clients', '/invite', '/report', '/alerts', '/scenario', '/accounts', '/oki', '/analysis', '/ai', '/news', '/espi', '/settings'];
@@ -49,6 +49,51 @@ for (const lang of ['pl', 'en']) {
     expect(problems).toEqual([]);
   });
 }
+
+// Portfel w dolarach: żadna kwota nie jest w złotych. Wyjątki: podatki (PIT liczy się w złotych) i kalkulator OKI (limity ustawowe).
+test('portfel w USD: wszystkie kwoty w dolarach', async ({ page, context, user }) => {
+  test.setTimeout(120_000);
+  await context.route(/\/api\/fx-rate\?/, r => r.fulfill({ json: { rates: Object.fromEntries((new URL(r.request().url()).searchParams.get('dates') || '').split(',').map(d => [d, USD_PLN])) } }));
+  const p = await (await context.request.post('/api/portfolios', { data: { name: 'Dolary', currency: 'USD' } })).json();
+  const usd = { currency: 'USD' }, dates = Array.from({ length: 60 }, (_, i) => day(-60 + i));
+  await context.request.post(`/api/portfolios/${p.id}/data`, { data: {
+    portfolio: { holdings: [{ symbol: 'AAPL', qty: 10, avgPrice: 150, ...usd }, { symbol: 'MRVL', qty: 20, avgPrice: 95, ...usd }] }, cash: { USD: 500 },
+    snapshots: Object.fromEntries(dates.map((d, i) => [d, (4000 + i * 10) * USD_PLN])), snapshotsFx: Object.fromEntries(dates.map(d => [d, { PLN: 1, USD: USD_PLN }])),
+    transactions: [{ id: 'u0', type: 'CASH', symbol: '', qty: null, price: 8000, ...usd, date: day(-400) }, { id: 'u1', type: 'BUY', symbol: 'AAPL', qty: 15, price: 150, ...usd, date: day(-390), fee: 2 },
+      { id: 'u2', type: 'SELL', symbol: 'AAPL', qty: 5, price: 190, ...usd, date: day(-5), fee: 2 }, { id: 'u3', type: 'BUY', symbol: 'MRVL', qty: 20, price: 95, ...usd, date: day(-9) }, { id: 'u4', type: 'DIV', symbol: 'AAPL', qty: 10, price: 0.25, ...usd, date: day(-4), tax: 0.4 }],
+  } });
+  await openApp(page, user, { portfolioId: p.id });
+  const found = [];
+  const scan = async (name, selector = 'main') => {
+    const hits = await page.locator(selector).last().evaluate(el => {
+      const out = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode()) if (/zł(?![a-ząćęłńóśźż])|PLN/.test(n.textContent) && n.parentElement.checkVisibility() && !n.parentElement.closest('option')) out.push(n.textContent.trim());
+      return out;
+    });
+    found.push(...hits.map(h => `${name}: ${h}`));
+  };
+  for (const route of ['/', '/portfolio', '/history', '/transactions', '/dividends', '/report', '/analysis', '/scenario']) {
+    await page.goto(route);
+    await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
+    await closeOverlays(page);
+    await scan(route);
+  }
+  await page.goto('/transactions'); await closeOverlays(page);
+  await page.locator('main').getByRole('button', { name: 'Dodaj' }).first().click();
+  await expect(page.getByRole('dialog').locator('select').first()).toHaveValue('USD');
+  await page.goto(`/wrapped?p=${p.id}`);
+  const next = page.locator('.wrp-nav button').last();
+  await expect(next).toBeVisible();
+  let amounts = '';
+  for (let i = 0; i < 12; i++) {
+    await scan(`/wrapped ${i + 1}`, '.wrp');
+    amounts += await page.locator('.wrp-slide').innerText();
+    if (await next.isDisabled()) break;
+    await next.click();
+  }
+  expect(amounts).toContain('+197 USD');       // 5 × (190 − 150,13) − 2
+  expect(found).toEqual([]);
+});
 
 test.describe('telefon', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

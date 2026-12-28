@@ -9,7 +9,7 @@ import { Button, Field, Input, Modal, SegmentedControl, Select } from './ui';
 const EMPTY = { symbol: '', exDate: '', payDate: '', amount: '', currency: 'PLN', note: '', tax: '', toCash: true };
 
 export default function AddDividendModal({ isOpen, onClose, onSave, initialData = null }) {
-  const { portfolio, transactions = [], activePortfolio } = useApp();
+  const { portfolio, transactions = [], activePortfolio, displayCurrency = 'PLN' } = useApp();
   const t = useT();
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
@@ -28,9 +28,9 @@ export default function AddDividendModal({ isOpen, onClose, onSave, initialData 
       setForm(initialData
         ? { symbol: initialData.symbol ?? '', exDate: initialData.exDate ?? '', payDate: initialData.payDate ?? '',
             amount: String(initialData.amount ?? ''),
-            currency: initialData.currency ?? currencyOf(initialData.symbol) ?? 'PLN', note: initialData.note ?? '',
+            currency: initialData.currency ?? currencyOf(initialData.symbol) ?? displayCurrency, note: initialData.note ?? '',
             tax: '', toCash: true }
-        : EMPTY
+        : { ...EMPTY, currency: displayCurrency }
       );
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -5,6 +5,7 @@
 //            pnlPLN, pnlPct, sector, pe, earningsTs }
 // realizedYtdPLN: zrealizowany wynik w tym roku (jak na zakładce Podatki)
 // taxable: false dla IKE/IKZE — tam nie ma podatku Belki
+// fx, cur: waluta portfela (kwoty w złotych / fx, z podpisem cur)
 // Zwraca [{ kind: 'warn'|'up'|'down'|'info', title, lines: string[] }].
 
 import { sectorLookThrough } from '../../utils/lookThrough.js';
@@ -20,9 +21,9 @@ export const SECTOR_PE = {
 
 const BELKA = 0.19;
 
-export function buildInsights(positions, { t, locale, realizedYtdPLN = 0, taxable = true, etfs, now = Date.now() }) {
-  const rp = (key, vars) => Object.entries(vars).reduce((s, [k, v]) => s.replace(`{${k}}`, v), t(key));
-  const zl = n => n.toLocaleString(locale, { maximumFractionDigits: 0 });
+export function buildInsights(positions, { t, locale, realizedYtdPLN = 0, taxable = true, etfs, fx = 1, cur = 'zł', now = Date.now() }) {
+  const rp = (key, vars) => Object.entries(vars).reduce((s, [k, v]) => s.replace(`{${k}}`, v), t(key).replace('{cur}', cur));
+  const zl = n => (n / fx).toLocaleString(locale, { maximumFractionDigits: 0 });
   const valid = positions.filter(p => p.valuePLN != null && p.costPLN > 0);
   if (!valid.length) return [];
 
@@ -107,7 +108,7 @@ export function buildInsights(positions, { t, locale, realizedYtdPLN = 0, taxabl
         t('insight_tlh_l1'),
         '',
         t('insight_tlh_cands'),
-        ...losers.slice(0, 3).map(p => `• ${p.symbol}: ${zl(p.pnlPLN)} zł`),
+        ...losers.slice(0, 3).map(p => `• ${p.symbol}: ${zl(p.pnlPLN)} ${cur}`),
         '',
         t('insight_tlh_wash'),
       ],

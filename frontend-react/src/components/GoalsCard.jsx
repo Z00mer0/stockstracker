@@ -76,7 +76,7 @@ export default function GoalsCard({ value, monthlyDividends, dispFx = 1, currLab
     <Card className="mb-4" title={<span className="inline-flex items-center gap-2"><Flag size={15} aria-hidden className="text-dim" />{t('goals_title')}</span>}
       actions={<Button size="sm" icon={Plus} onClick={() => setEdit({})}>{t('goal_add')}</Button>}>
       <div className="grid gap-3 px-4 py-3">
-        {goals.length === 0 && <p className="text-small text-faint">{t('goals_empty')}</p>}
+        {goals.length === 0 && <p className="text-small text-faint">{t('goals_empty').replaceAll('{cur}', currLabel)}</p>}
         {goals.map(g => {
           const p = goalProgress(g, { value, monthlyDividends });
           const unit = g.kind === 'dividends' ? `/${t('goal_month_short')}` : '';

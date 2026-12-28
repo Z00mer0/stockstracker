@@ -270,10 +270,10 @@ export default function History() {
   }, [benchmark, sorted, firstDate, benchInPln, displayCurrency]);
 
   function handleExportHistory() {
-    const headers = [t('col_date'), t('value_pln_header'), t('invested_pln_header'), t('capital_pln_header'), t('capital_estimated_header')];
+    const at = s => (displayCurrency === 'PLN' ? 1 : s.fx?.[displayCurrency] || fxRates[displayCurrency] || 1), money = (s, v) => (v == null ? '' : Math.round(v / at(s) * 100) / 100);
+    const headers = [t('col_date'), ...['value_pln_header', 'invested_pln_header', 'capital_pln_header'].map(k => t(k).replace('PLN', displayCurrency)), t('capital_estimated_header')];
     const rows = allRows.map(s => [
-      s.date, s.total ?? '', s.invested ?? '',
-      s.capital != null ? Math.round(s.capital * 100) / 100 : '',
+      s.date, money(s, s.total), money(s, s.invested), money(s, s.capital),
       s.capitalEstimated ? t('capital_estimated_yes') : '',
     ]);
     const csv = [headers, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');

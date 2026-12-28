@@ -18,13 +18,13 @@ const TYPE_LABEL = { BUY: 'type_buy', SELL: 'type_sell', DIV: 'type_div', CASH: 
 export default function AddTransactionModal({ onSave, onClose, initial = null }) {
   const t = useT();
   const { locale } = useLanguage();
-  const { portfolio = [], cash = {} } = useApp();
+  const { portfolio = [], cash = {}, displayCurrency = 'PLN' } = useApp();
   const [form, setForm] = useState({
     type: 'BUY',
     symbol: '',
     qty: '',
     price: '',
-    currency: 'PLN',
+    currency: displayCurrency,
     date: localDate(),
     note: '',
     labels: '',

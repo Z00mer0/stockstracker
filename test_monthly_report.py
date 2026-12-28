@@ -49,6 +49,28 @@ check(title.startswith('📅 Q3 2026: +900 zł'), f'quarter en: {title!r}')
 title, _ = server._monthly_report_text(s, D(2026, 1, 1), 0, 'pl', 'year')
 check(title.startswith('📅 Rok 2026: +900 zł'), f'rok: {title!r}')
 
+title, body = server._monthly_report_text(s, D(2026, 10, 1), 16.2, 'pl', cur='USD')
+check('+900 USD' in title and 'zł' not in title + body, f'waluta konta: {title!r} {body!r}')
+
+# Waluta konta: wspólna dla wszystkich portfeli, przy różnych złoty; zapisy dni w tej walucie
+import json                                       # noqa: E402
+class _Cur:
+    rows = []
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def cursor(self): return self
+    def execute(self, sql, args=()): self.sql = sql
+    def fetchall(self): return [('USD',)] if 'DISTINCT' in self.sql and self.one else [('USD',), ('PLN',)] if 'DISTINCT' in self.sql else self.rows
+server._conn = _Cur
+_Cur.one = True
+check(server._account_currency('u') == 'USD', 'same portfele w USD')
+_Cur.one = False
+check(server._account_currency('u') == 'PLN', 'różne waluty')
+fx = lambda r: json.dumps({'USD': r})
+_Cur.rows = [('p', D(2026, 9, 1), 4000, 4000, fx(4.0), json.dumps({'USD': 1000})), ('p', D(2026, 10, 2), 4200, 4000, fx(4.2), json.dumps({'USD': 1000}))]
+got = server._snapshots_for_push('u', D(2026, 9, 15), D(2026, 10, 31), 'USD', {'PLN': 1.0, 'USD': 4.2})
+check(got == {'p': [(D(2026, 10, 2), 1000.0, 1000.0)]}, f'sam wzrost dolara nie jest zyskiem w USD: {got}')
+
 if fails:
     print('FAIL:'); [print(' -', f) for f in fails]; sys.exit(1)
 print('OK test_monthly_report')
