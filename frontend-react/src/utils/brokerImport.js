@@ -132,7 +132,8 @@ export function cashKind(opType, amount = 0) {
   if (t.includes('purchase') || t.includes('buy')) return 'BUY';
   if (t.includes('sale') || t.includes('sell')) return 'SELL';
   if (t.includes('deposit') || t.includes('withdrawal') || t.includes('transfer')) return 'deposit';
-  if (t.includes('fee') || t.includes('commission') || t.includes('swap') || t.includes('stamp') || t.includes('tax')) return 'fee';
+  if (t.includes('swap')) return 'cfd';
+  if (t.includes('fee') || t.includes('commission') || t.includes('stamp') || t.includes('tax')) return 'fee';
   // „Close trade” — rozliczenie zamknięcia pozycji CFD (zysk/strata na gotówce).
   if (t.includes('profit/loss') || t.includes('close trade')) return 'cfd';
   // „Correction” — korekta księgowa XTB (plus albo minus na gotówce).

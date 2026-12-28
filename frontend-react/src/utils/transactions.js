@@ -36,3 +36,8 @@ export function last30Totals(transactions, fxRates, displayCurrency, now = new D
   }
   return { buy: totals.BUY, sell: totals.SELL, div: totals.DIV, cash: totals.CASH };
 }
+
+// Ruch gotówki, który jest wynikiem, a nie wpłatą albo wypłatą: odsetki, opłaty, podatek, korekta biura.
+// Bez 'cfd': wynik CFD niosą już zamknięte pozycje (`overridePL`), razem ze swapem.
+const RESULT_KINDS = new Set(['interest', 'fee', 'tax', 'correction']);
+export const cashResult = tx => (normalizeType(tx.type) === 'CASH' && RESULT_KINDS.has(tx.kind) ? Number(tx.price) || 0 : 0);

@@ -1,8 +1,8 @@
 // Odtwarzanie dawnej wartości portfela: kwoty policzone ręcznie na małych przykładach.
 import { describe, it, expect } from 'vitest';
 import { rebuildStatus, withRebuilt, withoutOrphanedHistory, withoutRebuilt, historyKey, simulate, pricer } from './rebuildHistory.js';
-import { historyStats } from './historyStats.js';
-import { snapshotRows, todayCapital } from './capital.js';
+import { drawdownSeries, historyStats, twrSeries } from './historyStats.js';
+import { rebaseRows, snapshotRows, todayCapital } from './capital.js';
 
 const TODAY = '2026-12-28';
 const tx = (type, symbol, qty, price, date, x = {}) => ({ id: `${type}${symbol}${date}`, type, symbol, qty, price, currency: 'PLN', date, ...x });
@@ -96,6 +96,22 @@ describe('odtwarzanie wartości', () => {
     expect(d.snapshots['2025-03-05']).toBe(10 * 120 + 500);
     expect(d.snapshots['2025-03-07']).toBe(1400 + 500);
     expect(d.historyMeta.approx).toEqual(['OLD.WA', 'SPL.WA']);
+  });
+
+  // Konto w dolarach: 20 akcji po 100 $ + 1000 $ gotówki; kurs dolara zmienia się codziennie.
+  it('obsunięcie: wypłata nie jest stratą, a opłata nie jest wypłatą', () => {
+    const usd = { currency: 'USD' };
+    const run = (...cashOps) => {
+      const t = [dep(3000, '2025-03-03', 'USD'), tx('BUY', 'AAPL', 20, 100, '2025-03-03', usd), ...cashOps];
+      const d = build(data({ transactions: t, portfolio: { holdings: [holding('AAPL', 20, 100, 'USD')] }, cash: { USD: 1000 + cashOps.reduce((x, c) => x + c.price, 0) } }),
+        { AAPL: series('USD', { '2025-03-03': 100, '2025-03-04': 110, '2025-03-05': 110, '2025-03-06': 99, '2026-12-23': 99 }) },
+        { USD: { '2025-03-03': 4, '2025-03-04': 3.9, '2025-03-05': 3.6, '2025-03-06': 3.8, '2025-03-07': 3.8 } });
+      const rows = snapshotRows(Object.keys(d.snapshots).map(date => ({ date, total: d.snapshots[date], invested: d.snapshotsInvested[date], fx: d.snapshotsFx[date], capital: d.snapshotsCapital[date], capitalNative: d.snapshotsCapitalNative[date] })), { transactions: t, fxRates: { USD: 3.8 }, base: 'USD' });
+      return drawdownSeries(twrSeries(rebaseRows(rows, 'USD', { USD: 3.8 }))).slice(0, 4).map(p => +p.dd.toFixed(3));
+    };
+    expect(run()).toEqual([0, 0, 0, -6.875]);                                                              // 2980 / 3200
+    expect(run(dep(-1000, '2025-03-05', 'USD'))).toEqual([0, 0, 0, -10]);                                 // zostały same akcje: 99 / 110
+    expect(run({ ...dep(-320, '2025-03-05', 'USD'), kind: 'fee' })).toEqual([0, 0, -10, -16.875]);      // 2880 / 3200, potem 2660 / 3200
   });
 
   it('zamknięte pozycje z XTB (kupno i sprzedaż dopisane parą) liczą się tylko, gdy były otwarte', () => {

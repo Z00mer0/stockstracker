@@ -6,11 +6,11 @@
 // pozycję dodać bez ruszania gotówki — więc kapitał bierzemy z tożsamości
 // rachunku:
 //   wartość = pozycje + gotówka = kapitał + zysk
-//   zysk    = (pozycje − koszt) + zrealizowany + dywidendy
-//   ⇒ kapitał = koszt pozycji + gotówka − zrealizowany − dywidendy
+//   zysk    = (pozycje − koszt) + zrealizowany + dywidendy + odsetki i opłaty
+//   ⇒ kapitał = koszt pozycji + gotówka − zrealizowany − dywidendy − odsetki i opłaty
 // Wycena pozycji się skraca, więc do kapitału nie potrzeba cen.
 import { computeRealizedTrades } from './realizedPL.js';
-import { normalizeType, divNet } from './transactions.js';
+import { normalizeType, divNet, cashResult } from './transactions.js';
 import { investedPlnAt, fxForSnapshot } from './investedAtDate.js';
 
 // Dywidenda po podatku u źródła — tyle faktycznie wpłynęło.
@@ -27,7 +27,7 @@ export function capitalNative({ holdings = [], cash = {}, transactions = [] }) {
   for (const h of holdings) add(h.currency, (h.qty ?? 0) * (h.avgPrice ?? 0));
   for (const [ccy, amt] of Object.entries(cash)) add(ccy, Number(amt) || 0);
   for (const trade of computeRealizedTrades(transactions, {})) add(trade.currency, -trade.plNative);
-  for (const tx of transactions) if (normalizeType(tx.type) === 'DIV') add(tx.currency, -divAmount(tx));
+  for (const tx of transactions) add(tx.currency, normalizeType(tx.type) === 'DIV' ? -divAmount(tx) : -cashResult(tx));
   return out;
 }
 
@@ -105,8 +105,8 @@ export function withCapital(rows, { transactions = [], fxRates = {}, cashPLN = 0
   const trades = computeRealizedTrades(transactions, fxRates)
     .map(t => ({ date: t.date, pln: t.plPLN }));
   const divs = transactions
-    .filter(tx => normalizeType(tx.type) === 'DIV')
-    .map(tx => ({ date: tx.date || '', pln: divAmount(tx) * (fxRates[tx.currency] ?? 1) }));
+    .filter(tx => normalizeType(tx.type) === 'DIV' || cashResult(tx))
+    .map(tx => ({ date: tx.date || '', pln: (cashResult(tx) || divAmount(tx)) * (fxRates[tx.currency] ?? 1) }));
   const earnedTo = date =>
     trades.reduce((s, t) => (t.date <= date ? s + t.pln : s), 0)
     + divs.reduce((s, d) => (d.date <= date ? s + d.pln : s), 0);

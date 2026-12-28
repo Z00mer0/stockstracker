@@ -27,6 +27,12 @@ describe('capitalNative', () => {
     expect(capitalNative({ ...base, cash: { PLN: 5200 }, transactions: [buy, div] })).toEqual({ PLN: 10000 });
   });
 
+  it('odsetki i opłaty to wynik; wykup obligacji i zwykła wpłata — kapitał', () => {
+    const op = (price, kind) => ({ ...tx('CASH', '', null, price, '2026-03-01'), kind });
+    expect(capitalNative({ ...base, cash: { PLN: 5000 + 10 - 3 }, transactions: [buy, op(10, 'interest'), op(-3, 'fee')] })).toEqual({ PLN: 10000 });
+    expect(capitalNative({ ...base, cash: { PLN: 6500 }, transactions: [buy, op(1000, 'bond_redeem'), op(500)] })).toEqual({ PLN: 11500 });
+  });
+
   it('wpłata gotówki i zakup spoza konta podnoszą kapitał', () => {
     expect(capitalNative({ ...base, cash: { PLN: 7000 } })).toEqual({ PLN: 12000 });
     const h2 = [...base.holdings, { symbol: 'XYZ', qty: 10, avgPrice: 100, currency: 'USD' }];
