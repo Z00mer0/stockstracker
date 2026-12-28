@@ -70,7 +70,7 @@ test('niepełna historia: bez wykresu, z listą spółek; awaria kursów: komuni
 
   const q = await seedPortfolio(context.request, { name: 'Awaria', holdings: [{ symbol: 'CDR.WA', qty: 10, avgPrice: 200, currency: 'PLN' }], transactions: [buy(`${uid}f`, 'CDR.WA', 10, 200, -200)], snapshots: { [day(-20)]: 2000, [day(-19)]: 2000 } });
   let broken = true;
-  await context.route(/\/api\/chart\?/, r => (broken ? r.fulfill({ status: 502, json: { error: 'Yahoo HTTP 429' } }) : r.fallback()));
+  await context.route(/\/api\/chart\?/, r => (broken ? r.fulfill({ status: 502, json: { error: 'Yahoo HTTP 500' } }) : r.fallback()));
   await page.evaluate(id => localStorage.setItem('myfund_active_portfolio', id), q.id);
   await context.newPage().then(async other => {
     await openApp(other, user, { portfolioId: q.id, path: '/history' });
@@ -81,4 +81,19 @@ test('niepełna historia: bez wykresu, z listą spółek; awaria kursów: komuni
     await area.getByRole('button', { name: 'Spróbuj ponownie' }).click();
     await expect(area).toContainText('policzyliśmy z transakcji', { timeout: 20_000 });
   });
+});
+
+test('nowe konto: Portfel mówi, czego brakuje do wykresu, a po awarii kursów daje przycisk', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { name: 'Z luką', holdings: [{ symbol: 'PKO.WA', qty: 150, avgPrice: 50, currency: 'PLN' }], transactions: [buy(`${uid}g`, 'PKO.WA', 100, 50, -200)] });
+  const q = await seedPortfolio(context.request, { name: 'Pełny', holdings: [{ symbol: 'CDR.WA', qty: 10, avgPrice: 200, currency: 'PLN' }], transactions: [buy(`${uid}h`, 'CDR.WA', 10, 200, -200)] });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  await expect(page.locator('main')).toContainText('Z luką: brakuje części historii');
+  let broken = true;
+  await context.route(/\/api\/chart\?/, r => (broken ? r.fulfill({ status: 502, json: { error: 'Yahoo HTTP 500' } }) : r.fallback()));
+  const other = await context.newPage();
+  await openApp(other, user, { portfolioId: q.id, path: '/portfolio' });
+  await expect(other.locator('main')).toContainText('Nie udało się pobrać dawnych kursów', { timeout: 30_000 });
+  broken = false;
+  await other.locator('main').getByRole('button', { name: 'Spróbuj ponownie' }).click();
+  await expect.poll(async () => (await serverData(context.request, q.id)).snapshotsRebuilt.length, { timeout: 20_000 }).toBeGreaterThan(100);
 });

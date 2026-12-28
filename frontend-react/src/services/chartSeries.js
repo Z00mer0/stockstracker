@@ -36,7 +36,7 @@ export const loadCloses = (symbol, range) => cached(`${symbol}|${range}|close`, 
   const data = await r.json().catch(() => null);
   if (!r.ok) {
     if (/HTTP (400|404)/.test(data?.error ?? '')) return null;
-    throw new Error(`HTTP ${r.status}`);
+    throw Object.assign(new Error(`HTTP ${r.status}`), { limited: r.status === 429 || /HTTP 429/.test(data?.error ?? '') });
   }
   const result = data?.chart?.result?.[0], closes = result?.indicators?.quote?.[0]?.close ?? [];
   const raw = result?.meta?.currency, pence = raw === 'GBp' || raw === 'GBX';

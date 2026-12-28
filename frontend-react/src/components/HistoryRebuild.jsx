@@ -53,17 +53,19 @@ export function HistoryAutoRebuild() {
 }
 
 // Wykres od pierwszej transakcji: postęp, a na koncie z własną historią przycisk. full: strona Historia, także z opisem odtworzonej części;
-// progressOnly: Portfel, na który trafia się prosto z importu.
-export default function HistoryRebuild({ full = false, progressOnly = false }) {
+// compact: Portfel, na który trafia się prosto z importu — tylko konto, które wykresu jeszcze nie ma.
+export default function HistoryRebuild({ full = false, compact = false }) {
   const t = useT();
   const { locale } = useLanguage();
-  const { list, run, rewritePortfolio } = useTargets();
+  const { list: all, run, rewritePortfolio } = useTargets();
+  const list = compact ? all.filter(x => x.st.fresh) : all;
   const { progress, failed } = useJob();
   const [, redraw] = useState(0);
   const date = iso => new Date(iso).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' });
 
   const todo = list.filter(x => !x.st.done && !x.st.blocked.length && (full || !isOff(x.id)));
-  const blocked = full ? list.filter(x => !x.st.done && x.st.blocked.length) : [];
+  // Nowe konto bez wykresu: powiedzmy wprost, czego brakuje, na każdej stronie z wykresem.
+  const blocked = list.filter(x => !x.st.done && x.st.blocked.length && (full || x.st.fresh));
   const done = full ? list.filter(x => x.st.done) : [];
 
   if (progress) {
@@ -73,7 +75,6 @@ export default function HistoryRebuild({ full = false, progressOnly = false }) {
       </Callout>
     );
   }
-  if (progressOnly) return null;
   return (
     <>
       {todo.length > 0 && (
