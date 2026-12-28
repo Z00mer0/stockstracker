@@ -49,7 +49,7 @@ describe('normalizeSymbol — sufiksy XTB → Yahoo', () => {
 
 describe('Cash Operations — XLSX z xStation (ticker w komentarzu, „Stock sell”)', () => {
   const rows = [
-    ['Account number', 2507260], ['Cash Operations'], ['Date from (UTC)', '2025-12-31 23:00:00'], ['Date to (UTC)', '2026-11-02 21:49:42'],
+    ['Account number', 1234567], ['Cash Operations'], ['Date from (UTC)', '2025-12-31 23:00:00'], ['Date to (UTC)', '2026-11-02 21:49:42'],
     ['Type', 'Instrument', 'Ticker', 'Category', 'Time', 'Amount', 'ID', 'Comment', 'Product', 'Position ID'],
     ['Stock purchase', 'CoreWeave', 'CRWV.US', 'STOCK', '2026-11-02 20:55:31', -24.91, 1503246111, 'OPEN BUY CRWV.US 0.5 @ 49.82', 'My Trades', 2911231541],
     ['Stock sell', 'Power Solutions International', 'PSIX.US', 'STOCK', '2026-11-02 20:54:44', 46.36, 1503245819, 'CLOSE BUY PSIX.US 1 @ 46.36', 'My Trades', 2578973370],
@@ -83,7 +83,7 @@ describe('Cash Operations — XLSX z xStation (ticker w komentarzu, „Stock sel
 
 describe('Closed Positions — eksport xStation (bez Position ID, nagłówek w 5. wierszu)', () => {
   const rows = [
-    ['Account number', 2507260], ['Closed Positions'], ['Date from (UTC)', '2025-12-31 23:00:00'], ['Date to (UTC)', '2026-11-02 21:49:42'],
+    ['Account number', 1234567], ['Closed Positions'], ['Date from (UTC)', '2025-12-31 23:00:00'], ['Date to (UTC)', '2026-11-02 21:49:42'],
     ['Instrument', 'Ticker', 'Category', 'Type', 'Volume', 'Open Price', 'Open Time (UTC)', 'Close Price', 'Close Time (UTC)', 'Product', 'Profit/Loss', 'Gross Profit', 'Purchase Value', 'Sale Value'],
     ['Spotify', 'SPOT.US', 'STOCK', 'BUY', 0.1, 473.52, '2026-10-02 16:30:28', 591.94, '2026-11-02 20:46:17', 'My Trades', 11.84, 11.84, 47.35, 59.19],
     ['Grab', 'GRAB.US', 'STOCK', 'BUY', 10, 3.4, '2026-06-05 13:54:03', 2.7, '2026-10-30 14:51:38', 'My Trades', -7, -7, 34, 27],
@@ -117,14 +117,14 @@ describe('Closed Positions', () => {
   it('zamknięta pozycja = BUY po cenie otwarcia + SELL po cenie zamknięcia', () => {
     expect(r.type).toBe('closed_positions');
     expect(strip(r.transactions.slice(0, 2))).toEqual([
-      { type: 'BUY', symbol: 'AAPL', qty: 2, price: 180, currency: 'USD', date: '2024-01-15', note: 'Import brokera', brokerPositionId: '11', fromClosedPosition: true },
-      { type: 'SELL', symbol: 'AAPL', qty: 2, price: 210, currency: 'USD', date: '2024-06-20', note: 'Import brokera | P&L: +60.00 USD', brokerPositionId: '11_close', fromClosedPosition: true },
+      { type: 'BUY', symbol: 'AAPL', qty: 2, price: 180, currency: 'USD', date: '2024-01-15', note: 'Import brokera', brokerPositionId: '11', position: '11', unitsDate: '2024-06-20', fromClosedPosition: true },
+      { type: 'SELL', symbol: 'AAPL', qty: 2, price: 210, currency: 'USD', date: '2024-06-20', note: 'Import brokera | P&L: +60.00 USD', brokerPositionId: '11_close', position: '11', fromClosedPosition: true },
     ]);
   });
 
   it('spółka z Niemiec w EUR (wcześniej USD), bez zamknięcia — tylko BUY', () => {
     expect(strip(r.transactions.slice(2))).toEqual([
-      { type: 'BUY', symbol: 'VOW3.DE', qty: 3, price: 100, currency: 'EUR', date: '2024-02-01', note: 'Import brokera', brokerPositionId: '12', fromClosedPosition: true },
+      { type: 'BUY', symbol: 'VOW3.DE', qty: 3, price: 100, currency: 'EUR', date: '2024-02-01', note: 'Import brokera', brokerPositionId: '12', position: '12', fromClosedPosition: true },
     ]);
   });
 

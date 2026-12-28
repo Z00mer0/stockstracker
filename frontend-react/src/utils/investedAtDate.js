@@ -2,7 +2,7 @@
 // (sum(qty * avgPrice) per currency, po weighted-average z BUY-ów i redukcji z SELL-i).
 // Nie używa fx, nie przelicza — dopiero caller mnoży przez fx dla waluty wyświetlania.
 // Zaleta: dla USD-only portfela wyświetlanego w USD, invested nie "oddycha" z NBP.
-import { weightedAvg } from './weightedAvg.js';
+import { avgAfterSell, weightedAvg } from './weightedAvg.js';
 import { splitAdjusted } from './splits.js';
 import { buyUnitCost } from './transactions.js';
 
@@ -42,9 +42,10 @@ export function holdingsAt(transactions, date = '9999-12-31') {
       }
     } else {
       // Sprzedaż większa niż stan z historii — historia jest niepełna albo sprzeczna.
-      if (tx.qty > h.qty + 1e-9) h.oversold = true;
+      if (tx.qty > h.qty + 1e-6) h.oversold = true;
+      h.avg = avgAfterSell(h.qty, h.avg, tx);
       h.qty = Math.max(0, h.qty - tx.qty);
-      if (h.qty === 0) h.avg = 0;
+      if (h.qty < 1e-6) { h.qty = 0; h.avg = 0; }
     }
     holdings.set(tx.symbol, h);
   }

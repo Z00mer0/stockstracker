@@ -85,7 +85,15 @@ export function dedupeBatch(perSheetTransactions) {
   }
 
   const out = [...cash];
+  // Numer pozycji XTB łączy arkusze bez zgadywania: zakup po 91,08 o tej samej godzinie może
+  // dotyczyć pięciu pozycji, a po splicie cena i ilość w arkuszach się różnią.
+  const linked = type => new Set(cash.filter(t => t.type === type && t.position).map(t => t.position));
+  const opened = linked('BUY'), sold = linked('SELL');
   for (const tx of closed) {
+    if (tx.position && (opened.size || sold.size)) {
+      if (!(tx.type === 'BUY' ? opened : sold).has(tx.position)) out.push(tx);
+      continue;
+    }
     const q = Number(tx.qty) || 0;
     const k = coarseKey(tx);
     const avail = pool.get(k) ?? 0;
@@ -130,7 +138,10 @@ export function dedupeAgainstExisting(txs, existingTransactions) {
     const k = anySymbol(t);
     if (k && !incoming.has(normalizeSymbol(t.symbol))) renamed.set(k, (renamed.get(k) ?? 0) + 1);
   }
+  const splits = existingTransactions.filter(t => t.type === 'SPLIT');
   return txs.filter(tx => {
+    // Split wywnioskowany z pliku ma datę pierwszej transakcji po nim — zastosowany wcześniej mógł mieć dokładną.
+    if (tx.type === 'SPLIT' && splits.some(s => s.symbol === tx.symbol && Math.abs(s.ratio / tx.ratio - 1) < 0.01 && s.date > tx.after && s.date <= tx.date)) return false;
     if (tx.brokerPositionId && existingIds.has(tx.brokerPositionId)) return false;
     // Cross-session reconciliation for aggregated closed rows.
     if (tx.fromClosedPosition && (tx.type === 'BUY' || tx.type === 'SELL') && Number(tx.qty) > 0) {

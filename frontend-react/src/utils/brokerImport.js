@@ -185,7 +185,7 @@ export function parseBrokerRows(rows, accountCurrency) {
   const transactions = [];
   const errors = [];
   const seen = new Set();
-  const wht = [];
+  const wht = [], undo = [];
   const skipped = new Map();   // nierozpoznane typy operacji → liczba wierszy
 
   for (let i = headerIdx + 1; i < rows.length; i++) {
@@ -203,18 +203,27 @@ export function parseBrokerRows(rows, accountCurrency) {
       const pl         = num(col(row, 'profit/loss') || col(row, 'gross p/l')) || 0;
       const positionId = col(row, 'position id') || col(row, 'position');
 
+      if (!type && isNaN(qty) && isNaN(openPrice)) continue;      // wiersz „Profit/loss” z sumą
       if (!ticker || isNaN(qty) || isNaN(openPrice)) { errors.push(i + 1); continue; }
 
+      const symbol = normalizeSymbol(ticker.toUpperCase());
+      const base = { symbol, qty, fromClosedPosition: true, ...(positionId ? { position: positionId } : {}) };
+      // CFD: kurs indeksu razy ułamek kontraktu to nie kwota — wynik bierzemy wprost z XTB (waluta rachunku).
+      if (headers.includes('category') ? col(row, 'category').toUpperCase() === 'CFD' : !ticker.includes('.')) {
+        if (isNaN(closePrice) || !closeDate) continue;
+        const cfd = { ...base, kind: 'cfd', currency: accountCurrency || 'USD', note: 'CFD' };
+        transactions.push({ ...cfd, id: genId(), type: 'BUY', price: openPrice, date: openDate || closeDate, brokerPositionId: positionId || undefined },
+          { ...cfd, id: genId(), type: 'SELL', price: closePrice, date: closeDate, overridePL: pl, brokerPositionId: positionId ? positionId + '_close' : undefined });
+        continue;
+      }
       const currency = brokerCurrency(ticker);
-
-      const normalizedTicker = normalizeSymbol(ticker.toUpperCase());
-      transactions.push({ id: genId(), type: type === 'SELL' ? 'SELL' : 'BUY', symbol: normalizedTicker, qty, price: openPrice, currency, date: openDate || closeDate || localDate(), note: 'Import brokera', brokerPositionId: positionId || undefined, fromClosedPosition: true });
+      transactions.push({ ...base, id: genId(), type: type === 'SELL' ? 'SELL' : 'BUY', price: openPrice, currency, date: openDate || closeDate || localDate(), note: 'Import brokera', brokerPositionId: positionId || undefined, ...(closeDate ? { unitsDate: closeDate } : {}) });
 
       if (!isNaN(closePrice) && closeDate) {
-        transactions.push({ id: genId(), type: type === 'SELL' ? 'BUY' : 'SELL', symbol: normalizedTicker, qty, price: closePrice, currency, date: closeDate, note: `Import brokera | P&L: ${pl >= 0 ? '+' : ''}${pl.toFixed(2)} ${currency}`, // Eksport XTB z xStation nie ma kolumny z numerem pozycji — wtedy bez
+        // Eksport XTB z xStation bywa bez kolumny z numerem pozycji — wtedy bez
         // identyfikatora (wcześniej każde zamknięcie dostawało „_close” i po
         // pierwszym imporcie wszystkie następne były uznawane za duplikaty).
-        brokerPositionId: positionId ? positionId + '_close' : undefined, fromClosedPosition: true });
+        transactions.push({ ...base, id: genId(), type: type === 'SELL' ? 'BUY' : 'SELL', price: closePrice, currency, date: closeDate, note: `Import brokera | P&L: ${pl >= 0 ? '+' : ''}${pl.toFixed(2)} ${currency}`, brokerPositionId: positionId ? positionId + '_close' : undefined });
       }
 
     } else if (isCashOperations) {
@@ -228,6 +237,7 @@ export function parseBrokerRows(rows, accountCurrency) {
       const ticker     = col(row, 'ticker') || col(row, 'symbol');
       const instrument = col(row, 'instrument');
       const positionId = col(row, 'id') || col(row, 'position id');
+      const position = headers.includes('id') ? col(row, 'position id') : '';      // wspólny z arkuszami pozycji
 
       if (!timeStr || isNaN(amount)) continue;
       // Ten sam wiersz (ID + typ + kwota) bywa w eksporcie dwa razy.
@@ -241,6 +251,12 @@ export function parseBrokerRows(rows, accountCurrency) {
       const at = `${date} ${timeOf(timeStr)}`;
 
       // Podatek u źródła — dopinany do swojej dywidendy po pętli.
+      // Cofnięta wypłata („corr … from 2026-04-08”): znosi tamtą dywidendę i jej podatek, a nie jest opłatą.
+      const undone = comment.match(/^corr\b.*\bfrom (\d{4}-\d{2}-\d{2})/i)?.[1];
+      if (undone && (kind === 'wht' ? amount > 0 : amount < 0 && /divid|dywid/.test(opType))) {
+        undo.push({ tax: kind === 'wht', symbol: normalizeSymbol((ticker || instrument).toUpperCase()), day: undone, amount: Math.abs(amount), date, comment, id: positionId, at });
+        continue;
+      }
       if (kind === 'wht') { wht.push({ id: Number(positionId), symbol: ticker || instrument, time: timeStr, amount, date, comment }); continue; }
 
       // Odsetki, opłaty, podatek od odsetek, wynik CFD, przelew: tylko gotówka
@@ -298,6 +314,7 @@ export function parseBrokerRows(rows, accountCurrency) {
         date,
         note: comment || opType,
         brokerPositionId: positionId || undefined,
+        ...(!isDivType && position ? { position } : {}),
         ...(isDivType ? { _time: timeStr, _id: Number(positionId) } : {}),
         ...(!isDivType && hasQtyPrice ? { cashAmount: amount, cashCurrency } : {}),
         ...((!isDivType && !hasQtyPrice) ? { skipCashAdjust: true } : {}),
@@ -314,6 +331,18 @@ export function parseBrokerRows(rows, accountCurrency) {
       ?? divs.find(d => d._time === w.time && d.symbol === normalizeSymbol(String(w.symbol).toUpperCase()) && d.tax == null);
     if (div) div.tax = Math.max(0, +((div.tax ?? 0) - w.amount).toFixed(2));
     else transactions.push({ id: genId(), type: 'CASH', symbol: '', qty: null, price: w.amount, currency: accountCurrency || brokerCurrency(w.symbol), date: w.date, note: w.comment, kind: 'tax' });
+  }
+  const near = (a, b) => Math.abs(a - b) < 0.005;
+  const cancelled = new Set();
+  for (const u of undo.sort((a, b) => a.tax - b.tax)) {
+    const div = transactions.find(t => t.type === 'DIV' && t.symbol === u.symbol && t.date === u.day && (u.tax ? near(t.tax ?? 0, u.amount) : near(t.price, u.amount) && !cancelled.has(t)));
+    if (div && u.tax) div.tax = 0;
+    else if (div) cancelled.add(div);
+    else transactions.push({ _at: u.at, id: genId(), type: 'CASH', symbol: '', qty: null, price: u.tax ? u.amount : -u.amount, currency: accountCurrency || brokerCurrency(u.symbol), date: u.date, note: u.comment, kind: u.tax ? 'tax' : 'fee', brokerPositionId: u.id || undefined });
+  }
+  for (const d of cancelled) {
+    if (d.tax > 0) Object.assign(d, { type: 'CASH', kind: 'tax', symbol: '', price: -d.tax, tax: undefined });      // samego podatku nie oddano
+    else transactions.splice(transactions.indexOf(d), 1);
   }
   // XTB wypisuje operacje od najnowszej, a zapis importu sortuje tylko po
   // dacie (stabilnie) — kupno i sprzedaż z jednego dnia szły w odwrotnej

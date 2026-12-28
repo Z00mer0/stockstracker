@@ -157,3 +157,13 @@ describe('withoutOrphanedHistory', () => {
     expect(withoutOrphanedHistory(kept, '2024-05-06')).toBe(kept);
   });
 });
+
+describe('plik od połowy historii', () => {
+  it('wykres zaczyna się z plikiem, a starsze akcje są w wartości od pierwszego dnia', () => {
+    const old = { ...tx('BUY', 'AAA.WA', 10, 20, '2024-03-01'), skipCashAdjust: true, position: '1' };
+    const data = { transactions: [old, tx('BUY', 'AAA.WA', 5, 30, '2026-01-05')], portfolio: { holdings: [{ symbol: 'AAA.WA', qty: 15, currency: 'PLN', avgPrice: 23.33 }] }, snapshots: {} };
+    expect(rebuildStatus(data, TODAY).from).toBe('2026-01-05');
+    expect(rebuildStatus({ ...data, transactions: [old], portfolio: { holdings: [{ symbol: 'AAA.WA', qty: 10 }] } }, TODAY).from).toBe('2024-03-01');
+    expect(simulate(data.transactions, ['2026-01-05'], { price: () => 30, rate: () => 1 })['2026-01-05']).toMatchObject({ total: 450, capital: 350 });
+  });
+});

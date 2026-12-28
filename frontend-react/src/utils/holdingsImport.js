@@ -51,6 +51,7 @@ export function xtbOpenPositions(sheets) {
       const openPrice = num(col(row, 'open price'));
       const openTime  = parseDate(colRaw(row, 'open time') ?? colRaw(row, 'open time (utc)'));
       const type      = col(row, 'type').toUpperCase();
+      const position  = col(row, 'instrument/position') || col(row, 'position');
 
       if (!symbol || isNaN(volume) || isNaN(openPrice) || volume <= 0) continue;
       // Tylko zakupy. xStation daje na spółkę wiersz zbiorczy (bez typu: suma
@@ -69,6 +70,7 @@ export function xtbOpenPositions(sheets) {
         currency,
         date: openTime || localDate(),
         name: '',
+        ...(/^\d+$/.test(position) ? { position } : {}),
       });
     }
   }

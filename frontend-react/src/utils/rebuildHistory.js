@@ -16,6 +16,7 @@ import { splitAdjusted } from './splits.js';
 import { cashAmount, incompleteHistory } from './ledger.js';
 import { capitalNative } from './capital.js';
 import { coverShortfall } from './importApply.js';
+import { avgAfterSell } from './weightedAvg.js';
 import { normalizeType, buyUnitCost, divNet } from './transactions.js';
 
 const MAX_YEARS = 10;          // tyle dziennych kursów daje źródło notowań
@@ -48,7 +49,11 @@ const regularFrom = real => real.find((d, i) => i === real.length - 1 || real[i 
 /** Czy jest co odtworzyć. null — nie; inaczej { from, until, done, stale, fresh, blocked: [spółki] }. */
 export function rebuildStatus(data, today) {
   const txs = dated(data?.transactions ?? []);
-  const first = txs.filter(t => t.type === 'BUY' || (t.type === 'CASH' && t.price > 0)).reduce((m, t) => (!m || t.date < m ? t.date : m), null);
+  // Zakup sprzed okresu z pliku (arkusz pozycji XTB) nie otwiera wykresu: znamy tylko akcje, które
+  // dotrwały do początku pliku, więc wcześniejsza wartość byłaby zaniżona.
+  const opening = t => t.type === 'BUY' && t.skipCashAdjust && t.position;
+  const starts = txs.filter(t => (t.type === 'BUY' && !t.fromClosedPosition) || (t.type === 'CASH' && t.price > 0));
+  const first = (starts.some(t => !opening(t)) ? starts.filter(t => !opening(t)) : starts).reduce((m, t) => (!m || t.date < m ? t.date : m), null);
   if (!first) return null;
   const oldest = addDays(today, -365 * MAX_YEARS);
   const from = first < oldest ? oldest : first;
@@ -105,7 +110,7 @@ export function pricer(transactions, series, rate) {
 /** Stan portfela w podanych dniach (rosnąco): { [dzień]: { total, invested, capital, native } }, kwoty w złotych. */
 export function simulate(transactions, dates, { price, rate }) {
   const ORDER = { CASH: 0, DIV: 1, BUY: 2, SELL: 3 };
-  const events = splitAdjusted(dated(transactions)).filter(t => t.type in ORDER)
+  const events = splitAdjusted(dated(transactions)).filter(t => t.type in ORDER && !(t.kind === 'cfd' && t.type !== 'CASH'))
     .sort((a, b) => a.date.localeCompare(b.date) || ORDER[a.type] - ORDER[b.type]);
   const gains = computeRealizedTrades(dated(transactions), {}).sort((a, b) => a.date.localeCompare(b.date));
   const pos = new Map(), cash = {}, earned = {}, out = {};
@@ -122,8 +127,9 @@ export function simulate(transactions, dates, { price, rate }) {
       p.cost += t.qty * (t.fromSnapshot ? t.price : buyUnitCost(t));
       p.qty += t.qty;
     } else {
-      p.cost *= p.qty > 0 ? Math.max(0, 1 - t.qty / p.qty) : 0;
+      const avg = p.qty > 0 ? avgAfterSell(p.qty, p.cost / p.qty, t) : 0;
       p.qty = Math.max(0, p.qty - t.qty);
+      p.cost = p.qty * avg;
     }
     if (p.qty > 1e-9) pos.set(t.symbol, p); else pos.delete(t.symbol);
     if (!affectsCash(t)) return;

@@ -7,14 +7,15 @@
 //   • gotówka na minusie na koniec dnia: najpierw wymiana z innej waluty na koncie,
 //     reszta to wpłata, której biuro nie podało (tak samo liczy rebuildHistory.js);
 //   • `effect` przy transakcji mówi, co zmieniła — usunięcie cofa dokładnie to.
-import { weightedAvg } from './weightedAvg.js';
+import { avgAfterSell, weightedAvg } from './weightedAvg.js';
 import { baseSymbol, positionMismatches } from './ledger.js';
 import { buyUnitCost, divNet, normalizeType, txAmount, txFee } from './transactions.js';
 import { normalizeSymbol, QTY_EPS } from './brokerImport.js';
 import { mergeBySymbol } from './holdingsImport.js';
 import { applyBrokerQuantities, reconcileHoldings } from './brokerReconcile.js';
-import { coarseKey, dedupeAgainstExisting } from './brokerDedupe.js';
+import { coarseKey, dedupeAgainstExisting, dedupeBatch } from './brokerDedupe.js';
 import { holdingsAt } from './investedAtDate.js';
+import { localDate } from './localDate.js';
 
 const CENT = 0.005;
 const newId = () => Math.random().toString(36).slice(2, 10);
@@ -79,7 +80,7 @@ export function applyImport({ holdings: start = [], cash: startCash = {} }, txs,
       if (tx.qty - qty > QTY_EPS) short.set(tx.symbol, (short.get(tx.symbol) ?? 0) + tx.qty - qty);
       if (i >= 0) {
         effect(tx, { qty: -qty, avg: holdings[i].avgPrice });
-        holdings = have - qty <= QTY_EPS ? holdings.filter((_, k) => k !== i) : holdings.map((h, k) => (k === i ? { ...h, qty: have - qty } : h));
+        holdings = have - qty <= QTY_EPS ? holdings.filter((_, k) => k !== i) : holdings.map((h, k) => (k === i ? { ...h, qty: have - qty, avgPrice: avgAfterSell(have, h.avgPrice, tx) } : h));
       }
       if (touchesCash(tx)) move(tx, tx.cashAmount != null ? tx.cashCurrency : tx.currency || 'PLN', tx.cashAmount ?? txAmount(tx) - txFee(tx));
       return true;
@@ -88,6 +89,7 @@ export function applyImport({ holdings: start = [], cash: startCash = {} }, txs,
     const later = [];
     for (const tx of list) {
       const type = normalizeType(tx.type), cur = tx.currency || 'PLN';
+      if (tx.kind === 'cfd' && type !== 'CASH') continue;       // wynik CFD jest w gotówce, akcji nie ma
       if (type === 'CASH') { if (!tx.fromSnapshot) move(tx, cur, Number(tx.price) || 0); continue; }
       if (type === 'DIV') { if (!tx.fromSnapshot) move(tx, cur, divNet(tx)); continue; }
       const i = findHolding(holdings, tx.symbol, cur);
@@ -152,27 +154,74 @@ export function applyImport({ holdings: start = [], cash: startCash = {} }, txs,
   };
 }
 
+// Zakup z arkusza pozycji, zapisany już po splicie, w jednostkach z dnia zakupu — jak reszta historii.
+function oldUnits(tx, splits) {
+  const f = splits.filter(s => s.symbol === tx.symbol && tx.date < s.date && tx.unitsDate >= s.date).reduce((m, s) => m * s.ratio, 1);
+  return f === 1 ? tx : { ...tx, qty: tx.qty / f, price: tx.price * f, unitsDate: undefined };
+}
+
+/** Splity widoczne w pliku z XTB: Cash Operations podają zakup w jednostkach z tamtego dnia (0,05 szt. po 864,90),
+ *  arkusze pozycji — po splicie (0,4 szt. po 108,11). txs — transakcje ze wszystkich arkuszy, przed usunięciem powtórek. */
+export function xtbSplits(txs, lots) {
+  const buys = txs.filter(t => t.type === 'BUY' && t.position && !t.fromClosedPosition), byPosition = new Map(buys.map(t => [t.position, t]));
+  const found = new Map();
+  const rows = [...txs.filter(t => t.type === 'BUY' && t.fromClosedPosition && t.unitsDate), ...lots.map(l => ({ ...l, price: l.avgPrice, unitsDate: '9999' }))];
+  for (const r of rows) {
+    const bought = byPosition.get(r.position);
+    if (!bought || bought.symbol !== r.symbol || !(r.price >= 1)) continue;
+    const x = bought.price / r.price, ratio = [Math.round(x), 1 / Math.round(1 / x), Math.round(x * 2) / 2].find(k => k > 0 && Number.isFinite(k) && Math.abs(x / k - 1) < 0.01);
+    if (!ratio || ratio === 1) continue;
+    const s = found.get(r.symbol) ?? { ratio, before: '', until: '9999', ratios: new Set() };
+    s.ratios.add(ratio);
+    if (bought.date > s.before) s.before = bought.date;
+    if (r.unitsDate < s.until) s.until = r.unitsDate;
+    found.set(r.symbol, s);
+  }
+  // Pierwszy dzień na pewno po splicie: zamknięcie pozycji już przeliczonej albo późniejszy zakup w nowych cenach.
+  return [...found].filter(([, s]) => s.ratios.size === 1).map(([symbol, s]) => {
+    const next = buys.filter(t => t.symbol === symbol && t.date > s.before).reduce((m, t) => (t.date < m ? t.date : m), s.until);
+    return { id: newId(), type: 'SPLIT', symbol, qty: null, price: null, ratio: s.ratio, currency: buys.find(t => t.symbol === symbol).currency, date: next === '9999' ? localDate() : next, after: s.before, note: '' };
+  });
+}
+
+/** Arkusze i pliki jednego importu → transakcje bez powtórek, razem ze splitami. lists: [[transakcje arkusza]]. */
+export function combineSheets(lists, lots = []) {
+  const splits = xtbSplits(lists.flat(), lots);
+  const txs = openingBuys(dedupeBatch(lists)).map(t => (t.skipCashAdjust && t.unitsDate ? oldUnits(t, splits) : t));
+  // Każda sprzedaż w XTB zamyka konkretny zakup: koszt bierzemy z niego (w jednostkach z dnia sprzedaży),
+  // a nie ze średniej, więc wynik zamkniętych i otwartych pozycji jest taki sam jak w XTB.
+  const bought = new Map([...lots.map(l => ({ ...l, price: l.avgPrice, unitsDate: localDate() })).map(l => oldUnits(l, splits)), ...txs.filter(t => t.type === 'BUY' && t.position && t.kind !== 'cfd')].map(t => [t.position, t]));
+  return [...splits, ...txs.map(t => {
+    const b = t.type === 'SELL' && t.position && !t.fromClosedPosition && bought.get(t.position);
+    if (!b || b.symbol !== t.symbol) return t;
+    return { ...t, costBasis: b.price / splits.filter(s => s.symbol === t.symbol && b.date < s.date && s.date <= t.date).reduce((m, s) => m * s.ratio, 1) };
+  })];
+}
+
 // Zakup z Closed Positions, którego sprzedaż jest w Cash Operations, to zwykły zakup sprzed
 // okresu eksportu: bez niego historia sprzedawałaby akcje, których nie kupiono.
 export function openingBuys(txs) {
-  const sells = new Map(), k = t => `${normalizeSymbol(t.symbol)}|${Number(t.qty).toFixed(4)}`;
+  const sells = new Map(), k = t => (t.position ? `#${t.position}|` : `${normalizeSymbol(t.symbol)}|`) + Number(t.qty).toFixed(4);
   for (const t of txs) if (t.fromClosedPosition && t.type === 'SELL') sells.set(k(t), (sells.get(k(t)) ?? 0) + 1);
   return txs.map(t => {
-    if (!t.fromClosedPosition || t.type !== 'BUY') return t;
+    if (!t.fromClosedPosition || t.type !== 'BUY' || t.kind === 'cfd') return t;
     if (sells.get(k(t)) > 0) { sells.set(k(t), sells.get(k(t)) - 1); return t; }
     const { fromClosedPosition: _closed, ...rest } = t;
     return { ...rest, skipCashAdjust: true };
   });
 }
 
-const lotTx = lot => ({ id: newId(), type: 'BUY', symbol: lot.symbol, qty: lot.qty, price: lot.avgPrice, currency: lot.currency, date: lot.date, note: '', skipCashAdjust: true });
+const lotTx = lot => ({
+  id: newId(), type: 'BUY', symbol: lot.symbol, qty: lot.qty, price: lot.avgPrice, currency: lot.currency, date: lot.date, note: '', skipCashAdjust: true,
+  ...(lot.position ? { position: lot.position, brokerPositionId: lot.position, unitsDate: localDate() } : {}),
+});
 
 // Otwarte pozycje kupione przed okresem eksportu: arkusz Open Positions zna ich datę i cenę.
 function lotsBeforeHistory(diffs, lots, known) {
-  const seen = new Set(known.map(coarseKey)), out = [];
+  const seen = new Set(known.map(coarseKey)), opened = new Set(known.filter(t => t.type === 'BUY' && t.position && !t.skipCashAdjust && !t.fromClosedPosition).map(t => t.position)), out = [];
   for (const d of diffs) {
     if (!(d.diff > QTY_EPS)) continue;
-    const extra = lots.filter(l => normalizeSymbol(l.symbol) === normalizeSymbol(d.symbol)).map(lotTx).filter(t => !seen.has(coarseKey(t)));
+    const extra = lots.filter(l => normalizeSymbol(l.symbol) === normalizeSymbol(d.symbol)).map(lotTx).filter(t => (t.position && opened.size ? !opened.has(t.position) : !seen.has(coarseKey(t))));
     if (extra.length && extra.reduce((s, t) => s + t.qty, 0) <= d.diff + QTY_EPS) out.push(...extra);
   }
   return out;
@@ -184,7 +233,7 @@ function lotsBeforeHistory(diffs, lots, known) {
  *  replace — przy positionsOnly: portfel ma być taki jak plik, importId — znacznik do cofnięcia. */
 export function planImport({ transactions = [], holdings = [], cash = {} }, { incoming = [], lots = [], apply = true, positionsOnly = false, replace = false, importId, rate } = {}) {
   const tag = list => (importId ? list.map(t => ({ ...t, importId })) : list);
-  const none = { short: [], deposits: {}, converted: false, diffs: null };
+  const none = { short: [], deposits: {}, converted: false, diffs: null, since: '' };
   if (positionsOnly) {
     const target = mergeBySymbol(lots), added = [];
     const history = holdingsAt(transactions);
@@ -206,14 +255,18 @@ export function planImport({ transactions = [], holdings = [], cash = {} }, { in
     return { ...r, transactions: fresh ? r.txs : [...transactions, ...r.txs] };
   };
   let r = run([]), diffs = null, extra = [];
+  const splits = incoming.filter(t => t.type === 'SPLIT');
   if (lots.length) {
     const broker = mergeBySymbol(lots);
     extra = lotsBeforeHistory(reconcileHoldings(r.holdings, broker), lots, [...transactions, ...incoming]);
+    extra = extra.map(t => oldUnits(t, splits));
     if (extra.length) r = run(extra);
     diffs = reconcileHoldings(r.holdings, broker);
     if (fresh && diffs.length) r = { ...r, holdings: applyBrokerQuantities(r.holdings, diffs) };
   }
-  return { ...r, diffs, added: incoming.length + extra.length };
+  // Pozycje sprzed okresu z pliku: ile było wtedy gotówki, plik nie mówi.
+  const since = [...incoming, ...extra].some(t => t.skipCashAdjust && t.type === 'BUY') ? incoming.filter(t => !t.skipCashAdjust && !t.fromClosedPosition).reduce((m, t) => (!m || t.date < m ? t.date : m), '') : '';
+  return { ...r, diffs, since, added: incoming.length + extra.length };
 }
 
 /** Czy import ma domyślnie zmienić pozycje. Pusty portfel — tak. Kolejny wyciąg (historia zgodna
