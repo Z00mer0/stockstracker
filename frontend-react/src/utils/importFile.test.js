@@ -3,7 +3,7 @@ import { fileType, readImportFile, readSheetSources, readTableSource, readTextSo
 import { combineSheets, planImport } from './importApply.js';
 import { dedupeAgainstExisting } from './brokerDedupe.js';
 import { toCsv, transactionHeaders, transactionRows } from './exporters.js';
-import { positionMismatches } from './ledger.js';
+import { incompleteHistory, positionMismatches } from './ledger.js';
 import { computeRealizedTrades } from './realizedPL.js';
 import { simulate } from './rebuildHistory.js';
 import { detectSplits } from '../hooks/useSplitDetector.js';
@@ -163,6 +163,21 @@ describe('XTB: arkusze połączone numerem pozycji', () => {
     expect(positionMismatches(p.plan.transactions, p.plan.holdings)).toEqual([]);
     expect(computeRealizedTrades(p.plan.transactions, { USD: 1 }).map(t => +t.plNative.toFixed(6))).toEqual([2, 2, 2]);
     expect(detectSplits(p.plan.holdings, p.plan.transactions, { DDD: [{ date: '2025-11-17', numerator: 10, denominator: 1, ratio: '10:1' }] })).toEqual([]);
+  });
+
+  // Handel nocny: 17.11 rano jeszcze po ok. 1110 $ (501 sprzedane, 502 zostaje), po południu już po ok. 111 $.
+  it('split w dniu z transakcjami w starych i nowych cenach: ilości i wyniki jak w XTB', () => {
+    const p = portfolio(file(
+      [closed('EEE.US', 0.2, 1110, '2025-11-17', 1112, '2025-11-17', 0.4, 501), closed('EEE.US', 2, 111, '2025-11-17', 113, '2025-11-18', 4, 503), closed('EEE.US', 1, 110, '2025-11-03', 113, '2025-11-18', 3, 500)],
+      [['Stock purchase', 'EEE.US', '2025-11-03 15:00:00', -110, 'OPEN BUY EEE.US 0.1 @ 1100.00', 500], ['Stock purchase', 'EEE.US', '2025-11-17 02:00:00', -222, 'OPEN BUY EEE.US 0.2 @ 1110.00', 501],
+        ['Stock purchase', 'EEE.US', '2025-11-17 03:00:00', -111, 'OPEN BUY EEE.US 0.1 @ 1110.00', 502], ['Stocks/ETF sale', 'EEE.US', '2025-11-17 05:00:00', 222.4, 'CLOSE BUY EEE.US 0.2 @ 1112.00', 501],
+        ['Stock purchase', 'EEE.US', '2025-11-17 16:00:00', -222, 'OPEN BUY EEE.US 2 @ 111.00', 503], ['Stocks/ETF sale', 'EEE.US', '2025-11-18 16:00:00', 226, 'CLOSE BUY EEE.US 2 @ 113.00', 503], ['Stocks/ETF sale', 'EEE.US', '2025-11-18 16:01:00', 113, 'CLOSE BUY EEE.US 1 @ 113.00', 500]],
+      [lot(502, 'EEE.US', 1, 111, '2025-11-17')]));
+    expect(p.plan.transactions.filter(t => t.type === 'SPLIT')).toMatchObject([{ symbol: 'EEE', ratio: 10, after: '2025-11-03', date: '2025-11-17' }]);
+    expect([p.plan.diffs, p.pos]).toEqual([[], { EEE: [1, 111, 'USD'] }]);
+    expect([...incompleteHistory(p.plan.transactions, p.plan.holdings)]).toEqual([]);
+    expect(computeRealizedTrades(p.plan.transactions, { USD: 1 }).map(t => +t.plNative.toFixed(6)).sort()).toEqual([0.4, 3, 4]);
+    expect(detectSplits(p.plan.holdings, p.plan.transactions, { EEE: [{ date: '2025-11-17', numerator: 10, denominator: 1, ratio: '10:1' }] })).toEqual([]);
   });
 
   it('zakup sprzed okresu jest już w nowych jednostkach: bez propozycji splitu', () => {

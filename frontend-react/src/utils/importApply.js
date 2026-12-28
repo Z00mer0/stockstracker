@@ -171,32 +171,41 @@ export function xtbSplits(txs, lots) {
     if (!bought || bought.symbol !== r.symbol || !(r.price >= 1)) continue;
     const x = bought.price / r.price, ratio = [Math.round(x), 1 / Math.round(1 / x), Math.round(x * 2) / 2].find(k => k > 0 && Number.isFinite(k) && Math.abs(x / k - 1) < 0.01);
     if (!ratio || ratio === 1) continue;
-    const s = found.get(r.symbol) ?? { ratio, before: '', until: '9999', ratios: new Set() };
-    s.ratios.add(ratio);
-    if (bought.date > s.before) s.before = bought.date;
+    const s = found.get(r.symbol) ?? { ratio, before: '', until: '9999', ratios: new Set(), positions: new Set() };
+    s.ratios.add(ratio); s.positions.add(r.position);
+    if (bought.date > s.before) { s.before = bought.date; s.position = r.position; }
     if (r.unitsDate < s.until) s.until = r.unitsDate;
     found.set(r.symbol, s);
   }
-  // Dzień splitu leży między ostatnią transakcją w starych cenach a pierwszą w nowych. Zakup nieprzeliczony
-  // po pewnym splicie był już w nowych; pozostałe (np. kupione i sprzedane jeszcze przed splitem) poznajemy po cenie.
-  return [...found].filter(([, s]) => s.ratios.size === 1).map(([symbol, s]) => {
+  // Dniem splitu jest pierwszy dzień z transakcją w nowych cenach. XTB handluje też w nocy, więc tego dnia bywają
+  // jeszcze transakcje w starych — poznajemy je po cenie i oddajemy w `old` do przeliczenia.
+  const splits = [], old = new Map();
+  for (const [symbol, s] of found) {
+    if (s.ratios.size !== 1) continue;
     const own = txs.filter(t => t.symbol === symbol && ['BUY', 'SELL'].includes(t.type) && !t.fromClosedPosition && t.kind !== 'cfd' && t.price > 0).sort((a, b) => a.date.localeCompare(b.date));
-    const later = new Set(rows.filter(r => r.symbol === symbol && r.unitsDate >= s.until).map(r => r.position));
-    let { before, until } = s, old = own.filter(t => t.date <= before).at(-1).price;
+    // Zakup, którego arkusz nie przeliczył, choć zamknięto go już po splicie, był w nowych jednostkach.
+    const later = new Set(rows.filter(r => r.symbol === symbol && r.unitsDate > s.until).map(r => r.position));
+    let price = byPosition.get(s.position).price, date = s.until, after = '';
+    const inOld = [];
     for (const t of own) {
-      if (t.date <= before || t.date >= until) continue;
+      if (t.date > date) break;
       const near = p => Math.abs(Math.log(t.price / p));
-      if ((t.type === 'BUY' && later.has(t.position)) || near(old / s.ratio) < near(old)) until = t.date;
-      else { before = t.date; old = t.price; }
+      if (t.date >= s.before && ((t.type === 'BUY' && later.has(t.position) && !s.positions.has(t.position)) || near(price / s.ratio) < near(price))) { date = t.date; continue; }
+      if (t.date >= s.before) price = t.price;
+      inOld.push(t);
     }
-    return { id: newId(), type: 'SPLIT', symbol, qty: null, price: null, ratio: s.ratio, currency: own[0].currency, date: until === '9999' ? localDate() : until, after: before, note: '' };
-  });
+    if (date === '9999') date = localDate();
+    for (const t of inOld) if (t.date >= date) old.set(t, s.ratio); else if (t.date > after) after = t.date;
+    splits.push({ id: newId(), type: 'SPLIT', symbol, qty: null, price: null, ratio: s.ratio, currency: own[0].currency, date, after, note: '' });
+  }
+  return { splits, old };
 }
 
 /** Arkusze i pliki jednego importu → transakcje bez powtórek, razem ze splitami. lists: [[transakcje arkusza]]. */
 export function combineSheets(lists, lots = []) {
-  const splits = xtbSplits(lists.flat(), lots);
-  const txs = openingBuys(dedupeBatch(lists)).map(t => (t.skipCashAdjust && t.unitsDate ? oldUnits(t, splits) : t));
+  const { splits, old } = xtbSplits(lists.flat(), lots);
+  const txs = openingBuys(dedupeBatch(lists).map(t => (old.has(t) ? { ...t, qty: t.qty * old.get(t), price: t.price / old.get(t) } : t)))
+    .map(t => (t.skipCashAdjust && t.unitsDate ? oldUnits(t, splits) : t));
   // Każda sprzedaż w XTB zamyka konkretny zakup: koszt bierzemy z niego (w jednostkach z dnia sprzedaży),
   // a nie ze średniej, więc wynik zamkniętych i otwartych pozycji jest taki sam jak w XTB.
   const bought = new Map([...lots.map(l => ({ ...l, price: l.avgPrice, unitsDate: localDate() })).map(l => oldUnits(l, splits)), ...txs.filter(t => t.type === 'BUY' && t.position && t.kind !== 'cfd')].map(t => [t.position, t]));
