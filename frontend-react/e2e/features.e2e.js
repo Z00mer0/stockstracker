@@ -893,7 +893,7 @@ test('powiadomienia o wyniku: wybór między akcjami a całym majątkiem', async
 
 test('Portfel: wykres obsunięcia od szczytu, wpłata nie jest nowym szczytem', async ({ page, context, user }) => {
   const at = i => day(-10 + i);
-  // 1000 → 1200 (szczyt) → 900 (−25%), potem wpłata 1000 i 1900: dalej −25%.
+  // 1000 → 1200 (szczyt) → 900 (300 z 1200 = −25%), potem wpłata 1000: 300 z 2200 = −13,6%.
   const total = [1000, 1200, 1000, 900, 1900, 1900], capital = [1000, 1000, 1000, 1000, 2000, 2000];
   const map = list => Object.fromEntries(list.map((v, i) => [at(i), v]));
   const p = await seedPortfolio(context.request, {
@@ -902,7 +902,7 @@ test('Portfel: wykres obsunięcia od szczytu, wpłata nie jest nowym szczytem', 
   });
   await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
   const card = page.locator('.card', { hasText: 'Obsunięcie od szczytu' });
-  await expect(card).toContainText(/Teraz -25,0% od szczytu/);
+  await expect(card).toContainText(/Teraz -13,6% od szczytu/);
   await expect(card).toContainText('Największe: -25,0%');
   await expect(card.locator('.recharts-area-curve')).toBeVisible();
   // Kwota: zysk spadł z +200 do −100; wybór zostaje po odświeżeniu.

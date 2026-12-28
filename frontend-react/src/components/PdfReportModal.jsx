@@ -68,7 +68,7 @@ export default function PdfReportModal({ report, bench, period, periodLabel, ran
     const cashPLN = cashRows.reduce((s, r) => s + r.value, 0);
     const all = wealth ?? snapshotRows(snapshots, { transactions, fxRates, cashPLN });
     const inPeriod = all.filter(r => r.date >= report.startDate && r.date <= report.endDate);
-    const series = twrSeries(inPeriod.map(withoutFixed));
+    const flows = inPeriod.map(withoutFixed), series = twrSeries(flows);
     const returns = dailyReturns(series);
     const days = [...inPeriod].reverse().map(r => ({ date: r.date, totDisp: r.total, capDisp: r.capital, pl: r.capital == null ? null : r.total - r.capital }));
     return {
@@ -80,7 +80,7 @@ export default function PdfReportModal({ report, bench, period, periodLabel, ran
       range: range.replace('→', '–'),   // Roboto w pdfmake nie ma strzałki
       generated: formatDate(localDate(), locale),
       report, bench,
-      risk: { vol: volatility(returns), mdd: maxDrawdown(series)?.pct ?? null, sharpe: sharpe(returns) },
+      risk: { vol: volatility(returns), mdd: maxDrawdown(flows)?.pct ?? null, sharpe: sharpe(returns) },
       history: inPeriod.map(r => ({ date: r.date, value: r.total, capital: r.capital })),
       months: monthRows(days, series.map(p => ({ date: p.date, total: p.index }))).filter(m => m.pct != null).map(m => ({
         ...m, label: new Date(`${m.month}-15T12:00:00`).toLocaleDateString(locale, { month: 'long', year: 'numeric' }),

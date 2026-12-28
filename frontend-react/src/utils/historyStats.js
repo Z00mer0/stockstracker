@@ -13,7 +13,7 @@
 //                  a duża wpłata nie „rozwadnia" wcześniejszych wyników.
 //   CAGR        — TWR w skali roku, od pełnego roku (krótszy okres w skali
 //                 roku daje fikcję: +25% w 2 miesiące to „+280% rocznie”)
-//   obsunięcie  — liczone na indeksie TWR, nie na wartości (wypłata to nie strata)
+//   obsunięcie  — ubytek zysku od szczytu, a nie wartości (wypłata to nie strata)
 //
 // rows: rosnąco po dacie, { date, total, capital } w jednej walucie.
 
@@ -42,34 +42,26 @@ export function twrSeries(rows) {
   return out;
 }
 
-// Obsunięcie w kwocie: o ile zysk (wartość − wpłaty netto) jest poniżej najwyższego dotąd.
-export function profitDrawdown(rows) {
-  let top = null;
-  return rows.filter(r => r.capital != null).map(r => {
-    const profit = r.total - r.capital;
-    if (!top || profit > top.profit) top = { date: r.date, profit };
-    return { date: r.date, dd: profit - top.profit, peak: top.date };
+// Obsunięcie: ile zysku ubyło od jego najwyższego poziomu (loss, w kwocie) i jaka to część największej
+// kwoty, która od szczytu pracowała na koncie (dd ≤ 0, %). Sama wpłata i wypłata nie zmienia straty; duża
+// wpłata zwiększa podstawę, więc dawna strata na małym koncie waży odpowiednio mniej. Liczone na indeksie
+// TWR zostawało przy −99% na zawsze, nawet gdy później pracowało wielokrotnie więcej pieniędzy.
+export function drawdownSeries(rows) {
+  let profit = 0, top = 0, base = 0, peak = null;
+  return rows.map((r, i) => {
+    const prev = rows[i - 1];
+    const flow = prev && r.capital != null && prev.capital != null ? r.capital - prev.capital : 0;
+    if (prev) profit += r.total - prev.total - flow;
+    // Pół grosza zapasu na zaokrąglenia zapisanych kwot.
+    if (!prev || profit >= top - 0.005) { top = profit; base = r.total; peak = r.date; }
+    else base = Math.max(base, r.total - profit + top);
+    return { date: r.date, dd: base > 0 ? (profit - top) / base * 100 : 0, loss: profit - top, peak };
   });
 }
 
-// Obsunięcie dzień po dniu: dd ≤ 0 (% poniżej dotychczasowego szczytu), peak — dzień szczytu.
-export function drawdownSeries(series) {
-  let top = null;
-  return series.map(p => {
-    if (!top || p.index > top.index) top = p;
-    return { date: p.date, dd: top.index > 0 ? (p.index / top.index - 1) * 100 : 0, peak: top.date };
-  });
-}
-
-export function maxDrawdown(series) {
-  let peak = -Infinity, peakDate = null;
-  let best = null;
-  for (const p of series) {
-    if (p.index > peak) { peak = p.index; peakDate = p.date; }
-    const dd = peak > 0 ? (peak - p.index) / peak * 100 : 0;
-    if (dd > 0 && (!best || dd > best.pct)) best = { pct: dd, from: peakDate, to: p.date };
-  }
-  return best;
+export function maxDrawdown(rows) {
+  const worst = drawdownSeries(rows).reduce((m, p) => (p.dd < (m?.dd ?? 0) ? p : m), null);
+  return worst && { pct: -worst.dd, from: worst.peak, to: worst.date };
 }
 
 // Stopa ważona kapitałem (MWR, zmodyfikowana metoda Dietza): zysk do kapitału
@@ -106,7 +98,7 @@ export function historyStats(rows) {
     mwrPct: mwrPct(rows),
     cagr: days >= 365 && twr > -1 ? (Math.pow(1 + twr, 365 / days) - 1) * 100 : null,
     days,
-    mdd: maxDrawdown(series),
+    mdd: maxDrawdown(rows),
     series,
   };
 }

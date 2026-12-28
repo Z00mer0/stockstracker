@@ -22,10 +22,11 @@ import { normalizeType, buyUnitCost, divNet, cashResult } from './transactions.j
 
 const MAX_YEARS = 10;          // tyle dziennych kursów daje źródło notowań
 const MIN_GAP_DAYS = 4;        // dłuższy weekend to jeszcze nie luka
+const GIFT = 0.001;             // darmowe akcje od XTB mają taką cenę zakupu: to nie kurs
 const MINOR = 0.1;             // spółki z niepełną historią do 10% portfela: wykres jest, w przybliżeniu
 const FRESH_DAYS = 7;          // nowe konto: odtwarzamy bez pytania
 const DAY = 864e5;
-const VERSION = '2\n';          // zmiana sposobu liczenia — odtworzone dni policzą się od nowa
+const VERSION = '3\n';          // zmiana sposobu liczenia — odtworzone dni policzą się od nowa
 const addDays = (iso, n) => new Date(Date.parse(iso) + n * DAY).toISOString().slice(0, 10);
 const round = v => Math.round(v * 100) / 100;
 const affectsCash = t => !t.fromClosedPosition && !t.skipCashAdjust && !t.fromSnapshot;
@@ -105,7 +106,7 @@ const lastAt = (points, date) => {
 export function pricer(transactions, series, rate) {
   const approx = new Set(), own = {};
   for (const t of splitAdjusted(dated(transactions))) {
-    if ((t.type === 'BUY' || t.type === 'SELL') && t.qty > 0 && t.price > 0) (own[t.symbol] ??= []).push({ date: t.date, price: t.price * rate(t.currency || 'PLN', t.date) });
+    if ((t.type === 'BUY' || t.type === 'SELL') && t.qty > 0 && t.price > GIFT) (own[t.symbol] ??= []).push({ date: t.date, price: t.price * rate(t.currency || 'PLN', t.date) });
   }
   for (const list of Object.values(own)) list.sort((a, b) => a.date.localeCompare(b.date));
   const market = (symbol, date) => {
