@@ -6,7 +6,7 @@ import { EmptyState, SegmentedControl } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { axisProps, gridProps, tooltipProps } from '../../components/charts/theme.js';
 import { useApp } from '../../context/AppContext';
-import { periodStart, TWR_PERIODS, useFlowRows } from '../../hooks/useTwrSeries.js';
+import { periodStart, CARD_PERIODS, useFlowRows } from '../../hooks/useFlowRows.js';
 import { drawdownSeries } from '../../utils/historyStats.js';
 import { currencyLabel } from '../../utils/portfolioView.js';
 import { lsSet } from '../../utils/safeStorage.js';
@@ -63,7 +63,7 @@ export default function DrawdownCard({ headClass }) {
         </div>
         <div className="flex flex-wrap gap-2">
           <SegmentedControl aria-label={t('dd_unit')} options={[{ value: 'pct', label: '%' }, { value: 'amount', label }]} value={unit} onChange={u => { setUnit(u); lsSet(UNIT_KEY, u); }} />
-          <SegmentedControl aria-label={t('dd_title')} options={TWR_PERIODS} value={period} onChange={setPeriod} />
+          <SegmentedControl aria-label={t('dd_title')} options={CARD_PERIODS} value={period} onChange={setPeriod} />
         </div>
       </div>
       <div className={cx('min-h-0 flex-1 px-2 pb-3 pt-1', blur)}>
