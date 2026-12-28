@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fileType, readImportFile, readSheetSources, readTableSource, readTextSources } from './importFile.js';
-import { combineSheets, planImport } from './importApply.js';
+import { combineSheets, planImport, suggestApply, undoPoint } from './importApply.js';
 import { dedupeAgainstExisting } from './brokerDedupe.js';
 import { toCsv, transactionHeaders, transactionRows } from './exporters.js';
 import { incompleteHistory, positionMismatches } from './ledger.js';
@@ -178,6 +178,34 @@ describe('XTB: arkusze połączone numerem pozycji', () => {
     expect([...incompleteHistory(p.plan.transactions, p.plan.holdings)]).toEqual([]);
     expect(computeRealizedTrades(p.plan.transactions, { USD: 1 }).map(t => +t.plNative.toFixed(6)).sort()).toEqual([0.4, 3, 4]);
     expect(detectSplits(p.plan.holdings, p.plan.transactions, { EEE: [{ date: '2025-11-17', numerator: 10, denominator: 1, ratio: '10:1' }] })).toEqual([]);
+  });
+
+  // Najpierw wyciąg z ostatniego okresu, potem cała historia: wynik jak z jednego pliku, a cofnięcie oddaje stan po pierwszym.
+  it('starszy okres wgrany później: partie z arkusza pozycji zastępują prawdziwe zakupy, także ze splitem', () => {
+    const C = [closed('FFF.US', 2, 50, '2025-10-01', 60, '2026-01-20', 20, 601), closed('FFF.US', 3, 50, '2025-10-01', 55, '2025-12-01', 15, 601)];
+    const S = [['Stocks/ETF sale', 'FFF.US', '2026-01-20 10:00:00', 120, 'CLOSE BUY FFF.US 2/10 @ 60.00', 601]];
+    const old = [['Stocks/ETF sale', 'FFF.US', '2025-12-01 10:00:00', 165, 'CLOSE BUY FFF.US 3/10 @ 55.00', 601], ['Stock purchase', 'FFF.US', '2025-10-01 10:00:00', -500, 'OPEN BUY FFF.US 1 @ 500.00', 601], ['Deposit', '', '2025-09-01 10:00:00', 1000, 'x']];
+    const L = [lot(601, 'FFF.US', 5, 50, '2025-10-01')];
+    const step = (st, src, importId) => {
+      const lots = src.flatMap(s => s.lots ?? []), incoming = dedupeAgainstExisting(combineSheets(src.map(s => s.transactions ?? []), lots), st.transactions);
+      return planImport(st, { incoming, lots, importId, apply: suggestApply(st, incoming), rate: () => 1 });
+    };
+    const first = step({ transactions: [], holdings: [], cash: {} }, file([C[0]], S, L), 'i1');
+    expect(first.holdings).toMatchObject([{ symbol: 'FFF', qty: 5, avgPrice: 50 }]);
+    const both = step(first, file(C, [...S, ...old], L), 'i2'), one = step({ transactions: [], holdings: [], cash: {} }, file(C, [...S, ...old], L), 'i3');
+    for (const p of [both, one]) {
+      expect(p.holdings).toMatchObject([{ symbol: 'FFF', qty: 5, avgPrice: 50 }]);
+      expect(p.cash).toEqual({ USD: 785 });
+      expect([...incompleteHistory(p.transactions, p.holdings)]).toEqual([]);
+      expect(p.transactions.map(t => t.type).sort()).toEqual(['BUY', 'CASH', 'SELL', 'SELL', 'SPLIT']);
+      expect(computeRealizedTrades(p.transactions, { USD: 1 }).map(t => +t.plNative.toFixed(6)).sort()).toEqual([15, 20]);
+    }
+    const undo = undoPoint(first, both), back = [...undo.replaced, ...both.transactions].filter(t => t.importId !== 'i2');
+    expect(back.map(t => t.id).sort()).toEqual(first.transactions.map(t => t.id).sort());
+    expect(undo.effects[first.transactions[0].id]).toEqual(first.transactions[0].effect ?? null);
+    // Portfel zmieniany też ręcznie: pozycje i gotówka zostają, uzupełnia się sama historia
+    const mixed = { ...first, transactions: [...first.transactions, { id: 'r', type: 'CASH', price: 7, currency: 'USD', date: '2026-02-01' }], cash: { USD: 127 } };
+    expect(step(mixed, file(C, [...S, ...old], L), 'i4')).toMatchObject({ holdings: first.holdings, cash: { USD: 127 }, replaced: expect.any(Array) });
   });
 
   it('zakup sprzed okresu jest już w nowych jednostkach: bez propozycji splitu', () => {
