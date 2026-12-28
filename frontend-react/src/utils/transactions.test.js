@@ -44,7 +44,7 @@ describe('parseTransactionsCsv', () => {
   });
   it('pomija wiersze bez symbolu albo ceny i je liczy', () => {
     const text = 'Symbol,Price\nAAPL,185\n,10\nMSFT,abc';
-    expect(parseTransactionsCsv(text, id)).toMatchObject({ skippedCount: 2, valid: [{ symbol: 'AAPL', price: 185 }] });
+    expect(parseTransactionsCsv(text, id)).toMatchObject({ skippedCount: 2, valid: [{ symbol: 'AAPL', price: 185, currency: 'USD' }] });
   });
   it('brak waluty i typu → PLN i BUY; pusta ilość → null', () => {
     const { valid } = parseTransactionsCsv('Symbol,Qty,Price\nPKO.WA,,52.3', id);

@@ -7,6 +7,9 @@
 // „USD 12.30" i daty „17.10.2026", „2026-10-17 14:30" są rozpoznawane.
 
 import { COMMON_HEADERS, degiroRows, gpwTicker, ibkrRows } from './csvBrokers.js';
+import { localDate } from './localDate.js';
+import { excelSerialToISO } from './spreadsheet.js';
+import { brokerCurrency, normalizeSymbol } from './brokerImport.js';
 
 export const CSV_FIELDS = ['date', 'type', 'symbol', 'name', 'isin', 'qty', 'price', 'total', 'currency', 'totalCurrency', 'fee', 'tax', 'note'];
 
@@ -50,8 +53,31 @@ function splitLine(line, delimiter) {
   return result.map(c => c.trim());
 }
 
-// { headers, rows } — separator ; , albo tabulator. Nagłówek to wiersz z największą
-// liczbą znanych kolumn: mBank i Bossa mają nad tabelą dane rachunku.
+// Średnia cena zakupu — kolumna z listy pozycji. Ma pierwszeństwo przed bieżącym kursem.
+const AVG_PRICE = /^(śr\.?|średnia|średni|avg\.?|average)( |$)|(nabycia|zakupu)$|^cost basis/;
+
+// Wiersz nagłówka: ten z największą liczbą znanych kolumn. mBank i Bossa mają nad tabelą
+// dane rachunku. Plik bez nagłówka („PKO.WA;10;50,20;PLN;2024-01-15”): symbol, ilość, cena, waluta, data.
+const LIST_HEADERS = ['symbol', 'qty', 'price', 'currency', 'date'];
+function table(lines) {
+  const top = lines.slice(0, 40).map(cells => new Set(cells.map(fieldOf).filter(Boolean)).size), best = Math.max(...top);
+  const first = lines[0];
+  if (best < 2 && first.length >= 3 && parseNumber(first[1]) > 0 && parseNumber(first[2]) > 0) return { headers: LIST_HEADERS, rows: lines };
+  const at = best >= 3 ? top.indexOf(best) : 0;
+  const headers = lines[at], rows = lines.slice(at + 1);
+  const degiro = degiroRows(headers, rows);
+  return degiro ? { headers: COMMON_HEADERS, rows: degiro } : { headers, rows };
+}
+
+// Arkusz Excela (tablica wierszy) → { headers, rows } jak z CSV. Daty w Excelu bywają liczbą dni.
+export function readRows(sheet) {
+  const lines = sheet.map(r => r.map(c => String(c ?? '').trim())).filter(r => r.some(Boolean));
+  if (!lines.length) return { headers: [], rows: [] };
+  const out = table(lines), dates = out.headers.map((h, i) => (fieldOf(h) === 'date' ? i : -1)).filter(i => i >= 0);
+  return { ...out, rows: out.rows.map(r => r.map((c, i) => (dates.includes(i) && /^\d{5}(\.\d+)?$/.test(c) ? excelSerialToISO(Math.floor(c)) : c))) };
+}
+
+// { headers, rows } — separator ; , albo tabulator.
 export function readCsv(text) {
   const lines = String(text ?? '').replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim() !== '');
   if (!lines.length) return { headers: [], rows: [] };
@@ -64,9 +90,7 @@ export function readCsv(text) {
   const at = Math.max(...top) >= 3 ? top.indexOf(Math.max(...top)) : 0;
   const count = d => splitLine(lines[at], d).length;
   const delimiter = [';', '\t', ','].reduce((best, d) => (count(d) > count(best) ? d : best), ',');
-  const headers = splitLine(lines[at], delimiter), rows = lines.slice(at + 1).map(l => splitLine(l, delimiter));
-  const degiro = degiroRows(headers, rows);
-  return degiro ? { headers: COMMON_HEADERS, rows: degiro } : { headers, rows };
+  return table(lines.map(l => splitLine(l, delimiter)));
 }
 
 // { pole: indeks kolumny | null } — pierwsza pasująca kolumna wygrywa. Kolumny
@@ -77,6 +101,8 @@ export function guessMapping(headers, rows = []) {
     const f = fieldOf(h);
     if (f && mapping[f] == null) mapping[f] = i;
   });
+  const avg = headers.findIndex(h => AVG_PRICE.test(normHeader(h)));
+  if (avg >= 0 && mapping.date == null) mapping.price = avg;
   if (mapping.type == null) {
     const isSide = i => { const v = rows.map(r => r[i]).filter(Boolean); return v.length > 0 && v.every(x => /^[KS]$/i.test(x)); };
     const i = headers.findIndex((h, k) => /^-?$/.test(normHeader(h)) && isSide(k));
@@ -115,7 +141,8 @@ export function parseDate(raw, monthFirst = false) {
 }
 
 // Opis operacji z wyciągu → typ; CASH_IN/CASH_OUT to wpłata/wypłata.
-// null — operacja, której nie importujemy (opłaty, odsetki, przewalutowania).
+// INTEREST i FEE też zmieniają samą gotówkę, ale to nie wpłaty (`kind`, jak z XTB).
+// null — operacja, której nie importujemy (np. przewalutowania).
 export function mapType(raw) {
   const s = String(raw ?? '').trim().toLowerCase();
   if (!s) return 'BUY';
@@ -125,6 +152,8 @@ export function mapType(raw) {
   if (/sell|sprzeda|^s$/.test(s)) return 'SELL';
   if (/buy|kupn|zakup|purchase|^k$|^b$/.test(s)) return 'BUY';
   if (s === 'cash' || s === 'gotówka' || s === 'gotowka') return 'CASH';
+  if (/interest|odset/.test(s)) return 'INTEREST';
+  if (/\bfees?\b|opłat|oplat|prowizj/.test(s)) return 'FEE';
   return null;
 }
 
@@ -140,6 +169,15 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
   // Choć jedna data „10/17/2026" znaczy, że w całym pliku miesiąc jest pierwszy.
   const monthFirst = rows.some(row => /^(0?[1-9]|1[0-2])[-/.](1[3-9]|2\d|3[01])[-/.]\d{4}/.test(String(cell(row, 'date')).trim()));
   const unresolved = new Map();
+  // Ticker bez giełdy przy handlu w złotówkach to GPW („PKO” → PKO.WA). W dywidendach
+  // złotówki nic nie mówią: biuro z rachunkiem w złotych przelicza też wypłaty z USA.
+  const inPln = new Map();
+  // Opłaty bez minusa w całym pliku to nadal opłaty; gdy są ze znakiem, plus to zwrot.
+  const signedFees = rows.some(row => mapType(cell(row, 'type')) === 'FEE' && (parseNumber(cell(row, 'total')) < 0 || parseNumber(cell(row, 'price')) < 0));
+  for (const row of rows) {
+    const s = cell(row, 'symbol').toUpperCase(), type = mapType(cell(row, 'type'));
+    if (s && (type === 'BUY' || type === 'SELL')) inPln.set(s, (inPln.get(s) ?? true) && (cell(row, 'currency') || cell(row, 'totalCurrency')).toUpperCase() === 'PLN');
+  }
   for (const row of rows) {
     let type = mapType(cell(row, 'type'));
     let qty = parseNumber(cell(row, 'qty'));
@@ -163,13 +201,16 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
     if (!symbol && polish) symbol = gpwTicker(name) ?? (/^\w{1,3}(\.\w+)?$/.test(name) ? name.toUpperCase() : '');
     if (!symbol && /^[\w-]+\.[A-Z]{1,2}$/i.test(name)) symbol = name.toUpperCase();
     // Spółki z GPW bywają w wyciągach bez sufiksu giełdy (rozpoznajemy po ISIN).
-    if (symbol && !symbol.includes('.') && isin.startsWith('PL')) symbol += '.WA';
-    let currency = (cell(row, 'currency') || cell(row, 'totalCurrency') || (isin.startsWith('PL') ? 'PLN' : '') || 'PLN').toUpperCase();
+    if (symbol && !symbol.includes('.') && (isin.startsWith('PL') || (/^[A-Z0-9]{1,5}$/.test(symbol) && inPln.get(symbol)))) symbol += '.WA';
+    // Zapis z kodem kraju (XTB): PKO.PL, AAPL.US, CSPX.UK.
+    if (/\.(PL|US|UK|FR|NL|ES|IT)$/.test(symbol)) symbol = normalizeSymbol(symbol);
+    let currency = (cell(row, 'currency') || cell(row, 'totalCurrency') || (isin.startsWith('PL') || !symbol ? 'PLN' : brokerCurrency(symbol))).toUpperCase();
 
     // Londyn podaje ceny w pensach.
     if (currency === 'GBX') { currency = 'GBP'; price /= 100; }
 
-    const isCash = type === 'CASH' || type === 'CASH_IN' || type === 'CASH_OUT';
+    const kind = { INTEREST: 'interest', FEE: 'fee' }[type];
+    const isCash = type === 'CASH' || type === 'CASH_IN' || type === 'CASH_OUT' || !!kind;
     if (isCash || type === 'DIV') {
       if (isNaN(price) || (type === 'DIV' && isNaN(qty) && !isNaN(total))) price = total;
       if (type === 'DIV' && mapping.price == null) qty = NaN;
@@ -187,22 +228,29 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
 
     if (type === 'CASH_IN') price = Math.abs(price);
     else if (type === 'CASH_OUT') price = -Math.abs(price);
-    else if (type !== 'CASH') price = Math.abs(price);
+    else if (type === 'FEE') price = signedFees ? price : -Math.abs(price);
+    else if (type !== 'CASH' && type !== 'INTEREST') price = Math.abs(price);
 
+    const date = mapping.date == null ? localDate() : parseDate(cell(row, 'date'), monthFirst);
+    if (!date) { skippedCount++; continue; }      // np. wiersz „Razem”
+    // Trading 212: wartość w walucie rachunku — tyle naprawdę zeszło z konta albo na nie wpłynęło.
+    const totalCur = cell(row, 'totalCurrency').toUpperCase(), ownTotal = totalCur && totalCur !== currency && !isNaN(total) && (type === 'BUY' || type === 'SELL');
     const fee = Math.abs(parseNumber(cell(row, 'fee')));
     const tax = Math.abs(parseNumber(cell(row, 'tax')));
     valid.push({
       id: makeId(),
-      date: parseDate(cell(row, 'date'), monthFirst) || cell(row, 'date'),
+      date,
       type: isCash ? 'CASH' : type,
       symbol,
       qty: isCash || isNaN(qty) || qty === 0 ? null : qty,
       price,
       currency,
-      note: cell(row, 'note'),
+      note: cell(row, 'note') || (kind ? String(cell(row, 'type')).trim() : ''),
+      ...(kind ? { kind } : {}),
       ...(!isCash && !symbol ? { missing: name || isin } : {}),
       ...(!isCash && type !== 'DIV' && fee > 0 ? { fee } : {}),
       ...(type === 'DIV' && tax > 0 ? { tax } : {}),
+      ...(ownTotal ? { cashAmount: type === 'BUY' ? -Math.abs(total) : Math.abs(total), cashCurrency: totalCur } : {}),
     });
   }
   return { valid, skippedCount, skippedTypes: [...skippedTypes].map(([type, n]) => ({ type, n })), unresolved: [...unresolved.values()] };

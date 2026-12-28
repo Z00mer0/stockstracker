@@ -19,7 +19,7 @@ export const COMMON_HEADERS = ['date', 'type', 'symbol', 'name', 'isin', 'qty', 
 // Wyciąg „Activity Statement” z IBKR to wiele tabel w jednym pliku: pierwsza
 // kolumna to nazwa sekcji, druga — Header/Data. Zwraca wiersze w układzie
 // COMMON_HEADERS albo null, gdy to nie ten format. lines: tablice komórek.
-// Opcje, waluty, odsetki, opłaty i splity zostają z nazwą operacji — okno importu
+// Opcje, waluty i splity zostają z nazwą operacji — okno importu
 // wymienia je jako pominięte.
 export function ibkrRows(lines) {
   const sections = new Map();
@@ -59,9 +59,8 @@ export function ibkrRows(lines) {
   for (const r of records('Deposits & Withdrawals')) {
     if (r['Settle Date']) out.push([r['Settle Date'], num(r.Amount) < 0 ? 'withdrawal' : 'deposit', '', '', '', '', num(r.Amount), r.Currency, '', '', r.Description ?? '']);
   }
-  for (const name of ['Interest', 'Fees', 'Corporate Actions']) {
-    for (const r of records(name)) if (r.Date || r['Report Date']) out.push([r.Date || r['Report Date'], name]);
-  }
+  for (const name of ['Interest', 'Fees']) for (const r of records(name)) if (r.Date) out.push([r.Date, name, '', '', '', '', num(r.Amount), r.Currency, '', '', r.Description ?? '']);
+  for (const r of records('Corporate Actions')) if (r.Date || r['Report Date']) out.push([r.Date || r['Report Date'], 'Corporate Actions']);
   return out;
 }
 

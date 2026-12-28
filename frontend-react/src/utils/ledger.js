@@ -7,7 +7,8 @@
 // dokładnie zmieniła. Usunięcie cofa dokładnie to; transakcja bez `effect`
 // (starsza albo dopisana tylko do historii) niczego nie cofa.
 //   effect: { qty?: akcje dodane (+) / zdjęte (−), ratio?: split,
-//             cash?: zmiana gotówki w walucie transakcji }
+//             cash?: zmiana gotówki w walucie transakcji,
+//             z importu także other?: { waluta: zmiana }, avg?: średnia przed sprzedażą }
 import { weightedAvg } from './weightedAvg.js';
 import { normalizeType, txAmount, txFee, buyUnitCost, divNet } from './transactions.js';
 import { holdingsAt } from './investedAtDate.js';
@@ -133,12 +134,13 @@ export function revertTransaction({ holdings = [], cash = {} }, tx, transactions
   } else if (e.qty < 0) {
     nextHoldings = h
       ? holdings.map(x => x === h ? { ...x, qty: x.qty - e.qty } : x)
-      : [...holdings, { id: newId(), symbol: tx.symbol, qty: -e.qty, avgPrice: tx.costBasis ?? tx.price, currency: cur, date: tx.date, name: '' }];
+      : [...holdings, { id: newId(), symbol: tx.symbol, qty: -e.qty, avgPrice: tx.costBasis ?? e.avg ?? tx.price, currency: cur, date: tx.date, name: '' }];
   } else if (e.ratio > 0 && h) {
     nextHoldings = holdings.map(x => x === h ? { ...x, qty: x.qty / e.ratio, avgPrice: x.avgPrice * e.ratio } : x);
   }
 
-  const nextCash = e.cash ? { ...cash, [cur]: (cash[cur] ?? 0) - e.cash } : cash;
+  let nextCash = e.cash ? { ...cash, [cur]: (cash[cur] ?? 0) - e.cash } : cash;
+  for (const [c, v] of Object.entries(e.other ?? {})) nextCash = { ...nextCash, [c]: (nextCash[c] ?? 0) - v };
   return { holdings: nextHoldings, cash: nextCash };
 }
 

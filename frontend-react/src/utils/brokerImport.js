@@ -1,12 +1,11 @@
 // Import danych brokera (XTB): arkusze Closed Positions i Cash Operations
-// (CSV lub XLSX) oraz podgląd zmian w portfelu. Wydzielone z
-// BrokerImportModal, żeby dało się je przetestować.
+// (CSV lub XLSX). Co z tego wynika dla portfela, liczy importApply.js.
 //
 // Kwoty w Cash Operations (kolumna Amount) są w walucie RACHUNKU, a cena
 // w komentarzu („OPEN BUY 2 @ 180.00") w walucie instrumentu. Na rachunku
 // złotówkowym zakup akcji z USA zdejmuje złotówki, dywidenda z USA wpływa
 // w złotówkach, a podatek u źródła to osobny wiersz „Withholding tax".
-import { readSheets, excelSerialToISO } from './spreadsheet.js';
+import { excelSerialToISO } from './spreadsheet.js';
 import { localDate } from './localDate.js';
 import { parseNumber } from './transactionsCsv.js';
 
@@ -138,6 +137,14 @@ export function cashKind(opType, amount = 0) {
   if (t.includes('profit/loss') || t.includes('close trade')) return 'cfd';
   // „Correction” — korekta księgowa XTB (plus albo minus na gotówce).
   if (t.includes('correction') || t.includes('adjustment')) return 'correction';
+  // Eksport z platformy ustawionej na polski.
+  if (/podatek (u źródła|od dywidend)/.test(t)) return 'wht';
+  if (t.includes('odset')) return t.includes('podatek') ? 'tax' : 'interest';
+  if (t.includes('dywidend')) return amount < 0 ? 'fee' : 'DIV';
+  if (/zakup|kupno/.test(t)) return 'BUY';
+  if (t.includes('sprzeda')) return 'SELL';
+  if (/wpłat|wypłat|przelew|depozyt/.test(t)) return 'deposit';
+  if (/opłat|prowizj|podatek/.test(t)) return 'fee';
   return null;
 }
 
@@ -318,94 +325,12 @@ export function parseBrokerRows(rows, accountCurrency) {
   return { type: isClosedPositions ? 'closed_positions' : isCashOperations ? 'cash_operations' : 'unknown', transactions, errors, skipped: [...skipped].map(([type, n]) => ({ type, n })) };
 }
 
-export function parseBrokerCsv(text, accountCurrency) {
+// Plik CSV z XTB → tablica wierszy albo null, gdy nie ma takiego nagłówka.
+export function brokerCsvRows(text) {
   const lines = text.replace(/^\uFEFF/, '').replace(/\r/g, '').split('\n').map(l => l.trim()).filter(Boolean);
   // Separator z wiersza nagłówka — komentarze wpłat zawierają przecinki.
   const header = lines.slice(0, 30).find(l => /type/i.test(l) && /amount|volume/i.test(l));
-  if (!header) return { type: 'unknown', transactions: [], error: 'bi_too_few_rows' };
+  if (!header) return null;
   const sep = detectSep(header);
-  const rows = lines.map(l => splitRow(l, sep));
-  return parseBrokerRows(rows, accountCurrency);
-}
-
-export async function parseBrokerXlsx(file, accountCurrency) {
-  const allResults = [];
-  for (const { name: sheetName, rows } of await readSheets(file)) {
-    if (rows.length < 2) continue;
-    const result = parseBrokerRows(rows, accountCurrency);
-    if (result.type !== 'unknown' || result.transactions.length > 0) {
-      allResults.push({ sheetName, ...result });
-    }
-  }
-  if (!allResults.length) return [{ type: 'unknown', transactions: [], errors: [], error: 'bi_no_data_sheets' }];
-  return allResults;
-}
-
-// ── Portfolio preview ─────────────────────────────────────────────────────────
-
-export function computePortfolioPreview(txs, holdings, cash) {
-  function baseSymbol(sym) {
-    return String(sym).replace(/\.(WA|PL|US|UK|DE|FR|NL|IT|ES|SE|DK|NO|FI|BE|AT|CH)$/i, '').toUpperCase();
-  }
-  let h = holdings.map(x => ({ ...x }));
-  let c = { ...cash };
-  const sorted = [...txs].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-  const affectsCash = tx => !tx.fromClosedPosition && !tx.skipCashAdjust && !tx.fromSnapshot;
-  for (const tx of sorted) {
-    const cur = tx.currency || 'PLN';
-
-    if (tx.type === 'CASH') {
-      c[cur] = (c[cur] ?? 0) + (Number(tx.price) || 0);
-      continue;
-    }
-    if (tx.type === 'DIV') {
-      c[cur] = (c[cur] ?? 0) + Math.abs(Number(tx.price) || 0) - (Number(tx.tax) || 0);
-      continue;
-    }
-    if (!tx.qty || tx.qty <= 0) continue;
-
-    const base = baseSymbol(tx.symbol);
-    const idx = h.findIndex(x => x.symbol === tx.symbol || normalizeSymbol(x.symbol) === normalizeSymbol(tx.symbol) || baseSymbol(x.symbol) === base);
-    if (tx.type === 'BUY') {
-      if (idx >= 0 && !tx.fromClosedPosition) {
-        const old = h[idx];
-        const qty = old.qty + tx.qty;
-        h[idx] = { ...old, qty, avgPrice: (old.qty * old.avgPrice + tx.qty * tx.price) / qty };
-      } else if (idx < 0) {
-        h.push({ symbol: tx.symbol, qty: tx.qty, avgPrice: tx.price, currency: cur });
-      }
-      if (affectsCash(tx)) {
-        if (tx.cashAmount != null) c[tx.cashCurrency] = (c[tx.cashCurrency] ?? 0) + tx.cashAmount;
-        else c[cur] = (c[cur] ?? 0) - tx.qty * tx.price;
-      }
-    } else if (tx.type === 'SELL') {
-      if (idx >= 0) {
-        const qty = h[idx].qty - tx.qty;
-        if (qty <= QTY_EPS) h.splice(idx, 1); else h[idx] = { ...h[idx], qty };
-      }
-      if (affectsCash(tx)) {
-        if (tx.cashAmount != null) c[tx.cashCurrency] = (c[tx.cashCurrency] ?? 0) + tx.cashAmount;
-        else c[cur] = (c[cur] ?? 0) + tx.qty * tx.price;
-      }
-    }
-  }
-  const oldMap = Object.fromEntries(holdings.map(x => [x.symbol, x]));
-  const newMap = Object.fromEntries(h.map(x => [x.symbol, x]));
-  const cashAdded = {};
-  const cashRemoved = {};
-  for (const [cur, val] of Object.entries(c)) {
-    const diff = val - (cash[cur] ?? 0);
-    if (diff > 0.01) cashAdded[cur] = diff;
-    else if (diff < -0.01) cashRemoved[cur] = -diff;
-  }
-  return {
-    added:    h.filter(x => !oldMap[x.symbol]),
-    removed:  holdings.filter(x => !newMap[x.symbol]),
-    modified: h.filter(x => oldMap[x.symbol] && Math.abs(x.qty - oldMap[x.symbol].qty) > 0.001)
-               .map(x => ({ ...x, oldQty: oldMap[x.symbol].qty })),
-    cashAdded,
-    cashRemoved,
-    // Stan po imporcie — do porównania z Open Positions z XTB.
-    holdings: h,
-  };
+  return lines.map(l => splitRow(l, sep));
 }

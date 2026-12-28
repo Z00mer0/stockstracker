@@ -294,7 +294,7 @@ export default function PositionsTable({
     ...(onImport ? [
       { separator: true },
       { heading: t('import_btn') },
-      { icon: Upload, label: t('pf_import_file'), onSelect: onImport },
+      { icon: Upload, label: t('imp_title'), onSelect: onImport },
     ] : []),
   ];
   const addItems = [

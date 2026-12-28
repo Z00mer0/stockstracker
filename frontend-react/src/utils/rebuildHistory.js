@@ -15,6 +15,7 @@ import { computeRealizedTrades } from './realizedPL.js';
 import { splitAdjusted } from './splits.js';
 import { cashAmount, incompleteHistory } from './ledger.js';
 import { capitalNative } from './capital.js';
+import { coverShortfall } from './importApply.js';
 import { normalizeType, buyUnitCost, divNet } from './transactions.js';
 
 const MAX_YEARS = 10;          // tyle dziennych kursów daje źródło notowań
@@ -133,14 +134,9 @@ export function simulate(transactions, dates, { price, rate }) {
   function cover(day) {
     for (const c of Object.keys(cash)) {
       if (cash[c] >= 0) continue;
-      let need = -cash[c] * rate(c, day);
-      for (const other of Object.keys(cash).sort((a, b) => (b === 'PLN') - (a === 'PLN'))) {
-        if (!(cash[other] > 0) || need <= 0) continue;
-        const take = Math.min(need, cash[other] * rate(other, day));
-        cash[other] -= take / rate(other, day);
-        need -= take;
-      }
+      const missing = -cash[c];
       cash[c] = 0;
+      coverShortfall(cash, c, missing, x => rate(x, day));
     }
   }
 
@@ -181,6 +177,9 @@ export function withoutRebuilt(data) {
     snapshotsRebuilt: [], historyMeta: null,
   };
 }
+
+/** Po usunięciu ostatnich transakcji (np. cofnięty import) odtworzone dni nie mają już z czego wynikać. */
+export const withoutOrphanedHistory = (data, today) => (data.historyMeta && !rebuildStatus(data, today) ? withoutRebuilt(data) : data);
 
 /** Dni potrzebne do odtworzenia: { sessions, all } — sessions: nowe wiersze, all: razem z dniami łączenia. */
 function neededDates(data, { from, until }, series, today) {

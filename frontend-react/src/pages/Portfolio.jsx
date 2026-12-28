@@ -6,7 +6,7 @@
 //   OtherAssetsSection, BondsSection, AddCryptoModal (eksport: utils/exporters)
 // Wcześniej wszystko było w jednym pliku na ~2050 linii.
 import { formatDate } from '../utils/format.js';
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Briefcase, Plus, Upload, TriangleAlert, WifiOff, RefreshCw } from 'lucide-react';
 import { isAuthed } from '../utils/auth.js';
 import { useApp } from '../context/AppContext';
@@ -31,6 +31,7 @@ import { addRetro, loadJournal, setThesis } from '../services/journalService';
 import { apiLoadWatchlist, apiSaveWatchlist, addAlertToItems } from '../services/watchlistService';
 import { computePortfolioValue, dailyChangePLN } from '../utils/portfolioValue.js';
 import { valueHistory } from '../utils/valueHistory.js';
+import HistoryRebuild from '../components/HistoryRebuild';
 import { localDate } from '../utils/localDate.js';
 import { computeRealizedTrades } from '../utils/realizedPL.js';
 import PortfolioOverview from './portfolio/PortfolioOverview.jsx';
@@ -44,9 +45,9 @@ import AddFundModal from './portfolio/AddFundModal.jsx';
 import { toggleWatchlist } from './portfolio/watchlistLocal.js';
 import { exportPositions, exportTransactions, exportSnapshots } from '../utils/exporters.js';
 import { isAggregateView } from '../utils/portfolioView.js';
+import useQuickAction from '../hooks/useQuickAction.js';
 
 // Modal importu ciągnie za sobą parser xlsx — ładujemy go dopiero po otwarciu.
-const CsvImportModal = lazy(() => import('../components/CsvImportModal'));
 
 // Karty do ukrycia („Edytuj układ” → „Karty”); tabela pozycji jest zawsze.
 const SECTION_IDS = ['chart', 'stats', 'dd', 'pie', 'alloc', 'realytd', 'other', 'bonds', 'broker'];
@@ -54,7 +55,7 @@ const SECTION_IDS = ['chart', 'stats', 'dd', 'pie', 'alloc', 'realytd', 'other',
 export default function Portfolio() {
   const {
     portfolio, transactions, snapshots, loading, error, fxRates, fxStale,
-    saveHoldings, saveTransactions, addTransaction, renameSymbol, setSymbolCurrency, addPosition, editPosition, applySplit, removePosition, sellPosition,
+    addTransaction, renameSymbol, setSymbolCurrency, addPosition, editPosition, applySplit, removePosition, sellPosition,
     refresh, displayCurrency, activePortfolioId, watchlistMigrationPending, cash,
     canWrite, viewOnly,
   } = useApp();
@@ -64,7 +65,7 @@ export default function Portfolio() {
 
   const sections = useSections('myfund_sections_portfolio', SECTION_IDS);
   const [customizing, setCustomizing] = useState(false);
-  const [showImport, setShowImport] = useState(false);
+  const quickAction = useQuickAction();
   const [showAdd, setShowAdd] = useState(false);
   const [showAddCrypto, setShowAddCrypto] = useState(false);
   const [showAddFund, setShowAddFund] = useState(false);
@@ -262,31 +263,6 @@ export default function Portfolio() {
 
   const modals = (
     <>
-      {showImport && (
-        <Suspense fallback={null}>
-          <CsvImportModal
-            existingHoldings={portfolio}
-            onSave={async (holdings, rawRows) => {
-              await saveHoldings(holdings);
-              if (rawRows?.length) {
-                const newTxs = rawRows.map(r => ({
-                  id: Math.random().toString(36).slice(2, 10),
-                  type: 'BUY',
-                  symbol: r.symbol,
-                  qty: r.qty,
-                  price: r.avgPrice,
-                  currency: r.currency,
-                  date: r.date,
-                  note: 'Import CSV',
-                }));
-                await saveTransactions(prev => [...prev, ...newTxs]);
-              }
-              refresh();
-            }}
-            onClose={() => setShowImport(false)}
-          />
-        </Suspense>
-      )}
       {showAdd && (
         <AddStockModal
           existingPortfolio={portfolio}
@@ -410,7 +386,7 @@ export default function Portfolio() {
           action={!viewOnly &&
             <div className="flex flex-wrap justify-center gap-2">
               <Button variant="primary" icon={Plus} onClick={() => setShowAdd(true)}>{t('pf_add_first')}</Button>
-              <Button icon={Upload} onClick={() => setShowImport(true)}>{t('pf_import_file')}</Button>
+              <Button icon={Upload} onClick={() => quickAction('import')}>{t('imp_title')}</Button>
             </div>
           }
           className="py-12"
@@ -424,6 +400,7 @@ export default function Portfolio() {
 
   return (
     <div className="space-y-4 overflow-x-hidden">
+      <HistoryRebuild progressOnly />
       <IkeLimitCard />
       <OkiAccountCard positions={enriched} />
       {splitAlerts.map(alert => (
@@ -496,7 +473,7 @@ export default function Portfolio() {
         onFixCurrency={canWrite ? (sym, ccy) => setSymbolCurrency(sym, ccy) : undefined}
         onAction={handleAction}
         onExport={handleExport}
-        onImport={canWrite ? () => setShowImport(true) : undefined}
+        onImport={canWrite ? () => quickAction('import') : undefined}
         onAdd={canWrite ? kind => (kind === 'crypto' ? setShowAddCrypto(true) : kind === 'fund' ? setShowAddFund(true) : setShowAdd(true)) : undefined}
         alertDisabled={watchlistMigrationPending}
       />

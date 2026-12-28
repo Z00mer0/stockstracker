@@ -4,8 +4,9 @@ import { AI_REVIEW_KEY } from '../utils/reviewContext.js';
 import { resetJournalCache } from '../services/journalService';
 import { migratePortfolioAlertsOnce } from '../services/watchlistService';
 import { weightedAvg } from '../utils/weightedAvg.js';
-import { applyTransaction, revertTransaction, baseSymbol } from '../utils/ledger.js';
-import { normalizeSymbol, QTY_EPS } from '../utils/brokerImport.js';
+import { applyTransaction, revertTransaction } from '../utils/ledger.js';
+import { planImport, undoPoint } from '../utils/importApply.js';
+import { withoutOrphanedHistory } from '../utils/rebuildHistory.js';
 import { getWithRetry, readLastKnown } from '../utils/lastKnown.js';
 import { isAggregateView, groupIdOf, dataUrlFor } from '../utils/portfolioView.js';
 import { lsSet } from '../utils/safeStorage.js';
@@ -560,35 +561,6 @@ export function AppProvider({ children }) {
     return r.tx;
   }
 
-  // Import z pliku: same wpisy do historii albo (apply) z wpływem na pozycje
-  // i gotówkę, nakładane po kolei od najstarszych — kupno przed sprzedażą
-  // z tego samego dnia. Błąd w którymkolwiek wierszu przerywa cały import.
-  async function importTransactions(txs, { apply = false } = {}) {
-    if (!canWrite) throw new Error(tStatic(blockedMsg));
-    assertLoaded();
-    const rd = rawDataRef.current;
-    let state = { holdings: rd?.portfolio?.holdings ?? [], cash: rd?.cash ?? {} };
-    let added = txs;
-    if (apply) {
-      const order = t => (t.type === 'SELL' ? 1 : 0);
-      added = [];
-      for (const tx of [...txs].sort((a, b) => (a.date || '').localeCompare(b.date || '') || order(a) - order(b))) {
-        try {
-          state = applyTransaction(state, tx, { positions: true, cash: true });
-        } catch (e) {
-          throw new Error(`${tx.date} ${tx.symbol}: ${e.message}`, { cause: e });
-        }
-        added.push(state.tx);
-      }
-    }
-    await postUpdate({
-      ...rd,
-      portfolio: { ...rd.portfolio, holdings: state.holdings },
-      transactions: [...(rd.transactions ?? []), ...added],
-      cash: state.cash,
-    });
-  }
-
   // Etykiety nie wpływają na pozycje ani gotówkę — zmienia się tylko wpis.
   async function setTransactionLabels(ids, labels) {
     if (!canWrite) throw new Error(tStatic(blockedMsg));
@@ -613,12 +585,12 @@ export function AppProvider({ children }) {
     const tx = (rd.transactions ?? []).find(x => x.id === id);
     if (!tx) return;
     const r = revertTransaction({ holdings: rd?.portfolio?.holdings ?? [], cash: rd?.cash ?? {} }, tx, rd.transactions ?? []);
-    await postUpdate({
+    await postUpdate(withoutOrphanedHistory({
       ...rd,
       portfolio: { ...rd.portfolio, holdings: r.holdings },
       transactions: rd.transactions.filter(x => x !== tx),
       cash: r.cash,
-    });
+    }, localDate()));
   }
 
   // Waluta pozycji i jej kupna/sprzedaży — gdy notowanie jest w innej walucie,
@@ -763,153 +735,46 @@ export function AppProvider({ children }) {
     await postUpdate(updated);
   }
 
-  async function importBrokerTransactions(newTxs) {
+  // Każdy import (utils/importApply.js) jednym zapisem. Zwraca { importId, added } — znacznik do cofnięcia.
+  async function importTransactions(incoming, options = {}) {
     if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
     const importId = `imp_${Date.now()}`;
-    const tagged = newTxs.map(t => ({ ...t, importId }));
+    const points = { ...(rd?.importSnapshots ?? {}) };
+    let before = { transactions: rd?.transactions ?? [], holdings: rd?.portfolio?.holdings ?? [], cash: rd?.cash ?? {} };
 
-    // XTB.PL i XTB.WA to ta sama pozycja (baseSymbol).
-    function findHolding(arr, symbol) {
-      return arr.findIndex(h => h.symbol === symbol || normalizeSymbol(h.symbol) === normalizeSymbol(symbol) || baseSymbol(h.symbol) === baseSymbol(symbol));
+    // Zestawienie z tego samego dnia zastępuje wcześniejsze: wracamy do stanu sprzed
+    // najstarszego, żeby ponowny import kwartału nie nakładał się na poprzedni.
+    const day = incoming.length && incoming.every(x => x.fromSnapshot) ? incoming[0].date : null;
+    const old = day ? [...new Set(before.transactions.filter(x => x.fromSnapshot && x.date === day && x.importId).map(x => x.importId))].sort() : [];
+    if (old.length) {
+      const point = points[old[0]];
+      before = { ...before, ...(point ? { holdings: point.holdings, cash: point.cash } : {}), transactions: before.transactions.filter(x => !old.includes(x.importId)) };
+      old.forEach(id => delete points[id]);
     }
 
-    // For snapshot imports: auto-replace any existing snapshot for the same date.
-    // Restores portfolio to the state before the earliest old import for that date,
-    // so re-importing the same quarter never stacks on top of old data.
-    const isSnapshot = newTxs.length > 0 && newTxs.every(t => t.fromSnapshot);
-    const snapshotDate = isSnapshot ? newTxs[0]?.date : null;
-
-    let baseTransactions = rd?.transactions ?? [];
-    let baseHoldings = rd?.portfolio?.holdings ?? [];
-    let baseCash = rd?.cash ?? {};
-    let baseSnapshots = { ...(rd?.importSnapshots ?? {}) };
-
-    if (isSnapshot && snapshotDate) {
-      const oldIds = [...new Set(
-        baseTransactions
-          .filter(t => t.fromSnapshot && t.date === snapshotDate && t.importId)
-          .map(t => t.importId)
-      )].sort(); // chronological (imp_<timestamp>)
-
-      if (oldIds.length > 0) {
-        // Restore to the state before the earliest old snapshot import
-        const earliestId = oldIds[0];
-        if (baseSnapshots[earliestId]) {
-          baseHoldings = baseSnapshots[earliestId].holdings;
-          baseCash = baseSnapshots[earliestId].cash;
-        }
-        // Remove all old snapshot transactions and their undo-snapshots for this date
-        baseTransactions = baseTransactions.filter(t => !oldIds.includes(t.importId));
-        oldIds.forEach(id => delete baseSnapshots[id]);
-      }
-    }
-
-    const allTransactions = [...baseTransactions, ...tagged];
-    let newHoldings = [...baseHoldings];
-    let newCash = { ...baseCash };
-    const sorted = [...tagged].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-
-    // Cash adjust w tym samym warunku dla BUY i SELL:
-    // - fromClosedPosition: cash-flow już policzony z arkusza Cash Operations
-    // - skipCashAdjust: świadomy opt-out (broker historical dump)
-    // - fromSnapshot: replace stanu, snapshot ma własną gotówkę
-    const affectsCash = tx => !tx.fromClosedPosition && !tx.skipCashAdjust && !tx.fromSnapshot;
-
-    for (const tx of sorted) {
-      const cur = tx.currency || 'PLN';
-
-      // CASH/DIV nie mają qty — obsługiwane osobno, nie ruszają holdings.
-      if (tx.type === 'CASH') {
-        if (affectsCash(tx) === false && tx.fromSnapshot) continue; // snapshot: cash już zamrożony
-        const delta = Number(tx.price) || 0; // znak w price: wpłata +, wypłata −
-        newCash = { ...newCash, [cur]: (newCash[cur] ?? 0) + delta };
-        continue;
-      }
-      if (tx.type === 'DIV') {
-        if (tx.fromSnapshot) continue;
-        // Na rachunek wpływa dywidenda po podatku u źródła.
-        const credit = Math.abs(Number(tx.price) || 0) - (Number(tx.tax) || 0);
-        newCash = { ...newCash, [cur]: (newCash[cur] ?? 0) + credit };
-        continue;
-      }
-
-      if (!tx.qty || tx.qty <= 0) continue;
-
-      if (tx.type === 'BUY') {
-        const idx = findHolding(newHoldings, tx.symbol);
-        if (idx >= 0 && !tx.fromClosedPosition) {
-          const h = newHoldings[idx];
-          if (tx.fromSnapshot) {
-            // Snapshot = authoritative state: replace holding entirely (avoids mixing currencies / stale symbols)
-            newHoldings = newHoldings.map((h2, i) => i === idx ? { ...h2, symbol: tx.symbol, qty: tx.qty, avgPrice: tx.price, currency: cur } : h2);
-          } else {
-            const newAvg = weightedAvg(h.qty, h.avgPrice, tx.qty, tx.price);
-            newHoldings = newHoldings.map((h2, i) => i === idx ? { ...h2, qty: h.qty + tx.qty, avgPrice: newAvg } : h2);
-          }
-        } else if (idx < 0) {
-          newHoldings = [...newHoldings, {
-            id: Math.random().toString(36).slice(2, 10),
-            symbol: tx.symbol, qty: tx.qty, avgPrice: tx.price,
-            currency: cur, date: tx.date, name: '',
-          }];
-        }
-        // Zdejmij środki na zakup (symetrycznie do SELL).
-        // fromClosedPosition BUY: nie ruszaj holdings (SELL zredukuje), ale
-        // też nie ruszaj cash — cash-flow wynika z Cash Ops, nie z Closed Pos.
-        // Import XTB: kwota z kolumny Amount w walucie rachunku (cashAmount).
-        if (affectsCash(tx)) {
-          newCash = tx.cashAmount != null
-            ? { ...newCash, [tx.cashCurrency]: (newCash[tx.cashCurrency] ?? 0) + tx.cashAmount }
-            : { ...newCash, [cur]: (newCash[cur] ?? 0) - tx.qty * tx.price };
-        }
-      } else if (tx.type === 'SELL') {
-        const idx = findHolding(newHoldings, tx.symbol);
-        if (idx >= 0) {
-          const newQty = newHoldings[idx].qty - tx.qty;
-          newHoldings = newQty <= QTY_EPS
-            ? newHoldings.filter((_, i) => i !== idx)
-            : newHoldings.map((h2, i) => i === idx ? { ...h2, qty: newQty } : h2);
-        }
-        if (affectsCash(tx)) {
-          newCash = tx.cashAmount != null
-            ? { ...newCash, [tx.cashCurrency]: (newCash[tx.cashCurrency] ?? 0) + tx.cashAmount }
-            : { ...newCash, [cur]: (newCash[cur] ?? 0) + tx.qty * tx.price };
-        }
-      }
-    }
-
-    // Snapshot pre-import state so undo can fully revert
-    const preSnapshot = {
-      holdings: JSON.parse(JSON.stringify(baseHoldings)),
-      cash: JSON.parse(JSON.stringify(baseCash)),
-    };
-
-    const updated = {
-      ...rd,
-      portfolio: { ...rd.portfolio, holdings: newHoldings },
-      transactions: allTransactions,
-      cash: newCash,
-      importSnapshots: { ...baseSnapshots, [importId]: preSnapshot },
-    };
-
+    const plan = planImport(before, { ...options, incoming, importId });
+    if (options.apply !== false) points[importId] = undoPoint(before, plan);
+    const updated = { ...rd, portfolio: { ...rd.portfolio, holdings: plan.holdings }, transactions: plan.transactions, cash: plan.cash, importSnapshots: points };
     writeInProgressRef.current += 1;
     try {
-      await postSerialized(updated); // save first — state only updates after confirmed save
+      await postSerialized(updated);     // najpierw zapis, dopiero potem ekran
       setRawData(updated);
     } finally {
       endWrite();
     }
+    return { importId, added: plan.added };
   }
 
   async function clearBrokerImport(importId) {
     if (!canWrite) throw new Error(tStatic(blockedMsg));
     assertLoaded();
     const rd = rawDataRef.current;
+    const effects = rd?.importSnapshots?.[importId]?.effects;
     const filtered = (rd?.transactions ?? []).filter(t =>
       importId ? t.importId !== importId : !String(t.note ?? '').startsWith('Import brokera')
-    );
+    ).map(({ effect, ...t }) => { const e = effects && t.id in effects ? effects[t.id] : effect; return e ? { ...t, effect: e } : t; });
 
     // Restore pre-import snapshot if available (fully reverts portfolio + cash)
     const snapshots = { ...(rd.importSnapshots ?? {}) };
@@ -921,13 +786,13 @@ export function AppProvider({ children }) {
       delete snapshots[importId];
     }
 
-    const updated = {
+    const updated = withoutOrphanedHistory({
       ...rd,
       portfolio: { ...rd.portfolio, holdings: restoredHoldings },
       transactions: filtered,
       cash: restoredCash,
       importSnapshots: snapshots,
-    };
+    }, localDate());
 
     writeInProgressRef.current += 1;
     try {
@@ -1187,8 +1052,8 @@ export function AppProvider({ children }) {
     sellPosition,
     renameSymbol,
     setSymbolCurrency,
-    importBrokerTransactions,
     clearBrokerImport,
+    importSnapshots: rawData?.importSnapshots,
     portfolios,
     activePortfolioId,
     activePortfolio,

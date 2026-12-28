@@ -1,0 +1,219 @@
+// Import z pliku (components/ImportModal.jsx) na prawdziwym serwerze: każdy rodzaj pliku,
+// pusty i pełny portfel, cofnięcie. Kursy i wyszukiwarka podstawione.
+import writeXlsxFile from 'write-excel-file/node';
+import { test, expect, openApp, seedPortfolio, serverData, closeOverlays, USD_PLN } from './fixtures.js';
+
+const pos = (d, s) => d.portfolio.holdings.find(h => h.symbol === s);
+const csv = (name, ...lines) => ({ name, mimeType: 'text/csv', buffer: Buffer.from(lines.join('\n')) });
+const xlsx = async (name, sheets) => ({ name, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  buffer: await writeXlsxFile(Object.entries(sheets).map(([sheet, rows]) => ({ sheet, data: rows.map(r => r.map(v => (v === '' ? null : { value: v, type: typeof v === 'number' ? Number : String }))) }))).toBuffer() });
+const open = async (page, button = 'Import') => {
+  await page.locator('main').getByRole('button', { name: button }).first().click();
+  const dlg = page.getByRole('dialog', { name: 'Import z pliku' });
+  await expect(dlg).toBeVisible();
+  return dlg;
+};
+const upload = (dlg, ...files) => dlg.locator('input[type=file]').setInputFiles(files);
+const finish = async (page, dlg, name) => {
+  await dlg.getByRole('button', { name }).click();
+  const done = page.getByRole('dialog', { name: 'Import gotowy' });
+  await expect(done).toBeVisible();
+  return done;
+};
+const HISTORY = ['Data;Typ;Symbol;Ilość;Cena;Waluta', '2026-01-10;Wpłata;;;5000;PLN', '2026-02-01;Kupno;PZU.WA;20;50;PLN', '2026-03-01;Kupno;PZU.WA;10;56;PLN', '2026-04-01;Sprzedaż;PZU.WA;5;60;PLN'];
+
+test('pusty portfel: historia od razu daje pozycje i gotówkę, można cofnąć', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {});
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const dlg = await open(page);
+  await upload(dlg, csv('historia.csv', ...HISTORY));
+  const after = dlg.getByRole('region', { name: 'Po imporcie' });
+  await expect(after).toContainText('PZU.WA');
+  await expect(after).toContainText('25');
+  await expect(after).toContainText('3 740,00 PLN');
+  await expect(dlg.getByRole('button', { name: 'Zmień pozycje i gotówkę' })).toHaveAttribute('aria-pressed', 'true');
+  const done = await finish(page, dlg, 'Importuj (4)');
+  await expect(done).toContainText('Dodane transakcje: 4');
+  let d = await serverData(context.request, p.id);
+  expect(pos(d, 'PZU.WA')).toMatchObject({ qty: 25, avgPrice: 52, currency: 'PLN' });
+  expect(d.cash).toEqual({ PLN: 3740 });
+  await done.getByRole('button', { name: 'Cofnij import' }).click();
+  await expect(dlg.getByRole('button', { name: 'Wybierz pliki' })).toBeVisible();
+  d = await serverData(context.request, p.id);
+  expect([d.transactions, d.portfolio.holdings, Object.values(d.cash).filter(Boolean)]).toEqual([[], [], []]);
+  // Drugi raz i na stronę portfela
+  await upload(dlg, csv('historia.csv', ...HISTORY));
+  await (await finish(page, dlg, 'Importuj (4)')).getByRole('button', { name: 'Zobacz portfel' }).click();
+  await expect(page.locator('main')).toContainText('PZU.WA');
+  await page.reload();
+  await expect(page.locator('main')).toContainText('PZU.WA');
+});
+
+test('XTB: plik Excela z trzema arkuszami z pustego ekranu, potem kolejny wyciąg bez powtórek', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {});
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const CASH = [['Account number', 123], ['Type', 'Instrument', 'Ticker', 'Category', 'Time', 'Amount', 'ID', 'Comment']];
+  const rows = [
+    ['Stock sell', 'PKO', 'PKO.PL', 'STOCK', '2026-05-04 11:00:00', 248, 4, 'CLOSE BUY PKO.PL 4/10 @ 62.00'],
+    ['Stock purchase', 'Apple', 'AAPL.US', 'STOCK', '2026-03-03 16:00:00', -1440, 3, 'OPEN BUY AAPL.US 2 @ 198.50'],
+    ['Stock purchase', 'PKO', 'PKO.PL', 'STOCK', '2026-03-02 10:00:00', -500, 2, 'OPEN BUY PKO.PL 10 @ 50.00'],
+    ['Deposit', '', '', '', '2026-03-01 10:00:00', 3000, 1, 'Deposit'],
+  ];
+  const openRows = [['Product', 'Instrument/Position', 'Ticker', 'Type', 'Volume', 'Current price', 'Open price', 'Open time (UTC)'],
+    ['My Trades', '1', 'PKO.PL', 'BUY', 6, 62, 50, '2026-03-02 10:00:00'], ['My Trades', '2', 'AAPL.US', 'BUY', 2, 200, 198.5, '2026-03-03 16:00:00'], ['My Trades', '3', 'CDR.PL', 'BUY', 3, 250, 120, '2023-05-05 10:00:00']];
+  let dlg = await open(page);
+  await upload(dlg, await xlsx('konto.xlsx', { 'Cash Operations': [...CASH, ...rows], 'Open Positions': openRows }));
+  await expect(dlg).toContainText('XTB · Cash Operations');
+  await expect(dlg).toContainText('Ilości zgodne z XTB (Open Positions) — 3 spółek.');
+  await expect(dlg).toContainText('1 308,00 PLN');
+  let done = await finish(page, dlg, 'Importuj (5)');
+  await done.getByRole('button', { name: 'Zobacz portfel' }).click();
+  let d = await serverData(context.request, p.id);
+  expect(d.portfolio.holdings.map(h => [h.symbol, h.qty, h.avgPrice, h.currency]).sort()).toEqual([['AAPL', 2, 198.5, 'USD'], ['CDR.WA', 3, 120, 'PLN'], ['PKO.WA', 6, 50, 'PLN']]);
+  expect(d.cash).toEqual({ PLN: 1308 });
+  expect(d.transactions.find(t => t.symbol === 'CDR.WA')).toMatchObject({ date: '2023-05-05', qty: 3, price: 120 });
+
+  // Miesiąc później: ta sama historia i jeden nowy zakup, ze strony Transakcje
+  await page.goto('/transactions'); await closeOverlays(page);
+  dlg = await open(page);
+  const next = [['Stock purchase', 'PKO', 'PKO.PL', 'STOCK', '2026-06-02 10:00:00', -310, 5, 'OPEN BUY PKO.PL 5 @ 62.00'], ...rows];
+  await upload(dlg, await xlsx('konto2.xlsx', { 'Cash Operations': [...CASH, ...next] }));
+  await expect(dlg).toContainText('Już w portfelu: 4');
+  await expect(dlg.getByRole('button', { name: 'Zmień pozycje i gotówkę' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dlg.getByRole('region', { name: 'Po imporcie' })).toContainText('6 → 11');
+  await finish(page, dlg, 'Importuj (1)');
+  d = await serverData(context.request, p.id);
+  expect([pos(d, 'PKO.WA').qty, d.cash.PLN, d.transactions.length]).toEqual([11, 998, 6]);
+});
+
+test('akcje wpisane ręcznie: plik z ich historią nie dodaje ich drugi raz', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PZU.WA', qty: 25, avgPrice: 52, currency: 'PLN' }], cash: { PLN: 100 } });
+  await openApp(page, user, { portfolioId: p.id, path: '/transactions' });
+  let dlg = await open(page);
+  await upload(dlg, csv('h.csv', ...HISTORY));
+  await expect(dlg.getByRole('button', { name: 'Tylko dopisz do historii' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dlg).toContainText('Pozycje się nie zmienią.');
+  const done = await finish(page, dlg, 'Importuj (4)');
+  await expect(done).toContainText('Pozycje i gotówka zostały bez zmian');
+  let d = await serverData(context.request, p.id);
+  expect([d.portfolio.holdings.map(h => h.qty), d.cash.PLN, d.transactions.length]).toEqual([[25], 100, 4]);
+  await done.getByRole('button', { name: 'Zobacz transakcje' }).click();
+  // Ten sam plik jeszcze raz: nie ma czego importować
+  dlg = await open(page);
+  await upload(dlg, csv('h.csv', ...HISTORY));
+  await expect(dlg).toContainText('Wszystkie transakcje z tego pliku już masz w portfelu.');
+  await expect(dlg.getByRole('button', { name: 'Zapisz zmiany' })).toBeDisabled();
+});
+
+test('historia wczytana kiedyś bez pozycji: ten sam plik uzupełnia pusty portfel', async ({ page, context, user }) => {
+  const u = Math.random().toString(36).slice(2, 8);
+  const p = await seedPortfolio(context.request, { transactions: [{ id: `${u}1`, type: 'CASH', symbol: '', qty: null, price: 5000, currency: 'PLN', date: '2026-01-10' }, { id: `${u}2`, type: 'BUY', symbol: 'PZU.WA', qty: 20, price: 50, currency: 'PLN', date: '2026-02-01' }] });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const dlg = await open(page);
+  await upload(dlg, csv('h.csv', ...HISTORY.slice(0, 3)));
+  await expect(dlg.getByRole('region', { name: 'Po imporcie' })).toContainText('PZU.WA');
+  await finish(page, dlg, 'Zapisz zmiany');
+  const d = await serverData(context.request, p.id);
+  expect([pos(d, 'PZU.WA').qty, d.cash.PLN, d.transactions.length]).toEqual([20, 4000, 2]);
+});
+
+test('mBank: Windows-1250, tickery z podpowiedzi, brakujący dopisany później', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {});
+  await context.route(/\/api\/search\?/, r => r.fulfill({ json: { results: /APPLE/.test(decodeURIComponent(r.request().url())) ? [{ symbol: 'APC.DE', name: 'Apple' }, { symbol: 'AAPL', name: 'Apple' }] : [] } }));
+  await openApp(page, user, { portfolioId: p.id, path: '/transactions' });
+  // „Giełda” i „Wartość” w Windows-1250
+  const file = { name: 'emakler.csv', mimeType: 'text/csv', buffer: Buffer.from(['mBank S.A.;', 'Rachunek;123;', 'Czas transakcji;Papier;Gie\xB3da;K/S;Liczba;Kurs;Waluta;Prowizja;Waluta;Warto\x9C\xE6;Waluta;',
+    '05.03.2026 10:12:33;CDPROJEKT;WWA-GPW;K;5;250,40;PLN;4,88;PLN;1 252,00;PLN;', '06.03.2026 16:02:01;APPLE INC;USA-NASDAQ;K;2;210,10;USD;5,00;USD;420,20;USD;',
+    '07.03.2026 16:02:01;DZIWNA SPOLKA;USA-NYSE;K;1;10,00;USD;0,00;USD;10,00;USD;'].join('\r\n'), 'latin1') };
+  let dlg = await open(page);
+  await upload(dlg, file);
+  await expect(dlg.getByLabel('Symbol: APPLE INC')).toHaveValue('AAPL');
+  await expect(dlg).toContainText('Bez tickera, nie wejdą: 1');
+  await expect(dlg).toContainText('gotówka jest szacunkowa');
+  await (await finish(page, dlg, 'Importuj (2)')).getByRole('button', { name: 'Zobacz portfel' }).click();
+  let d = await serverData(context.request, p.id);
+  expect(d.transactions.map(x => [x.date, x.symbol, x.qty, x.price, x.currency, x.fee])).toEqual([['2026-03-05', 'CDR.WA', 5, 250.4, 'PLN', 4.88], ['2026-03-06', 'AAPL', 2, 210.1, 'USD', 5]]);
+  expect(d.portfolio.holdings.map(h => h.symbol).sort()).toEqual(['AAPL', 'CDR.WA']);
+  // Drugi raz ten sam plik: nic się nie dubluje, dopisany ticker dokłada brakujący wiersz.
+  await page.goto('/transactions'); await closeOverlays(page);
+  dlg = await open(page);
+  await upload(dlg, file);
+  await expect(dlg).toContainText('Już w portfelu: 2');
+  await dlg.getByLabel('Symbol: DZIWNA SPOLKA').fill('dzw');
+  await finish(page, dlg, 'Importuj (1)');
+  d = await serverData(context.request, p.id);
+  expect(d.portfolio.holdings.map(h => [h.symbol, h.qty]).sort()).toEqual([['AAPL', 2], ['CDR.WA', 5], ['DZW', 1]]);
+});
+
+test('zakup w dolarach z konta w złotych, brakujące zakupy, zły ticker i nieczytelny plik', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {});
+  await context.route(/\/api\/fx-rate\?/, r => r.fulfill({ json: { rates: Object.fromEntries(new URL(r.request().url()).searchParams.get('dates').split(',').map(d => [d, 3.9])) } }));
+  await context.route(/\/api\/quotes\?.*XYZQ/, r => r.fulfill({ json: { quotes: Object.fromEntries(new URL(r.request().url()).searchParams.get('symbols').split(',').map(s => [s, s === 'XYZQ' ? { notFound: true } : { quote: { regularMarketPrice: 100, currency: 'USD' } }])) } }));
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const dlg = await open(page);
+  await upload(dlg, csv('smiec.csv', 'to nie jest', 'zadna historia'));
+  await expect(dlg.getByRole('alert')).toContainText('Nie znaleźliśmy tu transakcji');
+  await dlg.getByRole('button', { name: 'Inny plik' }).click();
+  await upload(dlg, csv('h.csv', 'Data;Typ;Symbol;Ilość;Cena;Waluta', '2026-01-10;Wpłata;;;5000;PLN', '2026-01-12;Kupno;AAPL;5;200;USD', '2026-01-13;Kupno;XYZQ;1;1;USD', '2026-01-14;Sprzedaż;CDR.WA;3;200;PLN'));
+  await expect(dlg).toContainText('CDR.WA (3)');
+  await expect(dlg).toContainText('brak notowań, sprawdź ticker');
+  await dlg.getByLabel('Symbol: XYZQ').fill('msft');
+  await expect(dlg.getByRole('region', { name: 'Po imporcie' })).toContainText('MSFT');
+  // 5000 + 600 − (1000 + 1) $ po kursie z dnia (3,90), nie po dzisiejszym
+  await expect(dlg).toContainText('1 696,10 PLN');
+  await finish(page, dlg, 'Importuj (4)');
+  const d = await serverData(context.request, p.id);
+  expect(d.cash.PLN).toBeCloseTo(5600 - 1001 * 3.9, 2);
+  expect(USD_PLN).not.toBe(3.9);
+  expect(d.portfolio.holdings.map(h => h.symbol).sort()).toEqual(['AAPL', 'MSFT']);
+});
+
+test('lista pozycji: wklejona do pustego portfela, potem aktualizacja i zastąpienie', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {});
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  let dlg = await open(page);
+  await dlg.getByText('Wklej tabelę zamiast pliku').click();
+  await dlg.getByRole('textbox', { name: 'Wklej tabelę zamiast pliku' }).fill('PKO.WA;100;31,20;PLN;2024-03-01\nAAPL;10;185,50;USD;2024-05-20');
+  await dlg.getByRole('button', { name: 'Odczytaj' }).click();
+  await (await finish(page, dlg, 'Importuj (2)')).getByRole('button', { name: 'Zobacz portfel' }).click();
+  await page.goto('/transactions'); await closeOverlays(page);
+  const list = csv('pozycje.csv', 'Symbol;Ilość;Śr. zakup;Waluta;Cena', 'PKO.WA;120;33;PLN;62', 'PZU.WA;5;48;PLN;55');
+  dlg = await open(page);
+  await upload(dlg, list);
+  await expect(dlg).toContainText('Lista pozycji');
+  await expect(dlg.getByRole('region', { name: 'Po imporcie' })).toContainText('100 → 120');
+  await dlg.getByRole('button', { name: 'Zastąp portfel' }).click();
+  await expect(dlg.getByRole('region', { name: 'Po imporcie' })).toContainText('pozycja zamknięta');
+  await dlg.getByRole('button', { name: 'Dodaj / aktualizuj' }).click();
+  await finish(page, dlg, /Importuj|Zapisz/);
+  const d = await serverData(context.request, p.id);
+  expect(d.portfolio.holdings.map(h => [h.symbol, h.qty, h.avgPrice]).sort()).toEqual([['AAPL', 10, 185.5], ['PKO.WA', 120, 33], ['PZU.WA', 5, 48]]);
+});
+
+test('widok „Wszystkie”: trzeba wskazać portfel; cofnięcie z Ustawień ostrzega o późniejszych zmianach', async ({ page, context, user }) => {
+  const a = await seedPortfolio(context.request, { name: 'Zwykły', holdings: [{ symbol: 'CDR.WA', qty: 1, avgPrice: 200, currency: 'PLN' }] });
+  const b = await seedPortfolio(context.request, { name: 'IKE' });
+  await context.route(/\/api\/fx-rate\?/, r => r.fulfill({ json: { rates: Object.fromEntries(new URL(r.request().url()).searchParams.get('dates').split(',').map(x => [x, USD_PLN])) } }));
+  await openApp(page, user, { portfolioId: 'all', path: '/' });
+  await page.goto('/?action=import');
+  const dlg = page.getByRole('dialog', { name: 'Import z pliku' });
+  await upload(dlg, csv('h.csv', ...HISTORY));
+  await expect(dlg).toContainText('Wybierz go powyżej');
+  await dlg.getByRole('combobox').first().selectOption({ label: 'IKE (PLN)' });
+  await (await finish(page, dlg, 'Importuj (4)')).getByRole('button', { name: 'Zobacz portfel' }).click();
+  expect((await serverData(context.request, a.id)).transactions).toEqual([]);
+  // Wykres z poprzednich miesięcy dochodzi sam, w tle
+  await expect.poll(async () => (await serverData(context.request, b.id)).snapshotsRebuilt.length, { timeout: 20_000 }).toBeGreaterThan(100);
+  let d = await serverData(context.request, b.id);
+  expect(pos(d, 'PZU.WA').qty).toBe(25);
+  await context.request.post(`/api/portfolios/${b.id}/data`, { data: { ...d, _version: undefined, cash: { PLN: 1 } } });
+  await page.addInitScript(id => { localStorage.setItem('myfund_settings_section', 'data'); localStorage.setItem('myfund_active_portfolio', id); }, b.id);
+  await page.goto('/settings'); await closeOverlays(page);
+  await page.locator('main').getByRole('button', { name: 'Cofnij' }).click();
+  const confirm = page.getByRole('alertdialog');
+  await expect(confirm).toContainText('skasuje też te późniejsze zmiany');
+  await confirm.getByRole('button', { name: 'Usuń' }).click();
+  await expect.poll(async () => (await serverData(context.request, b.id)).transactions.length).toBe(0);
+  d = await serverData(context.request, b.id);
+  expect([d.portfolio.holdings, d.snapshotsRebuilt, d.historyMeta]).toEqual([[], [], null]);
+});

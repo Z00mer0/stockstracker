@@ -1,4 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
+import { xtbOpenPositions, mergeBySymbol } from './holdingsImport.js';
 
 // Arkusz „Open Positions” z eksportu xStation (układ jak w pliku z XTB):
 // podsumowanie u góry, nagłówek z „Ticker”, wiersz zbiorczy na spółkę
@@ -18,16 +19,9 @@ const ROWS = [
   ['My Trades', '2594478755', 'HOOD.US', '', 'BUY', 1, 83.93, 83.93, 74.23, '2026-05-26 16:06:53', '', '', 13.07],
 ];
 
-vi.mock('./spreadsheet.js', () => ({
-  readSheets: async () => [{ name: 'Open Positions', rows: ROWS }],
-  excelSerialToISO: () => null,
-}));
-
-const { parseXtbExcel, mergeBySymbol } = await import('./holdingsImport.js');
-
 describe('Open Positions z xStation', () => {
-  it('kolumna „Ticker”, same zakupy — bez wiersza zbiorczego (wcześniej nic albo podwójnie)', async () => {
-    const rows = await parseXtbExcel({});
+  it('kolumna „Ticker”, same zakupy — bez wiersza zbiorczego (wcześniej nic albo podwójnie)', () => {
+    const rows = xtbOpenPositions([{ name: 'Open Positions', rows: ROWS }]);
     expect(rows.map(r => [r.symbol, r.qty, r.avgPrice, r.currency, r.date])).toEqual([
       ['ORCL', 2, 133.43, 'USD', '2026-10-15'],
       ['ORCL', 1, 118.99, 'USD', '2026-11-02'],

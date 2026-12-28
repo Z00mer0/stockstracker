@@ -1,6 +1,6 @@
 // Transakcje: dodawanie każdego typu z wpływem na pozycję i gotówkę,
 // usuwanie z cofnięciem, ochrona historii, etykiety, filtry, import CSV.
-import { test, expect, seedPortfolio, serverData, openApp, confirm, toasts, day } from './fixtures.js';
+import { test, expect, seedPortfolio, serverData, openApp, confirm, day } from './fixtures.js';
 
 const pos = (d, sym) => d.portfolio.holdings.find(h => h.symbol === sym);
 
@@ -94,50 +94,4 @@ test('etykiety transakcji', async ({ page, context, user }) => {
   await dlg.getByRole('button', { name: 'Zapisz' }).click();
   await expect(page.locator('table tbody tr').first()).toContainText('emerytura');
   await expect.poll(async () => (await serverData(context.request, p.id)).transactions[0].labels).toEqual(['emerytura']);
-});
-
-test('import CSV z wpływem na portfel', async ({ page, context, user }) => {
-  const p = await seedPortfolio(context.request, { cash: { PLN: 0 } });
-  await openApp(page, user, { portfolioId: p.id, path: '/transactions' });
-  await page.getByRole('button', { name: 'Import CSV' }).first().click();
-  const dlg = page.getByRole('dialog');
-  const csv = 'Data;Typ;Symbol;Ilość;Cena;Waluta\n2026-02-01;Kupno;PZU.WA;20;50;PLN\n2026-03-01;Kupno;PZU.WA;10;56;PLN\n2026-04-01;Sprzedaż;PZU.WA;5;60;PLN\n';
-  await dlg.locator('input[type=file]').setInputFiles({ name: 'transakcje.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
-  await expect(dlg.getByText(/3/).first()).toBeVisible();
-  await dlg.getByText('Zmień też pozycje i gotówkę').click();
-  await dlg.getByRole('button', { name: /Importuj 3/ }).click();
-  await expect(dlg).toBeHidden();
-  await expect.poll(async () => (await serverData(context.request, p.id)).transactions.length).toBe(3);
-  const d = await serverData(context.request, p.id);
-  expect(pos(d, 'PZU.WA')).toMatchObject({ qty: 25, avgPrice: 52 });
-  expect(await toasts(page)).not.toMatch(/błąd/i);
-});
-
-test('import z mBanku: Windows-1250, nagłówek pod danymi rachunku, tickery z podpowiedzi, bez powtórek', async ({ page, context, user }) => {
-  const p = await seedPortfolio(context.request, { cash: { PLN: 0 } });
-  await context.route(/\/api\/search\?/, r => r.fulfill({ json: { results: /APPLE/.test(decodeURIComponent(r.request().url())) ? [{ symbol: 'APC.DE', name: 'Apple' }, { symbol: 'AAPL', name: 'Apple' }] : [] } }));
-  await openApp(page, user, { portfolioId: p.id, path: '/transactions' });
-  // „Giełda” i „Wartość” w Windows-1250
-  const csv = Buffer.from(['mBank S.A.;', 'Rachunek;123;', 'Czas transakcji;Papier;Gie\xB3da;K/S;Liczba;Kurs;Waluta;Prowizja;Waluta;Warto\x9C\xE6;Waluta;',
-    '05.03.2026 10:12:33;CDPROJEKT;WWA-GPW;K;5;250,40;PLN;4,88;PLN;1 252,00;PLN;', '06.03.2026 16:02:01;APPLE INC;USA-NASDAQ;K;2;210,10;USD;5,00;USD;420,20;USD;',
-    '07.03.2026 16:02:01;DZIWNA SPOLKA;USA-NYSE;K;1;10,00;USD;0,00;USD;10,00;USD;'].join('\r\n'), 'latin1');
-  const open = async () => {
-    await page.getByRole('button', { name: 'Import CSV' }).first().click();
-    await page.getByRole('dialog').locator('input[type=file]').setInputFiles({ name: 'emakler.csv', mimeType: 'text/csv', buffer: csv });
-    return page.getByRole('dialog');
-  };
-  let dlg = await open();
-  await expect(dlg.getByLabel('Symbol: APPLE INC')).toHaveValue('AAPL');
-  await expect(dlg).toContainText('Bez tickera, nie wejdą: 1');
-  await dlg.getByRole('button', { name: /Importuj 2/ }).click();
-  await expect(dlg).toBeHidden();
-  const { transactions } = await serverData(context.request, p.id);
-  expect(transactions.map(x => [x.date, x.symbol, x.qty, x.price, x.currency, x.fee])).toEqual([['2026-03-05', 'CDR.WA', 5, 250.4, 'PLN', 4.88], ['2026-03-06', 'AAPL', 2, 210.1, 'USD', 5]]);
-  // Drugi raz ten sam plik: nic się nie dubluje, dopisany ticker dokłada brakujący wiersz.
-  dlg = await open();
-  await expect(dlg).toContainText('Już w portfelu: 2');
-  await dlg.getByLabel('Symbol: DZIWNA SPOLKA').fill('dzw');
-  await dlg.getByRole('button', { name: /Importuj 1/ }).click();
-  await expect(dlg).toBeHidden();
-  expect((await serverData(context.request, p.id)).transactions.map(x => x.symbol)).toEqual(['CDR.WA', 'AAPL', 'DZW']);
 });

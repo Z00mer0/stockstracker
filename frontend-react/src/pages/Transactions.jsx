@@ -14,9 +14,9 @@ import { normalizeType, txAmount, last30Totals } from '../utils/transactions.js'
 import { exportTransactions } from '../utils/exporters.js';
 import { positionMismatches } from '../utils/ledger.js';
 import AddTransactionModal from './transactions/AddTransactionModal.jsx';
-import ImportCsvModal from './transactions/ImportCsvModal.jsx';
 import ChangeLogModal from '../components/ChangeLogModal';
 import { isAggregateView } from '../utils/portfolioView.js';
+import useQuickAction from '../hooks/useQuickAction.js';
 import { allLabels } from '../utils/labels.js';
 import LabelsModal from './transactions/LabelsModal.jsx';
 
@@ -35,7 +35,7 @@ function fmt(n, decimals, locale) {
 }
 
 export default function Transactions() {
-  const { transactions = [], portfolio = [], loading, importTransactions, addTransaction, deleteTransaction, setTransactionLabels, activePortfolioId, displayCurrency, fxRates, canWrite, shared, activePortfolio } = useApp();
+  const { transactions = [], portfolio = [], loading, addTransaction, deleteTransaction, setTransactionLabels, activePortfolioId, displayCurrency, fxRates, canWrite, shared, activePortfolio } = useApp();
   const { isPrivate } = usePrivacy();
   const { locale } = useLanguage();
   const t = useT();
@@ -45,7 +45,7 @@ export default function Transactions() {
   const [showAdd, setShowAdd] = useState(false);
   const [confirmDel, setConfirmDel] = useState(null);
   const { showToast } = useToast();
-  const [showImport, setShowImport] = useState(false);
+  const quickAction = useQuickAction();
   const [label, setLabel] = useState('');
   const [labelTarget, setLabelTarget] = useState(null);
   const labels = useMemo(() => allLabels(transactions), [transactions]);
@@ -206,7 +206,7 @@ export default function Transactions() {
       action={filter === 'all' && canWrite && (
         <div className="flex flex-wrap justify-center gap-2">
           <Button variant="primary" icon={Plus} onClick={() => setShowAdd(true)}>{t('add_transaction_title')}</Button>
-          <Button icon={Upload} onClick={() => setShowImport(true)}>{t('tx_import_csv')}</Button>
+          <Button icon={Upload} onClick={() => quickAction('import')}>{t('imp_title')}</Button>
         </div>
       )}
     />
@@ -252,7 +252,7 @@ export default function Transactions() {
           <div className="flex flex-wrap gap-2">
             {activePortfolio && <Button size="sm" icon={History} onClick={() => setShowLog(true)}>{t('chg_title')}</Button>}
             <Button size="sm" icon={Download} disabled={!sorted.length} onClick={() => exportTransactions(sorted, t, 'csv')}>{t('tx_export_csv')}</Button>
-            <Button size="sm" icon={Upload} disabled={!canWrite} title={canWrite ? undefined : t('tx_pick_portfolio')} onClick={() => setShowImport(true)}>{t('tx_import_csv')}</Button>
+            <Button size="sm" icon={Upload} disabled={!canWrite} title={canWrite ? undefined : t('tx_pick_portfolio')} onClick={() => quickAction('import')}>{t('imp_title')}</Button>
             <Button size="sm" variant="primary" icon={Plus} disabled={!canWrite} title={canWrite ? undefined : t('tx_pick_portfolio')} onClick={() => setShowAdd(true)}>{t('add')}</Button>
           </div>
         }
@@ -310,12 +310,6 @@ export default function Transactions() {
             next,
           )}
           onClose={() => setLabelTarget(null)}
-        />
-      )}
-      {showImport && (
-        <ImportCsvModal
-          onSave={importTransactions}
-          onClose={() => setShowImport(false)}
         />
       )}
     </div>
