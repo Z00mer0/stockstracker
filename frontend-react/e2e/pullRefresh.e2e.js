@@ -51,17 +51,24 @@ test('pociągnięcie w dół pobiera nowe kursy; krótki ruch, przewinięta stro
   await expect(main).toContainText('650,00 zł');
 });
 
-test('otwarta strona sama pobiera kursy co 5 minut', async ({ page, context, user }) => {
-  const box = { price: 60, asked: 0 };
-  await quotes(context, box);
-  const p = await seedPortfolio(context.request, { holdings });
-  await page.clock.install();
-  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
-  const main = page.locator('main');
-  await expect(main).toContainText('600,00 zł');
-  box.price = 70;
-  await page.clock.fastForward(3 * 60_000);
-  await expect(main).toContainText('600,00 zł');
-  await page.clock.fastForward(4 * 60_000);
-  await expect(main).toContainText('700,00 zł');
-});
+// Poniedziałek po świętach: w czasie sesji GPW i wieczorem.
+for (const [name, time, wait, still] of [['w czasie sesji co minutę', '2026-12-28T10:00:00Z', 90, 0], ['poza sesją co 5 minut', '2026-12-28T19:00:00Z', 400, 150]]) {
+  test(`otwarta strona sama pobiera kursy: ${name}`, async ({ page, context, user }) => {
+    const box = { price: 60, asked: 0 };
+    await quotes(context, box);
+    const p = await seedPortfolio(context.request, { holdings });
+    await page.clock.install({ time: new Date(time) });
+    await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+    const main = page.locator('main');
+    await expect(main).toContainText('600,00 zł');
+    const asked = box.asked;
+    box.price = 70;
+    if (still) {
+      await page.clock.fastForward(still * 1000);
+      await page.waitForTimeout(300);
+      expect(box.asked).toBe(asked);
+    }
+    await page.clock.fastForward((wait - still) * 1000);
+    await expect(main).toContainText('700,00 zł');
+  });
+}

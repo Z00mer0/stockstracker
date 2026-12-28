@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { usePull, useVisibleInterval } from './useRefresh.js';
 import { authHeader } from '../utils/auth.js';
 import { lsSet } from '../utils/safeStorage.js';
-import { isTodaysSession, isQuoteStale } from '../utils/marketCalendar.js';
+import { anySessionOpen, isTodaysSession, isQuoteStale } from '../utils/marketCalendar.js';
 import { fromQuote, currencyMismatch } from '../utils/quoteCurrency.js';
 import { useHistoricalFx } from './useHistoricalFx.js';
 import { replayFx, cashflowPLN } from '../utils/fxHistory.js';
@@ -18,6 +18,7 @@ import { fxDecompose } from './useFxBreakdown.js';
 
 const CACHE_KEY = 'portfolio_metrics_cache';
 const CACHE_TTL = 5 * 60 * 1000; // 5 min
+const MINUTE = 60 * 1000;
 
 // The cache read below is wrapped in try/catch; the writes were not. Safari in
 // private mode throws on every setItem, and the quota fills up as the portfolio
@@ -343,7 +344,8 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
 
   const run = useRef(0), loadedAt = useRef(0);
 
-  // quiet: odświeżenie w tle albo gestem — kursy na ekranie zostają, dopóki nie ma nowych.
+  // quiet: odświeżenie w tle albo gestem — kursy na ekranie zostają, dopóki nie ma nowych. Wszystkie spółki
+  // z /api/quotes (Vercel, wspólna pamięć na minutę): serwer i limit Finnhuba nie biorą w tym udziału.
   async function load({ quiet = false } = {}) {
     if (!portfolio.length) return;
     // Bez numeru przebiegu odpowiedź na poprzedni portfel dopisywała się do
@@ -373,15 +375,19 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
     const show = data => { loadedAt.current = Date.now(); setMarketData(data); writeCache(cacheKey, data); };
     try {
       const [regularData, ...cryptoResults] = await Promise.all([
-        regularSymbols.length > 0 ? fetchAllMetrics(regularSymbols) : Promise.resolve({}),
+        regularSymbols.length > 0 ? (quiet ? fetchYahooBatch : fetchAllMetrics)(regularSymbols) : Promise.resolve({}),
         ...cryptoSymbols.map(s => fetchCryptoPrice(s).then(m => ({ [s]: m ?? { price: null, dailyChg: null, pe: null, peFwd: null, pb: null, sector: 'Cryptocurrency' } }))),
       ]);
       if (cancelled()) return;
       const data = { ...regularData, ...Object.assign({}, ...cryptoResults) };
       if (quiet) {
-        // Bez odpowiedzi dla spółki zostaje jej ostatni kurs.
+        // Bez odpowiedzi dla spółki zostaje jej ostatni kurs; wskaźniki i sektor — z pierwszego wczytania.
         setMarketData(prev => {
-          const next = Object.fromEntries(Object.entries(data).map(([s, m]) => [s, m.price == null && prev[s]?.price != null ? prev[s] : m]));
+          const next = { ...prev };
+          for (const [s, m] of Object.entries(data)) {
+            // Źródło zapasowe zna sam kurs, bez godziny i zmiany dnia — nie zastępuje pełnego notowania.
+            if (m?.price != null && (m.marketTime || !prev[s]?.marketTime)) next[s] = { ...prev[s], ...Object.fromEntries(Object.entries(m).filter(([, v]) => v != null)) };
+          }
           writeCache(cacheKey, next);
           return next;
         });
@@ -411,8 +417,11 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbolsKey]);
   usePull(() => load({ quiet: true }));
-  // Otwarta strona: co 5 minut i po powrocie do aplikacji, jeśli kursy są starsze.
-  useVisibleInterval(() => { if (loadedAt.current && Date.now() - loadedAt.current >= CACHE_TTL) load({ quiet: true }); }, 60_000);
+  // Otwarta strona i powrót do aplikacji: w czasie sesji co minutę, poza nią co 5 minut.
+  useVisibleInterval(() => {
+    const ttl = anySessionOpen(portfolio.map(p => p.symbol)) ? MINUTE : CACHE_TTL;
+    if (loadedAt.current && Date.now() - loadedAt.current >= ttl - 5000) load({ quiet: true });
+  }, MINUTE);
 
   function enrichPosition(pos) {
     const fx = fxRates[pos.currency] ?? 1;

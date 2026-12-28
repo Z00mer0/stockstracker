@@ -5,6 +5,7 @@ Lokalnie: przechowuje dane w plikach JSON.
 W chmurze: przechowuje dane w PostgreSQL (zmienna DATABASE_URL).
 """
 import json
+import gzip
 import hashlib
 import base64
 import hmac
@@ -1002,7 +1003,6 @@ def _fetch_calendar(week):
             raw = resp.read()
             # handle gzip
             if resp.info().get('Content-Encoding') == 'gzip':
-                import gzip
                 raw = gzip.decompress(raw)
             data = json.loads(raw)
         log.info(f'[calendar] {week}: fetched {len(data)} events')
@@ -6781,8 +6781,15 @@ class Handler(SimpleHTTPRequestHandler):
 
     def send_json(self, status, data, cookies=()):
         body = json.dumps(data, ensure_ascii=False).encode('utf-8')
+        # Portfel z długą historią to ponad 1 MB; po kompresji kilka razy mniej.
+        packed = len(body) > 2000 and 'gzip' in (self.headers.get('Accept-Encoding') or '')
+        if packed:
+            body = gzip.compress(body, 5)
         self.send_response(status)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
+        if packed:
+            self.send_header('Content-Encoding', 'gzip')
+        self.send_header('Vary', 'Accept-Encoding')
         self.send_header('Access-Control-Allow-Origin', self._cors_origin())
         self.send_header('Cache-Control', 'no-store, no-cache')
         self.send_header('X-Content-Type-Options', 'nosniff')

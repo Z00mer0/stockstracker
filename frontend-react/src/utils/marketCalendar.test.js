@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { easterSunday, holidays, isTradingDay, marketOf, isTodaysSession, isQuoteStale, isEarlyClose, sessionNotice } from './marketCalendar.js';
+import { anySessionOpen, easterSunday, holidays, isTradingDay, marketOf, isTodaysSession, isQuoteStale, isEarlyClose, sessionNotice } from './marketCalendar.js';
 
 describe('marketCalendar', () => {
   it('Wielkanoc', () => {
@@ -51,6 +51,18 @@ describe('marketCalendar', () => {
     expect(sessionNotice('2026-12-25')).toHaveLength(1);              // jutro sobota — zwykły weekend
     expect(sessionNotice('2026-12-21')).toEqual([]);
     expect(sessionNotice('2027-01-05')).toMatchObject([{ date: '2027-01-06', tomorrow: true, gpw: false, us: true, early: false }]);
+  });
+
+  it('czy trwa sesja którejś z giełd tych spółek', () => {
+    const at = (iso, ...symbols) => anySessionOpen(symbols, new Date(iso));
+    expect(at('2026-12-28T10:00:00Z', 'PKO.WA', 'AAPL')).toBe(true);        // 11:00: GPW
+    expect(at('2026-12-28T10:00:00Z', 'AAPL')).toBe(false);
+    expect(at('2026-12-28T15:00:00Z', 'AAPL')).toBe(true);                  // 10:00 w Nowym Jorku
+    expect(at('2026-12-28T21:10:00Z', 'AAPL')).toBe(true);                  // 10 minut po zamknięciu: opóźnione notowania
+    expect(at('2026-12-28T21:30:00Z', 'AAPL', 'PKO.WA', 'ASML.AS')).toBe(false);
+    expect(at('2026-12-24T18:30:00Z', 'AAPL')).toBe(false);                 // Wigilia: sesja do 13:00
+    expect(at('2026-12-28T16:20:00Z', 'ASML.AS')).toBe(true);
+    expect(at('2026-12-26T12:00:00Z', 'AAPL', 'PKO.WA', 'ASML.AS')).toBe(false);
   });
 
   it('krótsze sesje w USA', () => {
