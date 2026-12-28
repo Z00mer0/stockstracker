@@ -6,13 +6,13 @@
 // pozwala każde dopasowanie poprawić ręcznie. Liczby „1 234,56", „$12.30",
 // „USD 12.30" i daty „17.10.2026", „2026-10-17 14:30" są rozpoznawane.
 
-import { COMMON_HEADERS, degiroRows, gpwTicker, ibkrRows, mbankRows } from './csvBrokers.js';
+import { COMMON_HEADERS, degiroRows, gpwTicker, ibkrRows, mbankRows, venueSuffix } from './csvBrokers.js';
 import { localDate } from './localDate.js';
 import { excelSerialToISO } from './spreadsheet.js';
 import { brokerCurrency, normalizeSymbol } from './brokerImport.js';
 import { cleanNote } from './importNote.js';
 
-export const CSV_FIELDS = ['date', 'type', 'symbol', 'name', 'isin', 'qty', 'price', 'total', 'currency', 'totalCurrency', 'fee', 'tax', 'note'];
+export const CSV_FIELDS = ['date', 'type', 'symbol', 'name', 'isin', 'qty', 'price', 'total', 'currency', 'totalCurrency', 'fee', 'tax', 'note', 'exchange'];
 
 // Nagłówek (małe litery, bez cudzysłowów i podwójnych spacji) → pole.
 const SYNONYMS = {
@@ -21,6 +21,7 @@ const SYNONYMS = {
   symbol: ['symbol', 'ticker'],
   name: ['papier', 'walor', 'instrument', 'product', 'produkt', 'nazwa', 'name', 'papier wartościowy'],
   isin: ['isin'],
+  exchange: ['giełda', 'gielda', 'exchange', 'stock exchange', 'rynek', 'market'],
   qty: ['ilość', 'ilosc', 'qty', 'quantity', 'no. of shares', 'shares', 'liczba', 'liczba akcji', 'wolumen'],
   price: ['cena', 'price', 'price / share', 'price per share', 'kurs', 'cena jednostkowa'],
   total: ['total', 'total amount', 'wartość', 'wartosc', 'amount', 'kwota', 'value'],
@@ -203,6 +204,9 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
     if (!symbol && /^[\w-]+\.[A-Z]{1,2}$/i.test(name)) symbol = name.toUpperCase();
     // Spółki z GPW bywają w wyciągach bez sufiksu giełdy (rozpoznajemy po ISIN).
     if (symbol && !symbol.includes('.') && (isin.startsWith('PL') || (/^[A-Z0-9]{1,5}$/.test(symbol) && inPln.get(symbol)))) symbol += '.WA';
+    // Ticker bez końcówki, a giełda w osobnej kolumnie: SAP + Xetra → SAP.DE.
+    const suffix = venueSuffix(cell(row, 'exchange'));
+    if (/^[A-Z0-9]{1,6}$/.test(symbol) && suffix) symbol += suffix;
     // Zapis z kodem kraju (XTB): PKO.PL, AAPL.US, CSPX.UK.
     if (/\.(PL|US|UK|FR|NL|ES|IT)$/.test(symbol)) symbol = normalizeSymbol(symbol);
     let currency = (cell(row, 'currency') || cell(row, 'totalCurrency') || (isin.startsWith('PL') || !symbol ? 'PLN' : brokerCurrency(symbol))).toUpperCase();
@@ -223,7 +227,7 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
     // Sama nazwa albo ticker bez giełdy przy walucie spoza USA (VUAA w euro bywa
     // na pięciu giełdach) — bez notowań, dopóki nie wiadomo, o który chodzi.
     if (!isCash && (!symbol || (isin && !symbol.includes('.') && !['USD', 'PLN'].includes(currency)))) {
-      if (!unresolved.has(key)) unresolved.set(key, { key, name, isin, currency, symbol });
+      if (!unresolved.has(key)) unresolved.set(key, { key, name, isin, currency, symbol, ...(suffix != null ? { suffix } : {}) });
       // Sama końcówka giełdy („.DE”) to nie ticker: wszystkie ETF-y z niej zlałyby się w jedną pozycję.
       symbol = /^\./.test(symbols[key] ?? '') ? '' : symbols[key] ?? '';
     }

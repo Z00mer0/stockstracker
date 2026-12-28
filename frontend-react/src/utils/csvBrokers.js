@@ -14,7 +14,7 @@ const IBKR_SUFFIX = {
   BM: 'MC', EBS: 'SW', SFB: 'ST', CPH: 'CO', OSE: 'OL', VSE: 'VI', PRA: 'PR',
 };
 // Układ, na który przerabiamy pliki wymagające czegoś więcej niż dopasowania kolumn.
-export const COMMON_HEADERS = ['date', 'type', 'symbol', 'name', 'isin', 'qty', 'price', 'currency', 'fee', 'tax', 'note'];
+export const COMMON_HEADERS = ['date', 'type', 'symbol', 'name', 'isin', 'qty', 'price', 'currency', 'fee', 'tax', 'note', 'exchange'];
 
 // Wyciąg „Activity Statement” z IBKR to wiele tabel w jednym pliku: pierwsza
 // kolumna to nazwa sekcji, druga — Header/Data. Zwraca wiersze w układzie
@@ -70,14 +70,24 @@ export function ibkrRows(lines) {
 export function degiroRows(headers, rows) {
   const at = re => headers.findIndex(h => re.test(h));
   const [date, product, isin, qty, price, rate] = [/^dat[ae]$/i, /^produ[ck]t$/i, /^isin$/i, /^(quantity|liczba|ilość)$/i, /^(price|kurs|cena)$/i, /^(exchange rate|kurs wymiany)/i].map(at);
+  const venue = at(/^(reference|giełda ref)/i);      // „Reference exchange”: XET, EAM, NDQ…
   const fees = headers.flatMap((h, i) => (/^(transaction (and\/or|costs)|autofx|opłat[ay]|koszty)/i.test(h) ? [i] : []));
   if ([date, product, isin, qty, price, rate].some(i => i < 0) || !fees.length || headers[price + 1] !== '') return null;
   const num = v => { const t = String(v ?? ''); return parseFloat(t.lastIndexOf(',') > t.lastIndexOf('.') ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '')); };
   return rows.map(r => {
     const fee = fees.reduce((s, i) => s + Math.abs(num(r[i]) || 0), 0) * (num(r[rate]) || 1);
-    return [r[date], num(r[qty]) < 0 ? 'SELL' : 'BUY', '', r[product], r[isin], Math.abs(num(r[qty])), r[price], r[price + 1], fee ? fee.toFixed(2) : '', '', ''];
+    return [r[date], num(r[qty]) < 0 ? 'SELL' : 'BUY', '', r[product], r[isin], Math.abs(num(r[qty])), r[price], r[price + 1], fee ? fee.toFixed(2) : '', '', '', r[venue] ?? ''];
   });
 }
+
+// Giełda z kolumny w pliku (mBank „DEU-XETRA”, DEGIRO „XET”, inne pełną nazwą) → sufiks Yahoo;
+// undefined, gdy nie wiadomo.
+const VENUES = [
+  [/PARIS|PARYŻ|^EPA$|XPAR/, '.PA'], [/XETR|^XET$|FRANKFURT|TRADEGATE|^(FRA|TDG)$/, '.DE'], [/LSE|LONDON|LONDYN|XLON/, '.L'],
+  [/AMSTERDAM|^(EAM|AMS)$|XAMS/, '.AS'], [/MILAN|MEDIOLAN|BORSA IT|^MIL$|XMIL/, '.MI'], [/MADR[IY]|^MAD$|XMAD/, '.MC'],
+  [/GPW|WARS|^WSE$|XWAR/, '.WA'], [/NASDAQ|NYSE|^(NDQ|NSY|ASE)$|XNAS|XNYS/, ''],
+];
+export const venueSuffix = text => { const v = String(text ?? '').toUpperCase().trim(); return v ? VENUES.find(([re]) => re.test(v))?.[1] : undefined; };
 
 // Kod giełdy w zapisie „IS3N GR ETF” → sufiks Yahoo; USA bez sufiksu.
 const VENUE_SUFFIX = { GR: '.DE', GY: '.DE', LN: '.L', FP: '.PA', NA: '.AS', IM: '.MI', SM: '.MC', SW: '.SW', PW: '.WA', US: '', UN: '', UQ: '', UW: '', UP: '' };
@@ -91,16 +101,16 @@ const venueTicker = name => {
 export function mbankRows(headers, rows) {
   const names = headers.map(h => h.toLowerCase());
   const at = ['czas transakcji', 'papier', 'k/s', 'liczba', 'kurs', 'prowizja', 'wartość'].map(n => names.indexOf(n));
-  const [date, name, side, qty, price, fee, total] = at;
+  const [date, name, side, qty, price, fee, total] = at, venue = names.indexOf('giełda');
   if (at.some(i => i < 0) || [price, fee, total].some(i => names[i + 1] !== 'waluta')) return null;
   const num = v => parseFloat(String(v ?? '').replace(/\s/g, '').replace(',', '.')) || 0;
   return {
-    headers: ['date', 'type', 'symbol', 'name', 'qty', 'price', 'currency', 'fee', 'total', 'currency (total)'],
+    headers: ['date', 'type', 'symbol', 'name', 'qty', 'price', 'currency', 'fee', 'total', 'currency (total)', 'exchange'],
     rows: rows.map(r => {
       const cur = r[price + 1], paid = num(r[total]), cost = num(r[fee]), sold = /^s$/i.test(r[side] ?? '');
       const inTrade = r[fee + 1] === cur || !paid ? cost : cost * num(r[qty]) * num(r[price]) / paid;
       const settled = r[fee + 1] === r[total + 1] ? paid + (sold ? -cost : cost) : paid;
-      return [r[date], r[side], venueTicker(r[name]), r[name], r[qty], r[price], cur, inTrade ? inTrade.toFixed(2) : '', settled ? settled.toFixed(2) : '', r[total + 1]];
+      return [r[date], r[side], venueTicker(r[name]), r[name], r[qty], r[price], cur, inTrade ? inTrade.toFixed(2) : '', settled ? settled.toFixed(2) : '', r[total + 1], r[venue] ?? ''];
     }),
   };
 }
@@ -119,5 +129,5 @@ export const gpwTicker = name => { const key = String(name).toUpperCase().replac
 const EXCHANGE_BY_CCY = { PLN: /\.WA$/, USD: /^[^.]+$/, GBP: /\.L$/, EUR: /\.(DE|AS|PA|MI|MC|BR|LS|HE|VI)$/, CHF: /\.SW$/, SEK: /\.ST$/, DKK: /\.CO$/, NOK: /\.OL$/, CZK: /\.PR$/ };
 
 // Z wyników wyszukiwarki notowanie na giełdzie w walucie transakcji — inaczej
-// pusto: zły ticker jest gorszy niż pytanie do użytkownika.
-export const pickSymbol = (results, currency) => results.find(r => EXCHANGE_BY_CCY[currency]?.test(r.symbol))?.symbol ?? '';
+// pusto: zły ticker jest gorszy niż pytanie do użytkownika. Znana giełda (suffix) ma pierwszeństwo.
+export const pickSymbol = (results, currency, suffix) => (suffix != null && results.find(r => (suffix ? r.symbol.endsWith(suffix) : !r.symbol.includes('.'))) || results.find(r => EXCHANGE_BY_CCY[currency]?.test(r.symbol)))?.symbol ?? '';

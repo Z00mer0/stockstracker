@@ -243,6 +243,24 @@ test('mBank: Windows-1250, tickery z podpowiedzi, brakujący dopisany później'
   expect(d.portfolio.holdings.map(h => [h.symbol, h.qty]).sort()).toEqual([['AAPL', 2], ['CDR.WA', 5], ['DZW', 1]]);
 });
 
+test('mBank: ETF-y z Xetry i Londynu, zapamiętana sama końcówka giełdy już nie przeszkadza', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {});
+  await page.addInitScript(() => localStorage.setItem('myfund_csv_symbols', JSON.stringify({ 'AAA1 GR ETF': '.DE', 'DZIWNY ETF': '.L' })));
+  await context.route(/\/api\/search\?/, r => r.fulfill({ json: { results: /DZIWNY/.test(decodeURIComponent(r.request().url())) ? [{ symbol: 'DZW.DE' }, { symbol: 'DZW.L' }] : [] } }));
+  await context.route(/\/api\/quotes\?.*AAA1/, r => r.fulfill({ json: { quotes: Object.fromEntries(new URL(r.request().url()).searchParams.get('symbols').split(',').map(s => [s, s === 'ZLY' ? { notFound: true } : { quote: { regularMarketPrice: 40, currency: s.endsWith('.L') ? 'GBP' : 'EUR' } }])) } }));
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const dlg = await open(page);
+  await upload(dlg, csv('emakler.csv', '#Imię i nazwisko', 'Janina Kowalska', 'Czas transakcji;Papier;Giełda;K/S;Liczba;Kurs;Waluta;Prowizja;Waluta;Wartość;Waluta',
+    '06.11.2026 13:17:31;AAA1 GR ETF;DEU-XETRA;K;2;40,00;EUR;0,00;PLN;340,00;PLN', '06.11.2026 12:17:31;DZIWNY ETF;GBR-LSE;K;1;30,00;GBP;0,00;PLN;150,00;PLN'));
+  await expect(dlg.getByLabel('Symbol: DZIWNY ETF')).toHaveValue('DZW.L');
+  await expect(dlg.getByLabel('Symbol: AAA1 GR ETF')).toHaveCount(0);
+  await finish(page, dlg, 'Importuj (2)');
+  const d = await serverData(context.request, p.id);
+  expect(d.portfolio.holdings.map(h => [h.symbol, h.qty, h.currency]).sort()).toEqual([['AAA1.DE', 2, 'EUR'], ['DZW.L', 1, 'GBP']]);
+  expect(d.transactions.map(x => [x.symbol, x.cashAmount, x.cashCurrency]).sort()).toEqual([['AAA1.DE', -340, 'PLN'], ['DZW.L', -150, 'PLN']]);
+  expect(JSON.stringify(d)).not.toContain('Kowalska');
+});
+
 test('zakup w dolarach z konta w złotych, brakujące zakupy, zły ticker i nieczytelny plik', async ({ page, context, user }) => {
   const p = await seedPortfolio(context.request, {});
   await context.route(/\/api\/fx-rate\?/, r => r.fulfill({ json: { rates: Object.fromEntries(new URL(r.request().url()).searchParams.get('dates').split(',').map(d => [d, 3.9])) } }));

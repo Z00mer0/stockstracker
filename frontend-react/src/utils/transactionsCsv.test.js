@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { decodeCsv, pickSymbol } from './csvBrokers.js';
+import { decodeCsv, pickSymbol, venueSuffix } from './csvBrokers.js';
 import { readCsv, guessMapping, rowsToTransactions, parseTransactionsCsv, parseNumber, parseDate, mapType } from './transactionsCsv.js';
 
 const id = () => 'x';
@@ -134,7 +134,7 @@ describe('import z wyciągów', () => {
     const first = rowsToTransactions(rows, guessMapping(headers, rows), id);
     expect(first.valid[0]).toMatchObject({ date: '2026-03-05', type: 'BUY', symbol: 'CDR.WA', qty: 5, price: 250.4, fee: 4.88, currency: 'PLN' });
     expect(first.valid[1]).toMatchObject({ symbol: '', missing: 'APPLE INC' });
-    expect(first.unresolved).toEqual([{ key: 'APPLE INC', name: 'APPLE INC', isin: '', currency: 'USD', symbol: '' }]);
+    expect(first.unresolved).toEqual([{ key: 'APPLE INC', name: 'APPLE INC', isin: '', currency: 'USD', symbol: '', suffix: '' }]);
     const done = rowsToTransactions(rows, guessMapping(headers, rows), id, { 'APPLE INC': 'AAPL' });
     expect(done.valid[1]).toMatchObject({ symbol: 'AAPL', price: 210.1, currency: 'USD' });
     expect(done.valid[1].missing).toBeUndefined();
@@ -156,6 +156,16 @@ describe('import z wyciągów', () => {
     expect(r.unresolved.map(u => u.key)).toEqual(['DDD XX ETF']);
     // Sama końcówka giełdy to nie ticker.
     expect(rowsToTransactions(rows, guessMapping(headers, rows), id, { 'DDD XX ETF': '.DE' }).valid.at(-1)).toMatchObject({ symbol: '', missing: 'DDD XX ETF' });
+  });
+
+  it('giełda z osobnej kolumny: końcówka tickera i wybór notowania', () => {
+    const { headers, rows } = readCsv('Data;Typ;Ticker;ISIN;Giełda;Ilość;Cena;Waluta\n2026-04-01;Kupno;SAP;DE0007164600;Xetra;1;200;EUR\n2026-04-01;Kupno;AAPL;US0378331005;NASDAQ;1;200;USD\n2026-04-01;Kupno;;IE00TEST0001;Euronext Amsterdam;1;90;EUR');
+    const r = rowsToTransactions(rows, guessMapping(headers, rows), id);
+    expect(r.valid.map(t => t.symbol)).toEqual(['SAP.DE', 'AAPL', '']);
+    expect(r.unresolved).toEqual([{ key: 'IE00TEST0001', name: '', isin: 'IE00TEST0001', currency: 'EUR', symbol: '', suffix: '.AS' }]);
+    const found = [{ symbol: 'ABC.DE' }, { symbol: 'ABC.AS' }];
+    expect([pickSymbol(found, 'EUR', '.AS'), pickSymbol(found, 'EUR'), pickSymbol(found, 'EUR', '.MI'), pickSymbol(found, 'USD', '')]).toEqual(['ABC.AS', 'ABC.DE', 'ABC.DE', '']);
+    expect(['DEU-XETRA', 'GBR-LSE', 'WWA-GPW', 'XET', 'EAM', 'NDQ', 'USA-NYSE', 'Euronext Paris', 'coś', ''].map(venueSuffix)).toEqual(['.DE', '.L', '.WA', '.DE', '.AS', '', '', '.PA', undefined, undefined]);
   });
 
   it('Bossa: kupno/sprzedaż w kolumnie bez nazwy', () => {
