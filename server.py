@@ -1998,6 +1998,7 @@ if DATABASE_URL:
                 )""")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS us_summary BOOLEAN DEFAULT FALSE")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS ath_currency TEXT")      # waluta zapisanego szczytu; pusta = PLN
+            cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS ath_state TEXT")      # ilości i gotówka z ostatniego sprawdzenia
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS gpw_summary BOOLEAN DEFAULT FALSE")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS weekly_summary BOOLEAN DEFAULT FALSE")
             cur.execute("ALTER TABLE portfolio_alerts ADD COLUMN IF NOT EXISTS monthly_report BOOLEAN DEFAULT FALSE")
@@ -4045,6 +4046,48 @@ def _backfill_all_snapshot_fx():
         except Exception as e:
             log.warning(f'[fx-backfill] {pid}: {e}')
     log.info(f'[fx-backfill] przebieg zakończony — {len(pids)} portfeli')
+
+
+def _holdings_state(username):
+    """Ile czego jest na koncie: {'h': {'SYMBOL|WALUTA': [ilość, koszt]}, 'c': {waluta: gotówka}}."""
+    out = {'h': {}, 'c': {}}
+    with _conn() as c, c.cursor() as cur:
+        cur.execute("""SELECT h.symbol, h.currency, SUM(h.qty), SUM(h.qty * h.avg_price) FROM portfolio_holdings h
+                       JOIN portfolio_list p ON p.id = h.portfolio_id WHERE p.user_id = %s GROUP BY h.symbol, h.currency""", (username,))
+        for sym, curr, qty, cost in cur.fetchall():
+            out['h'][f"{sym}|{curr or 'PLN'}"] = [float(qty or 0), float(cost or 0)]
+        cur.execute("""SELECT pc.currency, SUM(pc.amount) FROM portfolio_cash pc
+                       JOIN portfolio_list p ON p.id = pc.portfolio_id WHERE p.user_id = %s GROUP BY pc.currency""", (username,))
+        for curr, amount in cur.fetchall():
+            out['c'][curr or 'PLN'] = out['c'].get(curr or 'PLN', 0.0) + float(amount or 0)
+    return out
+
+
+def _state_flow(before, now, price_cache, rates):
+    """Wpłaty minus wypłaty (PLN) między dwoma stanami konta: zmiana gotówki i ilości po dzisiejszych cenach.
+    Zakup z gotówki i sprzedaż na konto się znoszą, a sam ruch cen nie zmienia ilości. None bez kursu waluty."""
+    flow = 0.0
+    for curr in {*before['c'], *now['c']}:
+        change = now['c'].get(curr, 0.0) - before['c'].get(curr, 0.0)
+        if abs(change) < 0.005:
+            continue
+        if not rates.get(curr):
+            return None
+        flow += change * rates[curr]
+    for key in {*before['h'], *now['h']}:
+        (q0, cost0), (q1, cost1) = before['h'].get(key, (0.0, 0.0)), now['h'].get(key, (0.0, 0.0))
+        if abs(q1 - q0) < 1e-9 or abs(cost1 - cost0) <= 0.001 * max(cost0, cost1):      # split zmienia ilość, a nie koszt
+            continue
+        sym, curr = key.rsplit('|', 1)
+        if sym not in price_cache:
+            price_cache[sym] = _fetch_quote(sym)
+        quote = price_cache[sym]
+        price = _price_in(sym, quote['price'], curr, rates) if quote else None
+        if not rates.get(curr):
+            return None
+        # bez kursu (np. spółka zniknęła z giełdy) bierzemy koszt, żeby alert nie zamilkł na zawsze
+        flow += ((q1 - q0) * price if price is not None else cost1 - cost0) * rates[curr]
+    return flow
 
 
 def _portfolio_market_value(username, price_cache, rates):
@@ -6110,7 +6153,7 @@ def _run_push_checks():
         # ── 1b. Alert spadku portfela (drawdown od ATH) ──────────────────
         try:
             with _conn() as c, c.cursor() as cur:
-                cur.execute("SELECT threshold_pct, triggered, ath_value, ath_currency FROM portfolio_alerts WHERE username=%s AND enabled", (username,))
+                cur.execute("SELECT threshold_pct, triggered, ath_value, ath_currency, ath_state FROM portfolio_alerts WHERE username=%s AND enabled", (username,))
                 row = cur.fetchone()
             if row:
                 threshold, was_triggered, ath = float(row[0]), bool(row[1]), row[2]
@@ -6119,11 +6162,23 @@ def _run_push_checks():
                     sets, params = [], []
                     ccy = _account_currency(username)
                     if not fx_rates.get(ccy):
-                        ccy = row[3] or 'PLN'            # NBP milczy: bez zmiany waluty szczytu
+                        raise RuntimeError(f'brak kursu {ccy}')       # NBP milczy: sprawdzimy następnym razem
                     if (row[3] or 'PLN') != ccy:         # szczyt zapisany w innej walucie — liczymy od nowa
                         ath = None
                         sets.append('ath_currency=%s'); params.append(ccy)
-                    value /= fx_rates.get(ccy) or 1.0
+                    # Wypłata to nie strata: szczyt maleje (a po wpłacie rośnie) w tej samej proporcji co portfel.
+                    state, old_state = _holdings_state(username), json.loads(row[4]) if row[4] else None
+                    if state != old_state:
+                        flow = _state_flow(old_state, state, price_cache, fx_rates) if old_state else 0.0
+                        if flow is None:
+                            raise RuntimeError('brak kursu do rozliczenia wpłat')
+                        if ath is not None and abs(flow) >= 1:
+                            before = value - flow
+                            ath = float(ath) * value / before if before > 0 else None
+                            if ath is not None:
+                                sets.append('ath_value=%s'); params.append(ath)
+                        sets.append('ath_state=%s'); params.append(json.dumps(state))
+                    value /= fx_rates[ccy]
                     if ath is None or value > float(ath):
                         ath = value
                         sets.append('ath_value=%s'); params.append(value)
