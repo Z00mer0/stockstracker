@@ -77,15 +77,32 @@ export function isEarlyClose(isoDate) {
   return isoDate.endsWith('-12-24') || isoDate.endsWith('-07-03') || isoDate === afterThanksgiving;
 }
 
+// Dzień i minuta doby w danej strefie.
+function clockIn(timeZone, now) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(now).map(x => [x.type, x.value]));
+  return { day: `${p.year}-${p.month}-${p.day}`, min: +p.hour * 60 + +p.minute };
+}
+
+// Czy któraś z giełd, na których są te spółki, właśnie handluje (z zapasem na opóźnienie notowań).
+// Bez przyrostka — USA, .WA — GPW, reszta — Europa.
+export function anySessionOpen(symbols, now = new Date()) {
+  const LATE = 20;
+  const us = clockIn('America/New_York', now), pl = clockIn('Europe/Warsaw', now);
+  const open = {
+    US: isTradingDay(us.day, 'NYSE') && us.min >= 570 && us.min < (isEarlyClose(us.day) ? 780 : 960) + LATE,
+    GPW: isTradingDay(pl.day, 'GPW') && pl.min >= 540 && pl.min < 1025 + LATE,
+    EU: isTradingDay(pl.day, null) && pl.min >= 540 && pl.min < 1055 + LATE,
+  };
+  return symbols.some(s => open[s.endsWith('.WA') ? 'GPW' : s.includes('.') ? 'EU' : 'US']);
+}
+
 // Handel poza sesją w Nowym Jorku (czas nowojorski): 4:00–9:30 przed sesją,
 // po niej do 20:00 (przy krótszej sesji do 17:00). null — sesja, noc, weekend, święto.
 export function usExtendedSession(now = new Date()) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(now).map(x => [x.type, x.value]));
-  const day = `${p.year}-${p.month}-${p.day}`;
+  const { day, min } = clockIn('America/New_York', now);
   if (!isTradingDay(day, 'NYSE')) return null;
-  const min = +p.hour * 60 + +p.minute;
   const [close, end] = isEarlyClose(day) ? [13 * 60, 17 * 60] : [16 * 60, 20 * 60];
   return min >= 4 * 60 && min < 9 * 60 + 30 ? 'pre' : min >= close && min < end ? 'post' : null;
 }
