@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { yearWrapped, wrappedPersona } from './yearWrapped.js';
+import { companyYear, yearWrapped, wrappedPersona } from './yearWrapped.js';
 
 const tx = (id, type, symbol, date, qty, price, extra = {}) => ({ id, type, symbol, date, qty, price, currency: 'PLN', ...extra });
 
@@ -23,7 +23,7 @@ describe('yearWrapped', () => {
     { date: '2026-12-20', total: 11500, capital: 11000 },
   ];
   const holdings = [{ symbol: 'PKO.WA', qty: 50 }, { symbol: 'CDR.WA', qty: 10 }, { symbol: 'ALE.WA', qty: 5 }];
-  const s = yearWrapped({ snapshots, transactions, holdings, year: 2026, movers: [{ symbol: 'CDR.WA', pct: 12 }, { symbol: 'PKO.WA', pct: -8 }, { symbol: 'ALE.WA', pct: null }] });
+  const s = yearWrapped({ snapshots, transactions, holdings, year: 2026, prices: { 'PKO.WA': { start: { price: 40 }, end: { price: 38 } }, 'CDR.WA': { end: { price: 270 } }, 'ALE.WA': {} } });
 
   it('aktywność: transakcje, najczęściej, najbardziej pracowity miesiąc, nowe spółki', () => {
     expect(s).toMatchObject({ trades: 5, buys: 3, sells: 2, positions: 3 });
@@ -46,8 +46,22 @@ describe('yearWrapped', () => {
     expect(s.dividends).toBeGreaterThan(0);
     expect(s.divCount).toBe(2);
     expect(s.topPayer).toBe('PKO.WA');
-    expect(s.star).toEqual({ symbol: 'CDR.WA', pct: 12 });
-    expect(s.flop).toEqual({ symbol: 'PKO.WA', pct: -8 });
+    // CDR: 10 × 270 − 5000 + 2600 + dywidenda 10; PKO: 50 × 38 − 100 × 40 + 1500 + dywidenda 100; ALE bez ceny odpada
+    expect(s.star).toEqual({ symbol: 'CDR.WA', gain: 310 });
+    expect(s.flop).toEqual({ symbol: 'PKO.WA', gain: -500 });
+  });
+
+  it('gwiazda to zarobek, nie wzrost kursu; CFD i późniejsze lata nie wchodzą', () => {
+    const list = [
+      tx('a', 'BUY', 'ASB.WA', '2026-10-19', 5, 155), tx('b', 'SELL', 'ASB.WA', '2026-11-20', 5, 150),
+      tx('c', 'SELL', 'GOLD', '2026-05-05', 1, 4000, { kind: 'cfd', overridePL: 900 }),
+      tx('d', 'BUY', 'CCC', '2026-02-01', 2, 10, { currency: 'USD' }), tx('e', 'SELL', 'CCC', '2027-01-05', 1, 99, { currency: 'USD' }),
+    ];
+    const held = [{ symbol: 'CCC', qty: 1, currency: 'USD' }], fxRates = { USD: 4 };
+    expect(companyYear({ holdings: held, transactions: list, fxRates, year: 2026 }).map(c => [c.symbol, c.start, c.end, c.flow])).toEqual([['CCC', 0, 2, -80], ['ASB.WA', 0, 0, -25]]);
+    const r = yearWrapped({ holdings: held, transactions: list, fxRates, year: 2026, prices: { CCC: { end: { price: 15, currency: 'USD' } } } });
+    expect([r.star, r.flop]).toEqual([{ symbol: 'CCC', gain: 40 }, { symbol: 'ASB.WA', gain: -25 }]);
+    expect(yearWrapped({ holdings: held, transactions: list, fxRates, year: 2026 }).star).toBeNull();
   });
 
   it('najlepszy / najgorszy dzień liczony bez wpłat', () => {
