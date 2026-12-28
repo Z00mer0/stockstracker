@@ -78,8 +78,9 @@ export const XTB_TO_YAHOO = {
 
 // Wyjątki, gdzie kod kraju nie wystarcza. Samsung (GDR) w Londynie jest
 // notowany w segmencie IOB — Yahoo ma go pod .IL (w USD); pod .L zostały
-// tylko notowania sprzed 2022 r.
-const XTB_OVERRIDES = { 'SMSN.UK': 'SMSN.IL', 'SMSN.L': 'SMSN.IL' };
+// tylko notowania sprzed 2022 r. CCC od 19.02.2026 to na GPW Modivo (MDV),
+// a XTB zostało przy starym tickerze.
+const XTB_OVERRIDES = { 'SMSN.UK': 'SMSN.IL', 'SMSN.L': 'SMSN.IL', 'CCC.PL': 'MDV.WA', 'CCC.WA': 'MDV.WA' };
 
 export function normalizeSymbol(sym) {
   const s = String(sym);
@@ -132,7 +133,8 @@ export function cashKind(opType, amount = 0) {
   if (t.includes('purchase') || t.includes('buy')) return 'BUY';
   if (t.includes('sale') || t.includes('sell')) return 'SELL';
   if (t.includes('deposit') || t.includes('withdrawal') || t.includes('transfer')) return 'deposit';
-  if (t.includes('swap')) return 'cfd';
+  // „Option bto raw premium”, „Rollover”: gotówka jak przy CFD, a nie zakup akcji.
+  if (t.includes('swap') || t.includes('rollover') || t.includes('raw premium')) return 'cfd';
   if (t.includes('fee') || t.includes('commission') || t.includes('stamp') || t.includes('tax')) return 'fee';
   // „Close trade” — rozliczenie zamknięcia pozycji CFD (zysk/strata na gotówce).
   if (t.includes('profit/loss') || t.includes('close trade')) return 'cfd';
@@ -210,7 +212,7 @@ export function parseBrokerRows(rows, accountCurrency) {
       const symbol = normalizeSymbol(ticker.toUpperCase());
       const base = { symbol, qty, fromClosedPosition: true, ...(positionId ? { position: positionId } : {}) };
       // CFD: kurs indeksu razy ułamek kontraktu to nie kwota — wynik bierzemy wprost z XTB (waluta rachunku).
-      if (headers.includes('category') ? col(row, 'category').toUpperCase() === 'CFD' : !ticker.includes('.')) {
+      if (headers.includes('category') ? /^(CFD|OPT)/i.test(col(row, 'category')) : !ticker.includes('.')) {
         if (isNaN(closePrice) || !closeDate) continue;
         const cfd = { ...base, kind: 'cfd', currency: accountCurrency || 'USD', note: 'CFD' };
         transactions.push({ ...cfd, id: genId(), type: 'BUY', price: openPrice, date: openDate || closeDate, brokerPositionId: positionId || undefined },
