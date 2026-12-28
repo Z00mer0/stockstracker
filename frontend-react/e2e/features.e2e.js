@@ -905,6 +905,11 @@ test('Portfel: wykres obsunięcia od szczytu, wpłata nie jest nowym szczytem', 
   await expect(card).toContainText(/Teraz -25,0% od szczytu/);
   await expect(card).toContainText('Największe: -25,0%');
   await expect(card.locator('.recharts-area-curve')).toBeVisible();
+  // Kwota: zysk spadł z +200 do −100; wybór zostaje po odświeżeniu.
+  await card.getByRole('button', { name: 'zł', exact: true }).click();
+  await expect(card).toContainText(/Teraz -300 zł od szczytu/);
+  await page.reload();
+  await expect(card).toContainText('Największe: -300 zł');
 });
 
 test('Start pod siebie: ukrycie, kolejność, zapis i powrót do domyślnych', async ({ page, context, user }) => {

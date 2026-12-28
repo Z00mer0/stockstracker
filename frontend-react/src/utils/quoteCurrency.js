@@ -36,11 +36,12 @@ export async function fetchQuoteCurrencies(symbols) {
 }
 
 // Kupna/sprzedaże (albo pozycje z importu) w walucie notowania. Dywidendy
-// i gotówka zostają w walucie rachunku.
+// i gotówka zostają w walucie rachunku. CFD też: „GOLD” to złoto, a nie spółka
+// z USA o tym tickerze, i wynik w złotych liczył się jak w dolarach.
 export function withQuoteCurrency(items, currencies) {
   return items.map(it => {
     const ccy = currencies[it.symbol];
-    if (!ccy || ccy === it.currency) return it;
+    if (!ccy || ccy === it.currency || it.kind === 'cfd') return it;
     if (it.type != null && !['BUY', 'SELL'].includes(String(it.type).toUpperCase())) return it;
     return { ...it, currency: ccy };
   });

@@ -6,10 +6,16 @@ import { twrSeries } from '../utils/historyStats.js';
 // Akcje i gotówka bez wpłat i wypłat, w walucie portfela, dzień po dniu: [{ date, index }] — ta sama
 // seria co „Największy spadek” w Analizie → Ryzyko.
 export function useTwrSeries() {
+  const rows = useFlowRows();
+  return useMemo(() => twrSeries(rows), [rows]);
+}
+
+// Wartość i wpłaty netto dzień po dniu, w złotych po dzisiejszym kursie waluty portfela (rebaseRows).
+export function useFlowRows() {
   const { snapshots, transactions, fxRates, cash, displayCurrency } = useApp();
   return useMemo(() => {
     const cashPLN = Object.entries(cash ?? {}).reduce((s, [c, a]) => s + (a || 0) * (fxRates[c] ?? 1), 0);
-    return twrSeries(rebaseRows(snapshotRows(snapshots, { transactions, fxRates, cashPLN, base: displayCurrency }), displayCurrency, fxRates).filter(r => r.total > 0));
+    return rebaseRows(snapshotRows(snapshots, { transactions, fxRates, cashPLN, base: displayCurrency }), displayCurrency, fxRates).filter(r => r.total > 0);
   }, [displayCurrency, snapshots, transactions, fxRates, cash]);
 }
 

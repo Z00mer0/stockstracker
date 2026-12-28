@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { drawdownSeries, historyStats, maxDrawdown, twrSeries, mwrPct } from './historyStats.js';
+import { drawdownSeries, historyStats, profitDrawdown, maxDrawdown, twrSeries, mwrPct } from './historyStats.js';
 
 const row = (date, total, capital) => ({ date, total, capital });
 
@@ -105,4 +105,15 @@ it('drawdownSeries: spadek od dotychczasowego szczytu, dno jak w maxDrawdown', (
   expect(dd[3].peak).toBe('2026-01-02');
   expect(maxDrawdown(s).pct).toBeCloseTo(-Math.min(...dd.map(p => p.dd)), 9);
   expect(drawdownSeries([])).toEqual([]);
+});
+
+it('puste konto: grosze po wypłacie nie robią skoku stopy zwrotu', () => {
+  const s = twrSeries([row('2026-01-01', 1000, 1000), row('2026-01-02', 0.08, 0.08), row('2026-01-03', 1.19, 0.08), row('2026-01-04', 501.19, 500.08), row('2026-01-05', 551.31, 500.08)]);
+  expect(s.at(-1).index).toBeCloseTo(1.1, 3);
+});
+
+it('profitDrawdown: ubytek zysku w kwocie, wpłata i wypłata go nie zmieniają', () => {
+  const dd = profitDrawdown([row('2026-01-01', 1000, 1000), row('2026-01-02', 1200, 1000), row('2026-01-03', 900, 1000), row('2026-01-04', 1900, 2000), row('2026-01-05', 400, 500), row('2026-01-06', 800, 500)]);
+  expect(dd.map(p => p.dd)).toEqual([0, 0, -300, -300, -300, 0]);
+  expect(dd[4].peak).toBe('2026-01-02');
 });

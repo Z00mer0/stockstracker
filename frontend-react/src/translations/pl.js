@@ -448,6 +448,7 @@ export default {
   dd_from_peak: 'od szczytu z {date}',
   dd_at_peak: 'Portfel jest na szczycie',
   dd_worst: 'Największe: {pct} ({from} – {to}). Bez wpłat i wypłat.',
+  dd_unit: 'Jednostka',
   dd_below_peak: 'poniżej szczytu',
   pf_realized_ytd:      'Zysk zrealizowany w tym roku',
   pf_realized_sub:      'Skumulowany wynik ze sprzedaży w {year} r.',
