@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { fileType, readImportFile, readSheetSources, readTableSource, readTextSources } from './importFile.js';
-import { openingBuys, planImport } from './importApply.js';
-import { dedupeBatch } from './brokerDedupe.js';
+import { combineSheets, planImport } from './importApply.js';
+import { dedupeAgainstExisting } from './brokerDedupe.js';
 import { toCsv, transactionHeaders, transactionRows } from './exporters.js';
+import { positionMismatches } from './ledger.js';
+import { computeRealizedTrades } from './realizedPL.js';
+import { simulate } from './rebuildHistory.js';
+import { detectSplits } from '../hooks/useSplitDetector.js';
 import pl from '../translations/pl.js';
 import en from '../translations/en.js';
 
@@ -10,7 +14,7 @@ import en from '../translations/en.js';
 const rates = { USD: 4, EUR: 4.5, GBP: 5 };
 function portfolio(sources, symbols = {}) {
   const read = sources.map(s => (s.kind === 'table' ? { ...s, ...readTableSource(s, symbols) } : s));
-  const incoming = openingBuys(dedupeBatch(read.map(s => s.transactions ?? []))), lots = read.flatMap(s => s.lots ?? []);
+  const lots = read.flatMap(s => s.lots ?? []), incoming = combineSheets(read.map(s => s.transactions ?? []), lots);
   const plan = planImport({}, { incoming, lots, positionsOnly: lots.length > 0 && !incoming.length, rate: c => rates[c] ?? 1 });
   return { read, plan, pos: Object.fromEntries(plan.holdings.map(h => [h.symbol, [+h.qty.toFixed(6), +h.avgPrice.toFixed(4), h.currency]])), cash: Object.fromEntries(Object.entries(plan.cash).map(([c, v]) => [c, +v.toFixed(2)])) };
 }
@@ -96,6 +100,80 @@ describe('biura: od pliku do portfela', () => {
     const p = portfolio(text('Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,C. Price,Proceeds,Comm/Fee', 'Trades,Data,Order,Stocks,USD,AAPL,"2026-03-05, 10:00:00",10,150,151,-1500,-1',
       'Deposits & Withdrawals,Header,Currency,Settle Date,Description,Amount', 'Deposits & Withdrawals,Data,PLN,2026-03-01,Electronic Fund Transfer,10000'));
     expect([p.pos, p.cash]).toEqual([{ AAPL: [10, 150.1, 'USD'] }, { PLN: 10000 - 1501 * 4 }]);
+  });
+});
+
+// Układ prawdziwego eksportu z xStation (numery pozycji, split, cofnięta dywidenda, CFD); liczby zmyślone.
+describe('XTB: arkusze połączone numerem pozycji', () => {
+  const CLOSED = ['Instrument', 'Ticker', 'Category', 'Type', 'Volume', 'Open Price', 'Open Time (UTC)', 'Close Price', 'Close Time (UTC)', 'Profit/Loss', 'Gross Profit', 'Position ID'];
+  const CASH = ['Type', 'Instrument', 'Ticker', 'Category', 'Time', 'Amount', 'ID', 'Comment', 'Product', 'Position ID'];
+  const OPEN = ['Product', 'Instrument/Position', 'Ticker', 'Category', 'Type', 'Volume', 'Value', 'Current price', 'Open price', 'Open time (UTC)'];
+  const file = (closed, cash, open) => readSheetSources('x.xlsx', [
+    { name: 'Closed Positions', rows: [['Account number', 1], ['Closed Positions'], CLOSED, ...closed, ['Profit/loss', '', '', '', '', '', '', '', '', -5, -5, '']] },
+    { name: 'Cash Operations', rows: [['Account number', 1], ['Cash Operations'], CASH, ...cash.map((r, i) => [r[0], '', r[1], 'STOCK', r[2], r[3], 9000 - i, r[4], 'My Trades', r[5] ?? '']), ['Total', '', '', '', '', 0]] },
+    { name: 'Open Positions', rows: [['Account number', 1], ['Open Positions'], OPEN, ...open] },
+  ], 'USD');
+  const closed = (t, qty, open, day, close, end, pl, id, cat = 'STOCK') => ['', t, cat, 'BUY', qty, open, `${day} 10:00:00`, close, `${end} 10:00:00`, pl, pl, id];
+  const lot = (id, t, qty, price, day) => ['My Trades', id, t, '', 'BUY', qty, 0, 0, price, `${day} 10:00:00`];
+
+  it('dwie partie po tej samej cenie, część sprzedana, zakup sprzed okresu: ilości i średnie jak w Open Positions', () => {
+    const p = portfolio(file(
+      [closed('AAA.US', 1, 20, '2025-06-01', 30, '2026-02-01', 10, 101), closed('AAA.US', 2, 50, '2026-01-10', 30, '2026-02-01', -40, 103)],
+      [['Stocks/ETF sale', 'AAA.US', '2026-02-01 10:00:00', 30, 'CLOSE BUY AAA.US 1/3 @ 30.00', 101], ['Stocks/ETF sale', 'AAA.US', '2026-02-01 10:00:00', 60, 'CLOSE BUY AAA.US 2/3 @ 30.00', 103],
+        ['Stock purchase', 'AAA.US', '2026-01-10 10:00:00', -100, 'OPEN BUY AAA.US 2 @ 50.00', 103], ['Stock purchase', 'AAA.US', '2026-01-10 10:00:00', -50, 'OPEN BUY AAA.US 1 @ 50.00', 104], ['Deposit', '', '2026-01-02 10:00:00', 500, 'x']],
+      [lot(101, 'AAA.US', 3, 20, '2025-06-01'), lot(104, 'AAA.US', 1, 50, '2026-01-10')]));
+    expect([p.plan.diffs, p.plan.short]).toEqual([[], []]);
+    expect(p.pos).toEqual({ AAA: [4, 27.5, 'USD'] });            // (3·20 + 1·50) / 4
+    expect(positionMismatches(p.plan.transactions, p.plan.holdings)).toEqual([]);
+    const trades = computeRealizedTrades(p.plan.transactions, { USD: 1 });
+    expect(trades.map(t => t.plNative).sort()).toEqual([-40, 10]);
+    expect(p.plan.since).toBe('2026-01-02');
+    expect(dedupeAgainstExisting(combineSheets(p.read.map(s => s.transactions ?? []), p.read.flatMap(s => s.lots ?? [])), p.plan.transactions)).toEqual([]);
+  });
+
+  it('split 8:1 z samego pliku: gotówka w starych jednostkach, arkusze pozycji w nowych', () => {
+    const p = portfolio(file(
+      [closed('BBB.US', 0.4, 100, '2026-10-01', 110, '2026-12-01', 4, 201), closed('BBB.US', 0.8, 90, '2025-05-01', 110, '2026-12-01', 16, 200), closed('BBB.US', 0.1, 700, '2026-09-01', 820, '2026-10-10', 12, 199)],
+      [['Stocks/ETF sale', 'BBB.US', '2026-12-01 10:00:00', 44, 'CLOSE BUY BBB.US 0.4/1.2 @ 110.00', 201], ['Stocks/ETF sale', 'BBB.US', '2026-12-01 10:00:00', 88, 'CLOSE BUY BBB.US 0.8/1.2 @ 110.00', 200],
+        ['Stock purchase', 'BBB.US', '2026-11-20 10:00:00', -105, 'OPEN BUY BBB.US 1 @ 105.00', 203], ['Stocks/ETF sale', 'BBB.US', '2026-10-10 10:00:00', 82, 'CLOSE BUY BBB.US 0.1 @ 820.00', 199],
+        ['Stock purchase', 'BBB.US', '2026-10-02 10:00:00', -80.4, 'OPEN BUY BBB.US 0.1 @ 804.00', 202], ['Stock purchase', 'BBB.US', '2026-10-01 10:00:00', -40, 'OPEN BUY BBB.US 0.05 @ 800.00', 201], ['Stock purchase', 'BBB.US', '2026-09-01 10:00:00', -70, 'OPEN BUY BBB.US 0.1 @ 700.00', 199]],
+      [lot(202, 'BBB.US', 0.8, 100.5, '2026-10-02'), lot(203, 'BBB.US', 1, 105, '2026-11-20')]));
+    const split = p.plan.transactions.filter(t => t.type === 'SPLIT');
+    expect(split).toMatchObject([{ symbol: 'BBB', ratio: 8, date: '2026-11-20', after: '2026-10-02' }]);
+    expect([p.plan.diffs, p.pos]).toEqual([[], { BBB: [1.8, 103, 'USD'] }]);
+    expect(p.plan.transactions.find(t => t.date === '2025-05-01')).toMatchObject({ qty: 0.1, price: 720 });       // zakup sprzed okresu w jednostkach z tamtego dnia
+    expect(computeRealizedTrades(p.plan.transactions, { USD: 1 }).map(t => +t.plNative.toFixed(6)).sort((a, b) => a - b)).toEqual([4, 12, 16]);
+    // Aplikacja zna dokładną datę z notowań: nie proponuje tego samego splitu drugi raz
+    const known = { BBB: [{ date: '2026-11-16', numerator: 8, denominator: 1, ratio: '8:1' }] };
+    expect(detectSplits(p.plan.holdings, p.plan.transactions, known)).toEqual([]);
+    expect(dedupeAgainstExisting(split, [{ type: 'SPLIT', symbol: 'BBB', ratio: 8, date: '2026-11-16' }])).toEqual([]);
+  });
+
+  it('zakup sprzed okresu jest już w nowych jednostkach: bez propozycji splitu', () => {
+    const p = portfolio(file([], [['Deposit', '', '2026-01-02 10:00:00', 500, 'x']], [lot(301, 'CCC.US', 10, 12, '2025-03-01')]));
+    expect(p.pos).toEqual({ CCC: [10, 12, 'USD'] });
+    expect(detectSplits(p.plan.holdings, p.plan.transactions, { CCC: [{ date: '2025-11-17', numerator: 10, denominator: 1, ratio: '10:1' }] })).toEqual([]);
+    const later = `${new Date().getFullYear() + 1}-06-01`;
+    expect(detectSplits(p.plan.holdings, p.plan.transactions, { CCC: [{ date: later, numerator: 2, denominator: 1, ratio: '2:1' }] })).toHaveLength(1);
+  });
+
+  it('cofnięta dywidenda znika razem z podatkiem, poprawna zostaje; częściowa korekta idzie w opłaty', () => {
+    const p = portfolio(file([], [
+      ['Dividend', 'DDD.US', '2026-04-14 11:00:02', -0.05, 'corr DDD.US USD 9/ SHR from 2026-04-01'],
+      ['Withholding tax', 'DDD.US', '2026-04-14 11:00:01', 2.7, 'corr DDD.US USD WHT 27% from 2026-04-08'], ['Dividend', 'DDD.US', '2026-04-14 11:00:00', -10, 'corr DDD.US USD 1.2/ SHR from 2026-04-08'],
+      ['Withholding tax', 'DDD.US', '2026-04-13 11:00:01', -2.43, 'DDD.US USD WHT 27%'], ['Dividend', 'DDD.US', '2026-04-13 11:00:01', 9, 'DDD.US USD 1.1/ SHR'],
+      ['Withholding tax', 'DDD.US', '2026-04-08 11:00:01', -2.7, 'DDD.US USD WHT 27%'], ['Dividend', 'DDD.US', '2026-04-08 11:00:01', 10, 'DDD.US USD 1.2/ SHR']], []));
+    expect(p.plan.transactions.map(t => [t.type, t.kind, t.price, t.tax]).sort()).toEqual([['CASH', 'fee', -0.05, undefined], ['DIV', undefined, 9, 2.43]].sort());
+    expect(p.cash).toEqual({ USD: 6.52 });
+  });
+
+  it('CFD: wynik z XTB, bez akcji w portfelu i bez zmyślonej wartości na wykresie', () => {
+    const p = portfolio(file([closed('US100', 0.02, 30000, '2026-05-01', 30100, '2026-05-02', 36.5, 401, 'CFD')],
+      [['Close trade', '', '2026-05-02 10:00:00', 38, 'Profit of position #401'], ['Swap', '', '2026-05-02 10:00:00', -1.5, 'Swap of position #401'], ['Deposit', '', '2026-01-02 10:00:00', 100, 'x']], []));
+    expect([p.pos, p.cash, p.plan.short]).toEqual([{}, { USD: 136.5 }, []]);
+    expect(computeRealizedTrades(p.plan.transactions, { USD: 1 }).map(t => +t.plNative.toFixed(6))).toEqual([36.5]);
+    const sim = simulate(p.plan.transactions, ['2026-05-01', '2026-05-02'], { price: () => 30000, rate: () => 1 });
+    expect([sim['2026-05-01'].total, sim['2026-05-02'].total, +sim['2026-05-02'].capital.toFixed(6)]).toEqual([100, 136.5, 100]);
   });
 });
 

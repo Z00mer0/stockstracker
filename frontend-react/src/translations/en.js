@@ -2644,4 +2644,5 @@ export default {
   np_first_name: 'My portfolio',
   ex_title_all: 'The total includes the example portfolio',
   ex_desc_all: '“{name}” has made-up data, so it changes the totals.',
+  imp_cash_partial: 'The file starts on {date}, but you also hold older positions. We do not know how much cash you had then, so after the import enter the balance from your broker on the home page. With the history since you opened the account we work it out ourselves.',
 };

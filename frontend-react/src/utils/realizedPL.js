@@ -4,7 +4,7 @@
 // nabycia odtwarzamy z historii: replay zakupów per symbol (średnia ważona,
 // ta sama metoda co avgPrice w portfelu). Sprzedaż bez żadnego wcześniejszego
 // zakupu w historii nadal jest pomijana (nie znamy kosztu).
-import { weightedAvg } from './weightedAvg.js';
+import { avgAfterSell, weightedAvg } from './weightedAvg.js';
 import { splitAdjusted } from './splits.js';
 import { buyUnitCost, txFee } from './transactions.js';
 import { replayFx, rateOn } from './fxHistory.js';
@@ -34,9 +34,11 @@ function backfillCostBasis(transactions) {
         avg = weightedAvg(qty, avg, tx.qty, buyUnitCost(tx));
         qty = qty + tx.qty;
       } else {
-        if (tx.costBasis == null && qty >= tx.qty) filled.set(tx, avg);
+        // Zapas na ułamki (0,1 + 0,2 < 0,3): bez niego sprzedaż całej pozycji zostawała bez wyniku.
+        if (tx.costBasis == null && qty + 1e-6 >= tx.qty) filled.set(tx, avg);
+        avg = avgAfterSell(qty, avg, tx);
         qty = Math.max(0, qty - tx.qty);
-        if (qty === 0) avg = 0;
+        if (qty < 1e-6) { qty = 0; avg = 0; }
       }
     }
   }

@@ -86,6 +86,36 @@ test('XTB: plik Excela z trzema arkuszami z pustego ekranu, potem kolejny wycią
   expect([pos(d, 'PKO.WA').qty, d.cash.PLN, d.transactions.length]).toEqual([11, 998, 6]);
 });
 
+test('XTB od połowy historii: numery pozycji, split i wynik partii jak w XTB', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {});
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const file = await xlsx('xtb.xlsx', {
+    'Closed Positions': [['Closed Positions'], ['Instrument', 'Ticker', 'Category', 'Type', 'Volume', 'Open Price', 'Open Time (UTC)', 'Close Price', 'Close Time (UTC)', 'Profit/Loss', 'Position ID'],
+      ['A', 'PKO.PL', 'STOCK', 'BUY', 5, 20, '2025-06-01 10:00:00', 60, '2026-02-02 10:00:00', 200, 11], ['Profit/loss', '', '', '', '', '', '', '', '', 200, '']],
+    'Cash Operations': [['Type', 'Instrument', 'Ticker', 'Category', 'Time', 'Amount', 'ID', 'Comment', 'Product', 'Position ID'],
+      ['Stock purchase', 'C', 'CDR.PL', 'STOCK', '2026-03-10 10:00:00', -400, 904, 'OPEN BUY CDR.PL 2 @ 200.00', 'My Trades', 13], ['Stocks/ETF sale', 'A', 'PKO.PL', 'STOCK', '2026-02-02 10:00:00', 300, 903, 'CLOSE BUY PKO.PL 5/15 @ 60.00', 'My Trades', 11],
+      ['Stock purchase', 'A', 'PKO.PL', 'STOCK', '2026-01-12 10:00:00', -500, 902, 'OPEN BUY PKO.PL 10 @ 50.00', 'My Trades', 12], ['Deposit', '', '', '', '2026-01-10 10:00:00', 1000, 901, 'x', '', '']],
+    'Open Positions': [['Product', 'Instrument/Position', 'Ticker', 'Category', 'Type', 'Volume', 'Current price', 'Open price', 'Open time (UTC)'],
+      ['My Trades', '11', 'PKO.PL', '', 'BUY', 5, 62, 20, '2025-06-01 10:00:00'], ['My Trades', '12', 'PKO.PL', '', 'BUY', 10, 62, 50, '2026-01-12 10:00:00'], ['My Trades', '13', 'CDR.PL', '', 'BUY', 10, 45, 40, '2026-03-10 10:00:00']],
+  });
+  let dlg = await open(page);
+  await upload(dlg, file);
+  await expect(dlg).toContainText('Ilości zgodne z XTB (Open Positions) — 2 spółek.');
+  await expect(dlg).toContainText('Plik zaczyna się');
+  await finish(page, dlg, /^Importuj/);
+  const d = await serverData(context.request, p.id);
+  expect(d.portfolio.holdings.map(h => [h.symbol, h.qty, h.avgPrice]).sort()).toEqual([['CDR.WA', 10, 40], ['PKO.WA', 15, 40]]);
+  expect(d.cash).toEqual({ PLN: 400 });
+  expect(d.transactions.find(t => t.type === 'SPLIT')).toMatchObject({ symbol: 'CDR.WA', ratio: 5 });
+  await page.goto('/closed'); await closeOverlays(page);
+  await expect(page.locator('main')).toContainText('+200,00');
+  // Ten sam plik drugi raz: nic nowego
+  await page.goto('/transactions'); await closeOverlays(page);
+  dlg = await open(page);
+  await upload(dlg, file);
+  await expect(dlg).toContainText('Wszystkie transakcje z tego pliku już masz w portfelu.');
+});
+
 test('akcje wpisane ręcznie: plik z ich historią nie dodaje ich drugi raz', async ({ page, context, user }) => {
   const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PZU.WA', qty: 25, avgPrice: 52, currency: 'PLN' }], cash: { PLN: 100 } });
   await openApp(page, user, { portfolioId: p.id, path: '/transactions' });

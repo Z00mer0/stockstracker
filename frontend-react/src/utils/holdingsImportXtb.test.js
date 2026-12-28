@@ -5,7 +5,7 @@ import { xtbOpenPositions, mergeBySymbol } from './holdingsImport.js';
 // podsumowanie u góry, nagłówek z „Ticker”, wiersz zbiorczy na spółkę
 // (bez typu) i pod nim każdy zakup osobno.
 const ROWS = [
-  ['Account number', 2507260], ['Open Positions'], ['Data as of report generated', '', '2026-11-02 21:49:50'],
+  ['Account number', 1234567], ['Open Positions'], ['Data as of report generated', '', '2026-11-02 21:49:50'],
   ['Product', 'Metric', 'Amount', 'Currency'],
   ['My Trades', 'Open position value', 15109.06, 'USD'],
   ['My Trades', 'Open position profit', -82.24, 'USD'],

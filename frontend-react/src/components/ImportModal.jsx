@@ -6,9 +6,9 @@ import { useLanguage, useT } from '../context/LanguageContext';
 import { loadDayRates } from '../services/dayRates.js';
 import { formatDate, formatNumber } from '../utils/format.js';
 import { pickSymbol } from '../utils/csvBrokers.js';
-import { dedupeAgainstExisting, dedupeBatch } from '../utils/brokerDedupe.js';
+import { dedupeAgainstExisting } from '../utils/brokerDedupe.js';
 import { applyBrokerQuantities } from '../utils/brokerReconcile.js';
-import { isEmptyPortfolio, openingBuys, planImport, suggestApply } from '../utils/importApply.js';
+import { combineSheets, isEmptyPortfolio, planImport, suggestApply } from '../utils/importApply.js';
 import { isPositionList, readImportFile, readTableSource } from '../utils/importFile.js';
 import { incompleteHistory } from '../utils/ledger.js';
 import { fromQuote, withQuoteCurrency } from '../utils/quoteCurrency.js';
@@ -110,7 +110,7 @@ export default function ImportModal({ onClose }) {
     const currencies = Object.fromEntries(Object.entries(quotes).filter(([, q]) => q.currency).map(([s, q]) => [s, q.currency]));
     const own = s => (s.kind === 'table' ? s : { ...s, transactions: withQuoteCurrency(s.transactions ?? [], currencies), lots: withQuoteCurrency(s.lots ?? [], currencies) });
     const parts = read.filter(s => s.kind !== 'error').map(own);
-    const batch = rename(openingBuys(dedupeBatch(parts.map(s => s.transactions ?? []))));
+    const batch = rename(combineSheets(parts.map(s => s.transactions ?? []), parts.flatMap(s => s.lots ?? [])));
     const fresh = dedupeAgainstExisting(batch, transactions);
     return { incoming: fresh, lots: rename(parts.flatMap(s => s.lots ?? [])), duplicates: batch.length - fresh.length, hasCash: batch.some(x => x.type === 'CASH') };
   }, [read, statement, renames, quotes, transactions]);
@@ -211,7 +211,7 @@ export default function ImportModal({ onClose }) {
     try { await work(); } catch (e) { setError(e.response?.data?.error ?? e.message ?? t('save_error')); } finally { setSaving(false); }
   }
 
-  const fmtQty = q => formatNumber(q, q % 1 === 0 ? 0 : 4);
+  const fmtQty = q => q.toLocaleString(locale, { maximumFractionDigits: 4 });
   const sourceLabel = s => (s.kind === 'xtb' ? `XTB · ${s.type === 'closed_positions' ? 'Closed Positions' : 'Cash Operations'}`
     : s.kind === 'open' ? 'XTB · Open Positions' : s.kind === 'statement' ? `${t('import_kind_statement')} XTB · ${formatDate(s.date, locale)}`
       : t(isPositionList(s.mapping) ? 'imp_kind_positions' : 'imp_kind_history'));
@@ -401,7 +401,8 @@ export default function ImportModal({ onClose }) {
                     </ul>
                   )}
                   {cashMoved && <p className="border-t border-line pt-2 text-small text-dim">{t('bi_cash')}: <span className="font-semibold text-fg">{cashNow.map(([c, v]) => `${formatNumber(v, 2)} ${c}`).join(' · ')}</span></p>}
-                  {options.apply && !positionsOnly && !hasCash && incoming.length > 0 && <p className="text-tiny text-faint">{t('imp_cash_guess')}</p>}
+                  {options.apply && plan.since && <p className="text-tiny text-faint">{t('imp_cash_partial').replace('{date}', formatDate(plan.since, locale))}</p>}
+                  {options.apply && !positionsOnly && !plan.since && !hasCash && incoming.length > 0 && <p className="text-tiny text-faint">{t('imp_cash_guess')}</p>}
                 </section>
 
                 {options.apply && plan.short.length > 0 && (

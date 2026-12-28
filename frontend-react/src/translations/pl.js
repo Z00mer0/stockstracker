@@ -2644,4 +2644,5 @@ export default {
   np_first_name: 'Mój portfel',
   ex_title_all: 'W sumie jest też przykładowy portfel',
   ex_desc_all: '„{name}” ma zmyślone dane, więc zmienia łączne kwoty.',
+  imp_cash_partial: 'Plik zaczyna się {date}, a masz też starsze pozycje. Nie wiemy, ile było wtedy gotówki, więc po imporcie wpisz na Starcie jej stan z biura. Z historią od otwarcia rachunku policzymy ją sami.',
 };
