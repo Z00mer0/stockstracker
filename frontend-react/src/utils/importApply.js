@@ -13,7 +13,7 @@ import { buyUnitCost, divNet, normalizeType, txAmount, txFee } from './transacti
 import { normalizeSymbol, QTY_EPS } from './brokerImport.js';
 import { mergeBySymbol } from './holdingsImport.js';
 import { applyBrokerQuantities, reconcileHoldings } from './brokerReconcile.js';
-import { cashBuyPositions, coarseKey, dedupeAgainstExisting, dedupeBatch, isOpeningBuy } from './brokerDedupe.js';
+import { cashBuyPositions, coarseKey, dedupeAgainstExisting, dedupeBatch, isOpeningBuy, txKey } from './brokerDedupe.js';
 import { holdingsAt } from './investedAtDate.js';
 import { localDate } from './localDate.js';
 
@@ -180,13 +180,13 @@ export function xtbSplits(txs, lots) {
   }
   // Dniem splitu jest pierwszy dzień z transakcją w nowych cenach. XTB handluje też w nocy, więc tego dnia bywają
   // jeszcze transakcje w starych — poznajemy je po cenie i oddajemy w `old` do przeliczenia.
-  const splits = [], old = new Map();
+  const out = [];
   for (const [symbol, s] of found) {
     if (s.ratios.size !== 1) continue;
     const own = txs.filter(t => t.symbol === symbol && ['BUY', 'SELL'].includes(t.type) && !t.fromClosedPosition && t.kind !== 'cfd' && t.price > 0).sort((a, b) => a.date.localeCompare(b.date));
     // Zakup, którego arkusz nie przeliczył, choć zamknięto go już po splicie, był w nowych jednostkach.
     const later = new Set(rows.filter(r => r.symbol === symbol && r.unitsDate > s.until).map(r => r.position));
-    let price = byPosition.get(s.position).price, date = s.until, after = '';
+    let price = byPosition.get(s.position).price, date = s.until;
     const inOld = [];
     for (const t of own) {
       if (t.date > date) break;
@@ -195,19 +195,43 @@ export function xtbSplits(txs, lots) {
       if (t.date >= s.before) price = t.price;
       inOld.push(t);
     }
-    if (date === '9999') date = localDate();
-    for (const t of inOld) if (t.date >= date) old.set(t, s.ratio); else if (t.date > after) after = t.date;
-    splits.push({ id: newId(), type: 'SPLIT', symbol, qty: null, price: null, ratio: s.ratio, currency: own[0].currency, date, after, note: '' });
+    const split = (day, old) => ({
+      old: new Map(old.map(t => [t, s.ratio])),
+      split: { id: newId(), type: 'SPLIT', symbol, qty: null, price: null, ratio: s.ratio, currency: own[0].currency, date: day === '9999' ? localDate() : day, after: own.filter(t => t.date < day && t.date <= s.before).at(-1)?.date ?? s.before, note: '' },
+    });
+    const best = split(date, inOld.filter(t => t.date >= date));
+    best.split.after = inOld.filter(t => t.date < best.split.date).at(-1)?.date ?? '';
+    // Gdy ilości się z tym nie zgodzą: inne możliwe dni, od najbliższych (combineSheets wybiera).
+    const far = d => Math.abs(Date.parse(d) - Date.parse(best.split.date));
+    const nextBuy = own.find(t => t.type === 'BUY' && t.date > s.before)?.date;
+    const others = [...new Set([...(nextBuy ? [nextBuy] : []), ...[...own.map(t => t.date), ...(s.until === '9999' ? [] : [s.until])].sort((a, b) => far(a) - far(b))])].filter(d => d !== best.split.date).slice(0, 400);
+    out.push([best, ...others.map(d => split(d, []))]);
   }
-  return { splits, old };
+  return out;
 }
 
 /** Arkusze i pliki jednego importu → transakcje bez powtórek, razem ze splitami. lists: [[transakcje arkusza]]. */
 export function combineSheets(lists, lots = []) {
-  const { splits, old } = xtbSplits(lists.flat(), lots);
-  const txs = openingBuys(dedupeBatch(lists).map(t => (old.has(t) ? { ...t, qty: t.qty * old.get(t), price: t.price / old.get(t) } : t)))
-    .map(t => (t.skipCashAdjust && t.unitsDate ? oldUnits(t, splits) : t));
-  return [...splits, ...lotCosts(txs, lots, splits)];
+  const all = dedupeBatch(lists);
+  const build = (txs, picked) => {
+    const old = new Map(picked.flatMap(p => [...p.old]));
+    return openingBuys(txs.map(t => (old.has(t) ? { ...t, qty: t.qty * old.get(t), price: t.price / old.get(t) } : t)))
+      .map(t => (t.skipCashAdjust && t.unitsDate ? oldUnits(t, picked.map(p => p.split)) : t));
+  };
+  const picked = xtbSplits(lists.flat(), lots).map(options => {
+    const { symbol } = options[0].split, own = all.filter(t => t.symbol === symbol), held = lots.filter(l => l.symbol === symbol);
+    return options.find(o => agrees([o.split, ...build(own, [o])], held)) ?? options[0];
+  });
+  const splits = picked.map(p => p.split);
+  return [...splits, ...lotCosts(build(all, picked), lots, splits)];
+}
+
+// Czy z historii jednej spółki wychodzi tyle akcji, ile jest w arkuszu otwartych pozycji, bez sprzedaży na minusie.
+function agrees(txs, held) {
+  const [h] = holdingsAt(txs).values(), opened = cashBuyPositions(txs);
+  const before = held.filter(l => l.position && !opened.has(l.position)).reduce((s, l) => s + l.qty, 0);
+  const total = held.reduce((s, l) => s + l.qty, 0);
+  return !h?.oversold && (!held.length || Math.abs((h?.qty ?? 0) + before - total) <= 1e-6 * Math.max(1, total));
 }
 
 function lotCosts(txs, lots, splits) {
@@ -255,9 +279,16 @@ function lotsBeforeHistory(diffs, lots, known) {
  *  incoming — nowe transakcje (bez powtórek), lots — otwarte pozycje z pliku ({ symbol, qty, avgPrice, currency, date }),
  *  apply — zmienić pozycje i gotówkę (inaczej sama historia), positionsOnly — plik podaje stan, nie historię,
  *  replace — przy positionsOnly: portfel ma być taki jak plik, importId — znacznik do cofnięcia. */
-export function planImport({ transactions = [], holdings = [], cash = {} }, { incoming = [], lots = [], apply = true, positionsOnly = false, replace = false, importId, rate } = {}) {
+export function planImport({ transactions = [], holdings = [], cash = {} }, { incoming = [], lots = [], apply = true, positionsOnly = false, replace = false, rewrite = false, importId, rate } = {}) {
   const tag = list => (importId ? list.map(t => ({ ...t, importId })) : list);
   const none = { short: [], deposits: {}, converted: false, diffs: null, since: '' };
+  if (rewrite) {
+    // Cała historia i pozycje z pliku; etykiety transakcji oraz nazwy i ustawienia pozycji zostają.
+    const labels = new Map(transactions.filter(t => t.labels?.length).flatMap(t => [[t.brokerPositionId, t.labels], [txKey(t), t.labels]]));
+    const r = planImport({}, { incoming: incoming.map(t => { const l = labels.get(t.brokerPositionId || txKey(t)) ?? labels.get(txKey(t)); return l ? { ...t, labels: l } : t; }), lots, importId, rate });
+    const kept = r.holdings.map(h => { const i = findHolding(holdings, h.symbol, h.currency); return i < 0 ? h : { ...holdings[i], symbol: h.symbol, qty: h.qty, avgPrice: h.avgPrice, currency: h.currency, date: h.date }; });
+    return { ...r, holdings: kept, replaced: transactions, rewritten: true };
+  }
   if (positionsOnly) {
     const target = mergeBySymbol(lots), added = [];
     const history = holdingsAt(transactions);
@@ -313,6 +344,24 @@ export function planImport({ transactions = [], holdings = [], cash = {} }, { in
   return { ...r, diffs, since, added: incoming.length + extra.length };
 }
 
+/** Czy plik z XTB może zastąpić całą historię portfela, i co by wtedy zniknęło. null — to nie taki plik.
+ *  Historia wczytana starszą wersją aplikacji nie ma numerów pozycji: dogranie pliku poprawia pozycje, ale nie jej.
+ *  → { legacy, covers, from (najstarszy wpis z biura), outside: [transakcje spoza pliku], gone: [pozycje, których plik nie zna] } */
+export function rewriteInfo({ transactions = [], holdings = [] }, batch, lots) {
+  const cashOps = t => !t.fromClosedPosition && !t.skipCashAdjust && !t.fromSnapshot && t.type !== 'SPLIT';
+  if (!holdings.length || !lots.length || !batch.some(t => t.position && cashOps(t))) return null;
+  const oldest = list => list.reduce((m, t) => (!m || t.date < m ? t.date : m), '');
+  const broker = transactions.filter(t => t.brokerPositionId && cashOps(t));
+  const ids = new Set(batch.map(t => t.brokerPositionId).filter(Boolean)), keys = new Set(batch.map(txKey)), symbols = new Set([...batch, ...lots].map(t => normalizeSymbol(t.symbol ?? '')));
+  // Odsetki, opłaty i dywidendy z biura mają numer; starsza wersja zapisywała niektóre inaczej (np. cofnięte dywidendy).
+  const outside = transactions.filter(t => cashOps(t) && !ids.has(t.brokerPositionId) && !keys.has(txKey(t)) && (['BUY', 'SELL'].includes(t.type) || !(t.brokerPositionId || (t.importId && t.kind))));
+  return {
+    legacy: broker.some(t => ['BUY', 'SELL'].includes(t.type) && ids.has(t.brokerPositionId) && !t.position),
+    covers: broker.length > 0 && oldest(batch.filter(cashOps)) <= oldest(broker), from: oldest(broker), outside,
+    gone: holdings.filter(h => !symbols.has(normalizeSymbol(h.symbol))).map(h => h.symbol),
+  };
+}
+
 /** Czy import ma domyślnie zmienić pozycje. Pusty portfel — tak. Kolejny wyciąg (historia zgodna
  *  z portfelem albo same transakcje późniejsze od zapisanych) — tak. Pozycje wpisane ręcznie, a plik je właśnie objaśnia — nie, weszłyby drugi raz. */
 export function suggestApply({ transactions = [], holdings = [], cash = {} }, incoming) {
@@ -329,7 +378,7 @@ const quantities = ({ holdings = [], cash = {} }) => ({ holdings: Object.fromEnt
 
 /** Zapis potrzebny do cofnięcia importu: stan sprzed niego i skrót stanu po nim. */
 export function undoPoint(before, after) {
-  const redone = after.replaced || (isEmptyPortfolio(before) && before.transactions?.length > 0);      // stara historia też dostała `effect`
+  const redone = (after.replaced && !after.rewritten) || (isEmptyPortfolio(before) && before.transactions?.length > 0);      // stara historia też dostała `effect`
   return {
     holdings: before.holdings, cash: before.cash, after: quantities(after),
     ...(redone ? { effects: Object.fromEntries(before.transactions.map(t => [t.id, t.effect ?? null])) } : {}),

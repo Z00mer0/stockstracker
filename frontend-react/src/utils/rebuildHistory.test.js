@@ -135,6 +135,12 @@ describe('kiedy odtwarzać', () => {
   it('historia niezgodna z portfelem nie daje wykresu, tylko listę spółek', () => {
     expect(rebuildStatus(data({ transactions: [buy], portfolio: { holdings: [holding('PKO.WA', 25, 30), holding('PZU.WA', 5, 40)] } }), TODAY).blocked.sort()).toEqual(['PKO', 'PZU']);
   });
+  it('drobna spółka z niepełną historią nie zabiera wykresu, duża — tak', () => {
+    const big = tx('BUY', 'PKO.WA', 100, 100, '2024-01-02'), st = (...t) => rebuildStatus(data({ transactions: [big, ...t], portfolio: { holdings: [holding('PKO.WA', 100, 100)] } }), TODAY);
+    expect(st(tx('BUY', 'CDR.WA', 1, 200, '2024-02-02'))).toMatchObject({ blocked: [], rough: ['CDR'] });          // 200 z 10 200 zł
+    expect(st(tx('BUY', 'CDR.WA', 10, 200, '2024-02-02'))).toMatchObject({ blocked: ['CDR'], rough: [] });
+    expect(st(tx('SELL', 'CDR.WA', 10, 200, '2024-02-02'))).toMatchObject({ blocked: ['CDR'], rough: [] });        // sprzedaż bez zakupu
+  });
   it('pojedyncza wartość wpisana ręcznie zostaje, a dni wokół niej są odtwarzane', () => {
     const d = data({ transactions: [buy], portfolio: held, snapshots: { '2024-01-04': 777, '2026-12-22': 400, '2026-12-23': 400 } });
     expect(rebuildStatus(d, TODAY).until).toBe('2026-12-21');

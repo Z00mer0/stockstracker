@@ -10,10 +10,11 @@
 //     więc da się je cofnąć albo przeliczyć po zmianie transakcji;
 //   • gdy historii nie starcza na gotówkę do zakupu, brakującą kwotę liczymy jako
 //     wpłatę z tego dnia (biura rzadko dają pełną historię wpłat w pliku);
-//   • historia niezgodna z portfelem — nic nie rysujemy, zamiast pokazać zmyślony wykres.
+//   • historia niezgodna z portfelem — nic nie rysujemy, zamiast pokazać zmyślony wykres (chyba że to
+//     ułamek portfela: wtedy wykres jest, a strona mówi, które spółki są w przybliżeniu).
 import { computeRealizedTrades } from './realizedPL.js';
 import { splitAdjusted } from './splits.js';
-import { cashAmount, incompleteHistory } from './ledger.js';
+import { baseSymbol, cashAmount, incompleteHistory } from './ledger.js';
 import { capitalNative } from './capital.js';
 import { coverShortfall } from './importApply.js';
 import { avgAfterSell } from './weightedAvg.js';
@@ -21,6 +22,7 @@ import { normalizeType, buyUnitCost, divNet, cashResult } from './transactions.j
 
 const MAX_YEARS = 10;          // tyle dziennych kursów daje źródło notowań
 const MIN_GAP_DAYS = 4;        // dłuższy weekend to jeszcze nie luka
+const MINOR = 0.1;             // spółki z niepełną historią do 10% portfela: wykres jest, w przybliżeniu
 const FRESH_DAYS = 7;          // nowe konto: odtwarzamy bez pytania
 const DAY = 864e5;
 const VERSION = '2\n';          // zmiana sposobu liczenia — odtworzone dni policzą się od nowa
@@ -44,10 +46,29 @@ const realDates = data => {
   return Object.keys(data.snapshots ?? {}).filter(d => !rebuilt.has(d)).sort();
 };
 
+// Jaką najwyżej część portfela stanowiły te spółki (koszt w szczycie; w każdej walucie osobno, bo bez kursów).
+// Sprzedaż na minusie liczy się w całości: tylu akcji nie ma w historii.
+function shareOf(names, txs, holdings) {
+  const list = new Set(names), pos = new Map(), cost = {}, peak = {}, own = {};
+  const put = (symbol, currency, v) => { cost[currency] = (cost[currency] ?? 0) + v; peak[currency] = Math.max(peak[currency] ?? 0, cost[currency]); if (list.has(baseSymbol(symbol))) { const o = (own[symbol] ??= { currency, now: 0, peak: 0 }); o.now += v; o.peak = Math.max(o.peak, o.now); } };
+  for (const t of splitAdjusted(txs).filter(x => ['BUY', 'SELL'].includes(x.type) && x.qty > 0 && !x.fromClosedPosition).sort((a, b) => a.date.localeCompare(b.date) || (a.type === 'BUY' ? 0 : 1) - (b.type === 'BUY' ? 0 : 1))) {
+    const c = t.currency || 'PLN', p = pos.get(t.symbol) ?? { qty: 0, cost: 0 };
+    if (t.type === 'BUY') { p.qty += t.qty; p.cost += t.qty * t.price; put(t.symbol, c, t.qty * t.price); }
+    else {
+      const sold = Math.min(t.qty, p.qty), v = p.qty > 0 ? p.cost * sold / p.qty : 0;
+      if (t.qty > sold + 1e-6 && list.has(baseSymbol(t.symbol))) { const o = (own[t.symbol] ??= { currency: c, now: 0, peak: 0 }); o.peak = Math.max(o.peak, (t.qty - sold) * t.price); }
+      p.qty -= sold; p.cost -= v; put(t.symbol, c, -v);
+    }
+    pos.set(t.symbol, p);
+  }
+  for (const h of holdings) if (list.has(baseSymbol(h.symbol))) { const o = (own[h.symbol] ??= { currency: h.currency || 'PLN', now: 0, peak: 0 }); o.peak = Math.max(o.peak, h.qty * h.avgPrice); }
+  return Object.values(own).reduce((s, o) => s + (peak[o.currency] > 0 ? o.peak / peak[o.currency] : 1), 0);
+}
+
 // Od tego dnia zapisy są regularne. Pojedyncze wartości wpisane ręcznie z dawnych lat to jeszcze nie to.
 const regularFrom = real => real.find((d, i) => i === real.length - 1 || real[i + 1] <= addDays(d, 31));
 
-/** Czy jest co odtworzyć. null — nie; inaczej { from, until, done, stale, fresh, blocked: [spółki] }. */
+/** Czy jest co odtworzyć. null — nie; inaczej { from, until, done, stale, fresh, blocked: [spółki], rough: [drobne spółki z niepełną historią] }. */
 export function rebuildStatus(data, today) {
   const txs = dated(data?.transactions ?? []);
   // Zakup sprzed okresu z pliku (arkusz pozycji XTB) nie otwiera wykresu: znamy tylko akcje, które
@@ -61,11 +82,13 @@ export function rebuildStatus(data, today) {
   const real = regularFrom(realDates(data)) ?? today;
   const until = addDays(real, -1);
   const meta = data.historyMeta;
+  const off = [...incompleteHistory(data.transactions, data.portfolio?.holdings ?? [])];
+  const minor = off.length > 0 && shareOf(off, txs, data.portfolio?.holdings ?? []) <= MINOR;
   if (addDays(from, MIN_GAP_DAYS) > until && !meta) return null;
   return {
     from, until, done: !!meta, fresh: real >= addDays(today, -FRESH_DAYS),
     stale: !!meta && (meta.until !== until || meta.key !== historyKey(data.transactions, until)),
-    blocked: [...incompleteHistory(data.transactions, data.portfolio?.holdings ?? [])],
+    blocked: minor ? [] : off, rough: minor ? off : [],
   };
 }
 

@@ -8,7 +8,7 @@ import { formatDate, formatNumber } from '../utils/format.js';
 import { pickSymbol } from '../utils/csvBrokers.js';
 import { dedupeAgainstExisting } from '../utils/brokerDedupe.js';
 import { applyBrokerQuantities } from '../utils/brokerReconcile.js';
-import { combineSheets, isEmptyPortfolio, planImport, suggestApply } from '../utils/importApply.js';
+import { combineSheets, isEmptyPortfolio, planImport, rewriteInfo, suggestApply } from '../utils/importApply.js';
 import { isPositionList, readImportFile, readTableSource } from '../utils/importFile.js';
 import { incompleteHistory } from '../utils/ledger.js';
 import { fromQuote, withQuoteCurrency } from '../utils/quoteCurrency.js';
@@ -103,25 +103,29 @@ export default function ImportModal({ onClose }) {
 
   // Zestawienie to stan z jednego dnia — nie miesza się z historią.
   const statement = read.find(s => s.kind === 'statement');
-  const { incoming, lots, duplicates, hasCash } = useMemo(() => {
+  const { incoming: fresh, batch, lots, duplicates: known, hasCash } = useMemo(() => {
     const rename = list => list.map(x => (renames[x.symbol] ? { ...x, symbol: renames[x.symbol] } : x));
-    if (statement) return { incoming: rename(statement.transactions), lots: [], duplicates: 0, hasCash: true };
+    if (statement) return { incoming: rename(statement.transactions), batch: [], lots: [], duplicates: 0, hasCash: true };
     // Waluta kupna z notowania, nie z sufiksu (CSPX.UK jest w dolarach). Tabela podaje swoją.
     const currencies = Object.fromEntries(Object.entries(quotes).filter(([, q]) => q.currency).map(([s, q]) => [s, q.currency]));
     const own = s => (s.kind === 'table' ? s : { ...s, transactions: withQuoteCurrency(s.transactions ?? [], currencies), lots: withQuoteCurrency(s.lots ?? [], currencies) });
     const parts = read.filter(s => s.kind !== 'error').map(own);
     const batch = rename(combineSheets(parts.map(s => s.transactions ?? []), parts.flatMap(s => s.lots ?? [])));
     const fresh = dedupeAgainstExisting(batch, transactions);
-    return { incoming: fresh, lots: rename(parts.flatMap(s => s.lots ?? [])), duplicates: batch.length - fresh.length, hasCash: batch.some(x => x.type === 'CASH') };
+    return { incoming: fresh, batch, lots: rename(parts.flatMap(s => s.lots ?? [])), duplicates: batch.length - fresh.length, hasCash: batch.some(x => x.type === 'CASH') };
   }, [read, statement, renames, quotes, transactions]);
 
   const positionsOnly = !statement && lots.length > 0 && !read.some(s => s.transactions?.length);
   const state = { transactions, holdings: portfolio, cash };
   const empty = isEmptyPortfolio(state);
-  const suggested = positionsOnly ? (empty ? 'replace' : 'update') : statement || suggestApply(state, incoming) ? 'apply' : 'history';
+  // Plik z XTB z całą historią może zastąpić tę w portfelu; sami proponujemy to, gdy wczytała ją starsza wersja i nic spoza pliku nie zginie.
+  const rewrite = useMemo(() => rewriteInfo({ transactions, holdings: portfolio }, batch, lots), [transactions, portfolio, batch, lots]);
+  const rewriteSafe = rewrite?.covers && !rewrite.gone.length && !rewrite.outside.length;
+  const suggested = positionsOnly ? (empty ? 'replace' : 'update') : rewrite?.legacy && rewriteSafe ? 'rewrite' : statement || suggestApply(state, fresh) ? 'apply' : 'history';
   const chosen = mode ?? suggested;
+  const incoming = chosen === 'rewrite' ? batch : fresh, duplicates = chosen === 'rewrite' ? 0 : known;
   const rate = (c, date) => (c === 'PLN' ? 1 : dayFx?.[c]?.[date] ?? fxRates[c] ?? 1);
-  const options = { lots, apply: chosen !== 'history', positionsOnly, replace: chosen === 'replace', rate };
+  const options = { lots, apply: chosen !== 'history', positionsOnly, replace: chosen === 'replace', rewrite: chosen === 'rewrite', rate };
   const plan = useMemo(
     () => (canWrite && sources && !loading ? planImport(state, { ...options, incoming }) : null),
     [canWrite, sources, loading, transactions, portfolio, cash, incoming, lots, chosen, positionsOnly, dayFx, fxRates], // eslint-disable-line react-hooks/exhaustive-deps
@@ -365,16 +369,26 @@ export default function ImportModal({ onClose }) {
 
             {usable && plan && (
               <>
-                {!statement && !(empty && positionsOnly) && (incoming.length > 0 || positionsOnly) && (
+                {!statement && !(empty && positionsOnly) && (incoming.length > 0 || positionsOnly || rewrite?.covers) && (
                   <div className="grid gap-1.5">
                     <SegmentedControl
                       block aria-label={t('imp_mode')} value={chosen} onChange={setMode}
                       options={positionsOnly
                         ? [{ value: 'update', label: t('ci_mode_merge') }, { value: 'replace', label: t('ci_mode_replace') }]
-                        : [{ value: 'apply', label: t('imp_mode_apply') }, { value: 'history', label: t('imp_mode_history') }]}
+                        : [{ value: 'apply', label: t('imp_mode_apply') }, { value: 'history', label: t('imp_mode_history') }, ...(rewrite?.covers ? [{ value: 'rewrite', label: t('imp_mode_rewrite') }] : [])]}
                     />
                     <p className="text-tiny text-faint">{t(`imp_hint_${chosen}`)}</p>
                   </div>
+                )}
+
+                {rewrite?.legacy && chosen !== 'rewrite' && (
+                  <Callout tone="info" icon={Info}>{t(rewrite.covers ? 'imp_legacy' : 'imp_legacy_short').replace('{date}', formatDate(rewrite.from, locale))}</Callout>
+                )}
+                {chosen === 'rewrite' && (rewrite.gone.length > 0 || rewrite.outside.length > 0) && (
+                  <Callout tone="warn" icon={TriangleAlert} title={t('imp_rewrite_gone')}>
+                    {rewrite.gone.length > 0 && <p>{t('imp_rewrite_positions').replace('{list}', rewrite.gone.slice(0, 8).join(', ') + (rewrite.gone.length > 8 ? '…' : ''))}</p>}
+                    {rewrite.outside.length > 0 && <p>{t('imp_rewrite_tx').replace('{n}', rewrite.outside.length)} {rewrite.outside.slice(0, 5).map(x => `${x.date} ${x.symbol || t('type_cash')}`).join(', ')}{rewrite.outside.length > 5 && '…'}</p>}
+                  </Callout>
                 )}
 
                 <section className="grid gap-2 rounded-card-sm border border-line px-3 py-3 tabular-nums" aria-label={t('imp_after')}>

@@ -6,6 +6,7 @@ import { migratePortfolioAlertsOnce } from '../services/watchlistService';
 import { weightedAvg } from '../utils/weightedAvg.js';
 import { applyTransaction, revertTransaction } from '../utils/ledger.js';
 import { usePull } from '../hooks/useRefresh.js';
+import { pack, unpack } from '../utils/pack.js';
 import { planImport, undoPoint } from '../utils/importApply.js';
 import { withoutOrphanedHistory } from '../utils/rebuildHistory.js';
 import { getWithRetry, readLastKnown } from '../utils/lastKnown.js';
@@ -765,7 +766,12 @@ export function AppProvider({ children }) {
     }
 
     const plan = planImport(before, { ...options, incoming, importId });
-    if (options.apply !== false) points[importId] = undoPoint(before, plan);
+    if (plan.rewritten) for (const id of Object.keys(points)) delete points[id];      // dotyczą transakcji, których już nie ma
+    if (options.apply !== false) {
+      points[importId] = undoPoint(before, plan);
+      if (points[importId].replaced) points[importId].replaced = await pack(points[importId].replaced);
+      if (rawDataRef.current !== rd) throw new Error(tStatic('err_data_conflict'));
+    }
     const updated = { ...rd, portfolio: { ...rd.portfolio, holdings: plan.holdings }, transactions: plan.transactions, cash: plan.cash, importSnapshots: points };
     writeInProgressRef.current += 1;
     try {
@@ -782,7 +788,9 @@ export function AppProvider({ children }) {
     assertLoaded();
     const rd = rawDataRef.current;
     const effects = rd?.importSnapshots?.[importId]?.effects;
-    const filtered = [...(rd?.importSnapshots?.[importId]?.replaced ?? []), ...(rd?.transactions ?? [])].filter(t =>
+    const replaced = await unpack(rd?.importSnapshots?.[importId]?.replaced);
+    if (rawDataRef.current !== rd) throw new Error(tStatic('err_data_conflict'));
+    const filtered = [...replaced, ...(rd?.transactions ?? [])].filter(t =>
       importId ? t.importId !== importId : !String(t.note ?? '').startsWith('Import brokera')
     ).map(({ effect, ...t }) => { const e = effects && t.id in effects ? effects[t.id] : effect; return e ? { ...t, effect: e } : t; });
 
