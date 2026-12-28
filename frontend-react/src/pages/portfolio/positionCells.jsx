@@ -1,4 +1,5 @@
 import Chip from '../../components/shared/Chip';
+import { ExtendedPct } from '../../components/ExtendedHours';
 import { fmtPeriod } from '../../hooks/usePortfolioMetrics';
 import { tStatic } from '../../utils/i18n.js';
 
@@ -35,6 +36,7 @@ export function renderCell(key, pos, fxRates, divBySymbol, locale, displayCurren
         <span className="text-fg" title={title}>
           {chk?.mismatch && <span className="mr-1 text-warn" aria-label={title}>⚠</span>}
           {fmt(pos.price, 2, locale)} <span className="text-small">{flag}</span>
+          <ExtendedPct ext={pos.ext} price className="block" />
         </span>
       );
     }

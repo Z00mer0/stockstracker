@@ -16,6 +16,7 @@ import { getColLabel, loadColumnConfig, saveColumnConfig, SORT_GETTERS, PRIVATE_
 import { Button, Card, IconButton, Menu, Select, Spinner } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { fmt, renderCell } from './positionCells.jsx';
+import { ExtendedPct } from '../../components/ExtendedHours';
 import { isWatched } from './watchlistLocal.js';
 import { formatNumber } from '../../utils/format.js';
 import Chip from '../../components/shared/Chip';
@@ -458,8 +459,9 @@ export default function PositionsTable({
                 <span className="truncate text-ui font-bold text-info">{pos.symbol}</span>
                 {symbolBadges(pos)}
               </div>
-              <div className="mt-0.5 flex items-center gap-1.5 text-tiny">
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-tiny">
                 {pos.dailyChg != null && <Chip value={pos.dailyChg} />}
+                <ExtendedPct ext={pos.ext} />
                 <span className={cx('whitespace-nowrap text-faint', isPrivate && 'privacy-blur')}>{fmt(shareOf(pos), 1, locale)}%</span>
               </div>
             </div>

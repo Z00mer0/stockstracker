@@ -6,6 +6,7 @@ import HistoryChart from '../../components/HistoryChart';
 import PortfolioHeatmap from '../../components/shared/PortfolioHeatmap';
 import StackedAllocation from '../../components/shared/StackedAllocation';
 import TickerLogo from '../../components/shared/TickerLogo';
+import { ExtendedPct, ExtendedTotal } from '../../components/ExtendedHours';
 import WrappedBanner from '../../components/WrappedBanner';
 import HistoryRebuild from '../../components/HistoryRebuild';
 import { Button, Card, EmptyState, SegmentedControl } from '../../components/ui';
@@ -135,7 +136,7 @@ export default function MobileDashboard({
                       <span className="shrink-0 text-right tabular-nums">
                         <span className={cx('block text-[15px] font-semibold text-fg', hide)}>{money(p.valuePLN)}</span>
                         <span className={cx('block text-[14px] font-semibold', tone(change), view === 'gain' && hide)}>
-                          {change == null ? '—' : view === 'today' ? pct(change) : signed(change)}
+                          {change == null ? (view === 'today' && p.ext ? <ExtendedPct ext={p.ext} className="!text-ui" /> : '—') : view === 'today' ? pct(change) : signed(change)}
                         </span>
                       </span>
                     </button>
@@ -190,6 +191,7 @@ export default function MobileDashboard({
             <b className={tone(dailyChange.pln)}>{signed(dailyChange.pln)}{dailyChange.pct != null && ` (${pct(dailyChange.pct)})`}</b> {t('today')}
           </span>
         )}
+        {!kpi.staleTotal && <ExtendedTotal positions={held} totalPLN={kpi.totalValue} fx={dispFx} label={currLabel} blur={blur} className="text-[14px]" />}
         {(valueHintWarn || dailyChange.pln == null) && valueHint !== t('today') && (
           <span className={cx('block text-ui', valueHintWarn ? 'text-warn' : 'text-dim')}>{valueHint}</span>
         )}

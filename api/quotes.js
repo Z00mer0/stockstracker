@@ -2,12 +2,14 @@ import { rateLimited } from './_rateLimit.js';
 import { gpwQuote, isFundSymbol, isFuture } from './_gpwQuotes.js';
 import { cachedQuote } from './_quoteCache.js';
 import { yahooSymbol } from './_crypto.js';
+import { fetchExtended } from './_extended.js';
 // Vercel serverless function — fetches stock quotes server-side (different IP than Render)
 // No auth required — stock prices are public data
 //
-// Dwa kształty odpowiedzi:
+// Kształty odpowiedzi:
 //   ?symbols=AAPL              → { quoteResponse: { result: [ ... ] } }  (jak zawsze)
 //   ?symbols=AAPL,MSFT&format=map → { quotes: { AAPL: {...}, MSFT: {...} } }
+//   ?symbols=AAPL&format=extended → { extended: { AAPL: { session, price, changePct, time } | null } }
 // Stary kształt zostaje nietknięty, bo woła go też server.py (`_quote_via_vercel`).
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -81,6 +83,12 @@ export default async function handler(req, res) {
 
   const list = String(symbols).split(',').map(s => s.trim()).filter(Boolean).slice(0, MAX_SYMBOLS);
   if (list.length === 0) return res.status(400).json({ error: 'symbols required' });
+
+  if (format === 'extended') {
+    const got = await Promise.all(list.map(sym => cachedQuote(`ext:${sym}`, () => fetchExtended(sym))));
+    if (got.every(Boolean)) res.setHeader('Cache-Control', CDN_CACHE);
+    return res.status(200).json({ extended: Object.fromEntries(list.map((sym, i) => [sym, got[i]?.extended ?? null])) });
+  }
 
   if (format !== 'map') {
     // Ścieżka zgodności: jeden symbol, odpowiedź dokładnie jak wcześniej.
