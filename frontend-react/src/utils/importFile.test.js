@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fileType, readImportFile, readSheetSources, readTableSource, readTextSources } from './importFile.js';
+import { maskFileName } from './importNote.js';
 import { combineSheets, planImport, suggestApply, undoPoint } from './importApply.js';
 import { dedupeAgainstExisting } from './brokerDedupe.js';
 import { toCsv, transactionHeaders, transactionRows } from './exporters.js';
@@ -285,5 +286,36 @@ describe('własne tabele', () => {
   it('dwa pliki z zachodzącymi okresami: wspólne transakcje raz', () => {
     const h = 'Data;Typ;Symbol;Ilość;Cena;Waluta', a = '2026-01-05;Kupno;PKO.WA;10;50;PLN', b = '2026-02-05;Kupno;PKO.WA;10;55;PLN', c = '2026-03-05;Kupno;PKO.WA;10;60;PLN';
     expect(portfolio([...text(h, a, b), ...text(h, b, c)]).pos).toEqual({ 'PKO.WA': [30, 55, 'PLN'] });
+  });
+});
+
+describe('dane osobowe z pliku nie wchodzą do portfela', () => {
+  // Zmyślone dane; żadna z tych wartości nie może znaleźć się w tym, co zapisujemy.
+  const SECRET = ['Kowalska', 'Janina', '7654321', '12345678', '61109010140000071219812874', '6110 9010', 'janina@', 'Kwiatowa', 'GUEST'];
+  const check = p => { const saved = JSON.stringify([p.plan, p.pos, p.cash]); for (const s of SECRET) expect(saved).not.toContain(s); };
+  it('mBank: nagłówek z nazwiskiem, adresem i numerem rachunku', () => {
+    const p = portfolio(text('mBank S.A.', '#Imię i nazwisko', 'Janina Kowalska', '#Nr rachunku', '12345678', 'ul. Kwiatowa 5', 'janina@example.com', 'Czas transakcji;Papier;Giełda;K/S;Liczba;Kurs;Waluta;Prowizja;Waluta;Wartość;Waluta',
+      '05.03.2026 10:12:33;CDPROJEKT;WWA-GPW;K;5;250,40;PLN;4,88;PLN;1 252,00;PLN'));
+    expect(p.pos).toHaveProperty(['CDR.WA']);
+    check(p);
+  });
+  it('XTB: komentarze przelewów z numerami kont i nazwiskiem', () => {
+    const cash = [['Name', 'Janina Kowalska'], ['Account', '7654321'], ['Type', 'Ticker', 'Time', 'Amount', 'ID', 'Comment'],
+      ['Deposit', '', '2026-01-02 10:00:00', 900, 1, 'Blik(Payu) deposit, PayU provider transaction id=X1GUESTP2, Janina Kowalska'], ['Transfer', '', '2026-01-03 10:00:00', 100, 2, 'Transfer from 7654321 to 12345678'],
+      ['Withdrawal', '', '2026-01-04 10:00:00', -50, 3, 'eWallet OT|BA:61109010140000071219812874|Janina Kowalska'], ['Swap', 'US100', '2026-01-05 10:00:00', -1, 4, 'Swap of position #12345678'],
+      ['Stock purchase', 'PKO.PL', '2026-01-06 10:00:00', -100, 5, 'OPEN BUY 2 @ 50.00']];
+    const p = portfolio(readSheetSources('PLN_7654321.xlsx', [{ name: 'CASH OPERATION HISTORY', rows: cash }], 'PLN'));
+    expect(p.cash).toEqual({ PLN: 849 });
+    expect(p.plan.transactions.map(t => t.note).sort()).toEqual(['Deposit', 'OPEN BUY 2 @ 50.00', 'Swap', 'Transfer', 'Withdrawal']);
+    check(p);
+  });
+  it('inny plik: tytuł przelewu, numer konta i e-mail w uwagach', () => {
+    const p = portfolio(text('Data;Typ;Symbol;Ilość;Cena;Waluta;Uwaga;Opis', '2026-01-02;Wpłata;;;1000;PLN;Przelew Janina Kowalska;Janina Kowalska',
+      '2026-01-03;Kupno;PKO.WA;1;50;PLN;na emeryturę PL 6110 9010 1400 0007 1219 8128 74 janina@example.com;Janina Kowalska'));
+    expect(p.plan.transactions.map(t => t.note)).toEqual(['', 'na emeryturę PL']);
+    check(p);
+  });
+  it('nazwa pliku na ekranie bez numeru rachunku', () => {
+    expect(maskFileName('PLN_7654321_2006-01-01_2026-12-28.xlsx')).toBe('PLN_•••_2006-01-01_2026-12-28.xlsx');
   });
 });

@@ -8,6 +8,7 @@
 import { excelSerialToISO } from './spreadsheet.js';
 import { localDate } from './localDate.js';
 import { parseNumber } from './transactionsCsv.js';
+import { cleanNote } from './importNote.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -235,6 +236,7 @@ export function parseBrokerRows(rows, accountCurrency) {
       const opType     = col(row, 'type').toLowerCase();
       const amount     = num(col(row, 'amount'));
       const comment    = col(row, 'comment') || col(row, 'details');
+      const label      = col(row, 'type');
       // Część eksportów ma kolumnę „Symbol" — wcześniej czytane były tylko
       // „Ticker" i „Instrument", więc symbol zgadywano z komentarza.
       const ticker     = col(row, 'ticker') || col(row, 'symbol');
@@ -257,10 +259,10 @@ export function parseBrokerRows(rows, accountCurrency) {
       // Cofnięta wypłata („corr … from 2026-04-08”): znosi tamtą dywidendę i jej podatek, a nie jest opłatą.
       const undone = comment.match(/^corr\b.*\bfrom (\d{4}-\d{2}-\d{2})/i)?.[1];
       if (undone && (kind === 'wht' ? amount > 0 : amount < 0 && /divid|dywid/.test(opType))) {
-        undo.push({ tax: kind === 'wht', symbol: normalizeSymbol((ticker || instrument).toUpperCase()), day: undone, amount: Math.abs(amount), date, comment, id: positionId, at });
+        undo.push({ tax: kind === 'wht', symbol: normalizeSymbol((ticker || instrument).toUpperCase()), day: undone, amount: Math.abs(amount), date, note: cleanNote(comment) || label, id: positionId, at });
         continue;
       }
-      if (kind === 'wht') { wht.push({ id: Number(positionId), symbol: ticker || instrument, time: timeStr, amount, date, comment }); continue; }
+      if (kind === 'wht') { wht.push({ id: Number(positionId), symbol: ticker || instrument, time: timeStr, amount, date, note: cleanNote(comment) || label }); continue; }
 
       // Odsetki, opłaty, podatek od odsetek, wynik CFD, przelew: tylko gotówka
       // rachunku. `kind` odróżnia je od wpłat (np. limit IKE liczy same wpłaty).
@@ -268,7 +270,8 @@ export function parseBrokerRows(rows, accountCurrency) {
         transactions.push({
           _at: at, id: genId(), type: 'CASH', symbol: '', qty: null, price: amount,
           currency: accountCurrency || brokerCurrency(ticker || instrument || ''),
-          date, note: comment || opType, brokerPositionId: positionId || undefined,
+          // Komentarz wpłat, wypłat i przelewów to numery kont, a bywa i nazwisko: zostaje sama nazwa operacji.
+          date, note: (['interest', 'tax', 'fee'].includes(kind) && cleanNote(comment)) || label, brokerPositionId: positionId || undefined,
           ...(kind !== 'deposit' ? { kind } : {}),
         });
         continue;
@@ -315,7 +318,7 @@ export function parseBrokerRows(rows, accountCurrency) {
         price: isDivType ? Math.abs(amount) : price,
         currency: isDivType ? cashCurrency : brokerCurrency(normalizedCashSym),
         date,
-        note: comment || opType,
+        note: cleanNote(comment) || label,
         brokerPositionId: positionId || undefined,
         ...(!isDivType && position ? { position } : {}),
         ...(isDivType ? { _time: timeStr, _id: Number(positionId) } : {}),
@@ -333,7 +336,7 @@ export function parseBrokerRows(rows, accountCurrency) {
     const div = divs.find(d => d._id && d._id === w.id - 1 && d.symbol === normalizeSymbol(String(w.symbol).toUpperCase()))
       ?? divs.find(d => d._time === w.time && d.symbol === normalizeSymbol(String(w.symbol).toUpperCase()) && d.tax == null);
     if (div) div.tax = Math.max(0, +((div.tax ?? 0) - w.amount).toFixed(2));
-    else transactions.push({ id: genId(), type: 'CASH', symbol: '', qty: null, price: w.amount, currency: accountCurrency || brokerCurrency(w.symbol), date: w.date, note: w.comment, kind: 'tax' });
+    else transactions.push({ id: genId(), type: 'CASH', symbol: '', qty: null, price: w.amount, currency: accountCurrency || brokerCurrency(w.symbol), date: w.date, note: w.note, kind: 'tax' });
   }
   const near = (a, b) => Math.abs(a - b) < 0.005;
   const cancelled = new Set();
@@ -341,7 +344,7 @@ export function parseBrokerRows(rows, accountCurrency) {
     const div = transactions.find(t => t.type === 'DIV' && t.symbol === u.symbol && t.date === u.day && (u.tax ? near(t.tax ?? 0, u.amount) : near(t.price, u.amount) && !cancelled.has(t)));
     if (div && u.tax) div.tax = 0;
     else if (div) cancelled.add(div);
-    else transactions.push({ _at: u.at, id: genId(), type: 'CASH', symbol: '', qty: null, price: u.tax ? u.amount : -u.amount, currency: accountCurrency || brokerCurrency(u.symbol), date: u.date, note: u.comment, kind: u.tax ? 'tax' : 'fee', brokerPositionId: u.id || undefined });
+    else transactions.push({ _at: u.at, id: genId(), type: 'CASH', symbol: '', qty: null, price: u.tax ? u.amount : -u.amount, currency: accountCurrency || brokerCurrency(u.symbol), date: u.date, note: u.note, kind: u.tax ? 'tax' : 'fee', brokerPositionId: u.id || undefined });
   }
   for (const d of cancelled) {
     if (d.tax > 0) Object.assign(d, { type: 'CASH', kind: 'tax', symbol: '', price: -d.tax, tax: undefined });      // samego podatku nie oddano
