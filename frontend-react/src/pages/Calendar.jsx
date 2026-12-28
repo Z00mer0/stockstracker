@@ -14,6 +14,7 @@ import { PageSkeleton } from '../components/RouteFallback';
 import { Button, Card, EmptyState, IconButton, Select, Skeleton, Spinner } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
 import { formatNumber } from '../utils/format.js';
+import StartActions from '../components/StartActions';
 
 function getMonday(date) {
   const d = new Date(date);
@@ -257,7 +258,7 @@ export default function Calendar() {
           </p>
         )}
         {loading && listEvents.length === 0 ? null : groupedList.length === 0 ? (
-          <EmptyState icon={CalendarDays} title={t('no_events')} description={!symbols.length ? t('add_to_portfolio_hint') : undefined} />
+          <EmptyState icon={CalendarDays} title={t('no_events')} description={!symbols.length ? t('add_to_portfolio_hint') : undefined} action={!symbols.length && <StartActions />} />
         ) : (
           groupedList.map(({ date, items }) => (
             <section key={date}>

@@ -7,7 +7,7 @@
 // Wcześniej wszystko było w jednym pliku na ~2050 linii.
 import { formatDate } from '../utils/format.js';
 import { useEffect, useMemo, useState } from 'react';
-import { Briefcase, Plus, Upload, TriangleAlert, WifiOff, RefreshCw } from 'lucide-react';
+import { Briefcase, TriangleAlert, WifiOff, RefreshCw } from 'lucide-react';
 import { isAuthed } from '../utils/auth.js';
 import { useApp } from '../context/AppContext';
 import { useLanguage, useT } from '../context/LanguageContext';
@@ -32,6 +32,8 @@ import { apiLoadWatchlist, apiSaveWatchlist, addAlertToItems } from '../services
 import { computePortfolioValue, dailyChangePLN } from '../utils/portfolioValue.js';
 import { valueHistory } from '../utils/valueHistory.js';
 import HistoryRebuild from '../components/HistoryRebuild';
+import StartActions from '../components/StartActions';
+import ExampleBanner from '../components/ExampleBanner';
 import { localDate } from '../utils/localDate.js';
 import { computeRealizedTrades } from '../utils/realizedPL.js';
 import PortfolioOverview from './portfolio/PortfolioOverview.jsx';
@@ -382,13 +384,8 @@ export default function Portfolio() {
         <EmptyState
           icon={Briefcase}
           title={t('pf_empty_title')}
-          description={viewOnly ? undefined : t('add_first_stock_hint')}
-          action={!viewOnly &&
-            <div className="flex flex-wrap justify-center gap-2">
-              <Button variant="primary" icon={Plus} onClick={() => setShowAdd(true)}>{t('pf_add_first')}</Button>
-              <Button icon={Upload} onClick={() => quickAction('import')}>{t('imp_title')}</Button>
-            </div>
-          }
+          description={viewOnly ? undefined : t('start_hint')}
+          action={<StartActions />}
           className="py-12"
         />
         <OtherAssetsSection />
@@ -400,6 +397,7 @@ export default function Portfolio() {
 
   return (
     <div className="space-y-4 overflow-x-hidden">
+      <ExampleBanner />
       <HistoryRebuild progressOnly />
       <IkeLimitCard />
       <OkiAccountCard positions={enriched} />

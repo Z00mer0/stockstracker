@@ -41,7 +41,7 @@ function Fact({ label, value, valueClass, children, onClick }) {
 export default function MobileDashboard({
   kpi, dailyChange, valueHint, valueHintWarn, gainPLN, gainPct, irrLabel, nextDividend,
   positions, history, tf, setTf, tfOptions, blur, dispFx, currLabel, displayCurrency,
-  onOpenStock, onEditCash, onShare, canAdd, alerts, goals, outside, wig20, dd,
+  onOpenStock, onEditCash, onShare, canAdd, alerts, start, goals, outside, wig20, dd,
   sections, onCustomize,
 }) {
   const t = useT();
@@ -197,6 +197,7 @@ export default function MobileDashboard({
 
       {sections.slice(0, top).map(show)}
       {alerts}
+      {start}
       {held.length > 0 && <WrappedBanner compact />}
       <div className="mb-4 empty:hidden"><HistoryRebuild /></div>
       {sections.slice(top).map(show)}

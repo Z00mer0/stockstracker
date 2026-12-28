@@ -6,7 +6,7 @@ import { BillingProvider } from './context/BillingContext';
 import Layout from './components/layout/Layout';
 import AuthGate from './components/auth/AuthGate';
 import UpdatePrompt from './components/UpdatePrompt';
-import SetupWizard, { shouldShowWizard } from './components/SetupWizard';
+import SetupWizard, { shouldShowWizard, WIZARD_RESTART_EVENT } from './components/SetupWizard';
 import RouteFallback from './components/RouteFallback';
 import ErrorBoundary from './components/ErrorBoundary';
 import TermsPrompt from './components/TermsPrompt';
@@ -45,8 +45,13 @@ const SharedPortfolio = React.lazy(() => import('./pages/SharedPortfolio'));
 const UiKit = import.meta.env.DEV ? React.lazy(() => import('./pages/UiKit')) : null;
 
 function AppRoutes() {
-  const { isAuthenticated, login, portfolio, loading, error } = useApp();
+  const { isAuthenticated, login, portfolio, transactions, portfolios, bonds, otherAssets, loading, error } = useApp();
   const [wizardDone, setWizardDone] = React.useState(false);
+  React.useEffect(() => {
+    const again = () => setWizardDone(false);
+    window.addEventListener(WIZARD_RESTART_EVENT, again);
+    return () => window.removeEventListener(WIZARD_RESTART_EVENT, again);
+  }, []);
   const location = useLocation();
 
   // Publiczny widok udostępnionego portfela — bez logowania
@@ -72,7 +77,7 @@ function AppRoutes() {
   // wczytaniu na nowym urządzeniu i zasłaniał komunikat o awarii (np. gdy
   // Render się budzi). Ta sama osłona co przy oknie „Nowy portfel" w Layout.
   // Zaproszenie do cudzego portfela ma pierwszeństwo przed kreatorem.
-  const showWizard = !wizardDone && location.pathname !== '/invite' && !loading && !error && shouldShowWizard(portfolio);
+  const showWizard = !wizardDone && location.pathname !== '/invite' && !loading && !error && shouldShowWizard({ portfolio, transactions, portfolios, bonds, otherAssets });
 
   return (
     <BillingProvider>

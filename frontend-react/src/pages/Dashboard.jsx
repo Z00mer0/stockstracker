@@ -55,6 +55,8 @@ import { cx } from '../components/ui/cx.js';
 import { isAggregateView } from '../utils/portfolioView.js';
 import { localDate } from '../utils/localDate.js';
 import { useIsMobile } from '../hooks/useIsMobile.js';
+import StartActions from '../components/StartActions';
+import ExampleBanner from '../components/ExampleBanner';
 import MobileDashboard from './dashboard/MobileDashboard.jsx';
 
 function toPlnRate(currency, fx) {
@@ -699,8 +701,15 @@ export default function Dashboard() {
     ),
   };
 
+  // Bez spółek i innego majątku: od czego zacząć. Zupełnie pusty portfel nie potrzebuje wykresów z zerami.
+  const start = !portfolio.length && !outside.rows.length && !loading && (
+    <EmptyState icon={Briefcase} title={t('no_portfolio_data')} description={t('start_hint')} action={<StartActions />} className="py-16" />
+  );
+  const blank = start && !transactions.length && !(kpi.totalValue > 0);
+
   return (
     <div>
+      <ExampleBanner />
       {isMobile ? (
         <MobileDashboard
           kpi={kpi} dailyChange={dailyChange} valueHint={valueHint} valueHintWarn={valueHintWarn}
@@ -710,6 +719,7 @@ export default function Dashboard() {
           onOpenStock={setSelectedStock} onEditCash={editCash} onShare={shared ? undefined : () => setShowShare(true)} canAdd={!viewOnly}
           alerts={alerts} goals={goals} outside={outsideCard} wig20={wig20Card} dd={drawdownCard}
           sections={sections.visible} onCustomize={() => setCustomizing(true)}
+          start={start}
         />
       ) : (
       <>
@@ -726,12 +736,17 @@ export default function Dashboard() {
         )}
       />
 
-      <WrappedBanner />
-      <div className="mb-4 empty:hidden"><HistoryRebuild /></div>
+      {blank ? <Card>{start}</Card> : (
+        <>
+          <WrappedBanner />
+          <div className="mb-4 empty:hidden"><HistoryRebuild /></div>
 
-      {alerts}
+          {alerts}
 
-      <HomeBlocks ids={sections.visible} blocks={blocks} />
+          <HomeBlocks ids={sections.visible} blocks={blocks} />
+          {start}
+        </>
+      )}
       </>
       )}
 
@@ -747,16 +762,6 @@ export default function Dashboard() {
             alloc: t('sector_alloc'), winners: t('winners_losers'), quick: t('cust_quick'), stocks: t('dash_your_stocks'), nextdiv: t('cust_next_div'),
           }}
           onClose={() => setCustomizing(false)}
-        />
-      )}
-
-      {!portfolio.length && !outside.rows.length && !loading && (
-        <EmptyState
-          icon={Briefcase}
-          title={t('no_portfolio_data')}
-          description={t('add_positions_hint')}
-          action={<Button variant="primary" onClick={() => navigate('/portfolio')}>{t('go_to_portfolio')}</Button>}
-          className="py-16"
         />
       )}
 

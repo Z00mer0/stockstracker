@@ -22,6 +22,7 @@ import { Button, Card, EmptyState, IconButton, PageHeader, Stat } from '../compo
 import { cx } from '../components/ui/cx.js';
 import { localDate, localMonth } from '../utils/localDate.js';
 import ProGate from '../components/ProGate.jsx';
+import StartActions from '../components/StartActions';
 
 const PdfReportModal = lazy(() => import('../components/PdfReportModal'));
 
@@ -127,7 +128,7 @@ function Report() {
       <PageHeader title={`${t(kind === 'month' ? 'report_title' : `report_title_${kind}`)} — ${label}`} subtitle={range} actions={nav} />
       {outside.rows.length > 0 && <WealthScope scope={scope} onChange={setScope} fixed={wealth?.at(-1)?.fixed > 0} />}
       {!report ? (
-        <EmptyState icon={CalendarRange} title={t('report_empty')} description={t('report_empty_hint')} className="py-16" />
+        <EmptyState icon={CalendarRange} title={t('report_empty')} description={t('report_empty_hint')} action={!portfolio.length && <StartActions />} className="py-16" />
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

@@ -6,6 +6,7 @@ import { useLanguage, useT } from '../context/LanguageContext';
 import TickerLogo from '../components/shared/TickerLogo';
 import { Badge, Button, Callout, EmptyState, Input, Skeleton } from '../components/ui';
 import { authHeader } from '../utils/auth.js';
+import StartActions from '../components/StartActions';
 
 const SENTIMENT_TONE = { positive: 'up', negative: 'down', neutral: 'neutral' };
 
@@ -62,7 +63,7 @@ export default function News() {
 
   useEffect(() => { load(); }, [load]);
 
-  if (!symbolsKey) return <EmptyState icon={Newspaper} title={t('news_empty')} className="py-16" />;
+  if (!symbolsKey) return <EmptyState icon={Newspaper} title={t('news_empty')} action={<StartActions />} className="py-16" />;
 
   const q = filter.trim().toLowerCase();
   const items = (data?.items || []).filter(it => !q || it.symbol.toLowerCase().includes(q));

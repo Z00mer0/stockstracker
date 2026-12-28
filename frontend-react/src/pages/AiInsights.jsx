@@ -14,6 +14,7 @@ import { Badge, Button, Callout, Card, EmptyState, IconButton, PageHeader, Skele
 import { cx } from '../components/ui/cx.js';
 import { authHeader } from '../utils/auth.js';
 import { lsSet } from '../utils/safeStorage.js';
+import StartActions from '../components/StartActions';
 
 const MANUAL_KEY = 'myfund_manual_insights';
 
@@ -196,7 +197,7 @@ export default function AiInsights() {
     return (
       <>
         <PageHeader title={title} />
-        <EmptyState icon={Bot} title={t('ai_no_stocks')} description={t('ai_no_stocks_hint')} />
+        <EmptyState icon={Bot} title={t('ai_no_stocks')} description={t('ai_no_stocks_hint')} action={<StartActions />} />
       </>
     );
   }

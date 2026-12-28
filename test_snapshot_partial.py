@@ -429,16 +429,53 @@ check('gotówka: wartość i kapitał = wpłaty', abs(got.get('total', 0) - 5430
 check('pusty portfel i nieznany kapitał — bez zapisu', set(p for p, _ in SNAPSHOTS_WRITTEN) == {'pid1', 'got'}, SNAPSHOTS_WRITTEN.keys())
 
 
-# ── 12. Demo: wartość = pozycje + gotówka, zysk = wartość − kapitał zgadza się
-#       z transakcjami (niezrealizowany + zrealizowany + dywidendy) ─────────
-demo = server._demo_seed_data()
-last = max(demo['snapshots'])
-profit = demo['snapshots'][last] - demo['snapshotsCapital'][last]
-unreal = demo['snapshots'][last] - 12631.0 - demo['snapshotsInvested'][last]
-check('demo: zysk z kapitału = niezrealizowany + 460 zrealizowane + 265 dywidend',
-      abs(profit - (unreal + 460 + 265)) < 0.01, f'profit={profit:.2f} unreal={unreal:.2f}')
-check('demo: kapitał i jego składniki na każdy dzień',
-      set(demo['snapshotsCapital']) == set(demo['snapshots']) == set(demo['snapshotsCapitalNative']))
+# ── 12. Demo: wartość = pozycje + gotówka, zysk = wartość − wpłaty, a ostatni dzień
+#       zgadza się z dzisiejszym kursem (dawniej wykres na końcu skakał) ──────────
+def check_demo(name):
+    demo = server._demo_seed_data()
+    days, txs = sorted(demo['snapshots']), demo['transactions']
+    last, price = days[-1], server._demo_price_at()
+    today = datetime.date.today()
+    usd = demo['snapshotsFx'][last]['USD']
+    fx = {'PLN': 1, 'USD': usd}
+    cash = {'PLN': 0, 'USD': 0}
+    for x in txs:
+        cash[x['currency']] += -x['qty'] * x['price'] if x['type'] == 'BUY' else x['qty'] * x['price']
+    check(f'{name}: gotówka z transakcji i bez minusa', all(abs(demo['cash'][c] - v) < 0.01 and v >= 0 for c, v in cash.items()), demo['cash'])
+    now = sum(h['qty'] * price(h['symbol'], today) * fx[h['currency']] for h in demo['portfolio']['holdings']) + sum(v * fx[c] for c, v in cash.items())
+    check(f'{name}: ostatni dzień = pozycje po dzisiejszym kursie + gotówka', abs(demo['snapshots'][last] - now) < 0.05, (demo['snapshots'][last], now))
+    check(f'{name}: 301 dni bez przerwy, od samej wpłaty', len(days) == 301 and demo['snapshots'][days[0]] == demo['snapshotsCapital'][days[0]] == txs[0]['price'], days[:2])
+    check(f'{name}: kapitał, koszt i kursy na każdy dzień', all(set(demo[k]) == set(days) for k in ('snapshotsCapital', 'snapshotsCapitalNative', 'snapshotsInvested', 'snapshotsFx')))
+    check(f'{name}: identyfikatory przykładu', all(x['id'].startswith('demo-') for x in txs) and len({x['id'] for x in txs}) == len(txs))
+    return demo
+
+
+server._demo_closes.clear()
+real_open = server.urllib.request.urlopen
+server.urllib.request.urlopen = lambda *a, **k: (_ for _ in ()).throw(OSError('brak sieci'))
+check_demo('demo bez źródła')
+check('demo bez źródła: następnym razem próbuje znowu', not server._demo_closes)
+
+
+class _Chart(io.BytesIO):
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+
+
+asked = []
+def fake_chart(req, timeout=None):
+    asked.append(req.full_url)
+    base = 3.6 if 'USDPLN' in req.full_url else 250.0
+    stamp = int(datetime.datetime.now(datetime.timezone.utc).replace(hour=9, minute=0, second=0, microsecond=0).timestamp())
+    days = [d for d in range(500, -1, -1) if d % 7 not in (1, 2)]
+    return _Chart(json.dumps({'chart': {'result': [{'timestamp': [stamp - d * 86400 for d in days], 'indicators': {'quote': [{'close': [None if d == 14 else base * (1 + (500 - d) / 1000) for d in days]}]}}]}}).encode())
+
+
+server.urllib.request.urlopen = fake_chart
+demo = check_demo('demo z notowań')
+check('demo z notowań: cena zakupu z tamtego dnia', all(180 < x['price'] < 400 for x in demo['transactions'] if x['type'] == 'BUY'), demo['transactions'])
+check('demo z notowań: kursy pobrane raz na dzień', len(asked) == 6, len(asked))
+server.urllib.request.urlopen = real_open
 
 
 print()
