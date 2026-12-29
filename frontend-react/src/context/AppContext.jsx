@@ -422,7 +422,8 @@ export function AppProvider({ children }) {
     try {
       for (const e of entries) {
         const res = await api.post('/api/portfolios', { name: e.name, currency: e.currency, account_type: e.accountType });
-        created.push(res.data);
+        created.push({ ...res.data, paidIn: e.paidIn });
+        if (Object.keys(e.paidIn ?? {}).length) await api.post(`/api/portfolios/${res.data.id}`, { name: e.name, currency: e.currency, account_type: e.accountType, paid_in: e.paidIn, _method: 'PUT' });
         await api.post(`/api/portfolios/${res.data.id}/data`, e.data);
       }
     } finally {
@@ -432,9 +433,10 @@ export function AppProvider({ children }) {
     return created.length;
   }
 
-  async function updatePortfolio(id, name, currency, accountType = '') {
-    const res = await api.post(`/api/portfolios/${id}`, { name, currency, account_type: accountType, _method: 'PUT' });
-    setPortfolios(prev => prev.map(p => p.id === id ? res.data : p));
+  // paidIn: { rok: zł } — wpłaty na IKE/IKZE/OIPE wpisane ręcznie; bez niego zostają, jak były.
+  async function updatePortfolio(id, name, currency, accountType = '', paidIn) {
+    const res = await api.post(`/api/portfolios/${id}`, { name, currency, account_type: accountType, paid_in: paidIn, _method: 'PUT' });
+    setPortfolios(prev => prev.map(p => p.id === id ? { ...p, ...res.data } : p));
   }
 
   async function deletePortfolio(id) {

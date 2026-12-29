@@ -32,6 +32,7 @@ export function buildBackup(portfolios, dataById, now = new Date()) {
       name: p.name,
       currency: p.currency || 'PLN',
       accountType: p.accountType || '',
+      ...(p.paidIn && Object.keys(p.paidIn).length ? { paidIn: p.paidIn } : {}),
       data: cleanData(dataById[p.id]),
     })),
   };
@@ -44,7 +45,7 @@ export function parseBackup(json, combinedName = 'Portfel z kopii') {
   if (json.version === BACKUP_VERSION && Array.isArray(json.portfolios)) {
     const out = json.portfolios
       .filter(p => p && typeof p.name === 'string' && p.data && typeof p.data === 'object')
-      .map(p => ({ name: p.name, currency: p.currency || 'PLN', accountType: p.accountType || '', data: cleanData(p.data) }));
+      .map(p => ({ name: p.name, currency: p.currency || 'PLN', accountType: p.accountType || '', ...(p.paidIn ? { paidIn: p.paidIn } : {}), data: cleanData(p.data) }));
     if (!out.length) throw new Error('not_backup');
     return out;
   }

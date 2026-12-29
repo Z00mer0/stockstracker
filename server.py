@@ -2021,6 +2021,8 @@ if DATABASE_URL:
                     bonds_json   TEXT NOT NULL DEFAULT '[]'
                 )""")
             cur.execute("ALTER TABLE portfolio_list ADD COLUMN IF NOT EXISTS account_type TEXT NOT NULL DEFAULT ''")
+            # Wpłaty na IKE/IKZE/OIPE wpisane ręcznie: {"2026": kwota w zł}.
+            cur.execute("ALTER TABLE portfolio_list ADD COLUMN IF NOT EXISTS paid_by_year TEXT NOT NULL DEFAULT '{}'")
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS portfolio_reviews (
                     username      TEXT NOT NULL,
@@ -2170,9 +2172,9 @@ if DATABASE_URL:
 
     def list_portfolios(username):
         with _conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            cur.execute("SELECT id, name, currency, account_type FROM portfolio_list WHERE user_id=%s ORDER BY created_at", (username,))
+            cur.execute("SELECT id, name, currency, account_type, paid_by_year FROM portfolio_list WHERE user_id=%s ORDER BY created_at", (username,))
             return [{'id': r['id'], 'name': r['name'], 'currency': r['currency'],
-                     'accountType': r['account_type'] or ''} for r in cur.fetchall()]
+                     'accountType': r['account_type'] or '', 'paidIn': json.loads(r['paid_by_year'] or '{}')} for r in cur.fetchall()]
 
     def create_portfolio(username, portfolio_id, name, currency, account_type=''):
         with _conn() as c, c.cursor() as cur:
@@ -2181,12 +2183,15 @@ if DATABASE_URL:
                 (portfolio_id, username, name, currency, account_type)
             )
 
-    def update_portfolio(portfolio_id, username, name, currency, account_type=''):
+    def update_portfolio(portfolio_id, username, name, currency, account_type='', paid_in=None):
         with _conn() as c, c.cursor() as cur:
             cur.execute(
                 "UPDATE portfolio_list SET name=%s, currency=%s, account_type=%s WHERE id=%s AND user_id=%s",
                 (name, currency, account_type, portfolio_id, username)
             )
+            if paid_in is not None:
+                cur.execute("UPDATE portfolio_list SET paid_by_year=%s WHERE id=%s AND user_id=%s",
+                            (json.dumps(paid_in), portfolio_id, username))
 
     def delete_portfolio(portfolio_id, username):
         with _conn() as c, c.cursor() as cur:
@@ -2641,7 +2646,7 @@ if DATABASE_URL:
         wartością i wynikiem 30 dni (bez wpłat)."""
         with _conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute("""
-                SELECT p.id, p.name, p.currency, p.account_type, u.display_name AS owner, a.role,
+                SELECT p.id, p.name, p.currency, p.account_type, p.paid_by_year, u.display_name AS owner, a.role,
                        e.date::text AS date, e.total, e.capital, s.total AS s_total, s.capital AS s_capital, e.fx_json AS e_fx, s.fx_json AS s_fx,
                        (SELECT max(changed_at) FROM portfolio_changes ch WHERE ch.portfolio_id=p.id) AS last_change
                 FROM portfolio_access a
@@ -2666,7 +2671,7 @@ if DATABASE_URL:
                 base = float(r['s_total']) / k_start + max(flows, 0)
                 pct = result / base * 100 if base > 0 else None
             out.append({'id': r['id'], 'name': r['name'], 'currency': r['currency'], 'accountType': r['account_type'] or '',
-                        'owner': r['owner'] or '', 'role': r['role'], 'date': r['date'],
+                        'paidIn': json.loads(r['paid_by_year'] or '{}'), 'owner': r['owner'] or '', 'role': r['role'], 'date': r['date'],
                         'value': float(r['total']) if r['total'] is not None else None,
                         'pct30': pct,
                         'lastChange': r['last_change'].isoformat() if r['last_change'] else None})
@@ -2866,13 +2871,15 @@ else:
                                         'accountType': account_type})
         _write_pfile(username, pdata)
 
-    def update_portfolio(portfolio_id, username, name, currency, account_type=''):
+    def update_portfolio(portfolio_id, username, name, currency, account_type='', paid_in=None):
         pdata = _read_pfile(username)
         for p in pdata['portfolio_list']:
             if p['id'] == portfolio_id:
                 p['name'] = name
                 p['currency'] = currency
                 p['accountType'] = account_type
+                if paid_in is not None:
+                    p['paidIn'] = paid_in
         _write_pfile(username, pdata)
 
     def delete_portfolio(portfolio_id, username):
@@ -5562,6 +5569,20 @@ IKE_LIMITS = {  # roczne limity wpłat w PLN (jak w utils/accounts.js)
     'IKZE': {2024: 9388.80, 2025: 10407.60, 2026: 11304, 2027: 12039.60},
 }
 
+
+def _clean_paid_in(raw):
+    """Wpłaty wpisane ręcznie, {rok: kwota w zł}; None — zły format."""
+    if not isinstance(raw, dict) or len(raw) > 30:
+        return None
+    out = {}
+    for year, amount in raw.items():
+        if (not re.fullmatch(r'20\d\d', str(year)) or isinstance(amount, bool) or not isinstance(amount, (int, float))
+                or not 0 <= amount <= 1e7):
+            return None
+        out[str(year)] = round(float(amount), 2)
+    return out
+
+
 ALERT_REPEAT_COOLDOWN_H = 24  # minimalny odstęp między pushami alertu cyklicznego
 
 
@@ -6969,12 +6990,13 @@ def _run_push_checks():
             year = today.year
             fx = None
             with _conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-                cur.execute("SELECT id, name, account_type FROM portfolio_list WHERE user_id=%s AND account_type IN ('IKE','IKZE','OIPE')",
+                cur.execute("SELECT id, name, account_type, paid_by_year FROM portfolio_list WHERE user_id=%s AND account_type IN ('IKE','IKZE','OIPE')",
                             (username,))
                 accounts = cur.fetchall()
             for acc in accounts:
                 limit = IKE_LIMITS.get(acc['account_type'], {}).get(year)
-                if not limit:
+                # Kwotę wpisaną ręcznie użytkownik zna — nie ma o czym przypominać.
+                if not limit or str(year) in json.loads(acc['paid_by_year'] or '{}'):
                     continue
                 with _conn() as c, c.cursor() as cur:
                     # Bez odsetek, opłat itp. z importu XTB (extra_json.kind) — limit liczy wpłaty.
@@ -9962,8 +9984,15 @@ class Handler(SimpleHTTPRequestHandler):
                         self.send_json(400, {'error': 'unsupported currency'}); return
                     if account_type not in ('', 'IKE', 'IKZE', 'OIPE', 'OKI'):
                         self.send_json(400, {'error': 'unsupported account type'}); return
-                    update_portfolio(pid, username, name, currency, account_type)
-                    self.send_json(200, {'id': pid, 'name': name, 'currency': currency, 'accountType': account_type})
+                    # Bez „paid_in” (np. zmiana nazwy) wpisane wpłaty zostają, jak były.
+                    paid_in = None
+                    if 'paid_in' in body:
+                        paid_in = _clean_paid_in(body['paid_in'])
+                        if paid_in is None:
+                            self.send_json(400, {'error': 'invalid paid_in'}); return
+                    update_portfolio(pid, username, name, currency, account_type, paid_in)
+                    self.send_json(200, {'id': pid, 'name': name, 'currency': currency, 'accountType': account_type,
+                                         **({} if paid_in is None else {'paidIn': paid_in})})
             except Exception as e:
                 self.send_server_error(e)
 
