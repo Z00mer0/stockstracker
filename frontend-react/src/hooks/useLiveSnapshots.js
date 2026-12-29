@@ -11,7 +11,7 @@ export function useLiveSnapshots(enrichPosition) {
   const positions = portfolio.map(p => enrichPosition(p));
   const cashPLN = Object.entries(cash ?? {}).reduce((s, [c, a]) => s + (a || 0) * (fxRates[c] ?? 1), 0);
   const v = computePortfolioValue(positions, snapshots, cashPLN);
-  // Do setnej części grosza: enrichPosition jest nowe przy każdym renderze, a wynik ma się zmieniać tylko z kwotą.
+  // Do setnej części grosza: enrichPosition jest nowe po każdym odświeżeniu kursów, a wynik ma się zmieniać tylko z kwotą.
   const total = v.pricesLoaded && v.totalValue > 0 ? Math.round(v.totalValue * 1e4) / 1e4 : null;
   const invested = Math.round(positions.reduce((s, p) => s + (p.costPLNNow ?? 0), 0) * 100) / 100;
   return useMemo(() => (snapshots.length ? withLiveDay(snapshots, {

@@ -13,10 +13,18 @@ export function dateAxisLabels(data, width, labelW = LABEL_W) {
 
 // Podpis daty na osi: dzień i miesiąc, a przy danych dłuższych niż rok — miesiąc z rokiem („03.2024”);
 // samo „20 mar” przy trzech latach nie mówiło, o który marzec chodzi.
+// Wykres pyta o podpis każdego dnia, a toLocaleDateString za każdym razem tworzy formater od nowa
+// (przy 3 latach danych ponad sekunda na telefonie) — formatery trzymamy.
+const formatters = new Map();
+function axisFormatter(locale, long) {
+  const key = `${locale}|${long}`;
+  if (!formatters.has(key)) formatters.set(key, new Intl.DateTimeFormat(locale, long ? { month: '2-digit', year: 'numeric' } : { day: 'numeric', month: 'short' }));
+  return formatters.get(key);
+}
 export function axisDate(iso, data, locale) {
   if (!iso) return '';
   const long = Date.parse(data[data.length - 1]?.date) - Date.parse(data[0]?.date) > 400 * 864e5;
-  return new Date(`${iso}T12:00:00`).toLocaleDateString(locale, long ? { month: '2-digit', year: 'numeric' } : { day: 'numeric', month: 'short' });
+  return axisFormatter(locale, long).format(new Date(`${iso}T12:00:00`));
 }
 
 // Okrągłe kwoty na osi Y między min a max (np. 5000, 10 000, 15 000), najwyżej `count`.

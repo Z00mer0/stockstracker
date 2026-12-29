@@ -396,7 +396,7 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
     if (loadedAt.current && Date.now() - loadedAt.current >= ttl - 5000) load({ quiet: true });
   }, MINUTE);
 
-  function enrichPosition(pos) {
+  function enrich(pos) {
     const fx = fxRates[pos.currency] ?? 1;
     const m  = marketData[pos.symbol] ?? {};
     const etf = etfInfo(pos.symbol, m.name || pos.name, m.type);
@@ -511,6 +511,18 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
       irr,
     };
   }
+
+  // Strona pyta o te same pozycje po kilka razy na render, a każda przechodzi całą historię i liczy XIRR.
+  // Wynik zostaje, dopóki nie zmienią się dane albo dzień.
+  const today = localDate();
+  const enrichPosition = useMemo(() => {
+    const done = new WeakMap();
+    return pos => {
+      if (!done.has(pos)) done.set(pos, enrich(pos));
+      return done.get(pos);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [marketData, profiles, transactions, fxRates, histFx, purchaseFx, today]);
 
   return { enrichPosition, metricsLoading, histFx };
 }

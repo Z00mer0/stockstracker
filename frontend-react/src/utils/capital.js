@@ -11,7 +11,7 @@
 // Wycena pozycji się skraca, więc do kapitału nie potrzeba cen.
 import { computeRealizedTrades } from './realizedPL.js';
 import { normalizeType, divNet, cashResult } from './transactions.js';
-import { investedPlnAt, fxForSnapshot } from './investedAtDate.js';
+import { investedPlnByDay, fxForSnapshot } from './investedAtDate.js';
 
 // Dywidenda po podatku u źródła — tyle faktycznie wpłynęło.
 const divAmount = tx => divNet({ ...tx, qty: tx.qty || 1, price: tx.price || 0 });
@@ -136,9 +136,10 @@ export function withCapital(rows, { transactions = [], fxRates = {}, cashPLN = 0
 // wiersz codziennie.
 export function snapshotRows(snapshots, { transactions = [], fxRates = {}, cashPLN = 0, base = 'PLN' } = {}) {
   const asc = [...snapshots].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  const investedOn = investedPlnByDay(transactions);
   return withCapital(asc.map(s => {
     const fx = fxForSnapshot(s, asc) || fxRates;
-    return { ...s, fx, invested: s.invested ?? investedPlnAt(transactions, s.date, fx) };
+    return { ...s, fx, invested: s.invested ?? investedOn(s.date, fx) };
   }), { transactions, fxRates, cashPLN, base });
 }
 
