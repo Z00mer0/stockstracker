@@ -227,7 +227,9 @@ export function parseBrokerRows(rows, accountCurrency) {
         // Eksport XTB z xStation bywa bez kolumny z numerem pozycji — wtedy bez
         // identyfikatora (wcześniej każde zamknięcie dostawało „_close” i po
         // pierwszym imporcie wszystkie następne były uznawane za duplikaty).
-        transactions.push({ ...base, id: genId(), type: type === 'SELL' ? 'BUY' : 'SELL', price: closePrice, currency, date: closeDate, note: `Import brokera | P&L: ${pl >= 0 ? '+' : ''}${pl.toFixed(2)} ${currency}`, brokerPositionId: positionId ? positionId + '_close' : undefined });
+        transactions.push({ ...base, id: genId(), type: type === 'SELL' ? 'BUY' : 'SELL', price: closePrice, currency, date: closeDate, note: `Import brokera | P&L: ${pl >= 0 ? '+' : ''}${pl.toFixed(2)} ${currency}`, brokerPositionId: positionId ? positionId + '_close' : undefined,
+          // Przeksięgowanie przy podziale akcji, a nie sprzedaż (importApply.js: rebooked).
+          ...(positionId && /transfer out/i.test(col(row, 'comment')) ? { transferOut: true } : {}) });
       }
 
     } else if (isCashOperations) {
