@@ -196,3 +196,29 @@ test('portfel w dolarach: koszt i wpłaty w dolarach z dnia zakupu, legenda i st
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}${size.width}.png`, fullPage: true });
   }
 });
+
+test('zmiana nazwy portfela: z menu i z ustawień, dane i typ konta bez zmian', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { name: 'Stara', accountType: 'IKE', cash: { PLN: 100 } });
+  const now = async () => (await (await context.request.get('/api/portfolios')).json()).find(x => x.id === p.id);
+  await openApp(page, user, { portfolioId: p.id, path: '/' });
+  const menu = page.locator('aside');
+  await menu.getByRole('button', { name: /Stara/ }).click();
+  await menu.getByRole('button', { name: 'Zmień nazwę portfela: Stara' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Zmień nazwę portfela' });
+  await dlg.getByLabel('Nazwa portfela').fill('  ');
+  await expect(dlg.getByRole('button', { name: 'Zapisz' })).toBeDisabled();
+  await dlg.getByLabel('Nazwa portfela').fill(' Emerytura ');
+  await dlg.getByLabel('Nazwa portfela').press('Enter');
+  await expect(dlg).toHaveCount(0);
+  await expect(menu.getByRole('button', { name: /Emerytura/ })).toBeVisible();
+  expect(await now()).toMatchObject({ name: 'Emerytura', currency: 'PLN', accountType: 'IKE' });
+  // Telefon: z ustawień.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/settings?tab=account');
+  await page.getByRole('button', { name: 'Zmień nazwę portfela: Emerytura' }).click();
+  await dlg.getByLabel('Nazwa portfela').fill('IKE na emeryturę');
+  await dlg.getByRole('button', { name: 'Zapisz' }).click();
+  await expect(page.getByText('Nowa nazwa portfela: „IKE na emeryturę”')).toBeVisible();
+  expect((await now()).name).toBe('IKE na emeryturę');
+  expect((await serverData(context.request, p.id)).cash).toEqual({ PLN: 100 });
+});

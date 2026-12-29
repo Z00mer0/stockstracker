@@ -70,6 +70,36 @@ test('dostęp: podgląd nie zapisuje, edycja zapisuje, obcy nic nie widzi', asyn
   await api.dispose();
 });
 
+test('opisy i etykiety: każdy widzi tylko swoje, także w historii zmian', async ({ context, user: _user, baseURL, ip }) => {
+  const owner = context.request;
+  const p = await seedPortfolio(owner, { transactions: [{ ...tx, note: 'prywatne właściciela', labels: ['tajna'] }] });
+  const { api } = await otherUser(baseURL, ip);
+  const url = `/api/portfolios/${p.id}`;
+  await api.post('/api/invite/accept', { data: { token: await invite(owner, p.id, 'editor') } });
+  const guest = await serverData(api, p.id);
+  expect(JSON.stringify(guest)).not.toMatch(/prywatne|tajna|memberNotes/);
+  // Edycja przez gościa: kwota się zmienia, opis właściciela zostaje, a opis gościa widzi tylko on.
+  expect((await api.post(`${url}/data`, { data: { ...guest, transactions: [{ ...guest.transactions[0], price: 55, note: 'uwaga gościa' }] } })).ok()).toBeTruthy();
+  const mine = await serverData(owner, p.id);
+  expect(mine.transactions[0]).toMatchObject({ price: 55, note: 'prywatne właściciela', labels: ['tajna'] });
+  expect(JSON.stringify(mine)).not.toMatch(/uwaga gościa|memberNotes/);
+  expect((await serverData(api, p.id)).transactions[0].note).toBe('uwaga gościa');
+  // Zapis właściciela nie kasuje opisu gościa; suma „Wszystkie” też go nie zdradza.
+  await owner.post(`${url}/data`, { data: { ...mine, transactions: [{ ...mine.transactions[0], note: 'nowy właściciela' }] } });
+  expect((await serverData(api, p.id)).transactions[0].note).toBe('uwaga gościa');
+  expect(JSON.stringify(await serverData(owner, 'all'))).not.toMatch(/uwaga gościa|memberNotes/);
+  const changes = async who => JSON.stringify(await (await who.get(`${url}/changes`)).json());
+  expect(await changes(owner)).not.toContain('uwaga gościa');
+  expect(await changes(owner)).toContain('nowy właściciela');
+  expect(await changes(api)).not.toMatch(/właściciela/);
+  expect(await changes(api)).toContain('uwaga gościa');
+  // Opis przelewu z pliku biura (starsza wersja aplikacji) nie trafia do bazy.
+  const now = await serverData(owner, p.id);
+  await owner.post(`${url}/data`, { data: { ...now, transactions: [...now.transactions, { id: 'x1', type: 'CASH', symbol: '', qty: null, price: 100, currency: 'PLN', date: day(-1), importId: 'imp_1', brokerPositionId: '7', note: 'Transfer from 7654321 to 1234567' }] } });
+  expect((await serverData(owner, p.id)).transactions.find(t => t.brokerPositionId === '7').note).toBe('Transfer');
+  await api.dispose();
+});
+
 test('zaproszenie przez aplikację: link, przyjęcie, podgląd bez edycji, historia', async ({ page, browser, context, user, baseURL, ip }) => {
   const snapshots = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [day(-40 + i), 1000 + i * 5]));
   const p = await seedPortfolio(context.request, {

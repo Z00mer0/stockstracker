@@ -38,6 +38,7 @@ import fundamentals
 import gpw_calendar
 import gpw_reports
 import outside_assets
+import private_notes
 
 # Harmonogram snapshotów liczył offset Warszawy z miesiąca (`2 if 4 <= month <= 10`).
 # Polska przestawia zegar w ostatnią niedzielę marca i października, więc dwa
@@ -2045,6 +2046,12 @@ if DATABASE_URL:
                     changes_json TEXT NOT NULL
                 )""")
             cur.execute("CREATE INDEX IF NOT EXISTS portfolio_changes_pid ON portfolio_changes (portfolio_id, id DESC)")
+            # Jednorazowe porządki w danych, które już się wykonały (_scrub_old_notes).
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS one_time_jobs (
+                    name    TEXT PRIMARY KEY,
+                    done_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )""")
             # Cache ostatniej znanej ceny per symbol. Fallback dla schedulera
             # snapshotów, gdy pojedynczy batch Yahoo wraca bez części pozycji:
             # zamiast podstawiać avgPrice (koszt), bierzemy tu ostatnie zdrowe
@@ -2245,7 +2252,7 @@ if DATABASE_URL:
                 'transactions': txs, 'cash': cash}
 
     # Pola „inne aktywa" spoza stałych kolumn, które zapisujemy w extra_json.
-    _OTHER_ASSET_EXTRA = ('deposit', 'future', 'pension', 'history')
+    _OTHER_ASSET_EXTRA = ('deposit', 'future', 'pension', 'history', 'memberNotes')
 
     def _transaction_rows(portfolio_id, transactions):
         """Wiersze do INSERT; przy powtórzonym id wygrywa ostatni wpis — jak przy
@@ -2631,13 +2638,74 @@ if DATABASE_URL:
                                SELECT id FROM portfolio_changes WHERE portfolio_id=%s ORDER BY id DESC OFFSET %s LIMIT 1)""",
                         (portfolio_id, portfolio_id, CHANGES_KEPT))
 
-    def list_portfolio_changes(portfolio_id, before=None):
+    def list_portfolio_changes(portfolio_id, viewer, before=None):
+        """Historia zmian; cudze opisy transakcji są z niej usunięte."""
         with _conn() as c, c.cursor() as cur:
             cur.execute("""SELECT ch.id, u.display_name, ch.username, ch.changed_at, ch.changes_json FROM portfolio_changes ch
                            LEFT JOIN users u ON u.username=ch.username
                            WHERE ch.portfolio_id=%s AND (%s IS NULL OR ch.id < %s) ORDER BY ch.id DESC LIMIT 50""",
                         (portfolio_id, before, before))
-            return [{'id': r[0], 'who': r[1] or r[2], 'at': r[3].isoformat(), **json.loads(r[4])} for r in cur.fetchall()]
+            seen = [(r, private_notes.view_changes(json.loads(r[4]), r[2], viewer)) for r in cur.fetchall()]
+            return [{'id': r[0], 'who': r[1] or r[2], 'at': r[3].isoformat(), **entry} for r, entry in seen if entry]
+
+    def _scrub_old_notes():
+        """Jednorazowo: z opisów zapisanych przed private_notes.clean_note znikają numery rachunków
+        i dane przelewów. Kwoty, daty i pozycje bez zmian."""
+        job = 'scrub-notes-1'
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("SELECT 1 FROM one_time_jobs WHERE name=%s", (job,))
+            if cur.fetchone():
+                return
+            cur.execute("SELECT id FROM portfolio_list")
+            pids = [r[0] for r in cur.fetchall()]
+            cur.execute("SELECT username FROM portfolios")
+            blobs = [r[0] for r in cur.fetchall()]
+        stats = {'transactions': 0, 'portfolios': 0, 'changes': 0, 'blobs': 0}
+        for pid in pids:
+            with _conn() as c, c.cursor() as cur:
+                cur.execute("SELECT id FROM portfolio_list WHERE id=%s FOR UPDATE", (pid,))     # zapis w tym czasie czeka
+                cur.execute("SELECT id, type, price, note, broker_position_id, extra_json FROM portfolio_transactions WHERE portfolio_id=%s AND note <> ''", (pid,))
+                fixed = []
+                for tid, typ, price, note, broker, extra in cur.fetchall():
+                    tx = {**json.loads(extra or '{}'), 'type': typ, 'price': float(price or 0), 'note': note, 'brokerPositionId': broker}
+                    clean = private_notes.clean_note(tx)
+                    if clean != note:
+                        fixed.append((clean, tid))
+                if fixed:
+                    psycopg2.extras.execute_batch(cur, "UPDATE portfolio_transactions SET note=%s WHERE id=%s", fixed, page_size=500)
+                cur.execute("SELECT import_id, snapshot_json FROM portfolio_import_snapshots WHERE portfolio_id=%s", (pid,))
+                snaps = 0
+                for iid, raw in cur.fetchall():
+                    snap = json.loads(raw)
+                    rows = private_notes.unpack(snap.get('replaced')) if isinstance(snap, dict) else []
+                    if private_notes.clean_all(rows):
+                        snap['replaced'] = private_notes.repack(rows, snap['replaced'])
+                        cur.execute("UPDATE portfolio_import_snapshots SET snapshot_json=%s WHERE portfolio_id=%s AND import_id=%s", (json.dumps(snap, ensure_ascii=False), pid, iid))
+                        snaps += 1
+                cur.execute("SELECT id, changes_json FROM portfolio_changes WHERE portfolio_id=%s", (pid,))
+                for cid, raw in cur.fetchall():
+                    entry = private_notes.clean_changes(json.loads(raw))
+                    if entry:
+                        cur.execute("UPDATE portfolio_changes SET changes_json=%s WHERE id=%s", (json.dumps(entry, ensure_ascii=False), cid))
+                        stats['changes'] += 1
+                if fixed or snaps:
+                    _bump_data_version(cur, pid)        # otwarta aplikacja wczyta dane od nowa, zamiast odesłać stare opisy
+                    stats['transactions'] += len(fixed)
+                    stats['portfolios'] += 1
+        for uname in blobs:                             # dane sprzed podziału na portfele
+            with _conn() as c, c.cursor() as cur:
+                cur.execute("SELECT data FROM portfolios WHERE username=%s FOR UPDATE", (uname,))
+                row = cur.fetchone()
+                try:
+                    data = json.loads(row[0]) if row else {}
+                except ValueError:
+                    continue
+                if isinstance(data, dict) and private_notes.clean_all(data.get('transactions') or []):
+                    cur.execute("UPDATE portfolios SET data=%s WHERE username=%s", (json.dumps(data, ensure_ascii=False), uname))
+                    stats['blobs'] += 1
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("INSERT INTO one_time_jobs (name) VALUES (%s) ON CONFLICT DO NOTHING", (job,))
+        log.info(f'[scrub-notes] {stats}')
 
     def list_public_shares():
         with _conn() as c, c.cursor() as cur:
@@ -2996,7 +3064,7 @@ def load_aggregate_data(username, only_ids=None):
     # Dni z własnym zapisem każdego portfela i to, z czego odtworzono wcześniejsze (utils/rebuildHistory.js).
     rebuilt_dates, history_by_portfolio = set(), {}
 
-    loaded = [(p, load_portfolio_data(p['id'])) for p in portfolios]
+    loaded = [(p, private_notes.view(load_portfolio_data(p['id']), username, True)) for p in portfolios]
     all_dates = {d for _, data in loaded for d in data.get('snapshots', {})}
     for p, data in loaded:
         own_rebuilt = set(data.get('snapshotsRebuilt') or [])
@@ -3168,6 +3236,12 @@ def _delete_user_rows(cur, uname):
     cur.execute("DELETE FROM portfolio_list WHERE user_id=%s", (uname,))
     # Historia zmian w cudzych, udostępnionych portfelach zostaje ich właścicielom, ale bez nazwy.
     cur.execute("UPDATE portfolio_changes SET username='usunięte konto' WHERE username=%s", (uname,))
+    for table in ('portfolio_transactions', 'portfolio_other_assets'):      # jego opisy w cudzych portfelach
+        cur.execute(f"SELECT id, extra_json FROM {table} WHERE extra_json LIKE %s", ('%"memberNotes"%',))
+        for rid, raw in cur.fetchall():
+            extra = json.loads(raw)
+            if private_notes.forget_member(extra, uname):
+                cur.execute(f"UPDATE {table} SET extra_json=%s WHERE id=%s", (json.dumps(extra, ensure_ascii=False), rid))
     cur.execute("DELETE FROM email_codes WHERE email=(SELECT email FROM users WHERE username=%s)", (uname,))
     for table in _USER_TABLES:
         cur.execute(f"DELETE FROM {table} WHERE username=%s", (uname,))
@@ -7540,7 +7614,7 @@ class Handler(SimpleHTTPRequestHandler):
                     # Wersja PRZED danymi: przy zapisie w międzyczasie klient
                     # dostanie fałszywy konflikt, a nie nadpisze cudzej zmiany.
                     version = get_data_version(pid)
-                    data = load_portfolio_data(pid)
+                    data = private_notes.view(load_portfolio_data(pid), username, role == 'owner')
                     data['_version'] = version
                     data['_role'] = role
                 self.send_json(200, data)
@@ -7573,7 +7647,7 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_json(200, list_portfolio_access(pid)); return
                 qs = dict(urllib.parse.parse_qsl(self.path.split('?', 1)[1] if '?' in self.path else ''))
                 before = qs.get('before', '')
-                self.send_json(200, list_portfolio_changes(pid, int(before) if re.fullmatch(r'\d{1,18}', before) else None))
+                self.send_json(200, list_portfolio_changes(pid, username, int(before) if re.fullmatch(r'\d{1,18}', before) else None))
             except Exception as e:
                 self.send_server_error(e)
 
@@ -9448,7 +9522,8 @@ async function doRecover() {
             if not pid or pid == 'all' or not re.fullmatch(r'[a-f0-9]{24}', pid):
                 self.send_json(400, {'error': 'invalid portfolio id'}); return
             try:
-                if portfolio_role(username, pid) not in ('owner', 'editor'):
+                role = portfolio_role(username, pid)
+                if role not in ('owner', 'editor'):
                     self.send_json(403, {'error': 'forbidden'}); return
                 length = int(self.headers.get('Content-Length', 0))
                 if length > _MAX_BODY_DATA:
@@ -9488,13 +9563,16 @@ async function doRecover() {
                             f'odśwież stronę i spróbuj ponownie.'
                         )})
                         return
-                changes = None
+                private_notes.clean_all(data['transactions'])
+                changes, stored = None, load_portfolio_data(pid)
                 if DATABASE_URL:
                     # Historia zmian to dodatek — jej błąd nie może zatrzymać zapisu.
                     try:
-                        changes = _portfolio_changes(load_portfolio_data(pid), data)
+                        changes = _portfolio_changes(private_notes.view(stored, username, role == 'owner'), data)
                     except Exception:
                         log.exception(f'[changes] portfolio {pid}')
+                # Opisy innych osób, których ta nie widzi, zostają bez zmian.
+                private_notes.merge(stored, data, username, role == 'owner')
                 version = save_portfolio_data(pid, data, expected)
                 if changes:
                     try:
@@ -10854,6 +10932,10 @@ if __name__ == '__main__':
             time.sleep(60)
             # Jednorazowa naprawa uszkodzonych snapshotów lipca 2026 (19/20/29)
             _repair_partial_snapshots_2026()
+            try:
+                _scrub_old_notes()
+            except Exception:
+                log.exception('[scrub-notes]')
             # Uzupełnienie kursów historycznych dla snapshotów bez fx_json — w tle,
             # żeby zapytania do NBP nie obciążały odczytu danych portfela.
             _backfill_all_snapshot_fx()

@@ -122,6 +122,7 @@ jobs:
       # Historia zmian: co trafia do wpisu, a co nie (np. sama wartość dnia).
       - run: python test_portfolio_changes.py
       - run: python test_portfolio_drop.py
+      - run: python test_private_notes.py
       # Obligacje i lokaty w widgecie: te same kwoty co w aplikacji.
       - run: python test_outside_assets.py
       - run: python test_peers.py
