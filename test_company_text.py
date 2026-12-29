@@ -46,4 +46,5 @@ assert not re.search('[ąćęłńóśźż]', en), en
 assert c.with_profile('P.', 'Deal.\n\nGrowth.', 'F.', lang='en') == 'P.\n\nDeal.\n\nF.\n\n**Opportunities and risks (AI view):** Growth.'
 assert c.drop_empty_news('BRAK NOWOŚCI\n\nSzansa.') == 'Szansa.'
 assert c.numbers_kept('Umowa na 1 234,5 mln zł w III kwartale, 35 krajów', 'A PLN 1,234.5m deal in Q3, 35 countries') and not c.numbers_kept('35 krajów', '53 countries')
+assert 'W ostatnim kwartale rok do roku przychody spadły o 17,2%.' in c.results({**snt, 'growthOfQuarter': True}) and 'Last quarter revenue fell 17.2% year on year.' in c.results({**snt, 'growthOfQuarter': True}, 'en')
 print('OK test_company_text')

@@ -40,11 +40,12 @@ def results(s, lang='pl'):
     if rev:
         say(f'Przychody za ostatnie 12 miesięcy to {m(rev)}.', f'Revenue over the last 12 months was {m(rev)}.')
     if growth is not None:
+        when = ('W ostatnim kwartale rok do roku', 'Last quarter revenue') if s.get('growthOfQuarter') else ('Rok do roku', 'Revenue')
         if abs(growth) < 0.0005:
-            say('Rok do roku przychody się nie zmieniły.', 'Revenue was unchanged year on year.')
+            say(f'{when[0]} przychody się nie zmieniły.', f'{when[1]} was unchanged year on year.')
         else:
             g = n(abs(growth) * 100, 1)
-            say(f'Rok do roku przychody {"wzrosły" if growth > 0 else "spadły"} o {g}%.', f'Revenue {"rose" if growth > 0 else "fell"} {g}% year on year.')
+            say(f'{when[0]} przychody {"wzrosły" if growth > 0 else "spadły"} o {g}%.', f'{when[1]} {"rose" if growth > 0 else "fell"} {g}% year on year.')
     if net:
         share = n(net / rev * 100, 1) if net > 0 and rev and rev > 0 else None
         say(f'{"Zysk" if net > 0 else "Strata"} netto: {m(abs(net))}{f" ({share}% przychodów)" if share else ""}.',

@@ -201,4 +201,16 @@ assert W({'sharesOutstanding': 550e6}, 639e6)['sharesOutstanding'] == 550e6     
 assert W({'sharesOutstanding': 12e6, 'price': 2.0}, 225e6) == {'sharesOutstanding': 225e6, 'price': 2.0, 'marketCap': 450e6}
 assert W({'sharesOutstanding': 567e6}, 526e6)['sharesOutstanding'] == 526e6 and W({'sharesOutstanding': 5}, None) == {'sharesOutstanding': 5}
 
+# Kwartał zapisany dwa razy (1 sierpnia i 31 lipca) liczy się raz; zmiana przychodów to 12 miesięcy do 12 miesięcy sprzed roku.
+R = lambda d, rev, **k: {'date': d, 'revenue': rev, **k}
+twice = {'period': 'quarterly', 'currency': 'USD', 'periods': [R('2026-10-31', 32), R('2026-08-01', 27, ebitda=None), R('2026-07-31', 27, ebitda=8), R('2026-05-02', 24), R('2026-04-30', 24), R('2026-01-31', 22), R('2025-11-01', 20)]}
+one = f.cleaned(twice)
+assert [q['date'] for q in one['periods']] == ['2026-10-31', '2026-08-01', '2026-05-02', '2026-01-31', '2025-11-01'] and one['periods'][1]['ebitda'] == 8 and len(twice['periods']) == 7
+assert f.cleaned(one) is one and f.snapshot([twice])['ttmRevenue'] == 105
+g = lambda *fins: (lambda x: (x['revenueGrowthYoY'] and round(x['revenueGrowthYoY'], 3), x['growthOfQuarter']))(f.snapshot(list(fins)))
+year = lambda *rows: {'period': 'annual', 'currency': 'USD', 'periods': [R(d, v) for d, v in rows]}
+assert g(twice, year(('2025-11-01', 84), ('2024-11-02', 60))) == (0.25, False)          # rok temu suma z rocznego sprawozdania
+assert g(twice) == (0.6, True) and g(twice, year(('2026-01-31', 90), ('2025-02-01', 60))) == (0.6, True)      # nie znamy jej: kwartał, podpisany
+assert g(year(('2025-12-31', 90), ('2024-12-31', 100))) == (-0.1, False)
+assert g({**year(('2025-12-31', 90), ('2024-12-31', 100)), 'ttm': {'date': '2026-09-30', 'revenue': 120}}) == (None, False)      # nowsza suma, stara dynamika
 print('ok')
