@@ -18,6 +18,8 @@ const SECTOR_COLORS = {
   Utilities: '#a3e635',
   'Real Estate': '#f87171',
   Industrials: '#94a3b8',
+  'ETF:world': '#4f8cff', 'ETF:usa': '#38bdf8', 'ETF:em': '#f59e0b', 'ETF:europe': '#818cf8', 'ETF:poland': '#f43f5e',
+  'ETF:asia': '#2dd4bf', 'ETF:bonds': '#9ca3af', 'ETF:commodities': '#eab308', 'ETF:crypto': '#f97316', 'ETF:other': '#a1a1aa',
   Inne: '#8a929d',
 };
 

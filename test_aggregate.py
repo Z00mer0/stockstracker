@@ -15,12 +15,14 @@ DATA = {
                 'snapshotsCapital': {'2026-12-21': 5430}, 'snapshotsCapitalNative': {'2026-12-21': {'PLN': 5000, 'EUR': 100}}},
 }
 server.list_portfolios = lambda u: [{'id': k, 'name': k} for k in DATA]
-server.load_portfolio_data = lambda pid: DATA[pid]
+server.load_portfolio_data = lambda pid, with_tx=True: DATA[pid] if with_tx else {k: v for k, v in DATA[pid].items() if k != 'transactions'}
 all_ = server.load_aggregate_data('x')
 assert all_['cash'] == {'PLN': 5023, 'EUR': 100}
 assert all_['snapshots'] == {'2026-12-21': 20430, '2026-12-22': 20248}, all_['snapshots']        # wcześniej 14818: pozorny spadek o 5612 zł
 assert all_['snapshotsInvested']['2026-12-22'] == 16000 and all_['snapshotsCapital']['2026-12-22'] == 21685
 assert all_['snapshotsCapitalNative']['2026-12-22'] == {'PLN': 21255, 'EUR': 100}
+# Bez transakcji (aplikacja już je ma): reszta bez zmian.
+assert server.load_aggregate_data('x', None, False) == {k: v for k, v in all_.items() if k != 'transactions'}
 assert server.load_aggregate_data('x', {'main'})['snapshots']['2026-12-22'] == 14818
 # Ta sama spółka kupiona w złotych i w dolarach: nie wolno uśrednić 700 zł z 150 $
 server._nbp_last_good.update({'PLN': 1.0, 'USD': 4.0})

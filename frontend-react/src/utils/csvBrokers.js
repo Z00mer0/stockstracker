@@ -19,7 +19,7 @@ export const COMMON_HEADERS = ['date', 'type', 'symbol', 'name', 'isin', 'qty', 
 // Wyciąg „Activity Statement” z IBKR to wiele tabel w jednym pliku: pierwsza
 // kolumna to nazwa sekcji, druga — Header/Data. Zwraca wiersze w układzie
 // COMMON_HEADERS albo null, gdy to nie ten format. lines: tablice komórek.
-// Opcje, waluty i splity zostają z nazwą operacji — okno importu
+// Opcje, waluty i pozostałe zdarzenia zostają z nazwą operacji — okno importu
 // wymienia je jako pominięte.
 export function ibkrRows(lines) {
   const sections = new Map();
@@ -60,16 +60,24 @@ export function ibkrRows(lines) {
     if (r['Settle Date']) out.push([r['Settle Date'], num(r.Amount) < 0 ? 'withdrawal' : 'deposit', '', '', '', '', num(r.Amount), r.Currency, '', '', r.Description ?? '']);
   }
   for (const name of ['Interest', 'Fees']) for (const r of records(name)) if (r.Date) out.push([r.Date, name, '', '', '', '', num(r.Amount), r.Currency, '', '', r.Description ?? '']);
-  for (const r of records('Corporate Actions')) if (r.Date || r['Report Date']) out.push([r.Date || r['Report Date'], 'Corporate Actions']);
+  // „NVDA(US67066G1040) Split 10 for 1 (…)” — podział akcji; bywa w pliku dwa razy. Reszta zostaje pominięta z nazwy.
+  const splits = new Set();
+  for (const r of records('Corporate Actions')) {
+    // Podział wchodzi po sesji, więc nowe ilości są od „Report Date”, a nie od godziny operacji.
+    const day = r['Report Date'] || r.Date || r['Date/Time'], m = /^\s*([^(\s]+)\((\w+)\) split (\d+) for (\d+)/i.exec(r.Description ?? '');
+    if (!m) { if (day) out.push([day, 'Corporate Actions']); continue; }
+    if (!splits.has(m[0] + day)) out.push([day, `stock split ${m[3]}:${m[4]}`, symbolOf(m[1]), '', m[2], 1]);
+    splits.add(m[0] + day);
+  }
   return out;
 }
 
 // Transakcje z DEGIRO (po angielsku albo po polsku): waluty są w kolumnach bez
-// nazwy, a opłaty w euro — przeliczamy je na walutę transakcji kursem z wiersza.
+// nazwy, polskie nagłówki bywają ucięte („Kurs wymian”), a opłaty w euro — przeliczamy je na walutę transakcji kursem z wiersza.
 // null, gdy to nie ten plik.
 export function degiroRows(headers, rows) {
   const at = re => headers.findIndex(h => re.test(h));
-  const [date, product, isin, qty, price, rate] = [/^dat[ae]$/i, /^produ[ck]t$/i, /^isin$/i, /^(quantity|liczba|ilość)$/i, /^(price|kurs|cena)$/i, /^(exchange rate|kurs wymiany)/i].map(at);
+  const [date, product, isin, qty, price, rate] = [/^dat[ae]$/i, /^produ[ck]t$/i, /^isin$/i, /^(quantity|liczba|ilość)$/i, /^(price|kurs|cena)$/i, /^(exchange rate|kurs wymian)/i].map(at);
   const venue = at(/^(reference|giełda ref)/i);      // „Reference exchange”: XET, EAM, NDQ…
   const fees = headers.flatMap((h, i) => (/^(transaction (and\/or|costs)|autofx|opłat[ay]|koszty)/i.test(h) ? [i] : []));
   if ([date, product, isin, qty, price, rate].some(i => i < 0) || !fees.length || headers[price + 1] !== '') return null;

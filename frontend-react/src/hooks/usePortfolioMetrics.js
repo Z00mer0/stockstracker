@@ -10,6 +10,7 @@ import { fromQuote, currencyMismatch } from '../utils/quoteCurrency.js';
 import { useHistoricalFx } from './useHistoricalFx.js';
 import { replayFx, cashflowPLN } from '../utils/fxHistory.js';
 import { splitAdjusted } from '../utils/splits.js';
+import { etfInfo } from '../utils/etf.js';
 import { calcXIRR } from '../utils/xirr.js';
 import { isCfd, normalizeType } from '../utils/transactions.js';
 import { positionStats } from '../utils/positionStats.js';
@@ -69,6 +70,7 @@ async function fetchYahooBatch(symbols) {
           ? { price: fq.price, dailyChg: q.regularMarketChangePercent ?? null,
               pe: null, peFwd: null, pb: null, sector: null, earningsTs: null,
               marketTime: q.regularMarketTime ?? null, tz: q.exchangeTimezoneName ?? null,
+              name: q.longName ?? q.shortName ?? null, type: q.type ?? null,
               quoteCcy: fq.currency, source: 'yahoo', priceCheck: q.priceCheck ?? null }
           : null;
       }
@@ -246,6 +248,8 @@ async function fetchAllMetrics(symbols) {
       quoteCcy:   yq?.quoteCcy   ?? null,
       source:     yq?.source     ?? null,
       priceCheck: yq?.priceCheck ?? null,
+      name:       yq?.name       ?? null,
+      type:       yq?.type       ?? null,
     };
   }
 
@@ -290,6 +294,8 @@ async function fetchAllMetrics(symbols) {
       row.earningsTs = row.earningsTs ?? yq.earningsTs ?? null;
       row.marketTime = row.marketTime ?? yq.marketTime ?? null;
       row.tz         = row.tz         ?? yq.tz         ?? null;
+      row.name       = yq.name ?? null;
+      row.type       = yq.type ?? null;
     }
     row.sector = row.sector ?? US_SECTOR_MAP[sym] ?? WA_SECTOR_MAP[sym] ?? null;
     results[sym] = row;
@@ -393,6 +399,7 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
   function enrichPosition(pos) {
     const fx = fxRates[pos.currency] ?? 1;
     const m  = marketData[pos.symbol] ?? {};
+    const etf = etfInfo(pos.symbol, m.name || pos.name, m.type);
     const isCrypto = m.sector === 'Cryptocurrency' || pos.assetType === 'crypto' || isCryptoSymbol(pos.symbol);
 
     // Krypto notowane jest w dolarach, a pozycja bywa zapisana w złotych albo
@@ -478,7 +485,8 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
       peFwd:       m.peFwd       ?? null,
       pb:          m.pb          ?? null,
       // Profil spółki z serwera; wpisana na stałe lista tylko, gdy go nie ma.
-      sector:      isCrypto ? 'Cryptocurrency' : (profiles[pos.symbol]?.sector || m.sector || null),
+      sector:      isCrypto ? 'Cryptocurrency' : (profiles[pos.symbol]?.sector || m.sector || etf?.sector || null),
+      name:        pos.name || etf?.name || '',
       industry:    profiles[pos.symbol]?.industry || null,
       earningsTs:  m.earningsTs  ?? null,
       notFound,

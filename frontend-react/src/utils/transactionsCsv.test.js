@@ -1,3 +1,4 @@
+import { planImport } from './importApply.js';
 import { describe, it, expect } from 'vitest';
 import { decodeCsv, pickSymbol, venueSuffix } from './csvBrokers.js';
 import { readCsv, guessMapping, rowsToTransactions, parseTransactionsCsv, parseNumber, parseDate, mapType } from './transactionsCsv.js';
@@ -74,7 +75,8 @@ describe('import z wyciągów', () => {
       { date: '2026-01-02', type: 'CASH', symbol: '', qty: null, price: 5000, currency: 'PLN', note: '' },
       { date: '2026-01-03', type: 'BUY', symbol: 'AAPL', qty: 2.5, price: 185.2, currency: 'USD', note: '', fee: 1.2, cashAmount: -1856.7, cashCurrency: 'PLN' },
       { date: '2026-01-04', type: 'BUY', symbol: 'CDR.WA', qty: 10, price: 132.5, currency: 'PLN', note: '' },
-      { date: '2026-02-15', type: 'DIV', symbol: 'AAPL', qty: 2.5, price: 0.25, currency: 'USD', note: '', tax: 0.09 },
+      // 2,13 zł na konto: brutto 0,625 $ i 0,09 $ podatku po tym samym kursie
+      { date: '2026-02-15', type: 'DIV', symbol: 'AAPL', qty: 2.5, price: expect.closeTo(0.99533, 4), currency: 'PLN', note: '', tax: expect.closeTo(0.35832, 4) },
       { date: '2026-03-01', type: 'SELL', symbol: 'AAPL', qty: 1, price: 200, currency: 'USD', note: '', cashAmount: 800, cashCurrency: 'PLN' },
       { date: '2026-03-02', type: 'CASH', symbol: '', qty: null, price: -300, currency: 'PLN', note: '' },
       { date: '2026-03-31', type: 'CASH', kind: 'interest', symbol: '', qty: null, price: 1.1, currency: 'PLN', note: 'Interest on cash' },
@@ -184,6 +186,45 @@ describe('import z wyciągów', () => {
     expect(unresolved.map(u => u.key)).toEqual(['US5949181045', 'NL0010273215']);
   });
 
+  it('DEGIRO po polsku: ucięte nagłówki', () => {
+    const csv = [
+      'Data,Czas,Produkt,ISIN,Giełda referenc,Miejsce wykonania,Liczba,Kurs,,Wartość lokalna,,Wartość,,Kurs wymian,Opłata transakcyjna,,Razem,,Identyfikator zlecenia',
+      '02-10-2026,15:31,EXXON MOBIL,US30231G1022,NSY,XNYS,3,"100,5000",USD,"-301,50",USD,"-270,00",EUR,"1,1000","-2,00",EUR,"-272,00",EUR,a',
+      '03-10-2026,09:05,VANGUARD FTSE ALL-WORLD,IE00BK5BQT80,XET,XETA,2,"140,00",EUR,"-280,00",EUR,"-280,00",EUR,,"-1,00",EUR,"-281,00",EUR,b',
+    ].join('\n');
+    const { valid, unresolved } = parseTransactionsCsv(csv, id);
+    expect(valid.map(x => [x.type, x.qty, x.price, x.currency, x.fee])).toEqual([['BUY', 3, 100.5, 'USD', 2.2], ['BUY', 2, 140, 'EUR', 1]]);
+    expect(unresolved.map(u => u.suffix)).toEqual(['', '.DE']);
+  });
+
+  it('Revolut: ETF w euro z giełdą i podział akcji', () => {
+    const file = rows => parseTransactionsCsv(['Date,Ticker,Type,Quantity,Price per share,Total Amount,Currency,FX Rate', ...rows].join('\n'), id);
+    const buy = 'T10:00:00Z,NVDA,BUY - MARKET,2,USD 1200,USD 2400,USD,1', split = q => `2026-06-10T04:00:00Z,NVDA,STOCK SPLIT,${q},,USD 0,USD,1`;
+    const ratio = rows => file([`2026-01-05${buy}`, ...rows]).valid.find(t => t.type === 'SPLIT');
+    expect(ratio([split(20)])).toMatchObject({ symbol: 'NVDA', ratio: 10, qty: null, price: null, date: '2026-06-10' });
+    // Ilość dodana (18), a nie łączna: rozstrzyga cena po podziale.
+    expect(ratio([split(18), '2026-07-01T10:00:00Z,NVDA,SELL - MARKET,5,USD 125,USD 625,USD,1']).ratio).toBe(10);
+    expect(ratio([split(20), '2026-07-01T10:00:00Z,NVDA,SELL - MARKET,5,USD 125,USD 625,USD,1']).ratio).toBe(10);
+    expect(ratio([split(0.2)]).ratio).toBeCloseTo(0.1, 9);
+    // Cały plik do pustego portfela: 2 akcje → 20, sprzedane 5.
+    const all = file([`2026-01-05${buy}`, split(20), '2026-07-01T10:00:00Z,NVDA,SELL - MARKET,5,USD 125,USD 625,USD,1']).valid;
+    expect(planImport({}, { incoming: all, rate: () => 1 }).holdings).toMatchObject([{ symbol: 'NVDA', qty: 15, avgPrice: 120 }]);
+    const lost = file([split(20)]);
+    expect([lost.valid, lost.skippedTypes]).toEqual([[], [{ type: 'STOCK SPLIT', n: 1 }]]);
+    const etf = file(['2026-01-05T10:00:00Z,VUSA,BUY - MARKET,2,EUR 100,EUR 200,EUR,1', '2026-01-05T10:00:00Z,SAP,BUY - MARKET,1,EUR 200,EUR 200,EUR,1']);
+    expect(etf.valid[0].symbol).toBe('VUSA.DE');
+    expect(etf.unresolved.map(u => [u.symbol, u.currency])).toEqual([['SAP', 'EUR']]);
+  });
+
+  it('Interactive Brokers: podział akcji', () => {
+    const { valid, skippedTypes } = parseTransactionsCsv([
+      'Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,C. Price,Proceeds,Comm/Fee', 'Trades,Data,Order,Stocks,USD,NVDA,"2026-01-05, 10:30:00",1,1200,1200,-1200,-1',
+      'Corporate Actions,Header,Asset Category,Currency,Report Date,Date/Time,Description,Quantity', 'Corporate Actions,Data,Stocks,USD,2026-06-10,"2026-06-09, 20:25:00","NVDA(US67066G1040) Split 10 for 1 (NVDA, NVIDIA CORP, US67066G1040)",9', 'Corporate Actions,Data,Total,,,,,',
+    ].join('\n'), id);
+    expect(valid[1]).toMatchObject({ type: 'SPLIT', symbol: 'NVDA', ratio: 10, qty: null, date: '2026-06-10' });
+    expect(skippedTypes).toEqual([]);
+  });
+
   it('Interactive Brokers: transakcje, dywidenda z podatkiem, wpłata', () => {
     const csv = [
       'Statement,Header,Field Name,Field Value', 'Statement,Data,Title,Activity Statement',
@@ -226,11 +267,12 @@ describe('import z wyciągów', () => {
     expect(file('17/10/2026')).toEqual(['2026-04-03', '2026-10-17']);
   });
 
-  it('Trading 212: Londyn w pensach, ETF w euro wymaga wskazania giełdy', () => {
+  it('Trading 212: Londyn w pensach, znany ETF w euro ma giełdę, reszta wymaga wskazania', () => {
     const csv = 'Action,Time,ISIN,Ticker,Name,No. of shares,Price / share,Currency (Price / share),Exchange rate,Total,Currency (Total)\nMarket buy,2026-01-03 15:31:12,IE00BFMXXD54,VUAA,Vanguard S&P 500,2,95.10,EUR,4.3,820,PLN\nMarket buy,2026-01-03 15:31:12,GB00B10RZP78,ULVR,Unilever,1,4550,GBX,0.05,227,PLN';
     const { valid, unresolved } = parseTransactionsCsv(csv, id);
+    expect(valid[0].symbol).toBe('VUAA.DE');
     expect(valid[1]).toMatchObject({ price: 45.5, currency: 'GBP' });
-    expect(unresolved.map(u => [u.symbol, u.currency])).toEqual([['VUAA', 'EUR'], ['ULVR', 'GBP']]);
+    expect(unresolved.map(u => [u.symbol, u.currency])).toEqual([['ULVR', 'GBP']]);
   });
 });
 

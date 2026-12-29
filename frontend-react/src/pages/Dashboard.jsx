@@ -539,7 +539,7 @@ export default function Dashboard() {
         <Stat
           blur={blur}
           icon={Coins}
-          label={t('div_12m_label')}
+          label={`${t('div_12m_label')} · ${t('net')}`}
           value={`${fmtDisp(kpi.annualDivPLN)} ${currLabel}`}
           hint={nextDividend ? `${t('next_prefix')}: ${nextDividend.symbol}` : t('last_12m')}
           onClick={() => navigate('/dividends')}

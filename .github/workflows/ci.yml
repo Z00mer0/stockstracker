@@ -123,6 +123,7 @@ jobs:
       - run: python test_portfolio_changes.py
       - run: python test_portfolio_drop.py
       - run: python test_private_notes.py
+      - run: python test_portfolio_delta.py
       # Obligacje i lokaty w widgecie: te same kwoty co w aplikacji.
       - run: python test_outside_assets.py
       - run: python test_peers.py
