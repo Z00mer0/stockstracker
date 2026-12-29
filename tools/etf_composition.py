@@ -3,7 +3,7 @@
     python tools/etf_kid_ter.py          # pobiera karty do .kid-cache; żeby odświeżyć, skasuj najpierw ten katalog
     python tools/etf_composition.py      # ok. 1 min
 
-Wystawcy: State Street, HSBC, WisdomTree. Tabela, której suma się nie zgadza albo z niejednoznaczną
+Wystawca: WisdomTree. Karta z zakazem powielania jest pomijana. Tabela, której suma się nie zgadza albo z niejednoznaczną
 etykietą, jest pomijana: brak danych jest lepszy niż błędne.
 """
 import collections
@@ -20,11 +20,8 @@ from etf_kid_ter import CACHE, MAX_AGE, ROOT, parse
 
 OUT = ROOT / 'etf_composition.json'
 FACTS = ROOT / 'frontend-react' / 'src' / 'data' / 'etfFacts.json'
-ROW = re.compile(r'(?:^|\s{2,})(\S+(?: \S+)*)\s{2,}(-?\d{1,3}\.\d\d)(?:\s|$)')      # etykieta bez dużych odstępów: inaczej skleiłyby się dwie kolumny
-SPDR = {'Top 10 Holdings': 'top', 'Sector Breakdown': 'sectors', 'Sector Allocation': 'sectors', 'Country Weights': 'countries', 'Maturity Breakdown': 'maturity',
-        'Credit Quality Breakdown': 'rating'}
-SPDR_HEAD = re.compile(r'((?:Top )?[A-Z][A-Za-z0-9]*(?: [A-Z0-9][A-Za-z0-9]*)*)\s+Weight \(%\)')
-HSBC = {'Sector allocation': 'sectors', 'Geographical allocation': 'countries', 'Credit rating (': 'rating', 'Fixed Income Characteristics': 'rating', 'Top ': 'top'}
+# Karty z takim zapisem pomijamy. State Street i HSBC mają go w (prawie) każdej karcie, więc ich składów nie bierzemy wcale.
+BANNED = re.compile(r'not be (reproduced|copied|redistribut)|not redistribute|internal use|disclosed to third|further distribution of', re.I)
 WISDOM = {'Holdings': 'top', 'Sector': 'sectors', 'Countries': 'countries'}
 
 
@@ -34,38 +31,6 @@ COUNTRY = {**COUNTRY, 'mainland china': 'CN', 'hong kong (sar)': 'HK', 'macao (s
 
 def pdftotext(path, mode):
     return subprocess.run(['pdftotext', mode, str(path), '-'], capture_output=True, text=True, timeout=60).stdout
-
-
-def spdr(path):
-    """Tabele „… Weight (%)” stoją jedna pod drugą, czasem w dwóch kolumnach naraz; każda trwa do następnego nagłówka w swojej kolumnie."""
-    out, open_ = collections.defaultdict(list), []      # open_: [(kolumna, tabela albo None)]
-    for line in pdftotext(path, '-layout').splitlines():
-        line = line.replace('\f', '')
-        heads = [(m.start(), next((k for t, k in SPDR.items() if m[1].endswith(t)), None)) for m in SPDR_HEAD.finditer(line)]
-        for col, key in heads:
-            open_ = sorted([o for o in open_ if abs(o[0] - col) > 20] + [(col, None if key in out else key)], key=lambda o: o[0])
-        for n, (col, key) in enumerate(open_):
-            start, end = (max(0, col - 4) if col > 20 else 0), (open_[n + 1][0] - 4 if n + 1 < len(open_) else 999)
-            m = key and not any(abs(h[0] - col) <= 20 for h in heads) and ROW.search(line[start:])
-            if m and start + m.start(1) < end:      # etykieta zaczyna się w tej kolumnie, nie w sąsiedniej
-                out[key].append((m[1], float(m[2])))
-    return out
-
-
-def hsbc(path):
-    out, key = collections.defaultdict(list), None
-    for line in pdftotext(path, '-layout').splitlines():
-        s = line.strip()
-        head = next((k for t, k in HSBC.items() if s.startswith(t) and (k != 'top' or re.match(r'Top \d+ holdings +.*Weight', s))), None)
-        if head:
-            key = None if head in out else head
-            if head == 'rating':
-                out['rating'].append(('x', 1))
-        elif key and re.match(r'(Past performance|Source:|Top \d+ holdings exclude|Fund$)', s):
-            key = None
-        elif key and (m := re.match(r'^(\S.*?)\s{2,}(?:([A-Z][A-Za-z &]+?)\s{2,})?(-?\d{1,3}\.\d\d)(\s|$)', s)):
-            out[key].append((m[1], float(m[3])))
-    return out
 
 
 def wisdomtree(path):
@@ -174,7 +139,7 @@ def main():
                 seen[bare(h['n'])].add(h['s'])
                 seen[h['n'].upper()].add(h['s'])
     tickers = {n: s.copy().pop() for n, s in seen.items() if len(s) == 1}
-    readers = {'SPDR': spdr, 'HSBC ETF': hsbc, 'WisdomTree': wisdomtree}
+    readers = {'WisdomTree': wisdomtree}
 
     def one(isin):
         path = CACHE / f'{isin}.pdf'
@@ -182,10 +147,12 @@ def main():
         found = parse(text, isin, datetime.date.today())      # ISIN się zgadza, data jest i nie jest za stara
         if not found:
             return isin, {}, ['karta nieczytelna']
+        if BANNED.search(re.sub(r'\s+', ' ', pdftotext(path, '-raw'))):
+            return isin, {}, ['zakaz powielania']
         out, bad = card(readers[funds[isin]['f']](path), tickers)
         return isin, {**out, 'asOf': found[1]} if out else {}, bad
 
-    todo = [i for i, f in funds.items() if f['f'] in readers and 'MULTI-ASSET' not in f['n'].upper() and (CACHE / f'{i}.pdf').exists()]
+    todo = [i for i, f in funds.items() if f['f'] in readers and (CACHE / f'{i}.pdf').exists()]
     with ThreadPoolExecutor(4) as pool:
         done = list(pool.map(one, todo))
     out = {i: c for i, c, _ in done if c}

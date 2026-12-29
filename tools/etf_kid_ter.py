@@ -120,9 +120,13 @@ def parse(text, isin, today):
 def parse_list(text, rule):
     """Wiersze listy produktów → {ISIN: opłata}. Sprzeczne wiersze tego samego funduszu odpadają."""
     out = collections.defaultdict(set)
+    # J.P. Morgan: „0.04%***” to promocja, a przypis podaje opłatę po jej końcu. Bez przypisu taki wiersz odpada.
+    after = re.search(r'\*\*\* The TER includes a waiver.*?revert to up to (\d\.\d\d)%', re.sub(r'\s+', ' ', text))
     for line in text.splitlines():
         isins = re.findall(r'\b[A-Z]{2}[A-Z0-9]{9}\d\b', line)
         fees = re.findall(r'(?<![\d.,])(\d[.,]\d{2,3}) ?%', line)
+        if re.search(r'\d%\*', line):
+            fees = [after[1]] if after else []
         if len(isins) == 1 and fees and (rule == 'first' or len(fees) == 1):
             out[isins[0]].add(float(fees[0].replace(',', '.')))
     return {i: v.pop() for i, v in out.items() if len(v) == 1}

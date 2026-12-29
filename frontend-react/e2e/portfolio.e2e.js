@@ -166,12 +166,12 @@ test('ETF spoza listy wystawców: Acc/Dist i siedziba z rejestru, gdy Yahoo milc
 });
 
 test('ETF spoza listy: skład, sektory i kraje z karty wystawcy, bez pytania Yahoo', async ({ page, context, user }) => {
-  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'H41G.DE', name: 'HSBC MSCI World Small Cap Screened UCITS ETF USD (Acc)', qty: 1, avgPrice: 10, currency: 'EUR' }] });
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'NTSG.DE', name: 'WisdomTree Global Efficient Core UCITS ETF - USD Acc', qty: 1, avgPrice: 10, currency: 'EUR' }] });
   await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
   const dlg = page.getByRole('dialog');
-  await page.locator('table tbody tr').filter({ hasText: 'H41G.DE' }).getByText('H41G.DE', { exact: true }).click();
+  await page.locator('table tbody tr').filter({ hasText: 'NTSG.DE' }).getByText('NTSG.DE', { exact: true }).click();
   await dlg.getByRole('tab', { name: 'O funduszu' }).click();
-  await expect(dlg).toContainText('US Foods Holding Corp');
-  await expect(dlg).toContainText(/Stany Zjednoczone\s*62,5%/);
-  await expect(dlg).toContainText('HSBC ETF');
+  await expect(dlg).toContainText('Apple Inc');
+  await expect(dlg).toContainText(/Stany Zjednoczone\s*70,0%/);
+  await expect(dlg).toContainText('WisdomTree. Stan na');
 });
