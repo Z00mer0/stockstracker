@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import facts from '../data/etfFacts.json';
+import { computePit38 } from '../utils/pit38.js';
 import { withholdingRate, getTaxRate, US_TAX_KEY } from './dividendService.js';
 
 const store = {};
@@ -28,5 +30,31 @@ describe('podatek u źródła wg kraju spółki', () => {
     expect(getTaxRate('NESN.SW', 'CHF')).toBe(0.35);
     expect(getTaxRate('ULVR.L', 'GBP', 'IKE')).toBe(0);
     expect(getTaxRate('PKO.WA', 'PLN')).toBe(0.19);
+  });
+});
+
+describe('ETF: liczy się kraj funduszu, nie giełda', () => {
+  it('fundusz irlandzki kupiony w Niemczech: 0% u źródła, 19% w PIT-38', () => {
+    for (const s of ['VGWL.DE', 'VUSA.AS', 'eqqq.mi']) expect(withholdingRate(s, 'EUR')).toBe(0);
+    expect(getTaxRate('VGWL.DE', 'EUR')).toBe(0.19);
+    expect(getTaxRate('VGWL.DE', 'EUR', 'IKE')).toBe(0);
+    const pit = computePit38([{ type: 'DIVIDEND', symbol: 'VGWL.DE', currency: 'EUR', price: 1000, qty: 1, date: '2026-06-10' }], {
+      year: 2026, rates: { EUR: { '2026-06-09': 4 } }, withholding: t => withholdingRate(t.symbol, t.currency),
+    });
+    expect(pit.dividends.due).toBe(760);
+  });
+
+  it('fundusze z Niemiec, Holandii, USA i spółki bez zmian', () => {
+    expect(withholdingRate('EXSA.DE', 'EUR')).toBeCloseTo(0.26375, 10);
+    expect(withholdingRate('TDIV.AS', 'EUR')).toBe(0.15);
+    expect(withholdingRate('SPY', 'USD')).toBe(0.15);
+    expect(withholdingRate('SAP.DE', 'EUR')).toBeCloseTo(0.26375, 10);
+  });
+
+  it('zgodnie z numerami ISIN: 0% tylko dla Irlandii, Luksemburga i Jersey', () => {
+    for (const [s, f] of Object.entries(facts)) {
+      if (!f?.isin || !/\.(DE|AS)$/.test(s)) continue;
+      expect([s, withholdingRate(s, 'EUR') === 0]).toEqual([s, ['IE', 'LU', 'JE'].includes(f.isin.slice(0, 2))]);
+    }
   });
 });

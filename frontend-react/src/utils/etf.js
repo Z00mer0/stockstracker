@@ -160,6 +160,14 @@ const gpwHint = sym => [[/W20|M40|S80|WIG|DIVPL/, 'wig20'], [/SP5|SPX/, 's&p 500
 /** Klucz danych funduszu (src/data/etfFacts.json): pierwsze notowanie z jego wiersza listy. */
 export const etfKey = symbol => KNOWN.get(String(symbol ?? '').toUpperCase())?.symbols[0] ?? null;
 
+// Fundusze z listy notowane w Europie są z Irlandii (XEON — z Luksemburga), poza tymi:
+const TAXED_AT_SOURCE = new Set(['EXSA.DE', 'EXS1.DE', '4GLD.DE', 'TDIV.AS']);
+/** Fundusz z kraju, który nie pobiera podatku od wypłat dla inwestorów z zagranicy. */
+export const noWithholding = symbol => {
+  const key = etfKey(symbol);
+  return !!key && /\.(?!WA$)/.test(key) && !TAXED_AT_SOURCE.has(key);
+};
+
 /** Szeroki ETF nie jest „jednym sektorem” — bez ostrzeżeń o koncentracji. */
 export const isEtfGroup = sector => String(sector ?? '').startsWith('ETF:');
 

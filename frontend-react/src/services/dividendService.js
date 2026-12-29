@@ -1,6 +1,7 @@
 import { isBelkaFree } from '../utils/accounts.js';
 import { yahooSymbol } from '../utils/crypto.js';
 import { lsSet } from '../utils/safeStorage.js';
+import { noWithholding } from '../utils/etf.js';
 import { fromQuote } from '../utils/quoteCurrency.js';
 import { sessionDate } from '../utils/sessionDate.js';
 const CACHE_PREFIX = 'st_div_cache2_';
@@ -36,6 +37,8 @@ const WHT_BY_SUFFIX = {
 };
 
 export function withholdingRate(symbol, currency) {
+  // ETF: liczy się kraj funduszu, nie giełda. Irlandzki kupiony w Niemczech to 0%, a nie 26,375%.
+  if (noWithholding(symbol)) return 0;
   const m = String(symbol ?? '').toUpperCase().match(/\.([A-Z]+)$/);
   if (!m) return currency && currency !== 'USD' ? 0.15 : getUsTaxRate();
   return WHT_BY_SUFFIX[m[1]] ?? 0.15;
