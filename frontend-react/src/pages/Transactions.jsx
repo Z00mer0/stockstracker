@@ -7,7 +7,7 @@ import { useLanguage, useT } from '../context/LanguageContext';
 import TickerLogo from '../components/shared/TickerLogo';
 import EtfBadge from '../components/shared/EtfBadge.jsx';
 import { PageSkeleton } from '../components/RouteFallback';
-import { Badge, Button, Callout, Card, EmptyState, IconButton, Stat, Table, Tabs, TabPanel, Menu } from '../components/ui';
+import { Badge, Button, Callout, Card, EmptyState, IconButton, Stat, Table, Tabs, TabPanel, Menu, SegmentedControl } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
 import ConfirmModal from '../components/ConfirmModal';
 import { useToast } from '../context/ToastContext';
@@ -20,6 +20,7 @@ import { currencyLabel, isAggregateView } from '../utils/portfolioView.js';
 import useQuickAction from '../hooks/useQuickAction.js';
 import { allLabels } from '../utils/labels.js';
 import LabelsModal from './transactions/LabelsModal.jsx';
+import DividendGroups from './transactions/DividendGroups.jsx';
 
 const TYPE_TONE = { BUY: 'up', SELL: 'down', DIV: 'info', CASH: 'warn' };
 const TYPE_LABEL = { BUY: 'type_buy', SELL: 'type_sell', DIV: 'type_div', CASH: 'type_cash', SPLIT: 'tx_type_split' };
@@ -40,6 +41,7 @@ export default function Transactions() {
   const { locale } = useLanguage();
   const t = useT();
   const [filter, setFilter] = useState('all');
+  const [divView, setDivView] = useState('companies');
   // true albo wstępne wypełnienie formularza (uzupełnianie historii).
   const [showLog, setShowLog] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
@@ -152,6 +154,18 @@ export default function Transactions() {
     }] : []),
   ];
 
+  const rowMenu = tx => canWrite && tx.id && (
+    <Menu
+      align="right"
+      label={t('tx_actions')}
+      items={[
+        { label: t('lbl_edit_title'), icon: Tag, onSelect: () => setLabelTarget(tx) },
+        { label: t('delete'), icon: Trash2, danger: true, onSelect: () => setConfirmDel(tx) },
+      ]}
+      trigger={<IconButton icon={Ellipsis} size="sm" label={`${t('tx_actions')}: ${tx.symbol || t('type_cash')} ${fmtDate(tx.date, locale)}`} className="-mr-2" />}
+    />
+  );
+
   // Telefon: transakcja w dwóch wierszach (wcześniej ~145 px z pustą „Notatką”).
   const mobileRow = tx => {
     const k = normalizeType(tx.type);
@@ -179,17 +193,7 @@ export default function Transactions() {
           <span className="block text-[15px] font-semibold text-fg">{shown(tx)}</span>
           {detail && <span className="block text-small text-dim">{detail}</span>}
         </span>
-        {canWrite && tx.id && (
-          <Menu
-            align="right"
-            label={t('tx_actions')}
-            items={[
-              { label: t('lbl_edit_title'), icon: Tag, onSelect: () => setLabelTarget(tx) },
-              { label: t('delete'), icon: Trash2, danger: true, onSelect: () => setConfirmDel(tx) },
-            ]}
-            trigger={<IconButton icon={Ellipsis} size="sm" label={`${t('tx_actions')}: ${tx.symbol || t('type_cash')} ${fmtDate(tx.date, locale)}`} className="-mr-2" />}
-          />
-        )}
+        {rowMenu(tx)}
       </div>
     );
   };
@@ -277,7 +281,14 @@ export default function Transactions() {
           )}
         </div>
         <TabPanel tabsId="tx" value={filter}>
-        <Table
+        {filter === 'DIV' && sorted.length > 0 && (
+          <div className="px-4 py-3">
+            <SegmentedControl aria-label={t('tx_div_view')} value={divView} onChange={setDivView} options={[{ value: 'companies', label: t('div_tab_companies') }, { value: 'all', label: t('div_tab_history') }]} />
+          </div>
+        )}
+        {filter === 'DIV' && divView === 'companies' && sorted.length > 0
+          ? <DividendGroups dividends={sorted} fxRates={fxRates} displayCurrency={displayCurrency} blur={blur} rowMenu={rowMenu} />
+          : <Table
           columns={columns}
           rows={sorted}
           rowKey={tx => tx.id ?? `${tx.date}|${tx.type}|${tx.symbol}|${tx.qty}|${tx.price}`}
@@ -285,7 +296,7 @@ export default function Transactions() {
           pageSize={50}
           mobileRow={mobileRow}
           empty={empty}
-        />
+        />}
         </TabPanel>
       </Card>
 

@@ -95,3 +95,27 @@ test('etykiety transakcji', async ({ page, context, user }) => {
   await expect(page.locator('table tbody tr').first()).toContainText('emerytura');
   await expect.poll(async () => (await serverData(context.request, p.id)).transactions[0].labels).toEqual(['emerytura']);
 });
+
+test('dywidendy zebrane według spółek: suma, rozwinięcie i lista wszystkich wypłat', async ({ page, context, user }) => {
+  const D = (id, symbol, price, date, tax) => ({ id, type: 'DIV', symbol, qty: null, price, currency: 'USD', date, note: `${symbol}.US USD`, ...(tax ? { tax } : {}) });
+  const p = await seedPortfolio(context.request, { transactions: [D('d1', 'NVDA', 1.5, day(-90), 0.23), D('d2', 'NVDA', 1.65, day(-5)), D('d3', 'ORCL', 8.05, day(-40)), D('d4', 'NVDA', 1.4, day(-180))] });
+  await openApp(page, user, { portfolioId: p.id, path: '/transactions' });
+  await page.getByRole('tab', { name: /Dywidendy/ }).click();
+  const panel = page.getByRole('tabpanel'), nvda = panel.getByRole('button', { name: /^NVDA/ });
+  await expect(panel).toContainText(/Razem, spółki: 2\s*12,60 USD/);
+  await expect(panel.getByRole('button', { name: /wypłaty:/ }).first()).toContainText('ORCL');
+  await expect(nvda).toContainText('wypłaty: 3');
+  await expect(nvda).toContainText('4,55 USD');
+  await expect(nvda).toContainText('netto 4,32 USD');
+  await nvda.click();
+  await expect(panel.getByText('1,65 USD', { exact: true })).toBeVisible();
+  await expect(panel.getByText('1,40 USD', { exact: true })).toBeVisible();
+
+  await panel.getByRole('button', { name: /Akcje transakcji|NVDA .*\d{4}$/ }).last().click();
+  await page.getByRole('menuitem', { name: 'Usuń' }).click();
+  await page.getByRole('button', { name: 'Usuń', exact: true }).last().click();
+  await expect(nvda).toContainText('wypłaty: 2');
+
+  await panel.getByRole('button', { name: 'Wszystkie wypłaty' }).click();
+  await expect(page.locator('table tbody tr')).toHaveCount(3);
+});
