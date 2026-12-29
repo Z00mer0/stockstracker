@@ -16,7 +16,7 @@ export default function PortfolioReview() {
     activePortfolio, activePortfolioId, displayCurrency,
   } = useApp();
   const t = useT();
-  const { locale } = useLanguage();
+  const { locale, language } = useLanguage();
 
   const [text, setText]         = useState('');
   const [loading, setLoading]   = useState(false);
@@ -57,7 +57,7 @@ export default function PortfolioReview() {
       const resp = await fetch('/api/portfolio-review', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', },
-        body: JSON.stringify({ context: ctx, portfolioKey: `${activePortfolioId || 'all'}${displayCurrency === 'PLN' ? '' : `:${displayCurrency}`}`, force }),
+        body: JSON.stringify({ context: ctx, portfolioKey: `${activePortfolioId || 'all'}${displayCurrency === 'PLN' ? '' : `:${displayCurrency}`}`, force, lang: language }),
       });
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({}));

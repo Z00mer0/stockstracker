@@ -2337,6 +2337,8 @@ export default {
   search_exchange: 'Giełda',
   profile_source: 'Opis działalności:',
   profile_source_site: 'strona spółki',
+  sum_title: 'Podsumowanie AI',
+  sum_cache: 'Groq AI · zapamiętane na 7 dni',
   sum_generate: 'Generuj podsumowanie',
   sum_generating: 'Generuję…',
   err_boundary_title: 'Coś poszło nie tak',
