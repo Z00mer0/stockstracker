@@ -5,6 +5,7 @@
 import { monthlyReport } from './monthlyReport.js';
 import { computeRealizedTrades } from './realizedPL.js';
 import { splitAdjusted } from './splits.js';
+import { rateOn, rateOfTx } from './fxHistory.js';
 import { buyUnitCost, divNet, isCfd, normalizeType, txAmount, txFee } from './transactions.js';
 
 const inYear = (date, year) => String(date ?? '').slice(0, 4) === String(year);
@@ -34,42 +35,58 @@ function bestWorstDays(snapshots, year) {
 
 // Spółki w roku: ile sztuk na początku i na końcu (cofając transakcje od dzisiejszego stanu)
 // i ile pieniędzy przepłynęło po drodze, w PLN. CFD odpada: to nie akcje, a symbol bywa taki
-// sam jak spółki (GOLD).
-export function companyYear({ holdings = [], transactions = [], fxRates = {}, year }) {
-  const out = new Map(), rate = c => fxRates[c || 'PLN'] ?? 1;
-  const at = (symbol, currency) => {
-    if (!out.has(symbol)) out.set(symbol, { symbol, currency: currency || 'PLN', start: 0, end: 0, flow: 0, active: false });
-    return out.get(symbol);
+// sam jak spółki (GOLD). Każdy portfel liczony osobno i dopiero potem dodawany (holdings z _portfolioId):
+// nadwyżka akcji w jednym nie może ukryć braku w drugim. incomplete: w historii kupiono więcej, niż sprzedano i zostało.
+export function companyYear({ holdings = [], transactions = [], fxRates = {}, hist = null, year }) {
+  const parts = new Map(), rate = t => rateOfTx(t, hist, fxRates) ?? 1;
+  const at = ({ symbol, currency, _portfolioId }) => {
+    const key = `${_portfolioId ?? ''}|${symbol}`;
+    if (!parts.has(key)) parts.set(key, { symbol, currency: currency || 'PLN', start: 0, end: 0, flow: 0, active: false });
+    return parts.get(key);
   };
-  for (const h of holdings) { const c = at(h.symbol, h.currency); c.start += h.qty; c.end += h.qty; }
+  for (const h of holdings) { const c = at(h); c.start += h.qty; c.end += h.qty; }
   for (const t of splitAdjusted(transactions)) {
     const type = normalizeType(t.type), y = Number(String(t.date ?? '').slice(0, 4));
     if (!t.symbol || t.kind === 'cfd' || y < year) continue;
-    if (type === 'DIV' && y === year) at(t.symbol, t.currency).flow += divNet({ ...t, qty: t.qty || 1, price: t.price || 0 }) * rate(t.currency);
+    if (type === 'DIV' && y === year) at(t).flow += divNet({ ...t, qty: t.qty || 1, price: t.price || 0 }) * rate(t);
     if ((type !== 'BUY' && type !== 'SELL') || !(t.qty > 0)) continue;
-    const c = at(t.symbol, t.currency), sign = type === 'BUY' ? 1 : -1;
+    const c = at(t), sign = type === 'BUY' ? 1 : -1;
     c.start -= sign * t.qty;
     if (y > year) { c.end -= sign * t.qty; continue; }
     c.active = true;
-    c.flow += (type === 'BUY' ? -t.qty * buyUnitCost(t) : t.qty * t.price - txFee(t)) * rate(t.currency);
+    c.flow += (type === 'BUY' ? -t.qty * buyUnitCost(t) : t.qty * t.price - txFee(t)) * rate(t);
   }
-  // Sprzedaż bez zakupu w historii daje minus na początku roku: wyniku nie znamy.
-  return [...out.values()].filter(c => c.start > -1e-6 && (c.active || c.start > 1e-6))
-    .map(c => ({ ...c, start: c.start > 1e-6 ? c.start : 0, end: c.end > 1e-6 ? c.end : 0 }));
+  const out = new Map(), whole = q => (q > 1e-6 ? q : 0);
+  for (const p of parts.values()) {
+    const incomplete = p.start < -1e-6 || p.end < -1e-6;
+    if (!p.active && !incomplete && !whole(p.start)) continue;
+    const c = out.get(p.symbol) ?? { symbol: p.symbol, currency: p.currency, start: 0, end: 0, flow: 0, incomplete: false };
+    out.set(p.symbol, { ...c, start: c.start + whole(p.start), end: c.end + whole(p.end), flow: c.flow + p.flow, incomplete: c.incomplete || incomplete });
+  }
+  return [...out.values()];
 }
 
-// Zarobek na każdej spółce w roku (PLN po dzisiejszych kursach walut), od najlepszej. Bez potrzebnej ceny spółka odpada.
-function companyResults(companies, prices, fxRates) {
-  const worth = (qty, p, c) => (qty ? (p?.price > 0 ? qty * p.price * (fxRates[p.currency ?? c.currency] ?? 1) : null) : 0);
-  return companies.map(c => {
-    const a = worth(c.start, prices[c.symbol]?.start, c), b = worth(c.end, prices[c.symbol]?.end, c);
-    return a == null || b == null ? null : { symbol: c.symbol, gain: b - a + c.flow };
-  }).filter(Boolean).sort((a, b) => b.gain - a.gain);
+// Zarobek na każdej spółce w roku (PLN, waluty po kursach z dnia), od najlepszej. Bez ceny albo pełnej
+// historii wyniku nie znamy: taka spółka trafia do `skipped`, a nie znika po cichu.
+function companyResults(companies, prices, { fxRates, hist, year }) {
+  const worth = (qty, p, c, day) => {
+    if (!qty) return 0;
+    const cur = p?.currency ?? c.currency;
+    return p?.price > 0 ? qty * p.price * (rateOn(hist, cur, day) ?? fxRates[cur] ?? 1) : null;
+  };
+  const ranked = [], skipped = [];
+  for (const c of companies) {
+    const a = worth(c.start, prices[c.symbol]?.start, c, `${year - 1}-12-31`), b = worth(c.end, prices[c.symbol]?.end, c, `${year}-12-31`);
+    if (c.incomplete || a == null || b == null) skipped.push(c.symbol);
+    else ranked.push({ symbol: c.symbol, gain: b - a + c.flow });
+  }
+  return { ranked: ranked.sort((a, b) => b.gain - a.gain), skipped };
 }
 
 // snapshots: [{ date, total, capital }] PLN; transactions; holdings (stan dziś);
 // prices: { SYMBOL: { start, end } } — ceny z końca poprzedniego i tego roku (pobrane osobno); null: jeszcze nie ma.
-export function yearWrapped({ snapshots = [], transactions = [], holdings = [], fxRates = {}, hist = null, year, prices = null }) {
+// holdingsByPortfolio: pozycje każdego portfela osobno (całe konto).
+export function yearWrapped({ snapshots = [], transactions = [], holdings = [], holdingsByPortfolio = null, fxRates = {}, hist = null, year, prices = null }) {
   const txs = transactions.filter(t => inYear(t.date, year));
   const report = monthlyReport({ snapshots, transactions, fxRates, hist, month: String(year) });
   if (!txs.length && !report) return null;
@@ -102,7 +119,7 @@ export function yearWrapped({ snapshots = [], transactions = [], holdings = [], 
   const mostTraded = topBy(perSymbol);
   const busiest = topBy(perMonth);
   const newCompanies = [...firstBuy].filter(([, d]) => inYear(d, year)).map(([s]) => s);
-  const ranked = prices ? companyResults(companyYear({ holdings, transactions, fxRates, year }), prices, fxRates) : [];
+  const { ranked, skipped } = prices ? companyResults(companyYear({ holdings: holdingsByPortfolio ?? holdings, transactions, fxRates, hist, year }), prices, { fxRates, hist, year }) : { ranked: [], skipped: [] };
 
   return {
     year,
@@ -130,6 +147,7 @@ export function yearWrapped({ snapshots = [], transactions = [], holdings = [], 
     fees: report?.fees ?? 0,
     star: ranked[0]?.gain > 0 ? ranked[0] : null,
     flop: ranked.at(-1)?.gain < 0 ? ranked.at(-1) : null,
+    skipped,
     ...bestWorstDays(snapshots, year),
   };
 }

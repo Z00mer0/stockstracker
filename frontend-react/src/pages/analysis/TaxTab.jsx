@@ -4,7 +4,7 @@ import { ChevronRight, Hourglass, Info, Lightbulb, PartyPopper, Sprout, Triangle
 import { usePrivacy } from '../../context/PrivacyContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { useApp } from '../../context/AppContext';
-import { Badge, Button, Callout, Card, EmptyState, Input, SegmentedControl } from '../../components/ui';
+import { Badge, Button, Callout, Card, EmptyState, Fold, Input, SegmentedControl } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import TickerLogo from '../../components/shared/TickerLogo.jsx';
 import YearEndBanner from '../../components/YearEndBanner.jsx';
@@ -201,6 +201,7 @@ export default function TaxTab({ enriched, accountType }) {
 
       <Card
         title={t('txo_positions')}
+        fullTitle={t('txo_positions')}
         actions={(
           <SegmentedControl
             aria-label={t('txo_positions')}
@@ -224,8 +225,10 @@ export default function TaxTab({ enriched, accountType }) {
               <span className="text-right">{t('txo_col_result')}</span>
               <span className="text-right">{t('txo_col_tax')}</span>
             </div>
+            <Fold id="tax_positions" total={shown.length}>{folded => (
             <ul>
-              {shown.map(r => (
+              {/* Zaznaczone zostają widoczne — liczą się do sumy pod listą. */}
+              {(folded ? shown.filter((r, i) => i < 10 || selection[r.key]) : shown).map(r => (
                 <PositionRow
                   key={r.key} r={r} t={t} fmt={fmt} signed={signed} fmtDate={fmtDate} blur={blur} today={today}
                   checked={!!selection[r.key]} open={expanded.has(r.key)}
@@ -234,6 +237,7 @@ export default function TaxTab({ enriched, accountType }) {
                 />
               ))}
             </ul>
+            )}</Fold>
             {plan.count > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line px-4 py-3 text-small font-semibold text-fg">
                 <span>{t(posKey).replace('{n}', plan.count)}</span>

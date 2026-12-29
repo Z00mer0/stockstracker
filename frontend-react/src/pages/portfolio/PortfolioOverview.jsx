@@ -12,7 +12,7 @@ import { ExtendedTotal } from '../../components/ExtendedHours';
 import PortfolioPieChart from '../../components/PortfolioPieChart';
 import StackedAllocation from '../../components/shared/StackedAllocation';
 import UnrealizedPnlBar from '../../components/shared/UnrealizedPnlBar';
-import { Button, EmptyState, SegmentedControl } from '../../components/ui';
+import { Button, Card, EmptyState, FullscreenButton, SegmentedControl } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { fmt } from './positionCells.jsx';
 import { rowsInRange } from '../../utils/valueHistory.js';
@@ -39,7 +39,8 @@ const DASH_DEFAULT_LAYOUT = [
   // minH 4 (132 px karty → ~84 px na treść) było gwarantem suwaka — nie zmieści
   // się nawet nagłówek + pasek + jeden wiersz legendy. 7 sektorów potrzebuje
   // ~250 px na treść, czyli 8 wierszy siatki (300 px).
-  { i: 'alloc',   x: 6, y: 18, w: 6,  h: 8,  minW: 3, minH: 8, maxH: 20 },
+  // Obok pierścienia, więc tej samej wysokości.
+  { i: 'alloc',   x: 6, y: 18, w: 6,  h: 10, minW: 3, minH: 8, maxH: 20 },
   { i: 'realytd', x: 0, y: 28, w: 12, h: 8,  minW: 4, minH: 5, maxH: 20 },
 ];
 // Poniżej tej szerokości grid zwija się do jednej kolumny (karty na całą
@@ -201,10 +202,10 @@ export default function PortfolioOverview({
           >
             {/* Wartość portfela + wykres */}
             {on('chart') && (<div key="chart" data-grid={place('chart')}>
-              <div className="card h-full">
+              <Card className="flex h-full flex-col" fullTitle={editMode ? undefined : t('portfolio_value_rail')}>
                 <div className={head('items-start !px-5 !pb-1 !pt-3.5')}>
                   <div className="min-w-0">
-                    <div className="mb-1 text-label font-semibold uppercase text-faint">{t('portfolio_value_rail')}</div>
+                    <div data-card-title className="mb-1 text-label font-semibold uppercase text-faint">{t('portfolio_value_rail')}</div>
                     <div className="pv-total whitespace-nowrap text-[22px] font-semibold tracking-tight text-fg">
                       {totalValuePLN == null ? '—' : `${fmt(portToDisp(totalValuePLN), 2, locale)} ${portCurrLabel}`}
                       {staleTotal && <span className="ml-2 text-tiny font-medium text-faint">~ {t('last_session')}</span>}
@@ -224,14 +225,17 @@ export default function PortfolioOverview({
                     )}
                     {!staleTotal && <ExtendedTotal positions={positions} totalPLN={totalValuePLN} fx={fxRates[displayCurrency] ?? 1} label={portCurrLabel} className="pv-total mt-0.5 !text-small" />}
                   </div>
-                  <SegmentedControl options={TF_OPTIONS} value={tf} onChange={setTf} />
+                  <div className="flex items-center gap-2">
+                    <SegmentedControl options={TF_OPTIONS} value={tf} onChange={setTf} />
+                    <FullscreenButton />
+                  </div>
                 </div>
-                <div className="px-3 pb-3.5 pt-1">
+                <div className="flex flex-1 flex-col px-3 pb-3.5 pt-1">
                   {snapshotsInRange.length >= 2
-                    ? <HistoryChart data={snapshotsInRange} displayCurrency={displayCurrency} fxRate={fxRates[displayCurrency] ?? 1} />
+                    ? <div className="relative min-h-[292px] flex-1"><HistoryChart fill data={snapshotsInRange} displayCurrency={displayCurrency} fxRate={fxRates[displayCurrency] ?? 1} /></div>
                     : <EmptyState icon={LineChart} title={t('not_enough_history')} className="py-8" />}
                 </div>
-              </div>
+              </Card>
             </div>)}
 
             {/* Statystyki */}
@@ -256,8 +260,8 @@ export default function PortfolioOverview({
                       <span className="rs-lbl">{t('stats_unrealized')}</span>
                       {unrealized == null
                         ? <span className="rs-val text-faint">—</span>
-                        : <span className={cx('rs-val', unrealized >= 0 ? 'text-up' : 'text-down')}>
-                            {unrealized >= 0 ? '+' : ''}{fmt(portToDisp(unrealized), 2, locale)} {portCurrLabel}
+                        : <span className={cx('rs-val !whitespace-normal text-right', unrealized >= 0 ? 'text-up' : 'text-down')}>
+                            <span className="whitespace-nowrap">{unrealized >= 0 ? '+' : ''}{fmt(portToDisp(unrealized), 2, locale)} {portCurrLabel}</span>
                             {totalCostPLN > 0 && <span className="font-normal opacity-80"> ({unrealized >= 0 ? '+' : ''}{fmt(unrealized / totalCostPLN * 100, 1, locale)}%)</span>}
                           </span>}
                     </div>
@@ -276,8 +280,8 @@ export default function PortfolioOverview({
                       </div>
                       <div className="rail-stat" title={t('stats_total_gain_hint')}>
                         <span className="rs-lbl">{t('stats_total_gain')}</span>
-                        <span className={cx('rs-val', totalValuePLN >= paidIn ? 'text-up' : 'text-down')}>
-                          {totalValuePLN >= paidIn ? '+' : ''}{fmt(portToDisp(totalValuePLN - paidIn), 2, locale)} {portCurrLabel}
+                        <span className={cx('rs-val !whitespace-normal text-right', totalValuePLN >= paidIn ? 'text-up' : 'text-down')}>
+                          <span className="whitespace-nowrap">{totalValuePLN >= paidIn ? '+' : ''}{fmt(portToDisp(totalValuePLN - paidIn), 2, locale)} {portCurrLabel}</span>
                           {gainPct != null && <span className="font-normal opacity-80"> ({gainPct >= 0 ? '+' : ''}{fmt(gainPct, 1, locale)}%)</span>}
                         </span>
                       </div>
@@ -298,7 +302,7 @@ export default function PortfolioOverview({
             </div>)}
 
             {/* Obsunięcie od szczytu */}
-            {on('dd') && <div key="dd" data-grid={place('dd')}><DrawdownCard headClass={head()} flows={flows} /></div>}
+            {on('dd') && <div key="dd" data-grid={place('dd')}><DrawdownCard headClass={head()} flows={flows} fullscreen={!editMode} /></div>}
 
             {/* Skład portfela */}
             {on('pie') && (<div key="pie" data-grid={place('pie')}>
@@ -329,7 +333,7 @@ export default function PortfolioOverview({
                     ogon legendy, a nie pasek u góry. */}
                 <div className="flex flex-1 flex-col overflow-hidden px-5 pb-4 pt-2 [justify-content:safe_center]">
                   {positions.length > 0
-                    ? <StackedAllocation positions={positions} totalValue={positionsValuePLN} currency={displayCurrency} fxRate={portFx} />
+                    ? <StackedAllocation onOpenStock={onOpen} positions={positions} totalValue={positionsValuePLN} currency={displayCurrency} fxRate={portFx} />
                     : <span className="text-ui text-faint">{t('no_data')}</span>}
                 </div>
               </div>
@@ -337,10 +341,10 @@ export default function PortfolioOverview({
 
             {/* Zysk zrealizowany YTD / niezrealizowany */}
             {on('realytd') && (<div key="realytd" data-grid={place('realytd')}>
-              <div className="card flex h-full flex-col">
+              <Card className="flex h-full flex-col" fullTitle={editMode ? undefined : plView === 'realized' ? t('pf_realized_ytd') : t('unreal_pl_title')}>
                 <div className={head('items-start')}>
                   <div>
-                    <div className="card-title">{plView === 'realized' ? t('pf_realized_ytd') : t('unreal_pl_title')}</div>
+                    <div data-card-title className="card-title">{plView === 'realized' ? t('pf_realized_ytd') : t('unreal_pl_title')}</div>
                     <div className="mt-0.5 text-tiny text-faint">
                       {plView === 'realized' ? t('pf_realized_sub').replace('{year}', year) : t('unreal_pl_sub')}
                     </div>
@@ -362,9 +366,11 @@ export default function PortfolioOverview({
                       value={plView}
                       onChange={setPlView}
                     />
+                    <FullscreenButton />
                   </div>
                 </div>
-                <div className="min-h-0 flex-1 px-2 pb-3 pt-1">
+                <div className="relative min-h-0 flex-1">
+                <div className="absolute inset-0 px-2 pb-3 pt-1">
                   {plView === 'unrealized' ? (
                     unrealizedData.chartRows.length > 0 ? (
                       <UnrealizedPnlBar
@@ -390,7 +396,7 @@ export default function PortfolioOverview({
                             <stop offset="95%" stopColor="var(--down)" stopOpacity={0.02} />
                           </linearGradient>
                         </defs>
-                        <XAxis dataKey="date" {...axisProps}
+                        <XAxis dataKey="date" {...axisProps} minTickGap={48}
                           tickFormatter={d => { if (!d) return ''; const [, m, day] = d.split('-'); return `${day}.${m}`; }} />
                         <YAxis {...axisProps} width={60}
                           tickFormatter={v => Number(v).toLocaleString(locale, { maximumFractionDigits: 0 })} />
@@ -414,7 +420,8 @@ export default function PortfolioOverview({
                     </div>
                   )}
                 </div>
-              </div>
+                </div>
+              </Card>
             </div>)}
           </GridLayout>
         )}

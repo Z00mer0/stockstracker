@@ -36,6 +36,7 @@ const COLLAPSE_KEY = 'myfund_sidebar_collapsed';
 // widać, gdzie się jest. Strony z własnym tytułem (Dashboard, AI) celowo
 // tu nie występują.
 const PAGE_HEADINGS = {
+  '/today':        ['nav_today',        'page_sub_today'],
   '/portfolio':    ['nav_portfolio',    'page_sub_portfolio'],
   '/history':      ['nav_history',      'page_sub_history'],
   '/closed':       ['closed_positions_title', 'closed_positions_subtitle'],
@@ -192,7 +193,7 @@ export default function Layout() {
         <FxMissingBanner />
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <PullToRefresh scroller={scroller} />
-        <main ref={scroller} style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', padding: isMobile ? '16px 16px calc(var(--tabbar-h) + 28px)' : '24px 28px 60px', maxWidth: '1640px', width: '100%', margin: '0 auto', containerType: 'inline-size', containerName: 'app' }}>
+        <main ref={scroller} style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', padding: isMobile ? '16px 16px calc(var(--tabbar-h) + 28px)' : '24px max(28px, calc(50% - 792px)) 60px', width: '100%', containerType: 'inline-size', containerName: 'app' }}>
           {/* Suspense tutaj, a nie wokół <Routes> — dzięki temu przy przejściu
               między stronami menu i nagłówek zostają na miejscu, a wymienia się
               tylko obszar treści. Granica błędu w tym samym miejscu i z tego

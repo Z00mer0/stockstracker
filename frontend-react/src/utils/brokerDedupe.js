@@ -153,7 +153,7 @@ export function dedupeAgainstExisting(txs, existingTransactions) {
   const splits = existingTransactions.filter(t => t.type === 'SPLIT');
   return txs.filter(tx => {
     // Split wywnioskowany z pliku ma datę pierwszej transakcji po nim — zastosowany wcześniej mógł mieć dokładną.
-    if (tx.type === 'SPLIT' && splits.some(s => s.symbol === tx.symbol && Math.abs(s.ratio / tx.ratio - 1) < 0.01 && s.date > tx.after && s.date <= tx.date)) return false;
+    if (tx.type === 'SPLIT' && splits.some(s => s.symbol === tx.symbol && Math.abs(s.ratio / tx.ratio - 1) < 0.01 && s.date > tx.after && (s.date <= tx.date || (tx.rebooked && Date.parse(s.date) - Date.parse(tx.date) <= 7 * 864e5)))) return false;
     // Pozycja zamykana w kilku ratach to kilka wierszy z tym samym numerem: poznajemy je po dniu zamknięcia i wartości.
     if (isOpeningBuy(tx)) {
       const left = parts.get(partKey(tx)) ?? 0;

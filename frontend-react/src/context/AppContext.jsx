@@ -1,11 +1,13 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { api } from '../hooks/useApi';
+import { accountChanged, enterAccount, leaveAccount, saveSettings, syncAccount } from '../services/account.js';
+import { setAccountId } from '../utils/auth.js';
 import { AI_REVIEW_KEY } from '../utils/reviewContext.js';
 import { resetJournalCache } from '../services/journalService';
 import { migratePortfolioAlertsOnce } from '../services/watchlistService';
 import { weightedAvg } from '../utils/weightedAvg.js';
 import { applyTransaction, revertTransaction } from '../utils/ledger.js';
-import { usePull } from '../hooks/useRefresh.js';
+import { usePull, useVisibleInterval } from '../hooks/useRefresh.js';
 import { pack, unpack } from '../utils/pack.js';
 import { planImport, undoPoint } from '../utils/importApply.js';
 import { withoutOrphanedHistory } from '../utils/rebuildHistory.js';
@@ -33,7 +35,7 @@ const DEMO_KEY   = 'myfund_demo';
 const AUTH_NOTICE_KEY = 'myfund_auth_notice';
 const FX_CACHE_KEY = 'myfund_fx_rates';
 const FX_PERSIST_KEY = 'myfund_fx_last';
-const FX_CACHE_TTL = 30 * 60 * 1000; // 30 min
+const FX_CACHE_TTL = 5 * 60 * 1000; // 5 min
 const FX_FALLBACK  = { PLN: 1, USD: 3.62, EUR: 4.24, GBP: 4.91 };
 const DISPLAY_NAME_KEY = 'myfund_display_name';
 
@@ -162,12 +164,15 @@ export function AppProvider({ children }) {
       });
   }, []);
 
-  function login(name, opts = {}) {
+  async function login(name, opts = {}) {
+    const other = await enterAccount();
     lsSet(AUTHED_KEY, '1');
     lsSet(DISPLAY_NAME_KEY, name || '');
     if (opts.demo) lsSet(DEMO_KEY, '1');
     else localStorage.removeItem(DEMO_KEY);
     resetJournalCache();
+    if (other) { window.location.reload(); return; }
+    setActivePortfolioId(localStorage.getItem(ACTIVE_PORTFOLIO_KEY) || 'all');
     setLoading(true); // prevent premature empty-portfolio modal before fetchData fires
     setAuthed(true);
     setDisplayName(name || '');
@@ -177,7 +182,14 @@ export function AppProvider({ children }) {
     // Ciasteczka nie da się skasować z JavaScriptu (HttpOnly), więc wylogowanie
     // musi przejść przez serwer. Przy okazji sesja jest naprawdę unieważniana —
     // wcześniej wylogowanie tylko czyściło localStorage, a token zostawał ważny.
-    api.post('/api/logout', {}).catch(() => {});
+    leaveAccount().catch(() => {});
+    endSession();
+  }
+
+  // Sesja wygasła: ustawienia czekają w przeglądarce na tę samą osobę (enterAccount
+  // usuwa je, gdy zaloguje się ktoś inny).
+  function endSession() {
+    setAccountId(null);
     localStorage.removeItem(AUTHED_KEY);
     localStorage.removeItem(LEGACY_TOKEN_KEY);
     localStorage.removeItem(DISPLAY_NAME_KEY);
@@ -198,12 +210,13 @@ export function AppProvider({ children }) {
   // with a notice instead of being logged out without explanation.
   const demoRestartRef = useRef(false);
   async function handleUnauthorized() {
+    if (accountChanged()) { window.location.reload(); return; }
     if (localStorage.getItem(DEMO_KEY) === '1') {
       if (demoRestartRef.current) return;
       demoRestartRef.current = true;
       try {
         const res = await api.post('/api/demo', {});
-        login(res.data.display_name, { demo: true });
+        await login(res.data.display_name, { demo: true });
         return;
       } catch {
         sessionStorage.setItem(AUTH_NOTICE_KEY, 'demo_expired');
@@ -213,8 +226,22 @@ export function AppProvider({ children }) {
     } else {
       sessionStorage.setItem(AUTH_NOTICE_KEY, 'session_expired');
     }
-    logout();
+    api.post('/api/logout', {}).catch(() => {});
+    endSession();
   }
+
+  useEffect(() => {
+    if (!authed) return;
+    syncAccount().catch(() => {});
+    const onHide = () => { if (document.visibilityState === 'hidden') saveSettings().catch(() => {}); };
+    const onStorage = () => { if (accountChanged()) window.location.reload(); };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [authed]);
 
   // Interceptor i fetchData wołają zawsze aktualną wersję (ref) — bez
   // przepinania interceptora i odtwarzania fetchData przy każdym renderze.
@@ -306,8 +333,10 @@ export function AppProvider({ children }) {
   useEffect(() => {
     if (authed) fetchData();
   }, [authed, activePortfolioId, fetchData]);
-  // Pociągnięcie strony w dół: zmiany z innych urządzeń i kursy walut.
-  usePull(() => Promise.all([fetchData(), loadFxRates({ fresh: true }).then(({ rates, stale }) => { if (!stale) { setFxRates(rates); setFxStale(null); } })]));
+  // Pociągnięcie strony w dół: zmiany z innych urządzeń i kursy walut; same kursy także co 5 minut i po powrocie do aplikacji.
+  const refreshFx = opts => loadFxRates(opts).then(({ rates, stale }) => { if (!stale) { setFxRates(rates); setFxStale(null); } });
+  usePull(() => Promise.all([fetchData(), refreshFx({ fresh: true })]));
+  useVisibleInterval(refreshFx, FX_CACHE_TTL);
 
   // Grupy portfeli (np. „Emerytura” = IKE + zwykły) — z serwera, wspólne dla urządzeń.
   useEffect(() => {

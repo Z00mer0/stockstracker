@@ -40,9 +40,21 @@ def ttm(periods, field, quarterly=True):
     return sum(values)
 
 
+def distinct(periods):
+    """Okresy od najnowszego, każdy raz. Spółki z USA kończą kwartał np. 1 sierpnia, a Yahoo podaje 31 lipca —
+    dwa zapisy jednego kwartału psuły sumę z 12 miesięcy (Marvell: 8,2 zamiast 10,5 mld)."""
+    out = []
+    for p in sorted(periods, key=lambda p: p['date'], reverse=True):
+        if out and _gap(out[-1]['date'], p['date']) <= 10:
+            out[-1] = {**p, **{k: v for k, v in out[-1].items() if v is not None}}
+        else:
+            out.append(p)
+    return out
+
+
 def finish(periods, period):
     """Uzupełnia wskaźniki pochodne okresów i sortuje je od najnowszego."""
-    periods = sorted(periods, key=lambda p: p['date'], reverse=True)[:KEEP[period]]
+    periods = distinct(periods)[:KEEP[period]]
     share = lambda a, b: a / b if a is not None and b and b > 0 else None
     for p in periods:
         rev = p.get('revenue')
@@ -127,6 +139,12 @@ def from_yahoo(payload, period):
         end = max(ends)
         out['ttm'] = {'date': end, **{f: pick('trailing', f, end)[0] for f in _TTM_FIELDS}}
     return out
+
+
+def cleaned(fin):
+    """Sprawozdanie zapisane, zanim powtórzone okresy łączył zapis (`distinct`)."""
+    periods = [p for p in fin.get('periods') or [] if p.get('date')]
+    return fin if len(distinct(periods)) == len(periods) else {**fin, 'periods': finish([dict(p) for p in periods], fin.get('period') or 'quarterly')}
 
 
 def last12(fin):
@@ -599,7 +617,7 @@ def snapshot(stored):
     """stored: sprawozdania w kolejności ważności (kwartalne, roczne).
     Braki z kwartałów uzupełnia rok, o ile jest w tej samej walucie i nie za stary.
     Kwoty w walucie sprawozdania. {} bez danych."""
-    out = {}
+    out, stored = {}, [cleaned(f) for f in stored]
     for fin in stored:
         periods = sorted((p for p in fin.get('periods') or [] if p.get('date')), key=lambda p: p['date'], reverse=True)
         if not periods:
@@ -613,9 +631,6 @@ def snapshot(stored):
                 'equity': last.get('equity'), 'totalAssets': last.get('totalAssets'), 'sharesOutstanding': shares_for_price(fin)}
         if last.get('totalAssets') and last.get('totalLiabilities') is not None:
             fill['liabRatio'] = last['totalLiabilities'] / last['totalAssets']
-        quarterly = fin.get('period') == 'quarterly'
-        now, before = (ttm(periods, 'revenue'), ttm(periods[4:], 'revenue')) if quarterly else (None, None)
-        fill['revenueGrowthYoY'] = (now - before) / before if now is not None and before and before > 0 else last.get('revenueGrowthYoY')
         for k, v in fill.items():
             if out.get(k) is None:
                 out[k] = v
@@ -631,8 +646,31 @@ def snapshot(stored):
         # to surowiec — FCF, EV i dług do EBITDA nic tu nie znaczą.
         out['ttmFcf'] = out['totalDebt'] = out['cashAndEquivalents'] = None
     if out:
+        out['revenueGrowthYoY'], out['growthOfQuarter'] = _growth([f for f in stored if f.get('currency') == out['currency']])
         out.update(_normal_year(stored, out))
     return out
+
+
+def _growth(stored):
+    """(zmiana przychodów z 12 miesięcy rok do roku, False). Gdy nie znamy sumy sprzed roku: (zmiana z ostatniego
+    kwartału, True) albo (None, False). Wcześniej jedno udawało drugie: Apple +11,7% zamiast +15,1%."""
+    for fin in stored:
+        periods = sorted((p for p in fin.get('periods') or [] if p.get('date')), key=lambda p: p['date'], reverse=True)
+        now = last12(fin)['revenue'] if periods else None
+        if now is None:
+            continue
+        quarterly, last = fin.get('period') == 'quarterly', periods[0]
+        own = ttm(periods, 'revenue', quarterly) == now
+        end = last['date'] if own else (fin.get('ttm') or {}).get('date') or last['date']
+        year_ago = lambda p: abs((_day(end) - _day(p['date'])).days - 365) <= 20
+        older = [ttm(periods[i:], 'revenue') for i, p in enumerate(periods) if quarterly and year_ago(p)]
+        older += [p.get('revenue') for f in stored if f.get('period') == 'annual' for p in f['periods'] if p.get('date') and year_ago(p)]
+        before = next((v for v in older if v and v > 0), None)
+        if before:
+            return (now - before) / before, False
+        quarter = last.get('revenueGrowthYoY') if quarterly and own else None
+        return quarter, quarter is not None
+    return None, False
 
 
 def _normal_year(stored, out):
@@ -646,7 +684,8 @@ def _normal_year(stored, out):
         return sum(values) / len(values) if now is not None else None
     revenue = [y['revenue'] for y in years[:4] if (y.get('revenue') or 0) > 0]
     cagr = (revenue[0] / revenue[-1]) ** (1 / (len(revenue) - 1)) - 1 if len(revenue) >= 3 else None
-    growth = [g for g in (out.get('revenueGrowthYoY'), cagr) if g is not None]
+    last = out.get('revenueGrowthYoY')
+    growth = [g for g in (last if last is not None else years[0].get('revenueGrowthYoY') if years else None, cagr) if g is not None]
     return {'avgNetIncome': mean(out.get('ttmNetIncome'), 'netIncome'), 'avgFcf': mean(out.get('ttmFcf'), 'fcf'), 'steadyGrowth': min(growth) if growth else None}
 
 

@@ -210,8 +210,51 @@ export function xtbSplits(txs, lots) {
   return out;
 }
 
+/** Podział zapisany przez XTB jako przeksięgowanie, bez operacji gotówkowych: stare pozycje zamknięte po cenie zakupu
+ *  („STC Transfer Out”), a nowe otwarte tego samego dnia po cenie po podziale („Corr split”). Netflix 11.2025: 0,1092 szt. po 1120
+ *  → 1,092 po 112. Zamiast sprzedaży i zakupu, których nie było, zostają stare zakupy i podział.
+ *  → { lists bez tych wierszy, splits, moved: nowe pozycje (ich ceny są kosztem późniejszych sprzedaży) } */
+function rebooked(lists, lots) {
+  if (!lists.some(l => l.some(t => t.transferOut))) return { lists, splits: [], moved: [] };
+  const all = dedupeBatch(lists), paid = cashBuyPositions(all), splits = [], moved = [], outIds = new Set(), inIds = new Set();
+  const sum = list => list.reduce((s, t) => s + t.qty, 0);
+  for (const symbol of new Set(all.filter(t => t.transferOut).map(t => t.symbol))) {
+    const own = all.filter(t => t.symbol === symbol), out = own.filter(t => t.transferOut), day = out.map(t => t.date).sort().at(-1);
+    const isNew = t => t.symbol === symbol && t.position && !paid.has(t.position) && t.date >= day && Date.parse(t.date) - Date.parse(day) <= 3 * 864e5;
+    // Nowa pozycja bywa częściowo zamknięta, a częściowo nadal otwarta.
+    const into = [...own.filter(t => t.type === 'BUY' && t.fromClosedPosition && isNew(t)), ...lots.filter(isNew).map(l => ({ ...l, price: l.avgPrice }))];
+    if (!into.length) continue;                      // akcje naprawdę przeniesione gdzie indziej
+    const x = sum(into) / sum(out), nice = [Math.round(x), 1 / Math.round(1 / x), Math.round(x * 2) / 2].find(k => k > 0 && Math.abs(sum(out) * k - sum(into)) <= QTY_EPS);
+    const date = into.map(t => t.date).sort()[0];
+    moved.push(...into);
+    out.forEach(t => outIds.add(t.position));
+    into.forEach(t => inIds.add(t.position));
+    splits.push({
+      id: newId(), type: 'SPLIT', symbol, qty: null, price: null, ratio: nice ?? x, currency: into[0].currency, date, note: '',
+      after: own.filter(t => t.date < date).map(t => t.date).sort().at(-1) ?? '', rebooked: [...new Set([...out.map(t => t.brokerPositionId), ...into.map(t => t.position)])],
+    });
+  }
+  const sheet = list => list.filter(t => !(t.transferOut && outIds.has(t.position)) && !(t.fromClosedPosition && t.type === 'BUY' && inIds.has(t.position)))
+    // Stary zakup znany tylko z arkusza zamkniętych jest w jednostkach sprzed podziału.
+    .map(t => (t.fromClosedPosition && t.type === 'BUY' && outIds.has(t.position) ? { ...t, unitsDate: undefined } : t));
+  return { splits, moved, lists: lists.map(sheet) };
+}
+
+/** Gotówka za ułamki akcji przy splicie („Fractional shares”) to sprzedaż: ilość i cenę zna arkusz zamkniętych, kwotę — gotówkowy.
+ *  Bez arkusza zamkniętych zostaje sam ruch gotówki. */
+function payoutSales(lists) {
+  if (!lists.some(l => l.some(t => t.payout))) return lists;
+  const key = (position, date) => `${position}|${date}`;
+  const closed = new Map(lists.flat().filter(t => t.fromClosedPosition && t.type === 'SELL' && t.position && t.kind !== 'cfd').map(t => [key(t.position, t.date), t]));
+  return lists.map(list => list.map(({ payout, ...t }) => {
+    const c = payout && closed.get(key(payout, t.date));
+    return c ? { id: t.id, type: 'SELL', symbol: c.symbol, qty: c.qty, price: c.price, currency: c.currency, date: t.date, note: t.note, brokerPositionId: t.brokerPositionId, position: payout, cashAmount: t.price, cashCurrency: t.currency } : t;
+  }));
+}
+
 /** Arkusze i pliki jednego importu → transakcje bez powtórek, razem ze splitami. lists: [[transakcje arkusza]]. */
-export function combineSheets(lists, lots = []) {
+export function combineSheets(sheets, lots = []) {
+  const { lists, splits: booked, moved } = rebooked(payoutSales(sheets), lots);
   const all = dedupeBatch(lists);
   const build = (txs, picked) => {
     const old = new Map(picked.flatMap(p => [...p.old]));
@@ -222,8 +265,8 @@ export function combineSheets(lists, lots = []) {
     const { symbol } = options[0].split, own = all.filter(t => t.symbol === symbol), held = lots.filter(l => l.symbol === symbol);
     return options.find(o => agrees([o.split, ...build(own, [o])], held)) ?? options[0];
   });
-  const splits = picked.map(p => p.split);
-  return [...splits, ...lotCosts(build(all, picked), lots, splits)];
+  const splits = [...booked, ...picked.map(p => p.split)];
+  return [...splits, ...lotCosts(build(all, picked), lots, splits, moved)];
 }
 
 // Czy z historii jednej spółki wychodzi tyle akcji, ile jest w arkuszu otwartych pozycji, bez sprzedaży na minusie.
@@ -234,10 +277,10 @@ function agrees(txs, held) {
   return !h?.oversold && (!held.length || Math.abs((h?.qty ?? 0) + before - total) <= 1e-6 * Math.max(1, total));
 }
 
-function lotCosts(txs, lots, splits) {
+function lotCosts(txs, lots, splits, moved = []) {
   // Każda sprzedaż w XTB zamyka konkretny zakup: koszt bierzemy z niego (w jednostkach z dnia sprzedaży),
   // a nie ze średniej, więc wynik zamkniętych i otwartych pozycji jest taki sam jak w XTB.
-  const bought = new Map([...lots.map(l => ({ ...l, price: l.avgPrice, unitsDate: localDate() })).map(l => oldUnits(l, splits)), ...txs.filter(t => t.type === 'BUY' && t.position && t.kind !== 'cfd')].map(t => [t.position, t]));
+  const bought = new Map([...lots.map(l => ({ ...l, price: l.avgPrice, unitsDate: localDate() })).map(l => oldUnits(l, splits)), ...moved, ...txs.filter(t => t.type === 'BUY' && t.position && t.kind !== 'cfd')].map(t => [t.position, t]));
   return txs.map(t => {
     const b = t.type === 'SELL' && t.position && !t.fromClosedPosition && bought.get(t.position);
     if (!b || b.symbol !== t.symbol) return t;
@@ -307,7 +350,9 @@ export function planImport({ transactions = [], holdings = [], cash = {} }, { in
   const bought = cashBuyPositions(incoming);
   const newSplits = incoming.filter(t => t.type === 'SPLIT');
   const restated = transactions.filter(t => isOpeningBuy(t) && !bought.has(t.position) && t.unitsDate && oldUnits(t, newSplits) !== t);      // partia w jednostkach po splicie, którego tamten plik nie znał
-  const replaced = [...transactions.filter(t => isOpeningBuy(t) && bought.has(t.position)), ...restated];
+  // Wcześniejsza wersja zapisała przeksięgowanie przy podziale jako zakup i sprzedaż.
+  const booked = new Set(newSplits.flatMap(s => s.rebooked ?? []));
+  const replaced = [...transactions.filter(t => (isOpeningBuy(t) && bought.has(t.position)) || (booked.has(t.brokerPositionId) && (isOpeningBuy(t) || t.fromClosedPosition))), ...restated];
   const last = transactions.reduce((m, t) => (t.date > m ? t.date : m), '');
   // Dawny split i nieznana dotąd część starej pozycji też tylko razem z historią: dzisiejsze ilości już je uwzględniają.
   if (replaced.length || (!isEmptyPortfolio({ holdings, cash }) && incoming.some(t => (t.type === 'SPLIT' || (isOpeningBuy(t) && transactions.some(x => x.position))) && t.date <= last))) {
@@ -352,11 +397,15 @@ export function rewriteInfo({ transactions = [], holdings = [] }, batch, lots) {
   if (!holdings.length || !lots.length || !batch.some(t => t.position && cashOps(t))) return null;
   const oldest = list => list.reduce((m, t) => (!m || t.date < m ? t.date : m), '');
   const broker = transactions.filter(t => t.brokerPositionId && cashOps(t));
+  // Sprzedaż znana dotąd tylko z arkusza zamkniętych, a plik ma jej gotówkę: starsza wersja pomijała wypłaty za ułamki akcji.
+  const sales = list => new Set(list.filter(t => t.type === 'SELL' && t.position && cashOps(t)).map(t => t.position));
+  const paid = sales(batch), had = sales(transactions);
   const ids = new Set(batch.map(t => t.brokerPositionId).filter(Boolean)), keys = new Set(batch.map(txKey)), symbols = new Set([...batch, ...lots].map(t => normalizeSymbol(t.symbol ?? '')));
   // Odsetki, opłaty i dywidendy z biura mają numer; starsza wersja zapisywała niektóre inaczej (np. cofnięte dywidendy).
   const outside = transactions.filter(t => cashOps(t) && !ids.has(t.brokerPositionId) && !keys.has(txKey(t)) && (['BUY', 'SELL'].includes(t.type) || !(t.brokerPositionId || (t.importId && t.kind))));
   return {
-    legacy: broker.some(t => ['BUY', 'SELL'].includes(t.type) && ids.has(t.brokerPositionId) && !t.position),
+    legacy: broker.some(t => ['BUY', 'SELL'].includes(t.type) && ids.has(t.brokerPositionId) && !t.position)
+      || transactions.some(t => t.fromClosedPosition && t.type === 'SELL' && t.position && paid.has(t.position) && !had.has(t.position)),
     covers: broker.length > 0 && oldest(batch.filter(cashOps)) <= oldest(broker), from: oldest(broker), outside,
     gone: holdings.filter(h => !symbols.has(normalizeSymbol(h.symbol))).map(h => h.symbol),
   };

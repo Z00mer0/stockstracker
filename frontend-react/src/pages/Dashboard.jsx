@@ -29,7 +29,7 @@ import useMissingDividends from '../hooks/useMissingDividends';
 import GoalsCard from '../components/GoalsCard';
 import ShareModal from '../components/ShareModal';
 import CustomizeModal, { useSections } from '../components/CustomizeModal.jsx';
-import { useSplitDetector } from '../hooks/useSplitDetector';
+import { splitMessage, useSplitDetector } from '../hooks/useSplitDetector';
 import { formatNumber, formatPercent } from '../utils/format.js';
 import InsightStrip from '../components/shared/InsightStrip';
 import StackedAllocation from '../components/shared/StackedAllocation';
@@ -55,7 +55,7 @@ import { driftAlerts, loadTargets, loadDriftThreshold } from '../utils/rebalance
 import { lsSet } from '../utils/safeStorage.js';
 import { PageSkeleton } from '../components/RouteFallback';
 import {
-  Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, PageHeader, SegmentedControl, Stat,
+  Badge, Button, Callout, Card, EmptyState, FullscreenButton, Field, Input, Modal, PageHeader, SegmentedControl, Stat,
 } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
 import { isAggregateView } from '../utils/portfolioView.js';
@@ -142,7 +142,7 @@ function HomeBlocks({ ids, blocks }) {
 }
 
 export default function Dashboard() {
-  const { portfolio, transactions, snapshots, loading, stale, error, fxRates, fxStale, cash, saveCash, invested, saveSnapshot, saveBatchSnapshots, activePortfolioId, portfolios, displayName, displayCurrency, refresh, applySplit, canWrite, shared, viewOnly } = useApp();
+  const { portfolio, transactions, snapshots, loading, stale, error, fxRates, fxStale, cash, saveCash, invested, saveSnapshot, saveBatchSnapshots, activePortfolioId, portfolios, displayName, displayCurrency, refresh, applySplit, canWrite, shared, viewOnly, holdingsByPortfolio, switchPortfolio } = useApp();
   const currLabel = displayCurrency === 'PLN' ? 'zł' : displayCurrency;
   const { isPrivate } = usePrivacy();
   const { locale } = useLanguage();
@@ -172,7 +172,7 @@ export default function Dashboard() {
   }, [outside.input, canWrite]);
   // Do uzupełnienia: niezastosowane splity i dywidendy bez zapisu — bez tego
   // widać je tylko po wejściu na Portfel albo Dywidendy.
-  const { alerts: splitAlerts } = useSplitDetector(portfolio, transactions);
+  const { alerts: splitAlerts, dismissAlert } = useSplitDetector(holdingsByPortfolio ?? portfolio, transactions);
   const missingDivs = useMissingDividends(portfolio, transactions);
   const [applyingSplit, setApplyingSplit] = useState(null);
   const [showShare, setShowShare] = useState(false);
@@ -445,9 +445,12 @@ export default function Dashboard() {
         <Callout tone="info" icon={ListChecks} title={t('todo_title')} className="mb-4">
           <ul className="mt-1 grid gap-1.5">
             {splitAlerts.map(a => (
-              <li key={a.key} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span>{t('todo_split').replace('{sym}', a.symbol).replace('{ratio}', a.label).replace('{date}', new Date(`${a.date}T12:00:00`).toLocaleDateString(locale))}</span>
-                <Button size="sm" variant="primary" loading={applyingSplit === a.key} disabled={!canWrite} onClick={() => applySplitNow(a)}>{t('split_apply')}</Button>
+              <li key={`${a.portfolioId ?? ''}|${a.key}`} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="w-full"><b>{a.symbol}</b>. {splitMessage(a, t, locale)}</span>
+                {a.portfolioId
+                  ? <Button size="sm" variant="primary" onClick={() => switchPortfolio(a.portfolioId)}>{t('split_open_portfolio').replace('{name}', portfolios.find(p => p.id === a.portfolioId)?.name ?? '')}</Button>
+                  : <Button size="sm" variant="primary" loading={applyingSplit === a.key} disabled={!canWrite} onClick={() => applySplitNow(a)}>{t('split_apply')}</Button>}
+                <Button size="sm" onClick={() => dismissAlert(a.key)}>{t('split_already')}</Button>
               </li>
             ))}
             {missingDivs.length > 0 && (
@@ -570,7 +573,7 @@ export default function Dashboard() {
         />
     ),
     chart: (
-      <Card>
+      <Card className="flex flex-col" fullTitle={t('portfolio_value_tf')}>
           <div className="flex flex-wrap items-start justify-between gap-3 px-5 pb-1 pt-4">
             <div className="min-w-0">
               <div className="text-label font-semibold uppercase text-faint">{t('portfolio_value_tf')} · {tf}</div>
@@ -579,11 +582,14 @@ export default function Dashboard() {
                 {kpi.staleTotal && <span className="ml-2 text-tiny font-medium text-faint">~ {t('last_session')}</span>}
               </div>
             </div>
-            <SegmentedControl options={TF_OPTIONS} value={tf} onChange={setTf} />
+            <div className="flex items-center gap-2">
+              <SegmentedControl options={TF_OPTIONS} value={tf} onChange={setTf} />
+              <FullscreenButton />
+            </div>
           </div>
-          <div className="px-3 pb-4 pt-1">
+          <div className="flex flex-1 flex-col px-3 pb-4 pt-1">
             {snapshotsFiltered.length >= 2
-              ? <HistoryChart data={snapshotsFiltered} displayCurrency={displayCurrency} fxRate={fxRates[displayCurrency] ?? 1} />
+              ? <div className="relative min-h-[292px] flex-1"><HistoryChart fill data={snapshotsFiltered} displayCurrency={displayCurrency} fxRate={fxRates[displayCurrency] ?? 1} /></div>
               : <EmptyState icon={LineChart} title={t('not_enough_history')} className="py-8" />}
           </div>
         </Card>
@@ -663,7 +669,7 @@ export default function Dashboard() {
     alloc: allPositions.length > 0 && (
       <Card title={t('sector_alloc')}>
             <div className="px-5 py-4">
-              <StackedAllocation positions={allPositions} totalValue={kpi.positionsValue} currency={displayCurrency} fxRate={dispFx} />
+              <StackedAllocation onOpenStock={setSelectedStock} positions={allPositions} totalValue={kpi.positionsValue} currency={displayCurrency} fxRate={dispFx} />
             </div>
           </Card>
     ),

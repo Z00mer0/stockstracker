@@ -102,7 +102,7 @@ The XIRR algorithm uses Newton-Raphson to find the annualised rate r where NPV o
 // frontend-react/src/hooks/usePortfolioMetrics.js
 import { useState, useEffect } from 'react';
 
-const FINNHUB_TOKEN = '<FINNHUB_TOKEN>';
+const FINNHUB_TOKEN = '…'      // klucz tylko w zmiennych serwera;
 const CACHE_KEY = 'portfolio_metrics_cache';
 const CACHE_TTL = 5 * 60 * 1000; // 5 min
 

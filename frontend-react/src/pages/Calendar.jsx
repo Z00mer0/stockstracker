@@ -1,15 +1,10 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { ChevronLeft, ChevronRight, CalendarDays, BarChart3, Coins, Landmark, Trash2, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useToast } from '../context/ToastContext';
-import useCalendarData from '../hooks/useCalendarData';
-import useDividendEvents from '../hooks/useDividendEvents';
-import { useDividendHistory } from '../hooks/useMissingDividends';
-import { dividendCalendar } from '../utils/dividendCalendar.js';
-import { localDate } from '../utils/localDate.js';
-import { bondPayments, fetchBondIndexes } from '../services/bondService.js';
+import useCalendarEvents from '../hooks/useCalendarEvents.js';
 import { PageSkeleton } from '../components/RouteFallback';
 import { Button, Card, EmptyState, IconButton, Select, Skeleton, Spinner } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
@@ -54,33 +49,9 @@ export default function Calendar() {
   const { showToast } = useToast();
   const DAY_NAMES  = t('day_names');
   const MONTH_NAMES = t('months');
-  const { portfolio, transactions, bonds, loading: appLoading } = useApp();
+  const { portfolio, bonds, loading: appLoading } = useApp();
   const { isPrivate } = usePrivacy();
-  const symbols = useMemo(() => [...new Set(portfolio.map(p => p.symbol))], [portfolio]);
-  const { events: calEvents, loading: calLoading, noDate, noSource, failed } = useCalendarData(symbols);
-  const divHistory = useDividendHistory(portfolio);
-  const { allCalendarEvents: announced, manualDividends, loading: divLoading, deleteDividend, addDividend } = useDividendEvents(symbols);
-
-  const divEvents = useMemo(
-    () => dividendCalendar({ announced, portfolio, transactions, history: divHistory, today: localDate() }),
-    [announced, portfolio, transactions, divHistory],
-  );
-
-  const [bondEvents, setBondEvents] = useState([]);
-  useEffect(() => {
-    let cancelled = false;
-    fetchBondIndexes(bonds).then(indexes => {
-      if (!cancelled) setBondEvents(bonds.flatMap(b => bondPayments(b, indexes).map(p => ({ ...p, type: 'BOND', symbol: b.name }))));
-    });
-    return () => { cancelled = true; };
-  }, [bonds]);
-
-  // Połącz makro+earnings z dywidendami i obligacjami, posortuj po dacie
-  const events = useMemo(() =>
-    [...calEvents, ...divEvents, ...bondEvents].sort((a, b) => a.date.localeCompare(b.date)),
-    [calEvents, divEvents, bondEvents]
-  );
-  const loading = calLoading || divLoading;
+  const { symbols, events, loading, calLoading, noDate, noSource, failed, manualDividends, deleteDividend, addDividend } = useCalendarEvents();
   const [selectedDay, setSelectedDay] = useState(null);
   const [filterImpact,  setFilterImpact]  = useState('All');
   const [filterCountry, setFilterCountry] = useState(null);

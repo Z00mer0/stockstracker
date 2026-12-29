@@ -13,6 +13,7 @@ import ConfirmModal from '../../components/ConfirmModal';
 import RenamePortfolioModal from '../../components/RenamePortfolioModal';
 import { buildBackup, parseBackup } from '../../utils/backup.js';
 import { localDate } from '../../utils/localDate.js';
+import { claimPush } from '../../utils/pushSubscription.js';
 import { passkeySupported, registerPasskey, isCancel } from '../../services/passkey.js';
 
 function AccountCard() {
@@ -112,6 +113,7 @@ function ChangePasswordCard() {
     setLoading(true);
     try {
       await api.post('/api/change-password', { current_password: form.current, new_password: form.next });
+      claimPush().catch(() => {});       // zmiana hasła odpina powiadomienia od wszystkich urządzeń
       setSuccess(true);
       setForm({ current: '', next: '', next2: '' });
     } catch (err) {

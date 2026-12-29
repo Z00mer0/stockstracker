@@ -13,7 +13,7 @@ import { useIsMobile } from '../../hooks/useIsMobile.js';
 import TickerLogo from '../../components/shared/TickerLogo';
 import ColumnPicker from '../../components/shared/ColumnPicker';
 import { getColLabel, loadColumnConfig, saveColumnConfig, SORT_GETTERS, PRIVATE_COLS } from '../../utils/portfolioColumns';
-import { Button, Card, IconButton, Menu, SegmentedControl, Select, Spinner } from '../../components/ui';
+import { Button, Card, Fold, FullscreenButton, IconButton, Menu, SegmentedControl, Select, Spinner } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { fmt, renderCell } from './positionCells.jsx';
 import { ExtendedPct } from '../../components/ExtendedHours';
@@ -39,9 +39,9 @@ const SECTOR_COLORS = {
   Healthcare: '#f472b6', Health: '#f472b6',
   'Basic Materials': '#fb923c', Construction: '#fb923c',
   Food: '#facc15', 'Consumer Staples': '#facc15',
-  Communication: '#60a5fa', 'Communication Services': '#60a5fa',
+  Communication: '#a855f7', 'Communication Services': '#a855f7',
   Utilities: '#a3e635', 'Real Estate': '#f87171',
-  Industrials: '#fbbf24', [SECTOR_OTHER]: '#8a929d',
+  Industrials: '#c8956c', [SECTOR_OTHER]: '#8a929d',
 };
 
 function NoteEditor({ symbol, initial, onSave, onCancel }) {
@@ -155,6 +155,9 @@ export default function PositionsTable({
     return Object.entries(bySector).sort((a, b) =>
       b[1].reduce((s, p) => s + (p.valuePLN ?? 0), 0) - a[1].reduce((s, p) => s + (p.valuePLN ?? 0), 0));
   }, [filteredSorted, grouped]);
+
+  // Podział na sektory pokazujemy zawsze cały — skrót uciąłby grupę w połowie.
+  const foldTotal = grouped ? 0 : filteredSorted.length;
 
   const shareOf = pos => (filteredValuePLN > 0 ? (worth(pos) / filteredValuePLN) * 100 : 0);
 
@@ -391,6 +394,7 @@ export default function PositionsTable({
       )}
       {/* Kolumny dotyczą tabeli i szczegółowych kart — w widoku kompaktowym nic nie zmieniają. */}
       {!(isMobile && mobileView === 'compact') && <ColumnPicker cols={cols} onChange={handleColChange} />}
+      <FullscreenButton />
     </div>
   );
 
@@ -509,6 +513,7 @@ export default function PositionsTable({
             </span>
           </div>
         )}
+        <Fold id="positions" total={foldTotal}>{folded => (
         <ul className="divide-y divide-line">
           {grouped && groupedPositions
             ? groupedPositions.map(([sec, list]) => (
@@ -517,8 +522,9 @@ export default function PositionsTable({
                 {list.map(item)}
               </Fragment>
             ))
-            : filteredSorted.map(item)}
+            : (folded ? filteredSorted.slice(0, 10) : filteredSorted).map(item)}
         </ul>
+        )}</Fold>
       </Card>
     );
   }
@@ -575,8 +581,9 @@ export default function PositionsTable({
   };
 
   return (
-    <Card>
+    <Card fullTitle={t('pf_exp_positions')}>
       {toolbar}
+      <Fold id="positions" total={foldTotal}>{folded => (
       <div className="overflow-x-auto">
         {/* table-pro na <table>, nie na <tfoot>: reguły w tabs.css to
             `.table-pro tfoot td`, więc z klasą na samym tfoot wiersz sum nigdy
@@ -622,7 +629,7 @@ export default function PositionsTable({
                   {list.map(row)}
                 </Fragment>
               ))
-              : filteredSorted.map(row)}
+              : (folded ? filteredSorted.slice(0, 10) : filteredSorted).map(row)}
           </tbody>
           {filteredSorted.length > 0 && (
             <tfoot>
@@ -641,6 +648,7 @@ export default function PositionsTable({
           )}
         </table>
       </div>
+      )}</Fold>
       {ccyFix && (
         <ConfirmModal
           danger={false}

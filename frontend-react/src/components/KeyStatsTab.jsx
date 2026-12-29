@@ -667,7 +667,7 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
           {raw?.ttmRevenue != null && (
             <Row
               label={raw?.revenueGrowthYoY != null
-                ? `${t('ks_revenue_ttm')} (${raw.revenueGrowthYoY >= 0 ? '+' : ''}${formatNumber((raw.revenueGrowthYoY * 100), 1, locale)}% ${t('ks_yoy')})`
+                ? `${t('ks_revenue_ttm')} (${raw.revenueGrowthYoY >= 0 ? '+' : ''}${formatNumber((raw.revenueGrowthYoY * 100), 1, locale)}% ${t(raw.growthOfQuarter ? 'ks_yoy_quarter' : 'ks_yoy')})`
                 : t('ks_revenue_ttm')}
               value={fmtLargeL(raw.ttmRevenue)}
               color={raw?.revenueGrowthYoY != null ? (raw.revenueGrowthYoY >= 0 ? 'var(--up)' : 'var(--down)') : undefined}

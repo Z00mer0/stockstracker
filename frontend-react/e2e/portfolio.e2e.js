@@ -185,3 +185,39 @@ test('ETF spoza listy: skład funduszu z USA na ten sam indeks, z podpisem', asy
   await expect(dlg).toContainText('NVIDIA');
   await expect(dlg).toContainText('Skład z raportu funduszu IVV z USA');
 });
+
+test('długa tabela pozycji: zwijanie z pamięcią i pełny ekran', async ({ page, context, user }) => {
+  const holdings = Array.from({ length: 20 }, (_, i) => ({ symbol: `FLD${String(i).padStart(2, '0')}`, qty: 1, avgPrice: 100 + i, currency: 'USD' }));
+  const p = await seedPortfolio(context.request, { holdings });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const rows = root => root.getByRole('row', { name: /FLD\d\d/ });
+  const main = page.locator('main');
+  await expect(rows(main)).toHaveCount(10);
+  await main.getByRole('button', { name: 'Pokaż wszystkie (20)' }).click();
+  await expect(rows(main)).toHaveCount(20);
+  await page.reload();
+  await expect(rows(main)).toHaveCount(20);
+  await main.getByRole('button', { name: 'Zwiń', exact: true }).click();
+  await expect(rows(main)).toHaveCount(10);
+
+  await main.getByRole('button', { name: 'Pełny ekran' }).last().click();
+  const full = page.getByRole('dialog', { name: 'Pozycje' });
+  await expect(rows(full)).toHaveCount(20);
+  await page.keyboard.press('Escape');
+  await expect(full).toBeHidden();
+  await expect(rows(main)).toHaveCount(10);
+});
+
+test('wykresy na pełnym ekranie wypełniają okno', async ({ page, context, user }) => {
+  const snapshots = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [day(-60 + i), 5000 + (i % 20) * 40]));
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'AAPL', qty: 7, avgPrice: 100, currency: 'USD' }], snapshots });
+  await openApp(page, user, { portfolioId: p.id, path: '/' });
+  for (const [path, title] of [['/', 'Majątek łącznie'], ['/', 'Obsunięcie od szczytu'], ['/portfolio', 'Wartość portfela'], ['/history', 'Stopa zwrotu']]) {
+    await page.goto(path);
+    const card = page.locator('main .card').filter({ hasText: title }).filter({ has: page.getByRole('button', { name: 'Pełny ekran' }) }).first();
+    await card.getByRole('button', { name: 'Pełny ekran' }).click();
+    await expect.poll(async () => Math.max(...await page.getByRole('dialog', { name: title }).locator('svg').evaluateAll(l => l.map(e => e.getBoundingClientRect().height)))).toBeGreaterThan(500);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+});

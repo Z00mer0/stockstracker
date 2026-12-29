@@ -103,7 +103,7 @@
   font-weight: 700;
   color: rgba(0,0,0,0.78);
   min-width: 0;
-  cursor: default;
+  cursor: pointer;
   transition: filter 0.12s;
 }
 .stack-seg:hover { filter: brightness(1.12); }
@@ -118,6 +118,9 @@
   gap: 9px;
   font-size: var(--fs-small);
   min-width: 0;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
 }
 .stack-legend .lg .sw  { width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; }
 .stack-legend .lg .lg-name { color: var(--text-dim); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

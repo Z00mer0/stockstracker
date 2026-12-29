@@ -34,6 +34,7 @@ const AccountCompare  = React.lazy(() => import('./pages/AccountCompare'));
 const Analysis        = React.lazy(() => import('./pages/Analysis'));
 const AiInsights      = React.lazy(() => import('./pages/AiInsights'));
 const Espi            = React.lazy(() => import('./pages/Espi'));
+const Today           = React.lazy(() => import('./pages/Today'));
 const News            = React.lazy(() => import('./pages/News'));
 const ClosedPositions = React.lazy(() => import('./pages/ClosedPositions'));
 const Settings        = React.lazy(() => import('./pages/Settings'));
@@ -85,6 +86,7 @@ function AppRoutes() {
       <Routes>
         <Route element={<Layout />}>
           <Route index              element={<Dashboard />} />
+          <Route path="today"       element={<Today />} />
           <Route path="portfolio"   element={<Portfolio />} />
           <Route path="history"     element={<History />} />
           <Route path="transactions" element={<Transactions />} />

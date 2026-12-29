@@ -6,7 +6,7 @@ import { usePrivacy } from '../../context/PrivacyContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import TickerLogo from '../../components/shared/TickerLogo';
 import EtfBadge from '../../components/shared/EtfBadge.jsx';
-import { Card, SegmentedControl, Stat, Table } from '../../components/ui';
+import { Card, Fold, SegmentedControl, Stat, Table } from '../../components/ui';
 import { attribution, sourceBreakdown, CFD_SECTOR } from '../../utils/attribution.js';
 import { useHistoricalFx } from '../../hooks/useHistoricalFx.js';
 import { cx } from '../../components/ui/cx.js';
@@ -115,11 +115,16 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
         return (
           <Card
             title={t('attr_title')}
+            fullTitle={t('attr_title')}
             actions={<SegmentedControl aria-label={t('attr_title')} options={[{ value: 'positions', label: t('attr_by_positions') }, { value: 'sectors', label: t('attr_by_sectors') }, { value: 'sources', label: t('attr_by_sources') }]} value={attrBy} onChange={setAttrBy} />}
           >
+            <Fold id="attribution" total={items.length}>{folded => (
             <div className="grid gap-2 px-4 py-3">
               <p className="text-tiny text-faint">{t(attrBy === 'sources' ? 'attr_src_desc' : 'attr_desc')}</p>
-              {items.map(i => (
+              {/* W skrócie oba końce: to największe zyski i straty robią wynik. */}
+              {(folded ? [...items.slice(0, 5), null, ...items.slice(-5)] : items).map(i => (i === null ? (
+                <p key="…" className="text-tiny text-faint">{t('attr_between').replace('{n}', items.length - 10)}</p>
+              ) : (
                 <div key={i.key} className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)_auto] items-center gap-3 text-small">
                   <span className="truncate font-semibold text-fg" title={i.hint}>{i.label}</span>
                   <span className="h-2.5 overflow-hidden rounded-full bg-panel-2" aria-hidden>
@@ -133,12 +138,13 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
                     {attr.total > 0 && <span className="ml-1.5 font-normal text-faint">{Math.abs(i.total / attr.total * 100) < 0.5 ? '<1' : fmt(i.total / attr.total * 100, 0)}%</span>}
                   </span>
                 </div>
-              ))}
+              )))}
               <div className="mt-1 flex justify-between border-t border-line pt-2 text-small">
                 <span className="text-dim">{t('attr_total')}</span>
                 <span className={cx('font-semibold tabular-nums', attr.total >= 0 ? 'text-up' : 'text-down', blur)}>{sign(attr.total)}{fmt(attr.total / dispFx)} {currLabel}</span>
               </div>
             </div>
+            )}</Fold>
           </Card>
         );
       })()}

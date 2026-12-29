@@ -5,6 +5,7 @@ import { sortRows, nextSort } from './tableSort.js';
 import { useIsMobile } from '../../hooks/useIsMobile.js';
 import { useT } from '../../context/LanguageContext';
 import Button from './Button.jsx';
+import Fold from './Fold.jsx';
 
 // Tabela z sortowaniem po kliknięciu nagłówka, przyklejonym nagłówkiem
 // (style .data-table) i — na telefonie — wierszami zamienionymi w karty,
@@ -21,11 +22,19 @@ import Button from './Button.jsx';
 // mobileRow — row => własny, zwarty wiersz na telefonie zamiast siatki pól.
 // pageSize — pokazuj tyle wierszy (po sortowaniu) i przycisk „Pokaż kolejne";
 //            przy setkach transakcji cała lista na raz mieliła telefon.
+// foldId — długa tabela zwinięta do kilku pierwszych wierszy (patrz Fold).
+
+const FOLD_ROWS = 10;
 
 const valueOf = (col, row) => (col.value ? col.value(row) : row[col.key]);
 const cellOf = (col, row) => (col.render ? col.render(row) : valueOf(col, row));
 
-export default function Table({ columns, rows, rowKey, onRowClick, defaultSort = null, empty, pageSize, mobileRow, className }) {
+export default function Table({ foldId, ...props }) {
+  if (!foldId) return <TableBody {...props} />;
+  return <Fold id={foldId} total={props.rows.length}>{folded => <TableBody {...props} limit={folded ? FOLD_ROWS : Infinity} />}</Fold>;
+}
+
+function TableBody({ columns, rows, rowKey, onRowClick, defaultSort = null, empty, pageSize, limit = Infinity, mobileRow, className }) {
   const t = useT();
   const isMobile = useIsMobile();
   const [sort, setSort] = useState(defaultSort);
@@ -41,13 +50,23 @@ export default function Table({ columns, rows, rowKey, onRowClick, defaultSort =
 
   if (rows.length === 0 && empty) return empty;
 
-  const visible = sorted.slice(0, shown);
-  const left = sorted.length - visible.length;
-  const more = left > 0 && (
+  const visible = sorted.slice(0, Math.min(shown, limit));
+  const left = pageSize ? sorted.length - visible.length : 0;
+  const more = (left > 0 || visible.length > pageSize) && (
     <div className="border-t border-line p-2 text-center">
-      <Button size="sm" variant="ghost" onClick={() => setShown(s => s + pageSize)}>
-        {t('show_more').replace('{n}', Math.min(pageSize, left)).replace('{left}', left)}
-      </Button>
+      {left > 0 && (
+        <Button size="sm" variant="ghost" onClick={() => setShown(s => s + pageSize)}>
+          {t('show_more').replace('{n}', Math.min(pageSize, left)).replace('{left}', left)}
+        </Button>
+      )}
+      {visible.length > pageSize && (
+        <Button
+          size="sm" variant="ghost"
+          onClick={e => { const el = e.currentTarget.parentElement; setShown(pageSize); requestAnimationFrame(() => el.scrollIntoView({ block: 'center' })); }}
+        >
+          {t('fold_less')}
+        </Button>
+      )}
     </div>
   );
 

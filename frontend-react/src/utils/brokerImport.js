@@ -141,6 +141,8 @@ export function cashKind(opType, amount = 0) {
   if (t.includes('profit/loss') || t.includes('close trade')) return 'cfd';
   // „Correction” — korekta księgowa XTB (plus albo minus na gotówce).
   if (t.includes('correction') || t.includes('adjustment')) return 'correction';
+  // „Fractional shares” — gotówka za ułamki akcji przy splicie (importApply.js: payoutSales).
+  if (t.includes('fractional')) return 'correction';
   // Eksport z platformy ustawionej na polski.
   if (/podatek (u źródła|od dywidend)/.test(t)) return 'wht';
   if (t.includes('odset')) return t.includes('podatek') ? 'tax' : 'interest';
@@ -227,7 +229,9 @@ export function parseBrokerRows(rows, accountCurrency) {
         // Eksport XTB z xStation bywa bez kolumny z numerem pozycji — wtedy bez
         // identyfikatora (wcześniej każde zamknięcie dostawało „_close” i po
         // pierwszym imporcie wszystkie następne były uznawane za duplikaty).
-        transactions.push({ ...base, id: genId(), type: type === 'SELL' ? 'BUY' : 'SELL', price: closePrice, currency, date: closeDate, note: `Import brokera | P&L: ${pl >= 0 ? '+' : ''}${pl.toFixed(2)} ${currency}`, brokerPositionId: positionId ? positionId + '_close' : undefined });
+        transactions.push({ ...base, id: genId(), type: type === 'SELL' ? 'BUY' : 'SELL', price: closePrice, currency, date: closeDate, note: `Import brokera | P&L: ${pl >= 0 ? '+' : ''}${pl.toFixed(2)} ${currency}`, brokerPositionId: positionId ? positionId + '_close' : undefined,
+          // Przeksięgowanie przy podziale akcji, a nie sprzedaż (importApply.js: rebooked).
+          ...(positionId && /transfer out/i.test(col(row, 'comment')) ? { transferOut: true } : {}) });
       }
 
     } else if (isCashOperations) {
@@ -272,6 +276,7 @@ export function parseBrokerRows(rows, accountCurrency) {
           currency: accountCurrency || brokerCurrency(ticker || instrument || ''),
           // Komentarz wpłat, wypłat i przelewów to numery kont, a bywa i nazwisko: zostaje sama nazwa operacji.
           date, note: (['interest', 'tax', 'fee'].includes(kind) && cleanNote(comment)) || label, brokerPositionId: positionId || undefined,
+          ...(position && opType.includes('fractional') ? { payout: position } : {}),
           ...(kind !== 'deposit' ? { kind } : {}),
         });
         continue;

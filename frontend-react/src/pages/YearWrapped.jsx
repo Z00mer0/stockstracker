@@ -15,6 +15,7 @@ import { useHistoricalFx } from '../hooks/useHistoricalFx.js';
 import { currencyLabel, currencyOf, dataUrlFor } from '../utils/portfolioView.js';
 import { rebaseRows, snapshotRows } from '../utils/capital.js';
 import { fetchPriceOnDate } from '../utils/priceOnDate.js';
+import { pool } from '../services/dayRates.js';
 import { useMarketBench } from '../hooks/useMarketBench.js';
 import { localDate } from '../utils/localDate.js';
 import { companyYear, yearWrapped, wrappedPersona, defaultWrappedYear } from '../utils/yearWrapped.js';
@@ -40,6 +41,7 @@ function useScopeData(scope, groups) {
       const invested = at('snapshotsInvested'), fx = at('snapshotsFx'), native = at('snapshotsCapitalNative');
       setData({
         holdings: d.portfolio?.holdings ?? [],
+        holdingsByPortfolio: d.holdingsByPortfolio ?? null,
         transactions: d.transactions ?? [],
         snapshots: Object.entries(d.snapshots ?? {}).map(([date, total]) => ({ date, total, capital: cap[date] ?? null, invested: invested(date), fx: fx(date), capitalNative: native(date) })),
         cash: d.cash ?? {},
@@ -56,16 +58,20 @@ function useYearPrices(data, year) {
   const today = localDate();
   const start = `${year - 1}-12-31`;
   const end = `${year}-12-31` < today ? `${year}-12-31` : today;
-  // Kupiona i sprzedana w tym samym roku ceny nie potrzebuje.
-  const key = useMemo(() => (!data ? '' : companyYear({ ...data, year }).filter(c => (c.start || c.end) && !isFundSymbol(c.symbol)).map(c => c.symbol).slice(0, 30).join(',')), [data, year]);
+  // Kupiona i sprzedana w tym samym roku ceny nie potrzebuje. „a”: cena z początku roku, „b”: z końca.
+  const key = useMemo(() => (!data ? '' : companyYear({ ...data, holdings: data.holdingsByPortfolio ?? data.holdings, year }).filter(c => (c.start || c.end) && !c.incomplete && !isFundSymbol(c.symbol))
+    .map(c => `${c.symbol}|${c.start ? 'a' : ''}${c.end ? 'b' : ''}`).join(',')), [data, year]);
   useEffect(() => {
     let cancelled = false;
     setPrices(null);
     if (!data) return undefined;
-    Promise.all(key.split(',').filter(Boolean).map(async s => {
-      const [a, b] = await Promise.all([fetchPriceOnDate(s, start).catch(() => null), fetchPriceOnDate(s, end).catch(() => null)]);
-      return [s, { start: a, end: b }];
-    })).then(list => { if (!cancelled) setPrices(Object.fromEntries(list)); });
+    const out = {}, get = (s, day) => fetchPriceOnDate(s, day).catch(() => null);
+    pool(key.split(',').filter(Boolean), 6, async item => {
+      if (cancelled) return;
+      const [s, when] = item.split('|');
+      const [a, b] = await Promise.all([when.includes('a') ? get(s, start) : null, when.includes('b') ? get(s, end) : null]);
+      out[s] = { start: a, end: b };
+    }).then(() => { if (!cancelled) setPrices(out); });
     return () => { cancelled = true; };
   }, [data, key, start, end]);
   return prices;
@@ -84,7 +90,12 @@ export default function YearWrapped() {
   const data = useScopeData(scope, groups);
   // Kwoty i wynik w walucie portfela; całe konto w różnych walutach — w złotych.
   const currency = currencyOf(scope, portfolios, groups);
-  const hist = useHistoricalFx(data?.transactions ?? [], currency);
+  // Do kursów z dni transakcji dochodzą kursy z początku i końca roku: po nich wyceniamy trzymane spółki.
+  const fxDays = useMemo(() => {
+    const list = data?.transactions ?? [], days = [`${year - 1}-12-31`, `${year}-12-31`].filter(d => d < localDate());
+    return [...list, ...[...new Set(list.map(x => x.currency).filter(Boolean))].flatMap(c => days.map(date => ({ type: 'DIV', currency: c, date })))];
+  }, [data, year]);
+  const hist = useHistoricalFx(fxDays, currency);
   const prices = useYearPrices(data, year);
   const snapshots = useMemo(() => {
     if (!data || currency === 'PLN') return data?.snapshots;
@@ -191,6 +202,7 @@ export default function YearWrapped() {
               <p className="wrp-sub wrp-down">{money(s.flop.gain)}</p>
             </div>
           )}
+          {s.skipped.length > 0 && <p className="wrp-note">{t('wrp_skipped').replace('{list}', s.skipped.slice(0, 6).map(short).join(', ') + (s.skipped.length > 6 ? ` +${s.skipped.length - 6}` : ''))}</p>}
         </>
       ) });
     }

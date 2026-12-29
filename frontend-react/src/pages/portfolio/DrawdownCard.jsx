@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { TrendingDown } from 'lucide-react';
 import { useLanguage, useT } from '../../context/LanguageContext';
-import { EmptyState, SegmentedControl } from '../../components/ui';
+import { Card, EmptyState, FullscreenButton, SegmentedControl } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { axisProps, gridProps, tooltipProps } from '../../components/charts/theme.js';
 import { useApp } from '../../context/AppContext';
@@ -20,7 +20,7 @@ const UNIT_KEY = 'myfund_drawdown_unit';
 // Szczyt liczymy z całej historii, okres tylko przycina wykres.
 // Procent i kwota mówią o tej samej stracie (utils/historyStats.js).
 // flows: wiersze z useFlowRows, z wartością na żywo.
-export default function DrawdownCard({ headClass, flows }) {
+export default function DrawdownCard({ headClass, flows, fullscreen = true }) {
   const t = useT();
   const { locale } = useLanguage();
   const [period, setPeriod] = useState('MAX');
@@ -48,10 +48,10 @@ export default function DrawdownCard({ headClass, flows }) {
   const day = d => formatDate(d, locale);
 
   return (
-    <div className="card flex h-full flex-col">
+    <Card className="flex h-full flex-col" fullTitle={fullscreen ? t('dd_title') : undefined}>
       <div className={cx(headClass, 'flex-wrap items-start gap-y-2')}>
         <div className="min-w-0">
-          <div className="card-title">{t('dd_title')}</div>
+          <div data-card-title className="card-title">{t('dd_title')}</div>
           {dd.length >= 2 && (
             <div className="mt-0.5 text-small text-dim">
               {now.dd < (amount ? -0.5 : -0.05)
@@ -64,9 +64,11 @@ export default function DrawdownCard({ headClass, flows }) {
         <div className="flex flex-wrap gap-2">
           <SegmentedControl aria-label={t('dd_unit')} options={[{ value: 'pct', label: '%' }, { value: 'amount', label }]} value={unit} onChange={u => { setUnit(u); lsSet(UNIT_KEY, u); }} />
           <SegmentedControl aria-label={t('dd_title')} options={CARD_PERIODS} value={period} onChange={setPeriod} />
+          <FullscreenButton />
         </div>
       </div>
-      <div className={cx('min-h-0 flex-1 px-2 pb-3 pt-1', blur)}>
+      <div className="relative min-h-0 flex-1">
+      <div className={cx('absolute inset-0 px-2 pb-3 pt-1', blur)}>
         {rows.length < 2 ? (
           <EmptyState icon={TrendingDown} title={t('not_enough_history')} className="py-6" />
         ) : (
@@ -81,6 +83,7 @@ export default function DrawdownCard({ headClass, flows }) {
           </ResponsiveContainer>
         )}
       </div>
-    </div>
+      </div>
+    </Card>
   );
 }

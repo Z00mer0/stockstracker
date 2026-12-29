@@ -30,7 +30,7 @@ export default async function handler(req, res) {
     const results = (data.quotes ?? [])
       .filter(q => q.symbol && q.quoteType !== 'CURRENCY')
       .slice(0, 6)
-      .map(q => ({ symbol: q.symbol, name: q.shortname || q.longname || '', exchange: q.exchDisp || '' }));
+      .map(q => ({ symbol: q.symbol, name: q.shortname || q.longname || '', exchange: q.exchDisp || '', sector: q.sector || '', industry: q.industry || '' }));
     res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=30');
     return res.status(200).json({ results });
   } catch (e) {

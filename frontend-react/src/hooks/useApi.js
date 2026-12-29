@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { useState, useCallback } from 'react';
+import { authHeader } from '../utils/auth.js';
 
 // Uwierzytelnienie niesie ciasteczko HttpOnly, wysyłane przez przeglądarkę
 // automatycznie — nie ma już czego wstrzykiwać w nagłówki. withCredentials
@@ -8,6 +9,10 @@ import { useState, useCallback } from 'react';
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL ?? '',
   withCredentials: true,
+});
+api.interceptors.request.use(config => {
+  for (const [k, v] of Object.entries(authHeader())) config.headers[k] ??= v;
+  return config;
 });
 
 export function useApi() {

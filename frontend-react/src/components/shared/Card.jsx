@@ -1,6 +1,9 @@
 // src/components/shared/Card.jsx
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { lsSet } from '../../utils/safeStorage.js';
+import Modal from '../ui/Modal.jsx';
+import FullscreenButton from '../ui/FullscreenButton.jsx';
+import { FullscreenContext } from '../ui/fullscreen.js';
 
 const COLLAPSE_KEY = 'myfund_collapsed_cards';
 
@@ -24,7 +27,9 @@ function clampAncestorScroll(el) {
   }
 }
 
-export default function Card({ title, actions, children, className = '', collapsible = false, collapseKey, defaultCollapsed = false }) {
+// fullTitle — karta ma przycisk pełnego ekranu (w nagłówku; karta bez `title`
+// wstawia <FullscreenButton /> sama), a tekst jest tytułem okna.
+export default function Card({ title, actions, children, className = '', collapsible = false, collapseKey, defaultCollapsed = false, fullTitle }) {
   const storageKey = collapseKey ?? (typeof title === 'string' ? title : null);
   const [collapsed, setCollapsed] = useState(() => {
     if (!collapsible) return false;
@@ -33,6 +38,9 @@ export default function Card({ title, actions, children, className = '', collaps
     return storageKey in saved ? !!saved[storageKey] : defaultCollapsed;
   });
   const rootRef = useRef(null);
+  // Wysokość treści w chwili otwarcia: karta trzyma miejsce, więc strona pod oknem nie skacze.
+  const [fullFrom, setFullFrom] = useState(null);
+  const inPage = useMemo(() => ({ full: false, open: fullTitle ? () => setFullFrom(rootRef.current.offsetHeight) : null }), [fullTitle]);
 
   function toggle() {
     setCollapsed(prev => {
@@ -48,7 +56,8 @@ export default function Card({ title, actions, children, className = '', collaps
   }
 
   return (
-    <div ref={rootRef} className={`card ${className}`}>
+    <FullscreenContext.Provider value={inPage}>
+    <div ref={rootRef} className={`card ${className}`} style={fullFrom ? { minHeight: fullFrom } : undefined}>
       {title != null && (
         <div
           className="card-head"
@@ -58,6 +67,7 @@ export default function Card({ title, actions, children, className = '', collaps
           <span className="card-title">{title}</span>
           <div className="flex items-center gap-2" onClick={e => collapsible && e.stopPropagation()}>
             {actions}
+            <FullscreenButton />
             {collapsible && (
               <span
                 onClick={toggle}
@@ -67,7 +77,20 @@ export default function Card({ title, actions, children, className = '', collaps
           </div>
         </div>
       )}
-      {!(collapsible && collapsed) && children}
+      {!(collapsible && collapsed) && !fullFrom && children}
     </div>
+    {fullFrom && (
+      <Modal size="full" title={fullTitle} onClose={() => setFullFrom(null)}>
+        <FullscreenContext.Provider value={{ full: true, open: null }}>
+          {/* Wysokość okna dla wykresów: dziecko z flex-1 wypełnia je do dołu.
+              data-card-title: tytuł w treści karty, w oknie byłby drugi raz. */}
+          <div className="-mx-5 flex min-h-full flex-col [&_[data-card-title]]:hidden">
+            {actions && <div className="flex flex-wrap justify-end gap-2 px-4 pb-3">{actions}</div>}
+            {children}
+          </div>
+        </FullscreenContext.Provider>
+      </Modal>
+    )}
+    </FullscreenContext.Provider>
   );
 }
