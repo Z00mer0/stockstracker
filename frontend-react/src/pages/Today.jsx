@@ -21,7 +21,7 @@ import { PageSkeleton } from '../components/RouteFallback';
 import StartActions from '../components/StartActions';
 import StockDetailModal from '../components/StockDetailModal';
 import TickerLogo from '../components/shared/TickerLogo';
-import { Badge, Button, Card, EmptyState, Modal, SegmentedControl, Skeleton } from '../components/ui';
+import { Badge, Button, Card, EmptyState, Fold, Modal, SegmentedControl, Skeleton } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
 
 const SEEN_KEY = 'myfund_today_seen';
@@ -262,7 +262,7 @@ export default function Today() {
               ))}
             </ul>
           )}
-          {!all && feed.length > ROWS && <div className="border-t border-line p-2 text-center"><Button size="sm" variant="ghost" onClick={() => setAll(true)}>{t('today_show_all').replace('{n}', feed.length)}</Button></div>}
+          {feed.length > ROWS && <div className="border-t border-line p-2 text-center"><Button size="sm" variant="ghost" aria-expanded={all} onClick={e => { const el = e.currentTarget; setAll(!all); if (all) requestAnimationFrame(() => el.scrollIntoView({ block: 'center' })); }}>{all ? t('fold_less') : t('today_show_all').replace('{n}', feed.length)}</Button></div>}
           {pending && <p role="status" className="border-t border-line px-4 py-2.5 text-small text-faint first:border-t-0">{t('today_loading')}</p>}
           {!pending && !feed.length && !sources.failed.length && <EmptyState icon={Newspaper} title={t('today_feed_empty')} className="py-8" />}
           {!pending && !feed.length && sources.failed.length > 0 && <p role="status" className="border-t border-line px-4 py-2.5 text-small text-warn first:border-t-0">{t('today_failed')}</p>}
@@ -270,8 +270,9 @@ export default function Today() {
 
         <Card title={t('today_ahead')} actions={<MoreLink to="/calendar">{t('nav_calendar')}</MoreLink>} className="min-w-0">
           {ahead.length > 0 ? (
+            <Fold id="today_ahead" total={ahead.length}>{folded => (
             <ul className="divide-y divide-line px-4">
-              {ahead.map((ev, i) => {
+              {(folded ? ahead.slice(0, 10) : ahead).map((ev, i) => {
                 const { icon: Icon, tone, name, text, amount, own } = eventText(ev, t, locale);
                 return (
                   <li key={i} className="flex min-h-[52px] items-center gap-3 py-2">
@@ -288,6 +289,7 @@ export default function Today() {
                 );
               })}
             </ul>
+            )}</Fold>
           ) : eventsLoading || !asked
             ? <div className="grid gap-3 p-4" aria-busy="true"><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" /></div>
             : <p className="px-4 py-5 text-ui text-dim">{t('today_ahead_empty')}</p>}

@@ -345,6 +345,7 @@ function NewMoneyCard({ positions, total, targets }) {
               ]}
               rows={orders}
               rowKey={o => o.symbol}
+              foldId="new_money"
             />
             <p className="flex items-center gap-2 text-small text-dim">
               <PiggyBank size={15} aria-hidden />

@@ -118,6 +118,7 @@ export default function Alerts() {
             { key: 'x', header: '', align: 'right', render: a => <IconButton size="sm" icon={Trash2} label={`${t('delete_btn')} — ${a.symbol}`} onClick={() => handleRemove(a)} className="hover:text-down" /> },
           ]}
           rows={alerts}
+          foldId="alerts"
           rowKey={a => a.id}
           empty={<EmptyState icon={BellOff} title={t('alerts_empty_title')} description={t('alerts_empty_hint')} />}
         />

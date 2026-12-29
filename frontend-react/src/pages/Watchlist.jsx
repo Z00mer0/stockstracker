@@ -92,6 +92,7 @@ export default function Watchlist() {
   const [loading, setLoading] = useState(false);
   const [initialized, setInitialized] = useState(false);
   const [inputTicker, setInputTicker] = useState('');
+  const [justAdded, setJustAdded] = useState(null);   // na górze, bo zwinięta lista ukryłaby ją na końcu
   const [adding, setAdding] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   const [showSug, setShowSug] = useState(false);
@@ -167,6 +168,7 @@ export default function Watchlist() {
     setAdding(true);
     const id = genId();
     setWatchItems(prev => [...prev, { id, symbol: sym, name: sym, alerts: [] }]);
+    setJustAdded(id);
     setInputTicker('');
     const live = (await fetchPrices([sym]))[sym];
     if (live) {
@@ -319,7 +321,8 @@ export default function Watchlist() {
         </div>
         <Table
           columns={columns}
-          rows={watchItems}
+          rows={[...watchItems.filter(w => w.id === justAdded), ...watchItems.filter(w => w.id !== justAdded)]}
+          foldId="watched"
           rowKey={w => w.id ?? w.symbol}
           mobileRow={mobileRow}
           onRowClick={w => setSelectedItem({ symbol: w.symbol, name: w.name })}

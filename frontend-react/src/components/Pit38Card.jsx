@@ -178,6 +178,7 @@ export default function Pit38Card() {
           rows={rows}
           rowKey={r => r.id ?? `${r.symbol}-${r.date}-${r.qty}`}
           pageSize={20}
+          firstPage={10}
         />
       )}
       <p className="flex gap-2 border-t border-line px-4 py-2.5 text-tiny leading-relaxed text-faint">

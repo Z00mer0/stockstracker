@@ -107,6 +107,40 @@ test('zamknięte pozycje i dywidendy pokazują wyniki z historii', async ({ page
   await expect(page.getByText('dopisujesz ręcznie')).toHaveCount(0);
 });
 
+test('zamknięte pozycje: spółki, transakcje i PIT-38 zwinięte do 10, z rozwijaniem i zwijaniem', async ({ page, context, user }) => {
+  const transactions = Array.from({ length: 70 }, (_, i) => {
+    const symbol = `CLS${String(i % 20).padStart(2, '0')}`;
+    return [
+      { id: `b${i}`, type: 'BUY', symbol, qty: 1, price: 100, currency: 'PLN', date: '2026-01-05' },
+      { id: `s${i}`, type: 'SELL', symbol, qty: 1, price: 101 + i, currency: 'PLN', date: '2026-06-05' },
+    ];
+  }).flat();
+  const p = await seedPortfolio(context.request, { transactions });
+  await openApp(page, user, { portfolioId: p.id, path: '/closed' });
+  const main = page.locator('main');
+  const closed = main.locator('.card').filter({ has: page.getByText('Zamknięte pozycje', { exact: true }) });
+  const pit = main.locator('.card').filter({ hasNot: page.getByText('Zamknięte pozycje', { exact: true }) }).filter({ hasText: 'PIT-38' });
+  const rows = root => root.getByRole('row', { name: /CLS\d\d/ });
+  const less = root => root.getByRole('button', { name: 'Zwiń', exact: true });
+
+  await expect(rows(closed)).toHaveCount(10);
+  await closed.getByRole('button', { name: 'Pokaż wszystkie (20)' }).click();
+  await expect(rows(closed)).toHaveCount(20);
+  await page.reload();
+  await expect(rows(closed)).toHaveCount(20);
+  await less(closed).click();
+  await expect(rows(closed)).toHaveCount(10);
+
+  await closed.getByText('Transakcje', { exact: true }).click();
+  await expect(rows(closed)).toHaveCount(10);
+  await closed.getByRole('button', { name: 'Pokaż kolejne 50 (zostało 60)' }).click();
+  await expect(rows(closed)).toHaveCount(60);
+  await less(closed).click();
+  await expect(rows(closed)).toHaveCount(10);
+
+  await expect(rows(pit)).toHaveCount(10);
+});
+
 test('ETF i akcja: znacznik, przełącznik listy i osobne okna z danymi', async ({ page, context, user }) => {
   const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }, { symbol: 'SXR8.DE', qty: 2, avgPrice: 600, currency: 'EUR' }] });
   await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });

@@ -646,6 +646,7 @@ export default function Dividends() {
           <Table
             columns={upcomingColumns}
             rows={upcoming}
+            foldId="div_upcoming"
             rowKey={ev => ev.id ?? `${ev.symbol}|${ev.date}`}
             empty={
               <EmptyState
@@ -711,7 +712,7 @@ export default function Dividends() {
                 <Table columns={companyColumns} rows={bySymbol} rowKey={r => r.symbol} defaultSort={{ key: 'totalPLN', dir: 'desc' }} foldId="div_companies" />
               )}
               {tab === 'history' && (
-                <Table columns={historyColumns} rows={dividends} rowKey={d => d.id ?? d.date + d.symbol} defaultSort={{ key: 'date', dir: 'desc' }} pageSize={50} />
+                <Table columns={historyColumns} rows={dividends} rowKey={d => d.id ?? d.date + d.symbol} defaultSort={{ key: 'date', dir: 'desc' }} pageSize={50} firstPage={10} />
               )}
             </TabPanel>
           </>

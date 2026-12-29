@@ -478,6 +478,7 @@ export default function History() {
           rowKey={r => r.key}
           defaultSort={{ key: 'date', dir: 'desc' }}
           pageSize={50}
+          firstPage={10}
         />
         )}
       </Card>

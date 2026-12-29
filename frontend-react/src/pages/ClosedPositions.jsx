@@ -158,7 +158,7 @@ export default function ClosedPositions() {
             rows={rows}
             rowKey={r => (view === 'symbol' ? r.key : r.id)}
             defaultSort={{ key: 'plPLN', dir: 'desc' }}
-            pageSize={50}
+            {...(view === 'symbol' ? { foldId: 'closed' } : { pageSize: 50, firstPage: 10 })}
           />
           <p className="px-4 pb-3 pt-2 text-tiny text-faint">{t('closed_method_note')}</p>
         </Card>
