@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { authHeader } from '../utils/auth.js';
-import { factsOf, loadEtfFacts, toHoldings } from '../utils/etfFacts.js';
+import { lacksHoldings, factsOf, loadEtfFacts, toHoldings } from '../utils/etfFacts.js';
 
 // Dane o spółkach z serwera, wspólne dla wszystkich stron. Pamiętane do
 // odświeżenia aplikacji, żeby przejście między stronami nie pytało ponownie.
@@ -50,7 +50,7 @@ export function useEtfHoldings(positions) {
     (async () => {
       const facts = await loadEtfFacts().catch(() => null), list = symbols.split(',');
       const known = Object.fromEntries(list.map(s => [s, toHoldings(factsOf(facts, s))]).filter(([, h]) => h));
-      const rest = list.filter(s => !factsOf(facts, s));
+      const rest = list.filter(s => { const f = factsOf(facts, s); return !f || lacksHoldings(f); });
       if (!cancelled) setState(known);
       const d = rest.length ? await get('/api/etf-holdings', rest) : {};
       etfCache[symbols] = { ...known, ...d };

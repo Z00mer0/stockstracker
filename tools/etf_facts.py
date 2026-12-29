@@ -123,6 +123,7 @@ def top(rows, n=10):
 # ── wystawcy ─────────────────────────────────────────────────────────────────
 
 def ishares(pid):
+    """Opłata, wielkość, indeks i rodzaj aktywów. Bez składu: iShares udostępnia go tylko do użytku osobistego."""
     raw = get('https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&appSubType=ISHARES'
               f'&targetSite=ishares-uk&locale=en_GB&portfolioId={pid}&component=fundDownloadV2&userType=individual').decode('utf-8-sig')
     sheets = {}
@@ -131,12 +132,6 @@ def ishares(pid):
                         for r in re.findall(r'<ss:Row.*?</ss:Row>', body, re.S)]
     facts = {r[0]: r for r in sheets.get('Key Facts', []) + sheets.get('Portfolio Characteristics', []) if len(r) > 1}
     val = lambda k: facts[k][1] if k in facts else None
-    parts, cur = {}, None
-    for r in sheets.get('Exposure Breakdowns', []):
-        if len(r) == 1 and r[0]:
-            cur = parts.setdefault(r[0], [])
-        elif len(r) >= 2 and cur is not None and r[0] not in ('as of', 'Type'):
-            cur.append((r[0], num(r[1])))
     rows = sheets.get('Holdings', [])
     head = next((i for i, r in enumerate(rows) if 'Name' in r and 'Weight (%)' in r), None)
     hold, asof = [], None
@@ -158,9 +153,7 @@ def ishares(pid):
         'isin': val('ISIN'), 'ter': num(val('Total Expense Ratio')), 'acc': True if 'accum' in income else False if 'distrib' in income else None,
         'idx': val('Benchmark Index'), 'rep': 'synthetic' if re.search('synth|swap', val('Product Structure') or '', re.I) else 'physical',
         'aum': [round(num(aum) * 1e6), aum[:3]] if num(aum) else None, 'start': iso(val('Share Class Launch Date') or val('Inception Date') or val('Fund Launch Date')), 'count': int(num(val('Number of Holdings')) or 0) or None,
-        'assets': assets, 'sectors': group(parts.get('Sector', []), SECTORS) if any(k.lower() in SECTORS for k, _ in parts.get('Sector', [])) else {},
-        'countries': group(next((v for k, v in parts.items() if k.startswith(('Geography', 'Country'))), []), COUNTRY), 'maturity': dict(parts.get('Maturity', [])), 'rating': dict(parts.get('Credit Rating', []) or parts.get('Credit Ratings', [])),
-        'top': top([(h['Name'], h.get('Issuer Ticker') or h.get('Ticker'), num(h['Weight (%)'])) for h in hold if h.get('Asset Class') not in ('Cash', 'Money Market')]),
+        'assets': {max(assets, key=assets.get): 100} if assets else {},
         'asOf': asof or iso(' '.join(facts.get('Net Assets of Fund', []))), 'src': 'iShares',
     }
 
@@ -246,7 +239,7 @@ def vanguard_us(ticker):
 
 
 def ishares_us(ticker):
-    """Amerykańskie iShares: opłata, wielkość i start; skład biorą z europejskiego funduszu na ten sam indeks (LIKE)."""
+    """Amerykańskie iShares: opłata, wielkość i start; skład jest z ich raportu SEC."""
     global _US
     _US = _US or json.loads(get('https://www.ishares.com/us/product-screener/product-screener-v3.1.jsn?dcrPath=/templatedata/config/product-screener-v3/data/en/us-ishares/ishares-product-screener-excel-config&siteEntryPassthrough=true'))
     d = next(v for v in _US.values() if v.get('localExchangeTicker') == ticker)
@@ -649,7 +642,7 @@ FUNDS = {
 }
 
 # Skład z raportu SEC: własnego albo funduszu z USA na ten sam indeks. Reszta ma skład od wystawcy, bo odpowiednika
-# w SEC nie ma (Vanguard FTSE, STOXX 600, small cap, faktory, Beta ETF).
+# w SEC nie ma (Vanguard FTSE, Beta ETF); iShares bez odpowiednika składu nie mają.
 SEC_SAME = {
     **{k: ('IVV',) for k in ('SXR8.DE', 'VUAA.DE', 'VUSA.DE', 'SPY5.DE', 'SPYL.DE', 'IUSA.DE', 'IVV', 'SPY', 'VOO', 'ETFBSPXPL.WA')},
     **{k: ('QQQ',) for k in ('SXRV.DE', 'NQSE.DE', 'EQQQ.DE', 'EQQB.DE', 'XNAS.DE', 'QQQ', 'QQQM', 'ETFBNDXPL.WA')},
