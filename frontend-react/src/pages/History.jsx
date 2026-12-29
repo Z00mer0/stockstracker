@@ -409,22 +409,28 @@ export default function History() {
         </Callout>
       )}
 
-      <Card title={t('portfolio_value_tf')}>
-        <div className="px-4 pb-4 pt-2">
+      <Card title={t('portfolio_value_tf')} fullTitle={t('portfolio_value_tf')}>
+        <div className="flex flex-1 flex-col px-4 pb-4 pt-2">
+          <div className="relative min-h-[292px] flex-1">
           <HistoryChart
+            fill
             data={chartRows}
             displayCurrency={displayCurrency}
             fxRate={fxRates[displayCurrency] ?? 1}
           />
+          </div>
         </div>
       </Card>
 
-      <Card title={t('return_rate')}>
-        <div className="px-4 pb-4 pt-2">
+      <Card title={t('return_rate')} fullTitle={t('return_rate')}>
+        <div className="flex flex-1 flex-col px-4 pb-4 pt-2">
+          <div className="relative min-h-[292px] flex-1">
           <ReturnRateChart
+            fill
             data={stats.series.map(p => ({ date: p.date, value: p.pct }))}
             benches={benchLines}
           />
+          </div>
           <p className="mt-2 text-small text-faint">{t('history_pct_note')}</p>
         </div>
       </Card>

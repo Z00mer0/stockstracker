@@ -82,7 +82,9 @@ export default function Card({ title, actions, children, className = '', collaps
     {fullFrom && (
       <Modal size="full" title={fullTitle} onClose={() => setFullFrom(null)}>
         <FullscreenContext.Provider value={{ full: true, open: null }}>
-          <div className="-mx-5">
+          {/* Wysokość okna dla wykresów: dziecko z flex-1 wypełnia je do dołu.
+              data-card-title: tytuł w treści karty, w oknie byłby drugi raz. */}
+          <div className="-mx-5 flex min-h-full flex-col [&_[data-card-title]]:hidden">
             {actions && <div className="flex flex-wrap justify-end gap-2 px-4 pb-3">{actions}</div>}
             {children}
           </div>
