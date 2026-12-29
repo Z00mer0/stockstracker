@@ -1854,6 +1854,11 @@ if DATABASE_URL:
                     goals_json TEXT NOT NULL DEFAULT '[]'
                 )""")
             cur.execute("""
+                CREATE TABLE IF NOT EXISTS user_settings (
+                    username      TEXT PRIMARY KEY,
+                    settings_json TEXT NOT NULL DEFAULT '{}'
+                )""")
+            cur.execute("""
                 CREATE TABLE IF NOT EXISTS user_portfolio_groups (
                     username    TEXT PRIMARY KEY,
                     groups_json TEXT NOT NULL DEFAULT '[]'
@@ -2483,6 +2488,21 @@ if DATABASE_URL:
                 ON CONFLICT (username) DO UPDATE SET goals_json = EXCLUDED.goals_json
             """, (username, json.dumps(goals, ensure_ascii=False)))
 
+    # Ustawienia aplikacji zapamiętane przy koncie (services/account.js): klucz → tekst.
+    def load_settings(username):
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("SELECT settings_json FROM user_settings WHERE username=%s", (username,))
+            row = cur.fetchone()
+        return json.loads(row[0]) if row else {}
+
+    def save_settings(username, changes):
+        """Dopisuje same zmiany; None usuwa ustawienie."""
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("INSERT INTO user_settings (username) VALUES (%s) ON CONFLICT DO NOTHING", (username,))
+            cur.execute("SELECT settings_json FROM user_settings WHERE username=%s FOR UPDATE", (username,))
+            merged = _merge_settings(json.loads(cur.fetchone()[0]), changes)
+            cur.execute("UPDATE user_settings SET settings_json=%s WHERE username=%s", (json.dumps(merged, ensure_ascii=False), username))
+
     # Grupy portfeli (np. „Emerytura” = IKE + zwykły) — lista JSON na użytkownika.
     def load_groups(username):
         with _conn() as c, c.cursor() as cur:
@@ -2885,6 +2905,17 @@ else:
         f = BASE / f'goals_{username}.json'
         f.write_text(json.dumps(goals, ensure_ascii=False), encoding='utf-8')
 
+    def load_settings(username):
+        f = BASE / f'settings_{username}.json'
+        try:
+            return json.loads(f.read_text(encoding='utf-8')) if f.exists() else {}
+        except Exception:
+            return {}
+
+    def save_settings(username, changes):
+        f = BASE / f'settings_{username}.json'
+        f.write_text(json.dumps(_merge_settings(load_settings(username), changes), ensure_ascii=False), encoding='utf-8')
+
     def load_groups(username):
         f = BASE / f'groups_{username}.json'
         try:
@@ -3009,6 +3040,7 @@ else:
         'list_portfolios', 'create_portfolio', 'update_portfolio', 'delete_portfolio',
         'load_portfolio_data', 'save_portfolio_data', 'get_data_version',
         'load_watchlist', 'save_watchlist', 'load_goals', 'save_goals', 'load_groups', 'save_groups',
+        'load_settings', 'save_settings',
         'load_insights', 'save_insights',
         'load_journal', 'save_journal',
         '_load_shares', '_save_shares',
@@ -3288,7 +3320,7 @@ _DUMMY_HASH = hash_password(secrets.token_hex(16))
 _DEMO_TTL = 24 * 3600
 
 # Tabele z danymi jednej osoby (test_account_delete.py pilnuje, żeby żadnej nie brakowało).
-_USER_TABLES = ('billing', 'consents', 'email_codes', 'portfolios', 'user_watchlist', 'user_goals', 'user_portfolio_groups', 'user_insights', 'user_journal', 'user_tax_losses',
+_USER_TABLES = ('billing', 'consents', 'email_codes', 'portfolios', 'user_watchlist', 'user_goals', 'user_settings', 'user_portfolio_groups', 'user_insights', 'user_journal', 'user_tax_losses',
                 'financials_own', 'share_links', 'portfolio_alerts', 'portfolio_reviews', 'push_subscriptions', 'push_sent', 'portfolio_access',
                 'sessions', 'passkeys', 'widget_tokens', 'users')
 
@@ -3704,6 +3736,8 @@ def _session_drop_all(username, keep=None):
         try:
             with _conn() as c, c.cursor() as cur:
                 cur.execute("DELETE FROM sessions WHERE username=%s AND token<>%s", (username, keep or ''))
+                # Wylogowane urządzenie nie dostaje powiadomień; to, które zostaje, zgłosi się samo (claimPush).
+                cur.execute("DELETE FROM push_subscriptions WHERE username=%s", (username,))
         except Exception as e:
             log.warning(f'[sessions] purge failed: {e}')
 
@@ -3727,7 +3761,37 @@ def _token_from(handler):
     return handler.headers.get('X-Auth-Token', '')
 
 
+def _account_id(username):
+    """Stały znacznik konta dla przeglądarki. Nie jest tajny i niczego nie odblokowuje."""
+    return hashlib.sha256(f'konto:{username}'.encode()).hexdigest()[:16]
+
+
+_MAX_SETTINGS = 300_000
+
+
+def _merge_settings(old, changes):
+    merged = {k: v for k, v in {**old, **changes}.items() if v is not None}
+    if sum(len(k) + len(v) for k, v in merged.items()) > _MAX_SETTINGS:
+        raise ValueError('too many settings')
+    return merged
+
+
+def _settings_changes(value):
+    if not isinstance(value, dict) or not all(
+            re.fullmatch(r'[A-Za-z0-9_:.\-]{1,120}', k) and (v is None or isinstance(v, str)) for k, v in value.items()):
+        raise ValueError('invalid settings')
+    return value
+
+
 def get_username(handler):
+    """Zalogowana osoba albo None. Ciasteczko jest wspólne dla kart przeglądarki, więc karta
+    otwarta na innym koncie (X-Account) nie czyta ani nie zapisuje danych bieżącego."""
+    username = _session_user(handler)
+    account = handler.headers.get('X-Account')
+    return username if username and (not account or account == _account_id(username)) else None
+
+
+def _session_user(handler):
     token = _token_from(handler)
     if not isinstance(token, str) or len(token) > 100:
         return None
@@ -7461,6 +7525,15 @@ class Handler(SimpleHTTPRequestHandler):
             entry = load_users().get(username) or {}
             self.send_json(200, {'enabled': bool(entry.get('totp_secret'))})
 
+        elif path == '/api/settings':
+            username = get_username(self)
+            if not username:
+                self.send_json(401, {'error': 'unauthorized'}); return
+            try:
+                self.send_json(200, {'account': _account_id(username), 'settings': load_settings(username)})
+            except Exception as e:
+                self.send_server_error(e)
+
         elif path == '/api/portfolio-groups':
             username = get_username(self)
             if not username:
@@ -9165,7 +9238,29 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(401, {'ok': False, 'error': 'unauthorized'}); return
             self.send_json(200, {'ok': True}, cookies=[self.session_cookie(_token_from(self))])
 
+        elif path == '/api/settings':
+            username = get_username(self)
+            if not username:
+                self.send_json(401, {'error': 'unauthorized'}); return
+            try:
+                save_settings(username, _settings_changes(self.read_json(max_size=2 * _MAX_SETTINGS).get('settings')))
+                self.send_json(200, {'ok': True})
+            except ValueError as e:
+                self.send_json(400, {'error': str(e)})
+            except Exception as e:
+                self.send_server_error(e)
+
         elif path == '/api/logout':
+            username = get_username(self)
+            try:
+                body = self.read_json(max_size=2 * _MAX_SETTINGS)
+                if username and DATABASE_URL and body.get('endpoint'):
+                    with _conn() as c, c.cursor() as cur:
+                        cur.execute("DELETE FROM push_subscriptions WHERE username=%s AND endpoint=%s", (username, str(body['endpoint'])))
+                if username and body.get('settings'):
+                    save_settings(username, _settings_changes(body['settings']))
+            except Exception as e:                       # wylogowanie musi się udać zawsze
+                log.warning(f'[logout] {type(e).__name__}')
             _session_drop(_token_from(self))
             self.send_json(200, {'ok': True}, cookies=[self.clearing_cookie()])
 
@@ -10174,6 +10269,8 @@ class Handler(SimpleHTTPRequestHandler):
                 if not _push_endpoint_ok(endpoint):
                     self.send_json(400, {'error': 'invalid subscription'}); return
                 with _conn() as c, c.cursor() as cur:
+                    # Jedno urządzenie, jedna osoba: powiadomienia dostaje ta, która jest na nim zalogowana.
+                    cur.execute("DELETE FROM push_subscriptions WHERE endpoint=%s AND username<>%s", (endpoint, username))
                     cur.execute("""
                         INSERT INTO push_subscriptions (username, endpoint, subscription_json)
                         VALUES (%s, %s, %s)
@@ -10429,7 +10526,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Access-Control-Allow-Origin', self._cors_origin())
         self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-Auth-Token')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-Auth-Token, X-Account, X-Have-Tx')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('X-Frame-Options', 'DENY')
         self.send_header('Referrer-Policy', 'strict-origin-when-cross-origin')

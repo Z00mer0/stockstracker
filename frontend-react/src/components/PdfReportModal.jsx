@@ -24,7 +24,7 @@ const MAX_LOGO = 300 * 1024;
 const TYPE_KEY = { BUY: 'type_buy', SELL: 'type_sell', DIV: 'type_div', CASH: 'type_cash' };
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } };
 
-// Raport okresu jako PDF: tytuł, dla kogo i logo zapamiętane na tym urządzeniu.
+// Raport okresu jako PDF: tytuł, dla kogo i logo zapamiętane na tym urządzeniu do wylogowania (nie trafiają na serwer).
 // wealth — wiersze do wykresu (z całym majątkiem, gdy whole) albo null: same zapisy akcji i gotówki;
 // positions — dzisiejsze pozycje z wyceną; report i bench — jak na stronie Raporty.
 export default function PdfReportModal({ report, bench, period, periodLabel, range, positions, wealth, whole, onClose }) {

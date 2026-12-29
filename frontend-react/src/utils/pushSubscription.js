@@ -13,13 +13,25 @@ function urlBase64ToUint8Array(base64) {
   return Uint8Array.from([...raw].map(ch => ch.charCodeAt(0)));
 }
 
-// Zwraca aktualną subskrypcję lub null. Bez błędu gdy brak SW.
+// Zwraca aktualną subskrypcję lub null. Bez błędu i bez czekania, gdy brak SW.
 export async function getPushSubscription() {
   if (!pushSupported) return null;
   try {
-    const reg = await navigator.serviceWorker.ready;
-    return await reg.pushManager.getSubscription();
+    const reg = await navigator.serviceWorker.getRegistration();
+    return (await reg?.pushManager.getSubscription()) ?? null;
   } catch { return null; }
+}
+
+const register = sub => fetch('/api/push/subscribe', {
+  method: 'POST',
+  headers: { ...authHeader(), 'Content-Type': 'application/json' },
+  body: JSON.stringify({ subscription: sub.toJSON() }),
+});
+
+// Powiadomienia włączone na tym urządzeniu należą do zalogowanej osoby (także po zmianie hasła).
+export async function claimPush() {
+  const sub = await getPushSubscription();
+  if (sub) await register(sub);
 }
 
 // Włącza push: uprawnienia + subscribe + POST /api/push/subscribe.
@@ -36,11 +48,7 @@ export async function subscribePush() {
     userVisibleOnly: true,
     applicationServerKey: urlBase64ToUint8Array(key),
   });
-  const sres = await fetch('/api/push/subscribe', {
-    method: 'POST',
-    headers: { ...authHeader(), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ subscription: sub.toJSON() }),
-  });
+  const sres = await register(sub);
   if (!sres.ok) return { ok: false, reason: `subscribe ${sres.status}` };
   return { ok: true };
 }

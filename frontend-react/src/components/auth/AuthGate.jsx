@@ -22,7 +22,7 @@ export default function AuthGate({ onLogin }) {
   async function handleLogin({ username, password, code }) {
     try {
       const res = await api.post('/api/login', { username, password, ...(code ? { code } : {}) });
-      onLogin(res.data.display_name);
+      await onLogin(res.data.display_name);
     } catch (err) {
       const e = new Error(err.response?.data?.error ?? t('auth_err_login'), { cause: err });
       e.need2fa = !!err.response?.data?.need_2fa;
@@ -42,7 +42,7 @@ export default function AuthGate({ onLogin }) {
       try { res = await api.post('/api/email/register', { email, code, password, ...(terms ? { terms } : {}) }); } catch (err) {
         throw new Error(err.response?.data?.error ?? t('auth_err_register'), { cause: err });
       }
-      onLogin(res.data.display_name);
+      await onLogin(res.data.display_name);
       return;
     }
     try {
@@ -64,14 +64,14 @@ export default function AuthGate({ onLogin }) {
       });
     } catch {
       // Codes are a bonus — never block a successful registration on them.
-      onLogin(res.data.display_name);
+      await onLogin(res.data.display_name);
     }
   }
 
   async function handleDemo() {
     try {
       const res = await api.post('/api/demo', {});
-      onLogin(res.data.display_name, { demo: true });
+      await onLogin(res.data.display_name, { demo: true });
     } catch (err) {
       throw new Error(err.response?.data?.error ?? t('auth_demo_err'), { cause: err });
     }
@@ -80,7 +80,7 @@ export default function AuthGate({ onLogin }) {
   async function handlePasskey() {
     try {
       const data = await loginWithPasskey();
-      onLogin(data.display_name);
+      await onLogin(data.display_name);
     } catch (err) {
       if (isCancel(err)) return;
       throw new Error(err.response?.data?.error ?? t('pk_login_err'), { cause: err });
