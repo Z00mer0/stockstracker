@@ -1,12 +1,25 @@
 // src/sw.js — własny service worker (strategia injectManifest)
-import { precacheAndRoute, cleanupOutdatedCaches } from 'workbox-precaching';
-import { registerRoute } from 'workbox-routing';
+import { precacheAndRoute, cleanupOutdatedCaches, matchPrecache } from 'workbox-precaching';
+import { registerRoute, NavigationRoute } from 'workbox-routing';
 import { NetworkFirst, StaleWhileRevalidate } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
 import { CacheableResponsePlugin } from 'workbox-cacheable-response';
 
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
+
+// Odświeżenie albo otwarcie podstrony (/portfolio, skrót /transactions) bez sieci:
+// aplikacja z precache zamiast błędu przeglądarki. Z siecią odpowiada serwer jak dotąd.
+registerRoute(new NavigationRoute(
+  async ({ request }) => {
+    try { return await fetch(request); } catch (e) {
+      const app = await matchPrecache('/index.html');
+      if (!app) throw e;
+      return app;
+    }
+  },
+  { denylist: [/^\/api\//] },
+));
 
 // registerType 'prompt': UpdatePrompt wysyła SKIP_WAITING po zgodzie użytkownika
 self.addEventListener('message', (event) => {

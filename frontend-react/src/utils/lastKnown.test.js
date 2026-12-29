@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { getWithRetry, readLastKnown } from './lastKnown.js';
+import { getWithRetry, lastKnownDate, readLastKnown } from './lastKnown.js';
 
 const wait = () => Promise.resolve();
 const err = status => Object.assign(new Error('x'), status ? { response: { status } } : {});
@@ -35,5 +35,15 @@ describe('readLastKnown', () => {
     expect(await readLastKnown(['/a', '/b'], store({ '/a': 1 }))).toBeNull();
     expect(await readLastKnown(['/a'], null)).toBeNull();
     expect(await readLastKnown(['/a'], { open: async () => { throw new Error(); } })).toBeNull();
+  });
+});
+
+describe('lastKnownDate', () => {
+  const store = headers => ({ open: async () => ({ match: async () => headers && new Response('{}', { headers }) }) });
+  it('data odpowiedzi albo null', async () => {
+    expect(await lastKnownDate('/a', store({ Date: 'Tue, 29 Dec 2026 19:05:00 GMT' }))).toEqual(new Date('2026-12-29T19:05:00Z'));
+    expect(await lastKnownDate('/a', store({}))).toBeNull();
+    expect(await lastKnownDate('/a', store(null))).toBeNull();
+    expect(await lastKnownDate('/a', null)).toBeNull();
   });
 });
