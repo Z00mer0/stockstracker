@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { useT } from '../context/LanguageContext';
 import { getTaxRate, withholdingRate } from '../services/dividendService.js';
 import { sharesHeldBefore } from '../utils/missingDividends.js';
+import { useFundInfo } from '../hooks/useFundInfo.js';
 import { splitAdjusted } from '../utils/splits.js';
 import { Button, Field, Input, Modal, SegmentedControl, Select } from './ui';
 
@@ -35,6 +36,8 @@ export default function AddDividendModal({ isOpen, onClose, onSave, initialData 
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialData]);
+
+  useFundInfo([form.symbol]);   // kraj funduszu → stawka podatku (withholdingRate)
 
   if (!isOpen) return null;
 

@@ -32,6 +32,7 @@ import market_summary as _ms
 import billing
 import mailer
 import company_profile
+import etf_data
 import company_text
 import fundamentals
 import gpw_calendar
@@ -8555,6 +8556,14 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(200, _symbol_profiles(symbols) if symbols else {})
             except Exception as e:
                 self.send_server_error(e)
+
+        elif path == '/api/etf-info':
+            # Kraj, Acc/Dist, wielkość… z etf_data.json; symbole spoza listy pomijamy.
+            if not get_username(self):
+                self.send_json(401, {'error': 'unauthorized'}); return
+            qs = dict(urllib.parse.parse_qsl(self.path.split('?', 1)[1] if '?' in self.path else ''))
+            symbols = [s.strip().upper() for s in qs.get('symbols', '').split(',')][:300]
+            self.send_json(200, {s: card for s in symbols if (card := etf_data.lookup(s))})
 
         elif path == '/api/etf-holdings':
             # Skład ETF-ów w portfelu (look-through): największe składniki z Yahoo.

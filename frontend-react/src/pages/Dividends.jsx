@@ -11,6 +11,7 @@ import AddDividendModal from '../components/AddDividendModal';
 import DividendForecastCard from '../components/DividendForecastCard.jsx';
 import { forecastDividends, withRecordedDividends } from '../utils/dividendForecast.js';
 import useDividendEvents from '../hooks/useDividendEvents';
+import { useFundInfo } from '../hooks/useFundInfo.js';
 import { rateOfTx } from '../utils/fxHistory.js';
 import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
 import { lsSet } from '../utils/safeStorage.js';
@@ -71,6 +72,8 @@ export default function Dividends() {
   }
 
   const symbols = useMemo(() => [...new Set(portfolio.map(p => p.symbol))], [portfolio]);
+  // Kraj ETF-u zmienia podatek od dywidendy, więc kwoty netto liczymy od nowa, gdy go poznamy.
+  const etfs = useFundInfo([...symbols, ...transactions.map(tx => tx.symbol)]);
   // Odpowiedź na pytanie o W-8BEN (15% podatku w USA zamiast 30%); null —
   // jeszcze nie padła. Zmiana przelicza kwoty netto na stronie.
   const [w8ben, setW8ben] = useState(() => { try { return localStorage.getItem(US_TAX_KEY); } catch { return null; } });
@@ -201,19 +204,19 @@ export default function Dividends() {
   const divYears = useMemo(
     () => dividendsByYear(dividends, dispPLN),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [dividends, fxRates, histFx, isNet, w8ben],
+    [dividends, fxRates, histFx, isNet, w8ben, etfs],
   );
 
   const annualDivPLN = useMemo(() =>
     dividends.filter(d => d.date >= yearCutoff).reduce((s, d) => s + dispPLN(d), 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [dividends, fxRates, histFx, isNet, w8ben, yearCutoff]
+    [dividends, fxRates, histFx, isNet, w8ben, etfs, yearCutoff]
   );
 
   const totalPLN = useMemo(() =>
     dividends.reduce((s, d) => s + dispPLN(d), 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [dividends, fxRates, histFx, isNet, w8ben]
+    [dividends, fxRates, histFx, isNet, w8ben, etfs]
   );
 
   const forecast = useMemo(() => forecastDividends({
@@ -227,7 +230,8 @@ export default function Dividends() {
     fx: fxRates,
     taxRate: (sym, cur) => getTaxRate(sym, cur, accountType),
     today,
-  }), [portfolio, divHistory, transactions, allCalendarEvents, fxRates, accountType, today]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [portfolio, divHistory, transactions, allCalendarEvents, fxRates, accountType, today, etfs]);
 
   const upcoming = useMemo(() => allCalendarEvents.filter(e => e.date >= today), [allCalendarEvents, today]);
   const upcoming30d = useMemo(() =>
@@ -269,7 +273,7 @@ export default function Dividends() {
     });
     return Object.values(map).sort((a, b) => b.totalPLN - a.totalPLN);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dividends, fxRates, histFx, isNet, w8ben]);
+  }, [dividends, fxRates, histFx, isNet, w8ben, etfs]);
 
   const timeline = useMemo(() => {
     const byMonth = {};
@@ -282,7 +286,7 @@ export default function Dividends() {
     });
     return Object.values(byMonth).sort((a, b) => b.ym.localeCompare(a.ym));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dividends, fxRates, histFx, isNet, w8ben]);
+  }, [dividends, fxRates, histFx, isNet, w8ben, etfs]);
 
   function openAdd() { setEditTarget(null); setModalOpen(true); }
   function openEdit(div) { setEditTarget(div); setModalOpen(true); }

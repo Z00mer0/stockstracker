@@ -5,6 +5,8 @@ import { computePit38, pit38RateDates } from '../utils/pit38.js';
 import { withholdingRate } from '../services/dividendService.js';
 import { isBelkaFree } from '../utils/accounts.js';
 import { isAggregateView } from '../utils/portfolioView.js';
+import { normalizeType } from '../utils/transactions.js';
+import { useFundInfo } from './useFundInfo.js';
 
 // Data podatkowa: 'settlement' (dzień rozliczenia, domyślnie) albo 'trade'.
 export const PIT38_BASIS_KEY = 'myfund_pit38_basis';
@@ -27,6 +29,10 @@ export function usePit38(basis = loadPit38Basis()) {
     }
     return new Set(portfolios.filter(p => isBelkaFree(p.accountType)).map(p => p.id));
   }, [portfolios, activePortfolio, activePortfolioId]);
+
+  // Kraj funduszu decyduje o podatku od dywidend — także ETF-ów już sprzedanych.
+  const divSymbols = useMemo(() => transactions.filter(tx => normalizeType(tx.type) === 'DIV').map(tx => tx.symbol), [transactions]);
+  const etfs = useFundInfo(divSymbols);
 
   const need = useMemo(() => pit38RateDates(transactions, excluded, basis, crypto), [transactions, excluded, basis, crypto]);
   const needKey = JSON.stringify(Object.entries(need).map(([c, s]) => [c, [...s].sort()]));
@@ -56,7 +62,8 @@ export function usePit38(basis = loadPit38Basis()) {
 
   const forYear = useCallback(
     year => computePit38(transactions, { year, rates, excluded, basis, crypto, withholding: t => withholdingRate(t.symbol, t.currency) }),
-    [transactions, rates, excluded, basis, crypto],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [transactions, rates, excluded, basis, crypto, etfs],
   );
   const years = useMemo(() => forYear(0).years, [forYear]);
   return { forYear, years, loading };
