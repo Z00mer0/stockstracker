@@ -2,7 +2,8 @@
 import { lazy, useState, useEffect, useCallback, useRef } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Suspense } from 'react';
-import RouteFallback from '../RouteFallback';
+import RouteFallback, { PageSkeleton } from '../RouteFallback';
+import Spinner from '../ui/Spinner.jsx';
 import PageHeader from '../ui/PageHeader.jsx';
 import ErrorBoundary from '../ErrorBoundary';
 import { useT } from '../../context/LanguageContext';
@@ -60,6 +61,9 @@ const PAGE_HEADINGS = {
   '/settings':     ['nav_settings',     'page_sub_settings'],
 };
 
+// Strony, których treść nie zależy od wybranego portfela — przy jego zmianie zostają na ekranie.
+const NO_PORTFOLIO_DATA = /^\/(settings|market|watchlist|alerts|clients|invite|public|wrapped)(\/|$)/;
+
 export default function Layout() {
   const [theme, setTheme] = useState(() => localStorage.getItem(THEME_KEY) || 'dark');
   const isMobile = useIsMobile();
@@ -72,7 +76,7 @@ export default function Layout() {
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
   const [showNewPortfolio, setShowNewPortfolio] = useState(false);
 
-  const { portfolios, shared, sharedPortfolios, activePortfolioId, switchPortfolio, isAuthenticated, loading, error, portfolio, addPosition, refresh } = useApp();
+  const { portfolios, shared, sharedPortfolios, activePortfolioId, switchPortfolio, isAuthenticated, loading, switching, error, portfolio, addPosition, refresh } = useApp();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteStock, setPaletteStock] = useState(null);
   const [paletteAdd, setPaletteAdd] = useState(false);
@@ -113,6 +117,7 @@ export default function Layout() {
     params.delete('action');
     navigate({ pathname: location.pathname, search: params.toString() }, { replace: true });
   }, [location.search, location.pathname, navigate, loading, portfolios, shared, activePortfolioId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const showSwitching = switching && !NO_PORTFOLIO_DATA.test(location.pathname);
   const heading = PAGE_HEADINGS[location.pathname.replace(/\/$/, '')];
 
   // Auto-open new portfolio modal only for genuinely new users (after data loads).
@@ -215,7 +220,14 @@ export default function Layout() {
               <SectionNav />
               <SharedBanner />
               {heading && <PageHeader title={t(heading[0])} subtitle={t(heading[1])} />}
-              <Outlet />
+              {showSwitching && (
+                <div role="status" aria-busy="true">
+                  <p className="mb-4 flex items-center gap-2.5 text-ui text-dim"><Spinner size="sm" className="shrink-0" />{t('switching_portfolio')}</p>
+                  <PageSkeleton />
+                </div>
+              )}
+              {/* Ukryta, nie odmontowana: strona zachowuje swój stan (filtry, wybrany zakres). */}
+              <div className={showSwitching ? 'hidden' : 'contents'}><Outlet /></div>
             </Suspense>
           </ErrorBoundary>
         </main>

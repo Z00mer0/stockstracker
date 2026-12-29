@@ -241,3 +241,27 @@ test('split we „Wszystkie”: dotyczy właściwego portfela, przycisk do niego
   await expect(todo).toHaveCount(0);
   await expect(page.locator('main')).toContainText(/4\s680\szł/);      // AAPL 4 × 200 × 3,6 + MSFT 500 × 3,6
 });
+
+test('zmiana portfela: od razu ładowanie zamiast liczb poprzedniego', async ({ page, context, user }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  const p = await seedPortfolio(context.request, { name: 'Akcje PL', holdings: [{ symbol: 'PKO.WA', qty: 100, avgPrice: 50, currency: 'PLN' }] });
+  await seedPortfolio(context.request, { name: 'Gotówka', holdings: [{ symbol: 'PZU.WA', qty: 100, avgPrice: 50, currency: 'PLN' }] });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const main = page.locator('main'), old = main.getByText(/^6\s200,00\szł$/).first(), status = main.getByText('Ładujemy dane portfela…');
+  await expect(old).toBeVisible();
+  let release, fail = false;
+  const gate = new Promise(r => { release = r; });
+  await context.route(/\/api\/portfolios\/[^/]+\/data(\?|$)/, async r => { if (fail) { await r.fulfill({ status: 500, body: '{}' }); return; } await gate; await r.continue().catch(() => {}); });
+  const pick = async name => { await page.getByRole('button', { name: /^Portfele:/ }).click(); await page.getByRole('menu').getByRole('menuitemcheckbox', { name }).click(); };
+  await pick(/^Wszystkie/);
+  await expect(status).toBeVisible();
+  await expect(old).toBeHidden();
+  release();
+  await expect(main.getByText(/^11\s700,00\szł$/).first()).toBeVisible();
+  await expect(status).toHaveCount(0);
+  // Serwer nie odpowiada: komunikat o błędzie, nie ładowanie bez końca
+  fail = true;
+  await pick(/^Akcje PL/);
+  await expect(main.getByRole('button', { name: 'Odśwież dane' })).toBeVisible();
+  await expect(status).toHaveCount(0);
+});

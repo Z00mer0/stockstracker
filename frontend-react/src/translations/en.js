@@ -1918,6 +1918,7 @@ export default {
   show_more:            'Show {n} more ({left} left)',
   add_btn:              '+ Add',
   loading:              'Loading…',
+  switching_portfolio:  'Loading portfolio data…',
   error:                'Error',
 
   // ── StockDetailModal ─────────────────────────────────────────

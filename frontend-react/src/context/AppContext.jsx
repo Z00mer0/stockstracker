@@ -1087,6 +1087,8 @@ export function AppProvider({ children }) {
     otherAssets,
     bonds:        rawData?.bonds ?? [],
     loading,
+    // Wybrany jest już inny portfel, a na ekranie wciąż są dane poprzedniego.
+    switching: !!rawData && rawOwnerRef.current !== activePortfolioId,
     stale,
     error,
     refresh: fetchData,
