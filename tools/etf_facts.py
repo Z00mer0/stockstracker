@@ -1,0 +1,552 @@
+"""Dane funduszy ETF (opłata, sektory, kraje, największe pozycje) prosto od wystawców.
+
+    python3 tools/etf_facts.py            — wszystkie fundusze
+    python3 tools/etf_facts.py SXR8.DE …  — tylko wskazane (reszta zostaje, jak była)
+
+Zapisuje frontend-react/src/data/etfFacts.json. Fundusz, którego strona nie odpowie albo
+odda dane nie do przyjęcia (np. sektory niesumujące się do 100%), zostaje z poprzednimi danymi
+i trafia na listę błędów. Odświeżać mniej więcej co kwartał i wysłać zwykłym PR-em.
+"""
+import datetime
+import html
+import io
+import json
+import re
+import subprocess
+import sys
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / 'frontend-react' / 'src' / 'data' / 'etfFacts.json'
+UA = 'Zyskomierz/1.0'
+
+# Nazwy sektorów u wystawców → te, których używa aplikacja (utils/sectors.js).
+SECTORS = {
+    'information technology': 'Technology', 'technology': 'Technology', 'it': 'Technology',
+    'financials': 'Financial Services', 'financial': 'Financial Services',
+    'health care': 'Healthcare', 'healthcare': 'Healthcare',
+    'consumer discretionary': 'Consumer Cyclical', 'consumer staples': 'Consumer Defensive',
+    'industrials': 'Industrials', 'materials': 'Basic Materials', 'basic materials': 'Basic Materials',
+    'energy': 'Energy', 'utilities': 'Utilities', 'real estate': 'Real Estate',
+    'communication': 'Communication Services', 'communication services': 'Communication Services',
+    'telecommunications': 'Communication Services',
+}
+# Kraje jako kody ISO — nazwę w języku użytkownika daje przeglądarka (Intl.DisplayNames).
+COUNTRY = {n: c for c, names in {
+    'US': 'united states', 'JP': 'japan', 'GB': 'united kingdom', 'CA': 'canada', 'CH': 'switzerland', 'FR': 'france', 'DE': 'germany', 'AU': 'australia', 'NL': 'netherlands', 'ES': 'spain',
+    'SE': 'sweden', 'IT': 'italy', 'DK': 'denmark', 'HK': 'hong kong', 'SG': 'singapore', 'FI': 'finland', 'BE': 'belgium', 'NO': 'norway', 'IL': 'israel', 'IE': 'ireland', 'PT': 'portugal', 'AT': 'austria',
+    'NZ': 'new zealand', 'LU': 'luxembourg', 'CN': 'china', 'TW': 'taiwan', 'IN': 'india', 'KR': 'south korea|korea|korea, republic of|korea (south)|republic of korea', 'BR': 'brazil', 'ZA': 'south africa',
+    'SA': 'saudi arabia', 'MX': 'mexico', 'AE': 'united arab emirates', 'MY': 'malaysia', 'ID': 'indonesia', 'TH': 'thailand', 'PL': 'poland', 'TR': 'turkey|turkiye|türkiye', 'KW': 'kuwait', 'QA': 'qatar', 'GR': 'greece',
+    'CL': 'chile', 'PH': 'philippines', 'PE': 'peru', 'HU': 'hungary', 'CZ': 'czech republic|czechia', 'CO': 'colombia', 'EG': 'egypt', 'RO': 'romania', 'KZ': 'kazakhstan', 'UY': 'uruguay', 'PK': 'pakistan', 'VN': 'vietnam',
+    'IS': 'iceland', 'BM': 'bermuda', 'KY': 'cayman islands', 'MO': 'macau', 'CY': 'cyprus', 'JE': 'jersey', 'GG': 'guernsey', 'IM': 'isle of man', 'MT': 'malta', 'PR': 'puerto rico', 'BS': 'bahamas', 'MC': 'monaco', 'GI': 'gibraltar',
+    'SK': 'slovakia', 'SI': 'slovenia', 'LT': 'lithuania', 'LV': 'latvia', 'EE': 'estonia', 'HR': 'croatia', 'BG': 'bulgaria', 'AR': 'argentina', 'PA': 'panama', 'CR': 'costa rica', 'ZM': 'zambia', 'GH': 'ghana', 'BF': 'burkina faso',
+}.items() for n in names.split('|')}
+CASH = re.compile(r'cash|derivative|future|money market|forward|swap', re.I)
+
+
+def get(url, data=None, headers=()):
+    """curl zamiast urllib: strony wystawców odrzucają stare szyfry, a proxy obsługuje sam."""
+    cmd = ['curl', '-sfL', '--compressed', '--retry', '2', '-m', '60', '-A', UA, '-b', '']
+    for h in headers:
+        cmd += ['-H', h]
+    if data is not None:
+        cmd += ['-d', json.dumps(data)]
+    r = subprocess.run(cmd + [url], capture_output=True)
+    if r.returncode or not r.stdout:
+        raise RuntimeError(f'pobieranie nieudane (curl {r.returncode}): {url}')
+    return r.stdout
+
+
+def num(s):
+    m = re.search(r'-?[\d,]*\.?\d+([eE][-+]?\d+)?', str(s or ''))
+    return float(m[0].replace(',', '')) if m else None
+
+
+MONTHS = {m: i + 1 for i, m in enumerate(['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'])}
+
+
+def iso(s):
+    s = str(s or '')
+    m = re.search(r'(\d{4})-(\d{2})-(\d{2})', s)
+    if m:
+        return m[0]
+    m = re.search(r'(\d{1,2})[/ -]([A-Za-z]{3})[a-z]*[/ -](\d{4})', s)
+    if m:
+        return f'{m[3]}-{MONTHS[m[2].lower()]:02d}-{int(m[1]):02d}'
+    m = re.search(r'([A-Za-z]{3})[a-z]* (\d{1,2}),? (\d{4})', s)
+    if m:
+        return f'{m[3]}-{MONTHS[m[1].lower()]:02d}-{int(m[2]):02d}'
+    m = re.search(r'(\d{2})[.-](\d{2})[.-](\d{4})', s)
+    return f'{m[3]}-{m[2]}-{m[1]}' if m else None
+
+
+def group(pairs, names):
+    """[(nazwa, procent)] → {nasza nazwa: procent}; gotówka i kontrakty pominięte, nieznane → 'Other'."""
+    out = {}
+    for name, w in pairs:
+        if w is None or w <= 0 or CASH.search(name):
+            continue
+        key = names.get(name.strip().lower(), 'Other')
+        out[key] = out.get(key, 0) + w
+    return {k: round(v, 2) for k, v in sorted(out.items(), key=lambda x: -x[1]) if v >= 0.005}
+
+
+TITLE = {'ucits': 'UCITS', 'etf': 'ETF', 'sa': 'SA', 'se': 'SE', 'nv': 'NV', 'ag': 'AG', 'asml': 'ASML', 'tsmc': 'TSMC', 'sap': 'SAP', 'hsbc': 'HSBC',
+         'ibm': 'IBM', 'pkn': 'PKN', 'pko': 'PKO', 'pzu': 'PZU', 'kghm': 'KGHM', 'lpp': 'LPP', 'plc': 'plc', 'us': 'US', 'jpmorgan': 'JPMorgan', 'amd': 'AMD', 'sk': 'SK', 'bhp': 'BHP',
+         'ab': 'AB', 'asa': 'ASA', 'spa': 'SpA', 'rtx': 'RTX', 'bp': 'BP', 'inc': 'Inc', 'corp': 'Corp', 'ltd': 'Ltd', 'hdfc': 'HDFC', 'icici': 'ICICI', 'dhl': 'DHL', 'abb': 'ABB', 'ubs': 'UBS', 'ing': 'ING', 'bnp': 'BNP', 'nvidia': 'NVIDIA',
+         'totalenergies': 'TotalEnergies', 'mediatek': 'MediaTek', 'astrazeneca': 'AstraZeneca', 'pepsico': 'PepsiCo'}
+
+
+def company(name):
+    """„APPLE INC USD0.00001” → „Apple Inc”."""
+    s = re.sub(r'\s+(USD|EUR|GBP|JPY|CHF|TWD|KRW|HKD|NPV|COM(MON)?( STOCK)?)\s?[\d.]*( CLASS [A-Z])?$', lambda m: (m[4] or ''), re.sub(r'\s+', ' ', html.unescape(name)).strip())
+    s = re.sub(r' N AG$', ' AG', re.sub(r' (Ps Par|PS PAR|DR|ADR) ', ' ', s))
+    if s != s.upper():
+        return ' '.join(TITLE.get(w.lower(), w) if w != w.lower() else w for w in s.split(' '))
+    return ' '.join(TITLE.get(w.lower(), w if re.fullmatch(r'[A-Z]|.*\d.*', w) else w.capitalize()) for w in s.split(' '))
+
+
+def top(rows, n=10):
+    """[(nazwa, symbol, procent)] → największe pozycje bez gotówki."""
+    rows = [(company(a), (b or '').strip().upper() or None, round(w, 2)) for a, b, w in rows if w and w > 0 and not CASH.search(a)]
+    return [{'n': a, 's': b, 'w': w} if b and re.fullmatch(r'[A-Z][A-Z.]{0,5}', b) else {'n': a, 'w': w} for a, b, w in sorted(rows, key=lambda r: -r[2])[:n]]
+
+
+# ── wystawcy ─────────────────────────────────────────────────────────────────
+
+def ishares(pid):
+    raw = get('https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&appSubType=ISHARES'
+              f'&targetSite=ishares-uk&locale=en_GB&portfolioId={pid}&component=fundDownloadV2&userType=individual').decode('utf-8-sig')
+    sheets = {}
+    for name, body in re.findall(r'<ss:Worksheet ss:Name="([^"]+)">(.*?)</ss:Worksheet>', raw, re.S):
+        sheets[name] = [[html.unescape(re.sub(r'<[^>]+>', '', c)).strip() for c in re.findall(r'<ss:Data[^>]*>(.*?)</ss:Data>', r, re.S)]
+                        for r in re.findall(r'<ss:Row.*?</ss:Row>', body, re.S)]
+    facts = {r[0]: r for r in sheets.get('Key Facts', []) + sheets.get('Portfolio Characteristics', []) if len(r) > 1}
+    val = lambda k: facts[k][1] if k in facts else None
+    parts, cur = {}, None
+    for r in sheets.get('Exposure Breakdowns', []):
+        if len(r) == 1 and r[0]:
+            cur = parts.setdefault(r[0], [])
+        elif len(r) >= 2 and cur is not None and r[0] not in ('as of', 'Type'):
+            cur.append((r[0], num(r[1])))
+    rows = sheets.get('Holdings', [])
+    head = next((i for i, r in enumerate(rows) if 'Name' in r and 'Weight (%)' in r), None)
+    hold, asof = [], None
+    if head is not None:
+        asof = next((iso(r[1]) for r in rows[:head] if len(r) > 1 and r[0] == 'as of'), None)
+        h = rows[head]
+        for r in rows[head + 1:]:
+            if len(r) == len(h):
+                hold.append(dict(zip(h, r)))
+    aum = val('Net Assets of Fund') or val('Net Assets of Share Class') or val('Net Assets') or ''
+    income = (val('Use of Income') or '').lower()
+    assets = {}
+    for h in hold:
+        w = num(h['Weight (%)']) or 0
+        a = h.get('Asset Class', '')
+        k = 'cash' if CASH.search(a) else 'stock' if a == 'Equity' else 'bond' if re.search('fixed|bond', a, re.I) else 'commodity' if re.search('commod|alternat', a, re.I) else 'other'
+        assets[k] = assets.get(k, 0) + w
+    return {
+        'isin': val('ISIN'), 'ter': num(val('Total Expense Ratio')), 'acc': True if 'accum' in income else False if 'distrib' in income else None,
+        'idx': val('Benchmark Index'), 'rep': 'synthetic' if re.search('synth|swap', val('Product Structure') or '', re.I) else 'physical',
+        'aum': [round(num(aum) * 1e6), aum[:3]] if num(aum) else None, 'start': iso(val('Share Class Launch Date') or val('Inception Date') or val('Fund Launch Date')), 'count': int(num(val('Number of Holdings')) or 0) or None,
+        'assets': assets, 'sectors': group(parts.get('Sector', []), SECTORS) if any(k.lower() in SECTORS for k, _ in parts.get('Sector', [])) else {},
+        'countries': group(next((v for k, v in parts.items() if k.startswith(('Geography', 'Country'))), []), COUNTRY), 'maturity': dict(parts.get('Maturity', [])), 'rating': dict(parts.get('Credit Rating', []) or parts.get('Credit Ratings', [])),
+        'top': top([(h['Name'], h.get('Issuer Ticker') or h.get('Ticker'), num(h['Weight (%)'])) for h in hold if h.get('Asset Class') not in ('Cash', 'Money Market')]),
+        'asOf': asof or iso(' '.join(facts.get('Net Assets of Fund', []))), 'src': 'iShares',
+    }
+
+
+def xlsx(raw):
+    """Wiersze arkusza jako {litera kolumny: tekst} — pustych komórek w pliku nie ma, więc sama kolejność by je pomyliła."""
+    z = zipfile.ZipFile(io.BytesIO(raw))
+    clean = lambda s: re.sub(r'<(/?)\w+:', r'<\1', s)
+    ss = [html.unescape(''.join(re.findall(r'<t(?: [^>]*)?>(.*?)</t>', x, re.S))) for x in re.findall(r'<si>(.*?)</si>', clean(z.read('xl/sharedStrings.xml').decode()), re.S)]
+    out = []
+    for name in sorted(n for n in z.namelist() if re.match(r'xl/worksheets/sheet\d+\.xml', n)):
+        for row in re.findall(r'<row.*?</row>', clean(z.read(name).decode()), re.S):
+            cells = {}
+            for attrs, body in re.findall(r'<c ([^>]*?)(?:/>|>(.*?)</c>)', row, re.S):
+                ref, v = re.search(r'r="([A-Z]+)\d+"', attrs), re.search(r'<v>(.*?)</v>', body or '', re.S)
+                txt = re.search(r'<t[^>]*>(.*?)</t>', body or '', re.S)
+                val = ss[int(v[1])] if v and 't="s"' in attrs else v[1] if v else html.unescape(txt[1]) if txt else ''
+                cells[ref[1] if ref else str(len(cells))] = val
+            out.append(cells)
+    return out
+
+
+def table(rows, name, weight):
+    """Wiersze arkusza → słowniki, od wiersza nagłówka z kolumnami `name` i `weight`. Zwraca też wiersze sprzed nagłówka."""
+    i = next(i for i, r in enumerate(rows) if name in r.values() and weight in r.values())
+    return rows[:i], [{h: r.get(c, '') for c, h in rows[i].items()} for r in rows[i + 1:]]
+
+
+def spdr(code):
+    """code: „emea-en-spyi-gy” albo „us-en-spy”."""
+    region = code.split('-')[0]
+    meta, rows = table(xlsx(get(f'https://www.ssga.com/library-content/products/fund-data/etfs/{region}/holdings-daily-{code}.xlsx')),
+                       'Security Name' if region == 'emea' else 'Name', 'Percent of Fund' if region == 'emea' else 'Weight')
+    text = ' '.join(' '.join(r.values()) for r in meta)
+    n, w = ('Security Name', 'Percent of Fund') if region == 'emea' else ('Name', 'Weight')
+    rows = [r for r in rows if num(r.get(w))]
+    isin = re.search(r'\b[A-Z]{2}[A-Z0-9]{9}\d\b', text)
+    sect = [(r.get('Sector Classification') or r.get('Sector') or '', num(r[w])) for r in rows]
+    cash = sum(num(r[w]) for r in rows if CASH.search(r[n]) or r[n].strip().upper() == 'US DOLLAR')
+    return {
+        'isin': isin and isin[0], 'count': len(rows), 'assets': {'stock': 100 - cash, 'cash': cash},
+        'sectors': group(sect, SECTORS) if any(s.lower() in SECTORS for s, _ in sect) else {},
+        'countries': group([(r.get('Trade Country Name') or '', num(r[w])) for r in rows if r.get('Trade Country Name')], COUNTRY),
+        'top': top([(r[n], r.get('Ticker'), num(r[w])) for r in rows]), 'asOf': iso(text), 'src': 'State Street SPDR',
+    }
+
+
+def xtrackers(isin):
+    rows = xlsx(get(f'https://etf.dws.com/etfdata/export/GBR/ENG/excel/product/constituent/{isin}/'))
+    _, rows = table(rows, 'Name', 'Weighting')
+    rows, pct = [r for r in rows if num(r['Weighting'])], lambda r: num(r['Weighting']) * 100
+    kinds = {}
+    for r in rows:
+        k = r['Type of Security']
+        k = 'stock' if re.search('equit|share|receipt', k, re.I) else 'bond' if re.search('bond|note|govern', k, re.I) else 'cash' if CASH.search(k) else 'other'
+        kinds[k] = kinds.get(k, 0) + pct(r)
+    sect = [(r['Industry Classification'], pct(r)) for r in rows]
+    return {'isin': isin, 'count': len(rows), 'assets': kinds, 'sectors': group(sect, SECTORS), 'countries': group([(r.get('Country') or '', pct(r)) for r in rows if r.get('Country') not in ('', '-', None)], COUNTRY),
+            'top': top([(r['Name'], None, pct(r)) for r in rows]), 'asOf': datetime.date.today().isoformat(), 'src': 'Xtrackers (DWS)'}
+
+
+VG = '''query Q($p: [String!]!) { funds(portIds: $p) { sectorDiversification { date sectorName fundPercent } marketAllocation { date countryName fundMktPercent holdingStatCode } }
+ borHoldings(portIds: $p) { holdings(limit: 40) { items { securityLongDescription issuerName ticker marketValuePercentage effectiveDate } totalHoldings } } }'''
+
+
+def vanguard(slug):
+    d = json.loads(get(f'https://www.vanguardinvestor.co.uk/api/funds/vanguard-{slug}'))
+    q = json.loads(get('https://www.vanguardinvestor.co.uk/gpx/graphql', {'query': VG, 'variables': {'p': [d['portId']]}}, ['Content-Type: application/json', 'x-consumer-id: uk0']))['data']
+    f, h = q['funds'][0], ((q.get('borHoldings') or [{}])[0].get('holdings') or {})
+    sect, land = f.get('sectorDiversification') or [], f.get('marketAllocation') or []
+    codes = [c['holdingStatCode'] for c in land]
+    land = [c for c in land if c['holdingStatCode'] == max(set(codes), key=codes.count)] if land else []
+    aum, scale = d.get('totalNetAssets') or {}, {'Billion': 1e9, 'Million': 1e6}
+    unit = next((v for k, v in scale.items() if k in str(aum.get('value'))), None)
+    return {
+        'ter': num(d['OCF']), 'acc': d['shareClassCode'] == 'ACCM', 'idx': d.get('benchmark'), 'rep': 'physical',
+        'aum': [round(num(aum['value']) * unit), aum['currency']] if unit else None, 'start': iso(d.get('inceptionDate')),
+        'count': int(num(d.get('numberOfStocks')) or 0) or int(num(d.get('numberOfBonds')) or 0) or h.get('totalHoldings'),
+        'assets': {{'STCK': 'stock', 'BOND': 'bond'}.get(a['code'], 'cash' if CASH.search(a['label']) else 'other'): a['value'] for a in d.get('assetAllocations') or []},
+        'sectors': group([(s['sectorName'], num(s['fundPercent'])) for s in sect], SECTORS), 'countries': group([(c['countryName'], num(c['fundMktPercent'])) for c in land], COUNTRY),
+        'top': top([(i.get('issuerName') or i['securityLongDescription'], i.get('ticker'), num(i['marketValuePercentage'])) for i in h.get('items') or []]),
+        'asOf': iso((sect or land or [{}])[0].get('date')) or iso(aum.get('asOfDate')), 'src': 'Vanguard',
+    }
+
+
+def vanguard_us(ticker):
+    base = f'https://investor.vanguard.com/vmf/api/{ticker}'
+    prof, hold, div = (json.loads(get(f'{base}/{x}')) for x in ('profile', 'portfolio-holding/stock.json', 'diversification'))
+    rows = hold['fund']['entity']
+    sect = ((div.get('sector') or {}).get('long') or [{}])[0].get('item') or []
+    return {'ter': num(prof['fundProfile']['expenseRatio']), 'start': iso(prof['fundProfile']['inceptionDate']), 'count': hold.get('size'), 'acc': False, 'rep': 'physical', 'assets': {'stock': 100},
+            'sectors': group([(i['name'], num(i.get('currYrPct'))) for i in sect], SECTORS),
+            'countries': group([(i['name'], num(i.get('currYrPct'))) for i in (div.get('country') or {}).get('item') or []], COUNTRY),
+            'top': top([(r.get('longName') or r['shortName'], r.get('ticker'), num(r['percentWeight'])) for r in rows]), 'asOf': iso(hold['asOfDate']), 'src': 'Vanguard'}
+
+
+def ishares_us(ticker):
+    """Amerykańskie iShares: opłata, wielkość i start; skład biorą z europejskiego funduszu na ten sam indeks (LIKE)."""
+    global _US
+    _US = _US or json.loads(get('https://www.ishares.com/us/product-screener/product-screener-v3.1.jsn?dcrPath=/templatedata/config/product-screener-v3/data/en/us-ishares/ishares-product-screener-excel-config&siteEntryPassthrough=true'))
+    d = next(v for v in _US.values() if v.get('localExchangeTicker') == ticker)
+    date = str(d['inceptionDate']['r'])
+    return {'isin': d['isin'], 'ter': d['fees']['r'], 'aum': [round(d['totalNetAssetsFund']['r']), 'USD'], 'start': f'{date[:4]}-{date[4:6]}-{date[6:]}', 'asOf': iso(d['totalNetAssetsFundAsOf']['d']), 'src': 'iShares'}
+
+
+_US = None
+
+
+def amundi(isin):
+    q = {'context': {'countryCode': 'LUX', 'languageCode': 'en', 'userProfileName': 'RETAIL'}, 'productIds': [isin], 'productType': 'PRODUCT',
+         'characteristics': ['TER', 'FUND_AUM', 'DISTRIBUTION_POLICY'], 'composition': {'compositionFields': ['name', 'weight', 'sector', 'countryOfRisk', 'type', 'date']}}
+    d = json.loads(get('https://www.amundietf.lu/mapi/ProductAPI/getProductsData', q, ['Content-Type: application/json']))['products'][0]
+    rows = [r['compositionCharacteristics'] for r in d['composition']['compositionData']]
+    eq = [r for r in rows if 'EQUITY' in (r.get('type') or '')]
+    c, w = d['characteristics'], sum(r['weight'] for r in eq) * 100
+    return {'isin': isin, 'ter': c['TER'], 'aum': [round(c['FUND_AUM']), d['currencies']['BASE_CURRENCY']], 'acc': c['DISTRIBUTION_POLICY'].startswith('Capital'), 'rep': 'physical', 'count': len(eq),
+            'assets': {'stock': w, 'cash': 100 - w}, 'sectors': group([(r.get('sector') or '', r['weight'] * 100) for r in eq], SECTORS), 'countries': group([(r.get('countryOfRisk') or 'Other', r['weight'] * 100) for r in eq], COUNTRY),
+            'top': top([(r['name'], None, r['weight'] * 100) for r in eq]), 'asOf': rows[0]['date'], 'src': 'Amundi'}
+
+
+def borsa(isin):
+    """Opłata, indeks i dywidendy z karty włoskiej giełdy — dla funduszy, których wystawca nie podaje ich w pliku."""
+    t = re.sub(r'(\| ?)+', '|', re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', '|', html.unescape(get(f'https://www.borsaitaliana.it/borsa/etf/scheda/{isin}.html?lang=en').decode(errors='replace')))))
+    f = lambda k: (re.search(re.escape(k) + r'\|([^|]+)', t) or [0, ''])[1].strip()
+    return {'ter': num(f('Total Annual Fees')), 'acc': {'CAPITALIZED': True, 'DISTRIBUTED': False}.get(f('Dividends'))}
+
+
+def spdr_page(slug):
+    t = re.sub(r'(\| ?)+', '|', re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', '|', html.unescape(get(f'https://www.ssga.com/uk/en_gb/intermediary/etfs/{slug}').decode()))))
+    f = lambda k: (re.search(re.escape(k) + r' ?\|([^|]+)', t) or [0, ''])[1].strip()
+    return {'ter': num(f('TER')), 'idx': f('Benchmark') or None, 'acc': {'Accumulation': True, 'Distribution': False}.get(f('Income Treatment')), 'start': iso(f('Inception Date')), 'rep': 'physical'}
+
+
+def beta_page():
+    """Opłaty i aktywa Beta ETF z listy funduszy wystawcy → {ticker: …}."""
+    t = re.sub(r'(\| ?)+', '|', re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', '|', re.sub(r'<script.*?</script>|<style.*?</style>', '', html.unescape(get('https://betaetf.pl/nasze-fundusze').decode()), flags=re.S))))
+    out = {}
+    for m in re.finditer(r'ISIN\|(PL[A-Z0-9]{10})\|Ticker GPW\|(\w+)\|.*?Aktywa\|([\d.]+) mln zł\|Replikacja\|(\w+)\|TER\|[^|]*\|([\d.]+)', t):
+        out[m[2]] = {'isin': m[1], 'aum': [round(float(m[3]) * 1e6), 'PLN'], 'rep': 'physical' if m[4].startswith('Fiz') else 'synthetic', 'ter': float(m[5]), 'src': 'Beta ETF', 'asOf': datetime.date.today().isoformat()}
+    return out
+
+
+def invesco(isin):
+    base = f'https://dng-api.invesco.com/cache/v1/accounts/en_GB/shareclasses/{isin}'
+    d = json.loads(get(f'{base}?expand=nav&idType=isin&variationType=fundDetails'))
+    out = {'isin': isin, 'ter': d.get('fundManagementCharge'), 'rep': (d.get('replicationMethod') or '').lower() or None,
+           'aum': [round(d['aum']), d['shareClassCurrency']] if d.get('aum') else None, 'asOf': d.get('aumDate'), 'src': 'Invesco'}
+    try:
+        h = json.loads(get(f'{base}/holdings/index?idType=isin'))
+        out.update(count=len(h['holdings']), top=top([(r['name'], None, r['weight']) for r in h['holdings']]), asOf=h['effectiveDate'])
+    except RuntimeError:
+        pass      # fundusz na złoto nie ma listy składników
+    return out
+
+
+def invesco_us(cusip):
+    h = json.loads(get(f'https://dng-api.invesco.com/cache/v1/accounts/en_US/shareclasses/{cusip}/holdings/fund?idType=cusip&productType=ETF'))
+    return {'count': h['totalNumberOfHoldings'], 'top': top([(r['issuerName'], r.get('ticker'), r['percentageOfTotalNetAssets']) for r in h['holdings']]), 'asOf': h['effectiveBusinessDate'], 'src': 'Invesco'}
+
+
+def vaneck(slug):
+    page = html.unescape(get(f'https://www.vaneck.com/ucits/investments/{slug}/overview/').decode())
+    text = re.sub(r'(\| ?)+', '|', re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', '|', re.sub(r'<script.*?</script>|<style.*?</style>', '', page, flags=re.S))))
+    blocks = re.findall(r'<ve-(holdingsblock|holdingsweightingschartblock)[^>]*data-blockid="(\d+)" data-pageid="(\d+)"[^>]*data-template="([^"]*)"', page)
+    out = {'ter': num((re.search(r'Total Expense Ratio ?\|([\d.]+)', text) or [0, None])[1]), 'isin': (re.search(r'ISIN:?\|([A-Z0-9]{12})', text) or [0, None])[1], 'rep': 'physical',
+           'start': iso((re.search(r'Inception Date ?\|([^|]+)', text) or [0, None])[1]), 'src': 'VanEck', 'sectors': {}, 'countries': {}}
+    m = re.search(r'Total Net Assets ?\|([$€£])\|([\d.,]+) (billion|million)', text, re.I)
+    if m:
+        out['aum'] = [round(num(m[2]) * (1e9 if m[3].lower() == 'billion' else 1e6)), {'$': 'USD', '€': 'EUR', '£': 'GBP'}[m[1]]]
+    ticker = re.search(r'<title>[^<|]*\|\s*([A-Z0-9]+)', page)[1]
+    # Część europejskich funduszy ma w tych danych dopisek „UCT”.
+    first = next(b for b in blocks if b[0] == 'holdingsblock')
+    holdings = lambda t: json.loads(get(f'https://www.vaneck.com/Main/HoldingsBlock/GetDataset/?blockId={first[1]}&pageId={first[2]}&ticker={t}'))
+    d = holdings(f'UCT{ticker}')
+    ticker, d = (f'UCT{ticker}', d) if d['Holdings'] else (ticker, holdings(ticker))
+    for kind, bid, pid, tpl in blocks:
+        if tpl.startswith('Index'):
+            continue
+        if kind == 'holdingsblock':
+            rows = [r for r in d['Holdings'] if r['LabelType'] == 'Holdings']
+            cash = sum(num(r['Weight']) or 0 for r in rows if CASH.search(r['HoldingName'] + r['AssetClass']))
+            out.update(count=len(rows), asOf=iso(d['AsOfDate']), assets={'stock': 100 - cash, 'cash': cash},
+                       top=top([(r['HoldingName'], re.sub(r' US$', '', r['Label']), num(r['Weight'])) for r in rows]))
+        else:
+            w = json.loads(get(f'https://www.vaneck.com/Main/HoldingsWeightingsChartBlock/GetContent/?blockid={bid}&pageid={pid}&ticker={ticker}'))['data']
+            pairs = [(re.sub(r' Region$', '', r['Label']), num(r['Weight'])) for r in w['Holdings'] or []]
+            if w['WeightingsType'] == 'Sector':
+                out['sectors'] = group(pairs, SECTORS)
+            elif w['WeightingsType'].startswith('Country'):
+                out['countries'] = group(pairs, COUNTRY)
+    return out
+
+
+def gpw(index):
+    """Skład indeksu GPW z wagami (gpwbenchmark.pl); symbole i branże spółek — SECTOR_PL."""
+    page = get(f'https://gpwbenchmark.pl/ajaxindex.php?action=GPWIndexes&start=ajaxPortfolio&format=html&lang=PL&isin={index}').decode()
+    rows = []
+    for r in re.findall(r'<tr.*?</tr>', page, re.S):
+        c = [re.sub(r'\s+', '', html.unescape(re.sub(r'<[^>]+>', '', x))) for x in re.findall(r'<td.*?</td>', r, re.S)]
+        if len(c) >= 5 and re.fullmatch(r'[A-Z]{2}[A-Z0-9]{9}\d', c[1]):
+            rows.append((c[0], float(c[4].replace(',', '.'))))
+    if len(rows) < 15:
+        raise RuntimeError(f'indeks {index}: {len(rows)} spółek')
+    missing = [n for n, _ in rows if n not in SECTOR_PL]
+    if missing:
+        print('   bez branży:', ', '.join(missing))
+    return {'count': len(rows), 'sectors': group([(SECTOR_PL.get(n, 'x'), w) for n, w in rows], {**{s.lower(): s for s in SECTORS.values()}}),
+            'countries': {'PL': 100}, 'assets': {'stock': 100}, 'top': [{'n': NAMES_PL.get(n) or (n if len(n) < 5 else n.capitalize()), 'w': round(w, 2)} for n, w in sorted(rows, key=lambda x: -x[1])[:10]], 'asOf': iso(page), 'src': 'GPW Benchmark'}
+
+
+# Branże spółek z WIG20, mWIG40 i sWIG80 (nazwy skrócone z GPW), w podziale jak u wystawców ETF-ów.
+SECTOR_PL = {n: k for k, names in {
+    'Financial Services': 'PKOBP PEKAO PZU ERSTEPL MBANK ALIOR KRUK INGBSK MILLENNIUM XTB BNPPPL HANDLOWY GPW BOS MCI QUERCUS VOTUM',
+    'Energy': 'PKNORLEN UNIMOT BOGDANKA JSW BUMECHDEF',
+    'Consumer Cyclical': 'ALLEGRO LPP MODIVO PEPCO INTERCARS AUTOPARTN RAINBOW VRG OPONEO.PL ANSWEAR DADELO AMREST ENTER WIELTON SANOK AMICA FORTE REX BENEFIT AMBRA',
+    'Consumer Defensive': 'DINOPL EUROCASH WAWEL ASTARTA IMCOMPANY TOYA',
+    'Basic Materials': 'KGHM GRUPAAZOTY KETY COGNOR STALPROD PCCROKITA SNIEZKA SELENAFM ARCTIC GREENX BORYSZEW STALEXP MENNICA DECORA',
+    'Industrials': 'BUDIMEX NEWAG MIRBUD MOBRUK POLIMEXMS LUBAWA TORPOL FERRO APATOR ELEKTROTI NIEWIADOW UNIBEP MOSTALZAB ATREM ZREMB SCANWAY CREOTECH ONDE GRUPRACUJ ARLEN',
+    'Technology': 'ASSECOPOL ASBIS CYBERFLKS COMP ABPL VERCOM TEXT DIGITANET VOXEL ASSECOSEE ASSECOBS DATAWALK SYGNITY VIGOPHOTN WASKO PASSUS NTTSYSTEM ACTION CRQUANTUM SNTVERSE',
+    'Communication Services': 'CDPROJEKT ORANGEPL CYFRPLSAT WIRTUALNA TSGAMES AGORA CIGAMES HUUUGE PLAYWAY 11BIT BLOOBER CREEPYJAR',
+    'Utilities': 'PGE TAURONPE ENEA PEP KOGENERA',
+    'Real Estate': 'DEVELIA DOMDEV MURAPOL ROBYG ARCHICOM ECHO ATAL',
+    'Healthcare': 'DIAG SYNEKTIK NEUCA MEDINICE SELVITA CLNPHARMA SYN2BIO BIOCELTIX RYVU CAPTORTX SCPFL MEDICALG MERCATOR BIOTON',
+}.items() for n in names.split()}
+
+NAMES_PL = {'PKOBP': 'PKO BP', 'PKNORLEN': 'Orlen', 'PEKAO': 'Bank Pekao', 'ERSTEPL': 'Erste Bank Polska', 'BENEFIT': 'Benefit Systems', 'CDPROJEKT': 'CD Projekt', 'DINOPL': 'Dino Polska', 'KETY': 'Grupa Kęty', 'MBANK': 'mBank',
+            'ALIOR': 'Alior Bank', 'TAURONPE': 'Tauron', 'KRUK': 'Kruk', 'INGBSK': 'ING Bank Śląski', 'ASSECOPOL': 'Asseco Poland', 'MILLENNIUM': 'Bank Millennium', 'ORANGEPL': 'Orange Polska', 'INTERCARS': 'Inter Cars',
+            'BNPPPL': 'BNP Paribas Bank Polska', 'HANDLOWY': 'Bank Handlowy', 'CYFRPLSAT': 'Cyfrowy Polsat', 'CYBERFLKS': 'cyber_Folks', 'DOMDEV': 'Dom Development', 'ASSECOSEE': 'Asseco SEE', 'ASSECOBS': 'Asseco Business Solutions',
+            'ECHO': 'Echo Investment', 'MENNICA': 'Mennica Polska', 'KOGENERA': 'Kogeneracja', 'ENEA': 'Enea', 'ATAL': 'Atal'}
+
+# ── fundusze ─────────────────────────────────────────────────────────────────
+# Klucz: pierwsze notowanie z wiersza listy w utils/etf.js. Wartość: skąd dane, a po nich poprawki.
+S = lambda k: {k: 100}
+FUNDS = {
+    'VWCE.DE': lambda: vanguard('ftse-all-world-ucits-etf-usd-accumulating'),
+    'VGWL.DE': lambda: vanguard('ftse-all-world-ucits-etf-usd-distributing'),
+    'VGVF.DE': lambda: vanguard('ftse-developed-world-ucits-etf-usd-accumulating'),
+    'VGWD.DE': lambda: vanguard('ftse-all-world-high-dividend-yield-ucits-etf-usd-distributing'),
+    'VUAA.DE': lambda: vanguard('s-and-p-500-ucits-etf-usd-accumulating'),
+    'VUSA.DE': lambda: vanguard('s-and-p-500-ucits-etf-usd-distributing'),
+    'VFEM.L': lambda: vanguard('ftse-emerging-markets-ucits-etf-usd-distributing'),
+    'VGEU.DE': lambda: vanguard('ftse-developed-europe-ucits-etf-eur-distributing'),
+    'VAGF.DE': lambda: vanguard('global-aggregate-bond-ucits-etf-gbp-hedged-accumulating') | borsa('IE00BG47KH54') | {'isin': 'IE00BG47KH54', 'start': '2019-06-18', 'count': None, 'idx': 'Bloomberg Global Aggregate Float Adjusted and Scaled'},
+    'SPYI.DE': lambda: spdr('emea-en-spyi-gy') | spdr_page('state-street-spdr-msci-acwi-imi-ucits-etf-acc-spyi-gy'),
+    'SPYY.DE': lambda: spdr('emea-en-spyy-gy') | spdr_page('state-street-spdr-msci-acwi-ucits-etf-acc-spyy-gy'),
+    'SPY5.DE': lambda: spdr('emea-en-spy5-gy') | spdr_page('state-street-spdr-sp-500-ucits-etf-dist-spy5-gy'),
+    'SPYL.DE': lambda: spdr('emea-en-spyl-gy') | spdr_page('state-street-spdr-sp-500-ucits-etf-acc-spyl-gy'),
+    'EXSA.DE': lambda: {k: v for k, v in ishares(349428).items() if k in COMPOSITION + ('asOf', 'src', 'rep')} | {'isin': 'DE0002635307', 'ter': 0.2, 'acc': False, 'idx': 'STOXX Europe 600'},
+    'XDWD.DE': lambda: xtrackers('IE00BJ0KDQ92') | borsa('IE00BJ0KDQ92') | {'idx': 'MSCI World', 'rep': 'physical'},
+    'EXUS.L': lambda: xtrackers('IE0006WW1TQ4') | borsa('IE0006WW1TQ4') | {'idx': 'MSCI World ex USA', 'rep': 'physical'},
+    'XMME.DE': lambda: xtrackers('IE00BTJRMP35') | borsa('IE00BTJRMP35') | {'idx': 'MSCI Emerging Markets', 'rep': 'physical'},
+    'XNAS.DE': lambda: xtrackers('IE00BMFKG444') | borsa('IE00BMFKG444') | {'idx': 'Nasdaq-100', 'rep': 'physical'},
+    'XAIX.DE': lambda: xtrackers('IE00BGV5VN51') | borsa('IE00BGV5VN51') | {'idx': 'Nasdaq Global Artificial Intelligence and Big Data', 'rep': 'physical'},
+    # Fundusz ze swapem: w pliku jest zabezpieczenie, a nie to, od czego zależy wynik.
+    'XEON.DE': lambda: borsa('LU0290358497') | {'isin': 'LU0290358497', 'idx': 'Solactive €STR +8.5 Daily', 'rep': 'synthetic', 'assets': {'cash': 100}, 'asOf': datetime.date.today().isoformat(), 'src': 'Borsa Italiana'},
+    'WEBN.DE': lambda: amundi('IE0003XJA0J9') | {'idx': 'Solactive GBS Global Markets Large & Mid Cap'},
+    'EQQQ.DE': lambda: invesco('IE0032077012') | {'acc': False, 'idx': 'Nasdaq-100'},
+    'EQQB.DE': lambda: invesco('IE00BFZXGZ54') | {'acc': True, 'idx': 'Nasdaq-100'},
+    '8PSG.DE': lambda: invesco('IE00B579F325') | {'ter': 0.12, 'assets': {'commodity': 100}, 'idx': 'LBMA Gold Price'},
+    'TDIV.AS': lambda: vaneck('dividend-etf') | {'acc': False, 'idx': 'Morningstar Developed Markets Large Cap Dividend Leaders'},
+    'VVSM.DE': lambda: vaneck('semiconductor-etf') | {'acc': True, 'idx': 'MarketVector US Listed Semiconductor 10% Capped'},
+    'DFEN.DE': lambda: vaneck('defense-etf') | {'acc': True, 'idx': 'MarketVector Global Defense Industry'},
+    'NUKL.DE': lambda: vaneck('nuclear-etf') | {'acc': True, 'idx': 'MarketVector Global Uranium and Nuclear Energy Infrastructure'},
+    'G2X.DE': lambda: vaneck('gold-miners-etf') | {'acc': True, 'idx': 'NYSE Arca Gold Miners'},
+    **{k: (lambda i=i: ishares(i)) for k, i in {
+        'EUNL.DE': 251882, 'IUSQ.DE': 251850, 'IUSN.DE': 296576, 'IS3R.DE': 270051, 'IS3Q.DE': 270054, 'IS3S.DE': 270048, 'SXR8.DE': 253743, 'IUSA.DE': 251900, 'SXRV.DE': 253741, 'NQSE.DE': 304353,
+        'IS3N.DE': 264659, 'EXS1.DE': 251464, 'IMAE.AS': 251861, 'IMEU.L': 251860, 'SPOL.L': 251875, 'QDVE.DE': 280510, 'QDVG.DE': 280507, 'QDVH.DE': 280523, 'QDVF.DE': 280503,
+        'QDVK.DE': 280526, '2B7D.DE': 287102, '2B7C.DE': 287109, '2B7A.DE': 287115, '2B7B.DE': 287104, 'IU5C.DE': 304659, '2B76.DE': 284219, 'L0CK.DE': 297843, 'IQQH.DE': 251911,
+        'EUNA.DE': 291770, 'AGGG.L': 291773, 'AGGU.L': 291772, 'IS04.DE': 272124, 'DTLA.L': 297191}.items()},
+    'IB01.L': lambda: ishares(307243) | {'assets': {'bond': 100}, 'countries': S('US')},
+    'PPFB.DE': lambda: ishares(258441) | {'assets': {'commodity': 100}, 'idx': 'LBMA Gold Price'},
+    'ISLN.L': lambda: ishares(258443) | {'assets': {'commodity': 100}, 'idx': 'LBMA Silver Price'},
+    'ETFBW20TR.WA': lambda: gpw('PL9999999987') | beta_page()['ETFBW20TR'] | {'idx': 'WIG20TR', 'acc': True},
+    'ETFBM40TR.WA': lambda: gpw('PL9999999912') | beta_page()['ETFBM40TR'] | {'idx': 'mWIG40TR', 'acc': True},
+    'ETFBS80TR.WA': lambda: gpw('PL9999999979') | beta_page()['ETFBS80TR'] | {'idx': 'sWIG80TR', 'acc': True},
+    'ETFBW20LV.WA': lambda: gpw('PL9999999987') | beta_page()['ETFBW20LV'] | {'idx': 'WIG20lev', 'lev': 2},
+    'ETFBW20ST.WA': lambda: beta_page()['ETFBW20ST'] | {'idx': 'WIG20short', 'lev': -1},
+    'ETFBTBSP.WA': lambda: beta_page()['ETFBTBSP'] | {'idx': 'TBSP', 'assets': {'bond': 100}, 'countries': S('PL')},
+    'ETFBCASH.WA': lambda: beta_page()['ETFBCASH'] | {'assets': {'bond': 100}, 'countries': S('PL')},
+    'ETFBSPXPL.WA': lambda: beta_page()['ETFBSPXPL'] | {'idx': 'S&P 500 PLN-Hedged'},
+    'ETFBNDXPL.WA': lambda: beta_page()['ETFBNDXPL'] | {'idx': 'Nasdaq-100 PLN-Hedged'},
+    'ETFBDIVPL.WA': lambda: beta_page()['ETFBDIVPL'] | {'countries': S('PL')},
+    'SPY': lambda: spdr('us-en-spy') | {'ter': 0.0945, 'idx': 'S&P 500', 'acc': False, 'rep': 'physical', 'start': '1993-01-22'},
+    'DIA': lambda: spdr('us-en-dia') | {'ter': 0.16, 'idx': 'Dow Jones Industrial Average', 'acc': False, 'rep': 'physical', 'start': '1998-01-14'},
+    'XLK': lambda: spdr('us-en-xlk') | {'ter': 0.08, 'idx': 'Technology Select Sector', 'acc': False, 'rep': 'physical', 'start': '1998-12-16', 'sectors': S('Technology')},
+    'XLF': lambda: spdr('us-en-xlf') | {'ter': 0.08, 'idx': 'Financial Select Sector', 'acc': False, 'rep': 'physical', 'start': '1998-12-16', 'sectors': S('Financial Services')},
+    'XLV': lambda: spdr('us-en-xlv') | {'ter': 0.08, 'idx': 'Health Care Select Sector', 'acc': False, 'rep': 'physical', 'start': '1998-12-16', 'sectors': S('Healthcare')},
+    'XLE': lambda: spdr('us-en-xle') | {'ter': 0.08, 'idx': 'Energy Select Sector', 'acc': False, 'rep': 'physical', 'start': '1998-12-16', 'sectors': S('Energy')},
+    'GLD': lambda: {'ter': 0.4, 'idx': 'LBMA Gold Price', 'rep': 'physical', 'assets': {'commodity': 100}, 'start': '2004-11-18', 'src': 'State Street SPDR'},
+    **{t: (lambda t=t: vanguard_us(t)) for t in ('VTI', 'VOO', 'VYM', 'VT', 'VEA', 'VWO', 'VGT')},
+    **{t: (lambda c=c, f=f: invesco_us(c) | {'ter': f, 'idx': 'Nasdaq-100', 'acc': False, 'rep': 'physical'}) for t, c, f in (('QQQ', '46090E103', 0.18), ('QQQM', '46138G649', 0.15))},
+    **{t: (lambda t=t: ishares_us(t) | {'acc': False, 'rep': 'physical'}) for t in ('IVV', 'IWM', 'EEM', 'IEMG', 'EPOL', 'SOXX', 'TLT')},
+    **{t: (lambda t=t, k=k: ishares_us(t) | {'rep': 'physical', 'assets': {k: 100}}) for t, k in (('IAU', 'commodity'), ('SLV', 'commodity'), ('IBIT', 'crypto'))},
+    # Wystawca nie wpuszcza automatów albo nie publikuje pliku — opłaty wpisane ręcznie z jego strony.
+    'PHAU.L': lambda: {'isin': 'JE00B1VS3770', 'ter': 0.39, 'idx': 'LBMA Gold Price', 'rep': 'physical', 'assets': {'commodity': 100}, 'src': 'WisdomTree'},
+    'SCHD': lambda: {'ter': 0.06, 'idx': 'Dow Jones U.S. Dividend 100', 'acc': False, 'rep': 'physical', 'assets': {'stock': 100}, 'countries': S('US'), 'src': 'Schwab'},
+    'JEPI': lambda: {'ter': 0.35, 'acc': False, 'countries': S('US'), 'src': 'J.P. Morgan'},
+    'SMH': lambda: {'ter': 0.35, 'idx': 'MVIS US Listed Semiconductor 25', 'acc': False, 'rep': 'physical', 'sectors': S('Technology'), 'assets': {'stock': 100}, 'src': 'VanEck'},
+    '4GLD.DE': lambda: {'isin': 'DE000A0S9GB0', 'rep': 'physical', 'assets': {'commodity': 100}, 'src': 'Xetra-Gold'},
+}
+
+# Fundusz na ten sam indeks: skład (nie opłata) z innego wiersza, gdy własny wystawca go nie podaje.
+LIKE = {'IVV': 'SXR8.DE', 'SPY': 'SXR8.DE', 'VOO': 'SXR8.DE', 'ETFBSPXPL.WA': 'SXR8.DE', 'EQQQ.DE': 'SXRV.DE', 'EQQB.DE': 'SXRV.DE', 'NQSE.DE': 'SXRV.DE', 'ETFBNDXPL.WA': 'SXRV.DE', 'QQQ': 'SXRV.DE', 'QQQM': 'SXRV.DE',
+        'IEMG': 'IS3N.DE', 'EEM': 'XMME.DE', 'TLT': 'IS04.DE', 'VUSA.DE': 'VUAA.DE', 'VGWL.DE': 'VWCE.DE'}
+COMPOSITION = ('sectors', 'countries', 'assets', 'top', 'count')
+# Fundusze jednej branży i jednego kraju: wystawca nie rozpisuje podziału, bo nie ma czego dzielić.
+ONE_SECTOR = {'QDVE.DE': 'Technology', 'QDVG.DE': 'Healthcare', 'QDVH.DE': 'Financial Services', 'QDVF.DE': 'Energy', 'QDVK.DE': 'Consumer Cyclical', '2B7D.DE': 'Consumer Defensive', '2B7C.DE': 'Industrials',
+              '2B7A.DE': 'Utilities', '2B7B.DE': 'Basic Materials', 'IU5C.DE': 'Communication Services', 'SOXX': 'Technology'}
+ONE_COUNTRY = {**{k: 'US' for k in ('SXR8.DE', 'IUSA.DE', 'SPY', 'VOO', 'IVV', 'VTI', 'VYM', 'VGT', 'IWM', 'DIA', 'XLK', 'XLF', 'XLV', 'XLE', 'IS04.DE', 'DTLA.L', 'TLT', 'ETFBSPXPL.WA', *(k for k in ONE_SECTOR if k != 'SOXX'))},
+               'EXS1.DE': 'DE', 'SPOL.L': 'PL', 'EPOL': 'PL'}
+
+
+NASDAQ = {'SXRV.DE', 'NQSE.DE', 'EQQQ.DE', 'EQQB.DE', 'QQQ', 'QQQM', 'ETFBNDXPL.WA'}
+
+
+def tidy(d):
+    """Zaokrąglenia, skróty i kontrola: zwraca gotowy wpis albo rzuca ValueError z powodem."""
+    d = {k: v for k, v in d.items() if v not in (None, '', [], {})}
+    if d.get('assets'):
+        known = {k: v for k, v in d['assets'].items() if k != 'cash' and v > 0}
+        # Obligacje: część papierów ma u wystawcy własne klasy („Agency”, „MBS”) — to nadal obligacje.
+        if d['assets'].get('bond', 0) > 50:
+            cash = max(0, min(100, d['assets'].get('cash', 0)))
+            d['assets'] = {'bond': 100 - cash, 'cash': cash}
+            d.pop('sectors', None)
+        total = sum(known.values()) + max(0, d['assets'].get('cash', 0))
+        d['assets'] = {k: round(v * (100 / total if total > 100.5 else 1), 1) for k, v in d['assets'].items() if v >= 0.05}
+    for k, lo in (('sectors', 90), ('countries', 60)):
+        if d.get(k):
+            total = sum(d[k].values())
+            if not lo <= total <= 102:
+                raise ValueError(f'{k}: suma {total:.1f}%')
+            rest = 100 - sum(v for n, v in d[k].items() if n != 'Other')
+            top_n = dict(sorted(((n, v) for n, v in d[k].items() if n != 'Other'), key=lambda x: -x[1])[:12])
+            left = 100 - sum(top_n.values())
+            d[k] = {n: round(v, 1) for n, v in top_n.items() if v >= 0.05} | ({'Other': round(left, 1)} if left >= 0.5 and (k == 'countries' or rest >= 0.5) else {})
+    for k in ('maturity', 'rating'):
+        if d.get(k):
+            d[k] = {n: round(v, 1) for n, v in d[k].items() if v and v >= 0.5 and not CASH.search(n)}
+            if not d[k] or not d.get('assets', {}).get('bond'):
+                d.pop(k)
+    if d.get('idx'):
+        # „S&P 500 Capped 35/20 Energy Index NTR (USD)” → „S&P 500 Capped 35/20 Energy”
+        cut = r'\s*(\((All Country|Net|Gross|TR|USD|EUR|Total Return|Performance)[^)]*\)|\b(Net USD|in USD|in Net USD|Net Index|NTR|NET|Net Total Return|Net|USD|Index|index)\b(?=\s*(\(|$)))\s*'
+        idx = html.unescape(d['idx'])
+        while re.search(cut, idx):
+            idx = re.sub(cut, ' ', idx).strip()
+        d['idx'] = idx
+    if d.get('assets', {}).get('bond') or d.get('assets', {}).get('commodity'):
+        d.pop('top', None), d.pop('count', None) if d['assets'].get('commodity') else None
+    if d.get('assets', {}).get('bond'):
+        d.pop('top', None)      # kilkanaście serii obligacji tego samego rządu nic nie mówi
+    if 'ter' in d and not 0 <= d['ter'] <= 3:
+        raise ValueError(f"opłata {d['ter']}")
+    if d.get('asOf') and not '2025' <= d['asOf'][:4] <= str(datetime.date.today().year):
+        raise ValueError(f"data {d['asOf']}")
+    return d
+
+
+def main(only):
+    old = json.loads(OUT.read_text()) if OUT.exists() else {}
+    keys = only or list(FUNDS)
+
+    def run(k):
+        try:
+            return k, FUNDS[k](), None
+        except Exception as e:
+            return k, None, f'{type(e).__name__}: {e}'
+    with ThreadPoolExecutor(6) as ex:
+        got = list(ex.map(run, keys))
+    raw, errors = {k: d for k, d, _ in got if d}, {k: e for k, _, e in got if e}
+    out = dict(old)
+    for k, d in raw.items():
+        src = raw.get(LIKE.get(k)) or {}
+        d = d | {f: src[f] for f in COMPOSITION if src.get(f) and not d.get(f)}
+        for one, f in ((ONE_SECTOR, 'sectors'), (ONE_COUNTRY, 'countries')):
+            if k in one and not d.get(f):
+                d[f] = S(one[k])
+        if k in NASDAQ and raw.get('XNAS.DE') and not d.get('countries'):
+            d['countries'] = raw['XNAS.DE']['countries']
+        try:
+            out[k] = tidy(d)
+        except ValueError as e:
+            errors[k] = str(e)
+    out = {k: out[k] for k in FUNDS if k in out}
+    OUT.parent.mkdir(exist_ok=True)
+    OUT.write_text('{\n' + ',\n'.join(f'{json.dumps(k)}: {json.dumps(v, ensure_ascii=False, separators=(",", ":"))}' for k, v in out.items()) + '\n}\n')
+    print(f'{len(out)} funduszy, błędów {len(errors)}')
+    for k, e in errors.items():
+        print('  ', k, e)
+    return 1 if len(errors) > len(keys) / 4 else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

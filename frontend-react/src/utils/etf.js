@@ -38,7 +38,8 @@ Xtrackers MSCI Emerging Markets (Acc)|ETF:em|XMME.DE XMME.L
 iShares STOXX Europe 600 (Dist)|ETF:europe|EXSA.DE
 iShares Core DAX (Acc)|ETF:europe|EXS1.DE
 Vanguard FTSE Developed Europe (Dist)|ETF:europe|VGEU.DE VEUR.AS VEUR.L
-iShares Core MSCI Europe (Dist)|ETF:europe|IMAE.AS IMEU.L
+iShares Core MSCI Europe (Acc)|ETF:europe|IMAE.AS
+iShares Core MSCI Europe (Dist)|ETF:europe|IMEU.L
 iShares MSCI Poland (Acc)|ETF:poland|SPOL.L IBCJ.DE
 iShares S&P 500 Information Technology (Acc)|Technology|QDVE.DE IUIT.L
 iShares S&P 500 Health Care (Acc)|Healthcare|QDVG.DE IUHC.L
@@ -61,12 +62,14 @@ VanEck Gold Miners (Acc)|Basic Materials|G2X.DE GDX.L
 iShares Physical Gold ETC|ETF:commodities|PPFB.DE SGLN.L IGLN.L
 Invesco Physical Gold ETC|ETF:commodities|8PSG.DE SGLD.L SGLP.L
 Xetra-Gold|ETF:commodities|4GLD.DE
-WisdomTree Physical Gold|ETF:commodities|VZLD.DE PHAU.L PHGP.L
+WisdomTree Physical Gold|ETF:commodities|PHAU.L PHGP.L
 iShares Physical Silver ETC|ETF:commodities|ISLN.L SSLN.L
-iShares Core Global Aggregate Bond EUR Hedged (Acc)|ETF:bonds|EUNA.DE
-iShares Core Global Aggregate Bond|ETF:bonds|AGGG.L AGGU.L AGGH.AS
+iShares Core Global Aggregate Bond EUR Hedged (Acc)|ETF:bonds|EUNA.DE AGGH.AS
+iShares Core Global Aggregate Bond (Dist)|ETF:bonds|AGGG.L
+iShares Core Global Aggregate Bond USD Hedged (Acc)|ETF:bonds|AGGU.L
 Vanguard Global Aggregate Bond EUR Hedged (Acc)|ETF:bonds|VAGF.DE
-iShares $ Treasury Bond 20+yr|ETF:bonds|IS04.DE IDTL.L DTLA.L
+iShares $ Treasury Bond 20+yr (Dist)|ETF:bonds|IS04.DE IDTL.L
+iShares $ Treasury Bond 20+yr (Acc)|ETF:bonds|DTLA.L
 iShares $ Treasury Bond 0-1yr (Acc)|ETF:bonds|IB01.L
 Xtrackers II EUR Overnight Rate Swap|ETF:bonds|XEON.DE XEON.MI
 Beta ETF WIG20TR|ETF:poland|ETFBW20TR.WA
@@ -83,7 +86,8 @@ SPDR S&P 500|ETF:usa|SPY
 Vanguard S&P 500|ETF:usa|VOO
 iShares Core S&P 500|ETF:usa|IVV
 Vanguard Total Stock Market|ETF:usa|VTI
-Invesco QQQ (Nasdaq-100)|ETF:usa|QQQ QQQM
+Invesco QQQ (Nasdaq-100)|ETF:usa|QQQ
+Invesco QQQM (Nasdaq-100)|ETF:usa|QQQM
 iShares Russell 2000|ETF:usa|IWM
 SPDR Dow Jones Industrial Average|ETF:usa|DIA
 Schwab US Dividend Equity|ETF:usa|SCHD
@@ -92,7 +96,8 @@ JPMorgan Equity Premium Income|ETF:usa|JEPI
 Vanguard Total World Stock|ETF:world|VT
 Vanguard FTSE Developed Markets|ETF:world|VEA
 Vanguard FTSE Emerging Markets|ETF:em|VWO
-iShares MSCI Emerging Markets|ETF:em|EEM IEMG
+iShares MSCI Emerging Markets|ETF:em|EEM
+iShares Core MSCI Emerging Markets|ETF:em|IEMG
 iShares MSCI Poland|ETF:poland|EPOL
 Technology Select Sector SPDR|Technology|XLK
 Vanguard Information Technology|Technology|VGT
@@ -151,6 +156,9 @@ export function etfInfo(symbol, name = '', type = '') {
 // Kod ETF-u z GPW mówi, co śledzi: ETFBW20…, ETFBNDX…, ETFBTC….
 const gpwHint = sym => [[/W20|M40|S80|WIG|DIVPL/, 'wig20'], [/SP5|SPX/, 's&p 500'], [/NDX|NQ/, 'nasdaq'], [/DAX/, 'dax'], [/TBSP|CASH/, 'bond'], [/BTC|ETH/, 'bitcoin'], [/GOLD|SILV/, 'gold']]
   .find(([re]) => re.test(sym.slice(3)))?.[1] ?? '';
+
+/** Klucz danych funduszu (src/data/etfFacts.json): pierwsze notowanie z jego wiersza listy. */
+export const etfKey = symbol => KNOWN.get(String(symbol ?? '').toUpperCase())?.symbols[0] ?? null;
 
 /** Szeroki ETF nie jest „jednym sektorem” — bez ostrzeżeń o koncentracji. */
 export const isEtfGroup = sector => String(sector ?? '').startsWith('ETF:');

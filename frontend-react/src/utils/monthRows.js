@@ -14,7 +14,8 @@ export function monthRows(days, rows = []) {
     if (groups.at(-1)?.month !== month) groups.push({ month, days: [] });
     groups.at(-1).days.push(d);
   }
-  const diff = (a, b) => (a == null || b == null ? null : a - b);
+  // Grosze z sumowania ułamków to nie wpłata („wypłaty 0 zł”).
+  const diff = (a, b) => (a == null || b == null ? null : Math.abs(a - b) < 0.005 ? 0 : a - b);
   return groups.map((g, i) => {
     const end = g.days[0];
     const start = groups[i + 1]?.days[0] ?? g.days.at(-1);

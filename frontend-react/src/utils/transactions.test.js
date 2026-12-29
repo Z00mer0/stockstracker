@@ -69,5 +69,18 @@ describe('parseTransactionsCsv', () => {
       expect(skippedCount).toBe(0);
       expect(valid.map(({ id: _id, ...rest }) => rest)).toEqual(txs);
     });
+    // Odsetki bez rodzaju wróciłyby jako wpłata, CFD jako akcje, a NVDA kupiona za złotówki jako NVDA.WA.
+    it(`eksport → import: odsetki, CFD, podział akcji i kwota z konta (${lang})`, () => {
+      const txs = [
+        { date: '2026-01-10', type: 'CASH', symbol: '', qty: null, price: 12.5, currency: 'PLN', note: '', kind: 'interest' },
+        { date: '2026-01-11', type: 'BUY', symbol: 'NVDA', qty: 2, price: 7.1, currency: 'PLN', note: '', kind: 'cfd', fromClosedPosition: true },
+        { date: '2026-01-12', type: 'SELL', symbol: 'NVDA', qty: 2, price: 6.9, currency: 'PLN', note: '', kind: 'cfd', overridePL: -120.4, fromClosedPosition: true },
+        { date: '2026-01-13', type: 'BUY', symbol: 'AAPL', qty: 3, price: 100, currency: 'USD', note: '', cashAmount: -1205.5, cashCurrency: 'PLN', position: '55' },
+        { date: '2026-01-14', type: 'SPLIT', symbol: 'AAPL', qty: null, price: null, currency: 'USD', note: '', ratio: 4 },
+      ];
+      const { valid, skippedCount } = parseTransactionsCsv(toCsv(transactionHeaders(k => dict[k]), transactionRows(txs)), id);
+      expect(skippedCount).toBe(0);
+      expect(valid.map(({ id: _id, ...rest }) => rest)).toEqual(txs);
+    });
   }
 });

@@ -13,12 +13,13 @@ import { useIsMobile } from '../../hooks/useIsMobile.js';
 import TickerLogo from '../../components/shared/TickerLogo';
 import ColumnPicker from '../../components/shared/ColumnPicker';
 import { getColLabel, loadColumnConfig, saveColumnConfig, SORT_GETTERS, PRIVATE_COLS } from '../../utils/portfolioColumns';
-import { Button, Card, IconButton, Menu, Select, Spinner } from '../../components/ui';
+import { Button, Card, IconButton, Menu, SegmentedControl, Select, Spinner } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { fmt, renderCell } from './positionCells.jsx';
 import { ExtendedPct } from '../../components/ExtendedHours';
 import { isWatched } from './watchlistLocal.js';
 import { formatNumber } from '../../utils/format.js';
+import EtfBadge from '../../components/shared/EtfBadge.jsx';
 import Chip from '../../components/shared/Chip';
 
 // Tabela pozycji z paskiem narzędzi (filtry, eksport/import, „+ Dodaj",
@@ -79,6 +80,7 @@ export default function PositionsTable({
   const [dragOverCol, setDragOverCol] = useState(null);
   const [filterChip, setFilterChip] = useState('all');
   const [filterGpw, setFilterGpw] = useState(false);
+  const [kind, setKind] = useState('all');            // 'all' | 'stock' | 'etf'
   const [grouped, setGrouped] = useState(false);
   const [cols, setCols] = useState(loadColumnConfig);
   const [noteEditing, setNoteEditing] = useState(null);
@@ -125,13 +127,16 @@ export default function PositionsTable({
     return sortDir === 'asc' ? va - vb : vb - va;
   }), [positions, sortCol, sortDir]);
 
+  // Przełącznik „Akcje / ETF-y” tylko w portfelu, w którym jest jedno i drugie.
+  const bothKinds = positions.some(p => p.etf) && positions.some(p => !p.etf);
   const filteredSorted = useMemo(() => {
     let base = sorted;
     if (filterChip === 'win') base = base.filter(p => (p.plPLN ?? 0) >= 0);
     if (filterChip === 'lose') base = base.filter(p => (p.plPLN ?? 0) < 0);
+    if (kind !== 'all' && bothKinds) base = base.filter(p => !!p.etf === (kind === 'etf'));
     if (filterGpw) base = base.filter(p => p.symbol?.endsWith('.WA'));
     return base;
-  }, [sorted, filterChip, filterGpw]);
+  }, [sorted, filterChip, filterGpw, kind, bothKinds]);
 
   // Udział wg wartości rynkowej — tak samo jak wykres „Skład portfela" obok.
   // Wcześniej wg kosztu zakupu, więc tabela i wykres pokazywały inne procenty
@@ -194,6 +199,7 @@ export default function PositionsTable({
   function symbolBadges(pos) {
     return (
       <>
+        <EtfBadge symbol={pos.symbol} name={pos.name} type={pos.type} />
         {notes[pos.symbol]?.text && <StickyNote size={12} aria-label={t('pf_note')} className="shrink-0 text-faint" />}
         {alertsPerSymbol.has(pos.symbol) && (
           <Bell size={12} className="shrink-0 text-faint" aria-label={t('pf_alerts_active').replace('{n}', alertsPerSymbol.get(pos.symbol))}>
@@ -305,6 +311,16 @@ export default function PositionsTable({
   ];
   const sortOptions = [['symbol', t('col_symbol')], ...cols.filter(k => SORT_GETTERS[k]).map(k => [k, getColLabel(k, t)])];
 
+  const kindSwitch = bothKinds && (
+    <SegmentedControl
+      aria-label={t('pf_kind')}
+      block={isMobile}
+      value={kind}
+      onChange={setKind}
+      options={[{ value: 'all', label: t('filter_all') }, { value: 'stock', label: t('pf_kind_stocks') }, { value: 'etf', label: t('pf_kind_etfs') }]}
+    />
+  );
+
   const toolbar = (
     <div className={cx('card-head gap-2', isMobile && '!flex-nowrap !px-3 !py-2.5')}>
       <Menu
@@ -330,6 +346,7 @@ export default function PositionsTable({
           />
         </div>
       )}
+      {!isMobile && kindSwitch}
       {!isMobile && <div className="flex-1" />}
       {metricsLoading && <Spinner size="sm" label={t('loading_prices')} />}
       {isMobile ? (
@@ -480,6 +497,7 @@ export default function PositionsTable({
     return (
       <Card>
         {toolbar}
+        {kindSwitch && <div className="border-t border-line px-3 py-2.5">{kindSwitch}</div>}
         {/* Suma pozycji (po filtrach) — odpowiednik wiersza „Razem” z tabeli na komputerze. */}
         {filteredSorted.length > 0 && (
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-y border-line bg-panel-2 px-3 py-2 text-small">

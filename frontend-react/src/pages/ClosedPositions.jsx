@@ -6,6 +6,7 @@ import { useApp } from '../context/AppContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import TickerLogo from '../components/shared/TickerLogo';
+import EtfBadge from '../components/shared/EtfBadge.jsx';
 import { PageSkeleton } from '../components/RouteFallback';
 import { Badge, Card, EmptyState, Input, SegmentedControl, Stat, Table } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
@@ -15,8 +16,8 @@ import Pit38Card from '../components/Pit38Card.jsx';
 import ProGate from '../components/ProGate.jsx';
 import { loadJournal } from '../services/journalService';
 import StartActions from '../components/StartActions';
+import { currencyLabel } from '../utils/portfolioView.js';
 
-const CUR_SYMBOLS = { PLN: 'zł', USD: '$', EUR: '€', GBP: '£' };
 
 export default function ClosedPositions() {
   const { transactions = [], loading, fxRates, displayCurrency } = useApp();
@@ -57,13 +58,13 @@ export default function ClosedPositions() {
 
   if (loading && !transactions.length) return <PageSkeleton />;
 
-  const currSym = CUR_SYMBOLS[displayCurrency] ?? displayCurrency;
+  const currSym = currencyLabel(displayCurrency);
   const rate = fxRates[displayCurrency] ?? 1;
   const toDisp = pln => pln / rate;
   const fmt = (n, d = 2) => (n == null || isNaN(n) ? '—' : n.toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d }));
   const signed = (v, suffix = '') => <span className={cx('font-semibold', v > 0 ? 'text-up' : v < 0 ? 'text-down' : 'text-faint')}>{v > 0 ? '+' : ''}{fmt(v)}{suffix}</span>;
   const qty = q => fmt(q, q % 1 === 0 ? 0 : 4);
-  const cur = c => <span className="text-tiny text-faint"> {CUR_SYMBOLS[c] ?? c}</span>;
+  const cur = c => <span className="text-tiny text-faint"> {currencyLabel(c)}</span>;
 
   const gain = trades.filter(x => x.plPLN > 0).reduce((s, x) => s + x.plPLN, 0);
   const loss = trades.filter(x => x.plPLN < 0).reduce((s, x) => s + x.plPLN, 0);
@@ -76,7 +77,7 @@ export default function ClosedPositions() {
 
   const symbolCol = {
     key: 'symbol', header: t('col_symbol'), sortable: true, mobile: 'title',
-    render: r => <span className="flex items-center gap-2"><TickerLogo symbol={r.symbol} size={24} /><span className="font-semibold text-accent-text">{r.symbol}</span>{r.cfd && <Badge>CFD</Badge>}</span>,
+    render: r => <span className="flex items-center gap-2"><TickerLogo symbol={r.symbol} size={24} /><span className="font-semibold text-accent-text">{r.symbol}</span>{r.cfd ? <Badge>CFD</Badge> : <EtfBadge symbol={r.symbol} />}</span>,
   };
   const plCol = { key: 'plPLN', header: `${t('col_pl')} (${currSym})`, align: 'right', sortable: true, firstDir: 'desc', mobile: 'aside', render: r => <span className={blur}>{signed(toDisp(r.plPLN))}</span> };
   const pctCol = { key: 'pct', header: t('col_pl_pct_short'), align: 'right', sortable: true, firstDir: 'desc', render: r => (r.pct == null ? <span className="text-faint">—</span> : <span className={blur}>{signed(r.pct, '%')}</span>) };
@@ -159,6 +160,7 @@ export default function ClosedPositions() {
             defaultSort={{ key: 'plPLN', dir: 'desc' }}
             pageSize={50}
           />
+          <p className="px-4 pb-3 pt-2 text-tiny text-faint">{t('closed_method_note')}</p>
         </Card>
       )}
 

@@ -4,7 +4,7 @@
 // Zaleta: dla USD-only portfela wyświetlanego w USD, invested nie "oddycha" z NBP.
 import { avgAfterSell, weightedAvg } from './weightedAvg.js';
 import { splitAdjusted } from './splits.js';
-import { buyUnitCost, isCfd } from './transactions.js';
+import { buyUnitCost, isCfd, tradeOrder } from './transactions.js';
 
 // Pozycje odtworzone z historii: Map symbol → { qty, avg, currency } po
 // transakcjach <= date. Kolejność w obrębie dnia: BUY przed SELL (żeby
@@ -14,12 +14,7 @@ export function holdingsAt(transactions, date = '9999-12-31') {
   const relevant = splitAdjusted(transactions || [])
     // fromClosedPosition BUY-e są fabrykowane pod SELL z importu — nie ruszają holdings.
     .filter(tx => (tx.type === 'BUY' || tx.type === 'SELL') && tx.qty > 0
-              && (tx.date || '') <= date && !tx.fromClosedPosition && !isCfd(tx))
-    .sort((a, b) => {
-      const d = (a.date || '').localeCompare(b.date || '');
-      if (d !== 0) return d;
-      return (a.type === 'BUY' ? 0 : 1) - (b.type === 'BUY' ? 0 : 1);
-    });
+              && (tx.date || '') <= date && !tx.fromClosedPosition && !isCfd(tx));
 
   // Per symbol → { qty, avg, currency }. Same-symbol w różnych walutach: bierzemy
   // walutę pierwszego BUY-a jako kanon (i tak w portfelu jeden symbol = jedna waluta).
@@ -27,7 +22,7 @@ export function holdingsAt(transactions, date = '9999-12-31') {
   // z ich avgPrice), zgodnie z AppContext:504-509. Kolejne "zwykłe" BUY po snapshotcie
   // dokładają się weighted-avg do tej baseline.
   const holdings = new Map();
-  for (const tx of relevant) {
+  for (const tx of tradeOrder(relevant)) {
     const cur = tx.currency || 'PLN';
     const h = holdings.get(tx.symbol) || { qty: 0, avg: 0, currency: cur };
     if (tx.type === 'BUY') {

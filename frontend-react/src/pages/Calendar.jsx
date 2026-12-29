@@ -278,7 +278,7 @@ export default function Calendar() {
                       <div className="min-w-0 flex-1 text-ui">
                         <span className="font-semibold text-fg">{ev.symbol}</span>
                         <span className="ml-2 text-small text-dim">{t(`cal_bond_${ev.kind}`)}</span>
-                        <span className={cx('ml-2 text-small font-medium text-up', isPrivate && 'privacy-blur')}>≈ {formatNumber(ev.amount, 2)} PLN</span>
+                        <span className={cx('ml-2 text-small font-medium text-up', isPrivate && 'privacy-blur')}>≈ {formatNumber(ev.amount, 2)} zł</span>
                       </div>
                     </>
                   ) : ev.type === 'DIV' ? (

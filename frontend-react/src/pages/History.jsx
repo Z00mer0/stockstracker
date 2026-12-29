@@ -304,7 +304,7 @@ export default function History() {
     const prev    = rowsDesc[i + 1];
     const prevTot = prev != null ? toDispAt(prev.total, prev) : null;
     const delta   = prevTot != null && totDisp != null ? totDisp - prevTot : null;
-    return { key: s.date + i, date: s.date, totDisp, capDisp, estimated: s.capitalEstimated || s.rebuilt, pl, pct, delta };
+    return { key: s.date + i, date: s.date, totDisp, capDisp, estimated: s.capitalEstimated, pl, pct, delta };
   });
 
   const blur = isPrivate ? 'privacy-blur' : undefined;

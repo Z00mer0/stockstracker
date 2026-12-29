@@ -245,7 +245,7 @@ export default function BondsSection() {
       title={
         <span>
           {t('bonds_title')}
-          {totalValue > 0 && <span className={`ml-2.5 text-small font-normal text-faint ${blur ?? ''}`}>≈ {fmt(totalValue)} zł</span>}
+          {totalValue > 0 && <span className={`ml-2.5 text-small font-normal text-faint ${blur ?? ''}`}>{fmt(totalValue)} zł</span>}
         </span>
       }
       actions={canWrite && <Button size="sm" icon={Plus} onClick={openAdd}>{t('add')}</Button>}

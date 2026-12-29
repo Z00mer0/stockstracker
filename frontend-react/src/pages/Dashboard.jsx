@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import StockDetailModal from '../components/StockDetailModal';
+import EtfBadge from '../components/shared/EtfBadge.jsx';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import Sparkline from '../components/shared/Sparkline';
@@ -84,7 +85,7 @@ function MoverRow({ pos, onOpen, locale, fmtN }) {
     >
       <TickerLogo symbol={pos.symbol} size={28} />
       <div className="min-w-0 flex-1">
-        <div className="text-ui font-bold text-fg">{pos.symbol.replace('.WA', '')}</div>
+        <div className="flex items-center gap-1.5 text-ui font-bold text-fg">{pos.symbol.replace('.WA', '')}<EtfBadge symbol={pos.symbol} name={pos.name} type={pos.type} /></div>
         {pos.name && <div className="truncate text-tiny text-faint">{pos.name}</div>}
       </div>
       <div className="min-w-[58px] text-right">

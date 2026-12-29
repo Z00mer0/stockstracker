@@ -14,8 +14,10 @@ export default function IkeLimitCard() {
   const limit = CONTRIBUTION_LIMITS[type]?.[year];
   const selfLimit = type === 'IKZE' ? CONTRIBUTION_LIMITS.IKZE_SELF?.[year] : null;
 
-  const deposits = transactions
-    .filter(tx => tx.type === 'CASH' && !tx.kind && (tx.price ?? 0) > 0 && String(tx.date ?? '').startsWith(String(year)))
+  const paid = transactions.filter(tx => tx.type === 'CASH' && !tx.kind && (tx.price ?? 0) > 0);
+  const none = !paid.length && transactions.some(tx => tx.type === 'BUY');
+  const deposits = paid
+    .filter(tx => String(tx.date ?? '').startsWith(String(year)))
     .reduce((s, tx) => s + tx.price * (fxRates[tx.currency] ?? 1), 0);
 
   const fmt = n => n.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -49,7 +51,7 @@ export default function IkeLimitCard() {
         </div>
       )}
       <p style={{ fontSize: 12, color: over ? 'var(--down)' : 'var(--text-faint)', marginTop: 8, marginBottom: 0 }}>
-        {over ? t('ike_limit_over') : t('ike_limit_note')}
+        {t(over ? 'ike_limit_over' : none ? 'ike_limit_none' : 'ike_limit_note')}
         {selfLimit != null && ` ${t('ikze_self_note')} ${fmt(selfLimit)} zł.`}
       </p>
     </div>

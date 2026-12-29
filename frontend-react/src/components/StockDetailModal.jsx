@@ -4,6 +4,7 @@ import { ChartCandlestick, ChartLine, Maximize2, Minimize2, StickyNote, X } from
 import FinancialsTab from './FinancialsTab';
 import KeyStatsTab from './KeyStatsTab';
 import SummaryTab from './SummaryTab';
+import EtfTab from './EtfTab.jsx';
 import ProGate from './ProGate.jsx';
 import ErrorBoundary from './ErrorBoundary';
 import { ExtendedPct } from './ExtendedHours';
@@ -16,10 +17,11 @@ import { getThesis, setThesis } from '../services/journalService';
 import { alignBenchmark } from '../utils/benchmark.js';
 import { useHistoricalFx } from '../hooks/useHistoricalFx.js';
 import { positionStats } from '../utils/positionStats.js';
+import { etfInfo } from '../utils/etf.js';
 import { yahooSymbol } from '../utils/crypto.js';
 import { fromQuote } from '../utils/quoteCurrency.js';
 import { sessionDate } from '../utils/sessionDate.js';
-import { Button, IconButton, Modal, SegmentedControl, Spinner, Tabs, TabPanel } from './ui';
+import { Badge, Button, IconButton, Modal, SegmentedControl, Spinner, Tabs, TabPanel } from './ui';
 import { cx } from './ui/cx.js';
 
 const PERIODS_BASE = [
@@ -293,6 +295,8 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
   const [benchLoading, setBenchLoading] = useState(false);
   // Waluta z pozycji; spółka otwarta z wyszukiwarki — z notowań (ETF z Frankfurtu to euro).
   const [quoteCcy, setQuoteCcy] = useState(null);
+  // Nazwa i rodzaj z notowań: fundusz otwarty z wyszukiwarki też ma być oknem ETF-u.
+  const [quoteMeta, setQuoteMeta] = useState({});
   // Nieznana zostaje pusta: lepiej bez waluty niż z fałszywym „USD”.
   const currency = item.currency || quoteCcy || (item.symbol?.endsWith('.WA') ? 'PLN' : '');
   const [prePost, setPrePost] = useState(false);
@@ -355,6 +359,7 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
     setChartLoading(true);
     setChartData([]);                                        // kurs i waluta poprzedniej spółki
     setQuoteCcy(null);
+    setQuoteMeta({});
     if (plIndex) {
       fetch(`/api/bench-pl?s=${plIndex}`, { signal: AbortSignal.timeout(15000) })
         .then(r => r.json())
@@ -379,6 +384,7 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
           .filter(p => p.price != null);
         if (cancelled) return;
         setQuoteCcy(fromQuote(1, result.meta?.currency).currency);
+        setQuoteMeta({ name: result.meta?.longName, type: result.meta?.instrumentType });
         setChartData(pts);
       })
       .catch(() => {})
@@ -474,14 +480,22 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
   const fmt2 = n => n.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const plPct = item.costPLN > 0 && item.plPLN != null ? (item.plPLN / item.costPLN) * 100 : null;
 
+  const type = item.type ?? quoteMeta.type;
+  const etf = item.index ? null : etfInfo(item.symbol, item.name || quoteMeta.name, type);
+  const name = item.name || etf?.name;
+
   const header = (
     <span className="flex items-center gap-3">
       {item.index
         ? <span className="grid size-10 shrink-0 place-items-center rounded-card-sm bg-panel-2 text-dim"><ChartLine size={20} aria-hidden /></span>
         : <TickerLogo symbol={item.symbol} size={40} />}
       <span className="min-w-0 flex-1">
-        <span className="block text-[16px] font-bold text-fg">{item.index ? item.name : item.symbol}</span>
-        {item.name && !item.index && <span className="block truncate text-small font-normal text-faint">{item.name}</span>}
+        <span className="flex items-center gap-1.5 text-[16px] font-bold text-fg">
+          {item.index ? item.name : item.symbol}
+          {etf && <Badge tone="info">ETF</Badge>}
+          {type === 'EQUITY' && !etf && <Badge>{t('sd_stock')}</Badge>}
+        </span>
+        {name && !item.index && <span className="block truncate text-small font-normal text-faint">{name}</span>}
       </span>
       {currentPrice != null && (
         <span className="shrink-0 text-right">
@@ -520,7 +534,7 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-card-sm bg-panel-2 px-3 py-2 text-small text-dim">
             <span>
               <span className="privacy-blur">
-                {item.qty.toLocaleString(locale, { minimumFractionDigits: 0, maximumFractionDigits: 4 })} {t('shares')}
+                {item.qty.toLocaleString(locale, { minimumFractionDigits: 0, maximumFractionDigits: 4 })} {t('sd_units')}
                 {item.avgPrice != null && <> · {t('avg_abbr')} {fmt2(item.avgPrice)} {currency}</>}
               </span>
               {item.valuePLN != null && totalPortfolioValue > 0 && (
@@ -541,7 +555,7 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
             {/* Ile z wyniku to spółka, a ile kurs waluty (fxDecompose). */}
             {item.fxEffectPLN != null && item.stockEffectPLN != null && (
               <span className="privacy-blur basis-full text-right text-tiny">
-                {t('fx_split_stock')}{' '}
+                {t(etf ? 'fx_split_fund' : 'fx_split_stock')}{' '}
                 <span className={cx('font-semibold tabular-nums', item.stockEffectPLN >= 0 ? 'text-up' : 'text-down')}>
                   {item.stockEffectPLN >= 0 ? '+' : ''}{fmt2(item.stockEffectPLN / dispFx)} {dispCurrLabel}
                 </span>
@@ -574,9 +588,12 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
           onChange={switchTab}
           tabs={[
             { value: 'wykres', label: t('tab_chart') },
-            { value: 'wskazniki', label: t('tab_indicators') },
-            { value: 'finanse', label: t('tab_financials') },
-            { value: 'ai', label: 'AI' },
+            // Fundusz nie ma zysku na akcję ani sprawozdań — ma opłatę i skład.
+            ...(etf ? [{ value: 'fundusz', label: t('tab_fund') }] : [
+              { value: 'wskazniki', label: t('tab_indicators') },
+              { value: 'finanse', label: t('tab_financials') },
+              { value: 'ai', label: 'AI' },
+            ]),
             { value: 'notatki', label: t('tab_notes'), icon: note ? StickyNote : undefined },
           ]}
         />}
@@ -627,6 +644,10 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
                 </div>
               </div>
             ) : <p className="py-3 text-small text-faint">{t('no_chart_data')}</p>}</ErrorBoundary>
+          )}
+
+          {activeTab === 'fundusz' && (
+            <ErrorBoundary name="stock-etf"><EtfTab symbol={item.symbol} name={name} type={type} valueDisp={item.valuePLN != null ? item.valuePLN / dispFx : null} currency={displayCurrency} /></ErrorBoundary>
           )}
 
           {/* Zakładki z danymi montowane przy pierwszym otwarciu i trzymane */}
