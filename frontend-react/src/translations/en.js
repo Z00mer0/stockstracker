@@ -1028,6 +1028,7 @@ export default {
   action_sell:          'SELL',
   col_action:           'Action',
   col_amount_pln:       '≈ Amount PLN',
+  col_extra:            'Extra data',
   col_shares_approx:    '≈ Shares',
   col_price_per_share:  'Price/share',
   col_companies:        'Companies',
@@ -1385,6 +1386,7 @@ export default {
   account_type_hint:    'IKE, IKZE and OIPE: the app tracks the yearly contribution limit. OKI (from 2027): it estimates the asset value tax. None of them pays the 19% capital gains tax along the way.',
   ike_limit_title:      'Contribution limit',
   ike_limit_note:       'Contributions counted from cash (CASH) transactions in the current year.',
+  ike_limit_none:       'No contributions are recorded in this portfolio — files from some brokers, e.g. mBank, do not include them. Add them in Transactions and the limit will be calculated.',
   ike_limit_over:       'Yearly contribution limit exceeded! The excess is not tax-sheltered.',
   ikze_self_note:       'Limit for the self-employed:',
   bonds_title: 'Bonds',
@@ -1944,6 +1946,7 @@ export default {
   err_db:               'Database error',
 
   // ── Closed Positions ─────────────────────────────────────────
+  closed_method_note:        'The result is based on the average purchase price, or on the closed position price for XTB history. PIT-38 uses the oldest purchases first (FIFO), so the amount for the same sale may differ.',
   closed_positions_title:    'Closed Positions',
   closed_positions_subtitle: 'Realized P&L from sold positions',
   realized_gain:             'Realized gains',

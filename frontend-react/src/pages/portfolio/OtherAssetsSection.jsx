@@ -398,7 +398,7 @@ export default function OtherAssetsSection() {
     { key: 'name', header: t('col_name'), mobile: 'title', render: nameCell },
     { key: 'category', header: t('col_category'), render: a => <span className="text-small text-dim">{(categories[a.category] ?? categories.other).label}</span> },
     { key: 'value', header: t('col_value'), align: 'right', render: a => <span className={blur}>{fmtLocal(a.value)} {a.currency}{extraLines(a)}</span> },
-    { key: 'approx', header: `≈ ${displayCurrency}`, align: 'right', mobile: 'aside', render: a => <span className={blur}>{inDisplay(a)}</span> },
+    { key: 'approx', header: `${t('col_value')} (${currLabel})`, align: 'right', mobile: 'aside', render: a => <span className={blur}>{inDisplay(a)}</span> },
     { key: 'note', header: t('col_note'), render: a => <span className="text-tiny text-faint">{a.note || '—'}</span> },
     { key: 'updatedAt', header: t('col_last_updated'), render: a => <span className="text-tiny text-faint">{formatDate(a.updatedAt, locale)}</span> },
   ];
@@ -409,7 +409,7 @@ export default function OtherAssetsSection() {
       title={
         <span>
           {t('other_assets')}
-          {totalPLN > 0 && <span className={`ml-2.5 text-small font-normal text-faint ${blur ?? ''}`}>≈ {fmtLocal(totalPLN / fx)} {currLabel} {t('total_approx')}</span>}
+          {totalPLN > 0 && <span className={`ml-2.5 text-small font-normal text-faint ${blur ?? ''}`}>{fmtLocal(totalPLN / fx)} {currLabel} {t('total_approx')}</span>}
         </span>
       }
       actions={canWrite && <Button size="sm" icon={Plus} onClick={openAdd}>{t('add')}</Button>}

@@ -15,8 +15,8 @@ import Pit38Card from '../components/Pit38Card.jsx';
 import ProGate from '../components/ProGate.jsx';
 import { loadJournal } from '../services/journalService';
 import StartActions from '../components/StartActions';
+import { currencyLabel } from '../utils/portfolioView.js';
 
-const CUR_SYMBOLS = { PLN: 'zł', USD: '$', EUR: '€', GBP: '£' };
 
 export default function ClosedPositions() {
   const { transactions = [], loading, fxRates, displayCurrency } = useApp();
@@ -57,13 +57,13 @@ export default function ClosedPositions() {
 
   if (loading && !transactions.length) return <PageSkeleton />;
 
-  const currSym = CUR_SYMBOLS[displayCurrency] ?? displayCurrency;
+  const currSym = currencyLabel(displayCurrency);
   const rate = fxRates[displayCurrency] ?? 1;
   const toDisp = pln => pln / rate;
   const fmt = (n, d = 2) => (n == null || isNaN(n) ? '—' : n.toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d }));
   const signed = (v, suffix = '') => <span className={cx('font-semibold', v > 0 ? 'text-up' : v < 0 ? 'text-down' : 'text-faint')}>{v > 0 ? '+' : ''}{fmt(v)}{suffix}</span>;
   const qty = q => fmt(q, q % 1 === 0 ? 0 : 4);
-  const cur = c => <span className="text-tiny text-faint"> {CUR_SYMBOLS[c] ?? c}</span>;
+  const cur = c => <span className="text-tiny text-faint"> {currencyLabel(c)}</span>;
 
   const gain = trades.filter(x => x.plPLN > 0).reduce((s, x) => s + x.plPLN, 0);
   const loss = trades.filter(x => x.plPLN < 0).reduce((s, x) => s + x.plPLN, 0);
@@ -159,6 +159,7 @@ export default function ClosedPositions() {
             defaultSort={{ key: 'plPLN', dir: 'desc' }}
             pageSize={50}
           />
+          <p className="px-4 pb-3 pt-2 text-tiny text-faint">{t('closed_method_note')}</p>
         </Card>
       )}
 

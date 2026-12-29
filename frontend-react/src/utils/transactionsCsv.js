@@ -12,8 +12,10 @@ import { excelSerialToISO } from './spreadsheet.js';
 import { brokerCurrency, normalizeSymbol } from './brokerImport.js';
 import { cleanNote } from './importNote.js';
 import { etfListing } from './etf.js';
+import { EXTRA_FIELDS } from './exporters.js';
 
 export const CSV_FIELDS = ['date', 'type', 'symbol', 'name', 'isin', 'qty', 'price', 'total', 'currency', 'totalCurrency', 'fee', 'tax', 'note', 'exchange'];
+const OWN_FIELDS = [...CSV_FIELDS, 'extra'];      // „extra” ma tylko eksport z tej aplikacji — bez wyboru w oknie
 
 // Nagłówek (małe litery, bez cudzysłowów i podwójnych spacji) → pole.
 const SYNONYMS = {
@@ -31,6 +33,7 @@ const SYNONYMS = {
   fee: ['prowizja', 'fee', 'fees', 'commission', 'charge amount', 'opłata', 'oplata'],
   tax: ['withholding tax', 'podatek', 'tax', 'podatek u źródła', 'podatek pobrany', 'tax withheld'],
   note: ['uwaga', 'notatka', 'note', 'notes'],      // bez „komentarz”/„opis”: biura wpisują tam dane przelewu
+  extra: ['dane dodatkowe', 'extra data'],
 };
 const HEADER_FIELD = Object.fromEntries(Object.entries(SYNONYMS).flatMap(([f, names]) => names.map(n => [n, f])));
 const normHeader = h => String(h ?? '').replace(/['"]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -99,7 +102,7 @@ export function readCsv(text) {
 // { pole: indeks kolumny | null } — pierwsza pasująca kolumna wygrywa. Kolumny
 // bez nazwy rozpoznajemy po zawartości: Bossa ma tak kupno/sprzedaż (K/S).
 export function guessMapping(headers, rows = []) {
-  const mapping = Object.fromEntries(CSV_FIELDS.map(f => [f, null]));
+  const mapping = Object.fromEntries(OWN_FIELDS.map(f => [f, null]));
   headers.forEach((h, i) => {
     const f = fieldOf(h);
     if (f && mapping[f] == null) mapping[f] = i;
@@ -151,7 +154,7 @@ export function mapType(raw) {
   if (!s) return 'BUY';
   if (/withdraw|wypłat|wyplat|cash out/.test(s)) return 'CASH_OUT';
   if (/deposit|top-?up|wpłat|wplat|cash in/.test(s)) return 'CASH_IN';
-  if (/^stock split/.test(s)) return 'SPLIT';
+  if (/^stock split|^split$/.test(s)) return 'SPLIT';
   if (/divid|dywid|^div$/.test(s)) return 'DIV';
   if (/sell|sprzeda|^s$/.test(s)) return 'SELL';
   if (/buy|kupn|zakup|purchase|^k$|^b$/.test(s)) return 'BUY';
@@ -167,6 +170,7 @@ export function mapType(raw) {
 // bez symbolu (poza gotówką), bez ceny/kwoty albo z operacją spoza listy.
 export function rowsToTransactions(rows, mapping, makeId = () => Math.random().toString(36).slice(2, 10), symbols = {}) {
   const cell = (row, f) => (mapping[f] == null ? '' : row[mapping[f]] ?? '');
+  const own = mapping.extra != null;
   const valid = [];
   let skippedCount = 0;
   const skippedTypes = new Map();   // operacja z pliku, której nie importujemy → liczba wierszy
@@ -201,18 +205,21 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
     const isin = cell(row, 'isin').toUpperCase();
     const name = cell(row, 'name');
     const polish = isin.startsWith('PL') || (!isin && (cell(row, 'currency') || 'PLN').toUpperCase() === 'PLN');
-    // Biura podają skróconą nazwę z GPW; do trzech znaków to zarazem ticker.
-    if (!symbol && polish) symbol = gpwTicker(name) ?? (/^\w{1,3}(\.\w+)?$/.test(name) ? name.toUpperCase() : '');
-    if (!symbol && /^[\w-]+\.[A-Z]{1,2}$/i.test(name)) symbol = name.toUpperCase();
-    // Spółki z GPW bywają w wyciągach bez sufiksu giełdy (rozpoznajemy po ISIN).
-    if (symbol && !symbol.includes('.') && (isin.startsWith('PL') || (/^[A-Z0-9]{1,5}$/.test(symbol) && inPln.get(symbol)))) symbol += '.WA';
-    // Ticker bez końcówki, a giełda w osobnej kolumnie: SAP + Xetra → SAP.DE.
     const suffix = venueSuffix(cell(row, 'exchange'));
-    if (/^[A-Z0-9]{1,6}$/.test(symbol) && suffix) symbol += suffix;
-    // ETF z samym tickerem (Revolut, Trading 212): VUSA w euro → VUSA.DE.
-    symbol = etfListing(symbol, (cell(row, 'currency') || cell(row, 'totalCurrency')).toUpperCase()) ?? symbol;
-    // Zapis z kodem kraju (XTB): PKO.PL, AAPL.US, CSPX.UK.
-    if (/\.(PL|US|UK|FR|NL|ES|IT)$/.test(symbol)) symbol = normalizeSymbol(symbol);
+    // W eksporcie z tej aplikacji symbole są już właściwe — bez zgadywania giełdy.
+    if (!own) {
+      // Biura podają skróconą nazwę z GPW; do trzech znaków to zarazem ticker.
+      if (!symbol && polish) symbol = gpwTicker(name) ?? (/^\w{1,3}(\.\w+)?$/.test(name) ? name.toUpperCase() : '');
+      if (!symbol && /^[\w-]+\.[A-Z]{1,2}$/i.test(name)) symbol = name.toUpperCase();
+      // Spółki z GPW bywają w wyciągach bez sufiksu giełdy (rozpoznajemy po ISIN).
+      if (symbol && !symbol.includes('.') && (isin.startsWith('PL') || (/^[A-Z0-9]{1,5}$/.test(symbol) && inPln.get(symbol)))) symbol += '.WA';
+      // Ticker bez końcówki, a giełda w osobnej kolumnie: SAP + Xetra → SAP.DE.
+      if (/^[A-Z0-9]{1,6}$/.test(symbol) && suffix) symbol += suffix;
+      // ETF z samym tickerem (Revolut, Trading 212): VUSA w euro → VUSA.DE.
+      symbol = etfListing(symbol, (cell(row, 'currency') || cell(row, 'totalCurrency')).toUpperCase()) ?? symbol;
+      // Zapis z kodem kraju (XTB): PKO.PL, AAPL.US, CSPX.UK.
+      if (/\.(PL|US|UK|FR|NL|ES|IT)$/.test(symbol)) symbol = normalizeSymbol(symbol);
+    }
     let currency = (cell(row, 'currency') || cell(row, 'totalCurrency') || (isin.startsWith('PL') || !symbol ? 'PLN' : brokerCurrency(symbol))).toUpperCase();
 
     // Londyn podaje ceny w pensach.
@@ -227,11 +234,12 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
       price = Math.abs(total) / qty;
     }
     const key = isin || name.toUpperCase() || symbol;
-    if (type === 'SPLIT') { price = null; if (!(qty > 0)) { skippedCount++; continue; } }
+    const extra = readExtra(cell(row, 'extra'));
+    if (type === 'SPLIT') { price = null; if (!(qty > 0) && !extra.ratio) { skippedCount++; continue; } }
     if (Number.isNaN(price) || (!isCash && !key)) { skippedCount++; continue; }
     // Sama nazwa albo ticker bez giełdy przy walucie spoza USA (VUAA w euro bywa
     // na pięciu giełdach) — bez notowań, dopóki nie wiadomo, o który chodzi.
-    if (!isCash && (!symbol || (!symbol.includes('.') && !['USD', 'PLN'].includes(currency)))) {
+    if (!isCash && (!symbol || (!own && !symbol.includes('.') && !['USD', 'PLN'].includes(currency)))) {
       if (!unresolved.has(key)) unresolved.set(key, { key, name, isin, currency, symbol, ...(suffix != null ? { suffix } : {}) });
       // Sama końcówka giełdy („.DE”) to nie ticker: wszystkie ETF-y z niej zlałyby się w jedną pozycję.
       symbol = /^\./.test(symbols[key] ?? '') ? '' : symbols[key] ?? '';
@@ -268,10 +276,21 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
       ...(!isCash && type !== 'DIV' && type !== 'SPLIT' && fee > 0 ? { fee } : {}),
       ...(type === 'DIV' && tax > 0 ? { tax } : {}),
       ...(ownTotal ? { cashAmount: type === 'BUY' ? -Math.abs(total) : Math.abs(total), cashCurrency: totalCur } : {}),
+      ...extra,
     });
   }
   for (const [type, n] of splitRatios(valid)) { skippedTypes.set(type, n); skippedCount += n; }
   return { valid, skippedCount, skippedTypes: [...skippedTypes].map(([type, n]) => ({ type, n })), unresolved: [...unresolved.values()] };
+}
+
+// „kind=cfd; overridePL=-12.5” z naszego eksportu → { kind: 'cfd', overridePL: -12.5 }.
+function readExtra(text) {
+  const out = {};
+  for (const part of text.split(';')) {
+    const [k, v] = part.split('=').map(x => x.trim());
+    if (EXTRA_FIELDS.includes(k) && v) out[k] = v === 'true' ? true : k !== 'position' && !isNaN(v) ? Number(v) : v;
+  }
+  return out;
 }
 
 const splitOf = text => { const m = /(\d+):(\d+)/.exec(text); return m ? { ratio: m[1] / m[2], qty: null } : {}; };

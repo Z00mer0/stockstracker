@@ -36,6 +36,7 @@ import {
 } from '../services/dividendService';
 import { localDate } from '../utils/localDate.js';
 import StartActions from '../components/StartActions';
+import { currencyLabel } from '../utils/portfolioView.js';
 
 // Strona dywidend. Układ: przełącznik brutto/netto i „Dodaj" na górze (dotyczą
 // całej strony), jeden rząd kafelków, cel dochodu, kula śnieżna (DRIP),
@@ -43,7 +44,6 @@ import StartActions from '../components/StartActions';
 // 9 sekcji jedna pod drugą, w tym trzy widoki tych samych wypłat i drugi rząd
 // kafelków na dole.
 
-const CUR_SYMBOLS = { PLN: 'zł', USD: '$', EUR: '€', GBP: '£' };
 
 function fmt(n, decimals = 2, locale = 'pl-PL') {
   if (n == null || isNaN(n)) return '—';
@@ -57,7 +57,7 @@ export default function Dividends() {
   const accountType = activePortfolio?.accountType;
   // Kwoty liczone są wewnętrznie w PLN — wyświetlamy w walucie portfela
   const dispFx = fxRates[displayCurrency] ?? 1;
-  const dCurr = CUR_SYMBOLS[displayCurrency] || displayCurrency;
+  const dCurr = currencyLabel(displayCurrency);
   const { isPrivate } = usePrivacy();
   const { locale } = useLanguage();
   const t = useT();
@@ -393,7 +393,7 @@ export default function Dividends() {
       key: 'amount', header: t('div_per_share').replace('{mode}', modeLabel), align: 'right', mobile: 'aside',
       render: ev => {
         const amount = ev.amount != null ? (isNet ? ev.amount * (1 - getTaxRate(ev.symbol, ev.currency, accountType)) : ev.amount) : null;
-        return <span className={cx('font-semibold text-warn', blur)}>{amount != null ? `${fmt(amount, 2, locale)} ${CUR_SYMBOLS[ev.currency] ?? ev.currency ?? ''}` : '—'}</span>;
+        return <span className={cx('font-semibold text-warn', blur)}>{amount != null ? `${fmt(amount, 2, locale)} ${currencyLabel(ev.currency ?? '')}` : '—'}</span>;
       },
     },
     { key: 'source', header: t('col_source'), render: ev => <span className="text-tiny text-faint">{ev.isManual ? t('manual_source') : t('auto_source')}</span> },
@@ -449,13 +449,13 @@ export default function Dividends() {
     },
     {
       key: 'perShare', header: t('div_per_share').replace('{mode}', modeLabel), align: 'right',
-      render: d => <span className={cx('font-semibold text-warn', blur)}>{fmt(isNet ? d.price * (1 - dividendTaxRate(d, accountType)) : d.price, 2, locale)} {CUR_SYMBOLS[d.currency] ?? d.currency}</span>,
+      render: d => <span className={cx('font-semibold text-warn', blur)}>{fmt(isNet ? d.price * (1 - dividendTaxRate(d, accountType)) : d.price, 2, locale)} {currencyLabel(d.currency)}</span>,
     },
     { key: 'qty', header: t('qty_short'), align: 'right', render: d => <span className="text-dim">{d.qty ?? '—'}</span> },
     {
-      // Kwota w walucie wyświetlania — nagłówek mówił „≈ PLN" także wtedy,
+      // Kwota w walucie wyświetlania — nagłówek mówił „PLN" także wtedy,
       // gdy wyświetlana waluta była inna.
-      key: 'approx', header: `≈ ${dCurr}`, align: 'right', sortable: true, firstDir: 'desc', mobile: 'aside', value: d => dispPLN(d),
+      key: 'approx', header: `${t('col_value')} (${dCurr})`, align: 'right', sortable: true, firstDir: 'desc', mobile: 'aside', value: d => dispPLN(d),
       render: d => <span className={cx('font-semibold text-fg', blur)}>{fmt(dispPLN(d) / dispFx, 2, locale)} {dCurr}</span>,
     },
     { key: 'note', header: t('col_note'), render: d => <span className="text-tiny text-faint">{d.note || '—'}</span> },
@@ -507,7 +507,7 @@ export default function Dividends() {
                     <span className="font-semibold text-fg">{m.symbol}</span>
                     <span className="text-faint"> · {t('div_missing_ex')} {new Date(`${m.exDate}T12:00:00`).toLocaleDateString(locale)}</span>
                     <span className={cx('block tabular-nums', isPrivate && 'privacy-blur')}>
-                      {m.qty.toLocaleString(locale)} × {fmt(m.perShare, m.perShare < 1 ? 4 : 2, locale)} {ccy} ≈ {fmt(m.gross, 2, locale)} {ccy} {t('gross').toLowerCase()}
+                      {m.qty.toLocaleString(locale)} × {fmt(m.perShare, m.perShare < 1 ? 4 : 2, locale)} {ccy} = {fmt(m.gross, 2, locale)} {ccy} {t('gross').toLowerCase()}
                     </span>
                   </span>
                   <span className="flex gap-2">

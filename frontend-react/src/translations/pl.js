@@ -1028,6 +1028,7 @@ export default {
   action_sell:          'SPRZEDAJ',
   col_action:           'Akcja',
   col_amount_pln:       '≈ Kwota PLN',
+  col_extra:            'Dane dodatkowe',
   col_shares_approx:    '≈ Akcji',
   col_price_per_share:  'Cena/szt.',
   col_companies:        'Spółki',
@@ -1385,6 +1386,7 @@ export default {
   account_type_hint:    'IKE, IKZE i OIPE: aplikacja śledzi roczny limit wpłat. OKI (od 2027): szacuje podatek od wartości aktywów. Na żadnym z nich nie ma na bieżąco 19% podatku od zysków.',
   ike_limit_title:      'Limit wpłat',
   ike_limit_note:       'Wpłaty liczone z transakcji gotówkowych (typ CASH) w bieżącym roku.',
+  ike_limit_none:       'Portfel nie ma zapisanych wpłat — pliki niektórych biur, np. mBanku, ich nie zawierają. Dodaj wpłaty w Transakcjach, a limit się policzy.',
   ike_limit_over:       'Przekroczony roczny limit wpłat! Nadwyżka nie korzysta z ochrony podatkowej.',
   ikze_self_note:       'Limit dla prowadzących działalność gospodarczą:',
   bonds_title: 'Obligacje',
@@ -1944,6 +1946,7 @@ export default {
   err_db:               'Błąd bazy danych',
 
   // ── Closed Positions ─────────────────────────────────────────
+  closed_method_note:        'Wynik liczymy od średniej ceny zakupu, a przy historii z XTB od ceny zamkniętej pozycji. W PIT-38 liczą się najstarsze zakupy (FIFO), więc kwota dla tej samej sprzedaży może być inna.',
   closed_positions_title:    'Zamknięte pozycje',
   closed_positions_subtitle: 'Zrealizowany zysk i strata ze sprzedanych pozycji',
   realized_gain:             'Zrealizowane zyski',

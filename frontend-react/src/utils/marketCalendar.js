@@ -46,6 +46,14 @@ export function holidays(year, market) {
       addDays(e, 60), ymd(year, 8, 15), ymd(year, 11, 1), ymd(year, 11, 11),
       ymd(year, 12, 24), ymd(year, 12, 25), ymd(year, 12, 26), ymd(year, 12, 31),
     ];
+  } else if (market === 'LSE') {
+    // Święto w weekend przechodzi na najbliższy dzień roboczy; Boże Narodzenie zajmuje dwa.
+    const ny = ymd(year, 1, 1), wd = ny.getUTCDay();
+    const xmas = { 5: [25, 28], 6: [27, 28], 0: [26, 27] }[ymd(year, 12, 25).getUTCDay()] ?? [25, 26];
+    days = [
+      addDays(ny, wd === 6 ? 2 : wd === 0 ? 1 : 0), addDays(e, -2), addDays(e, 1),
+      nthWeekday(year, 5, 1, 1), nthWeekday(year, 5, 1, -1), nthWeekday(year, 8, 1, -1), ...xmas.map(d => ymd(year, 12, d)),
+    ];
   } else {
     // Nowy Rok w sobotę nie przesuwa się na 31.12 (zasada NYSE).
     const ny = ymd(year, 1, 1);
@@ -61,7 +69,7 @@ export function holidays(year, market) {
   return set;
 }
 
-// market: 'GPW' | 'NYSE' | null (inne rynki — tylko weekendy).
+// market: 'GPW' | 'NYSE' | 'LSE' | null (inne rynki — tylko weekendy).
 export function isTradingDay(isoDate, market) {
   const d = new Date(`${isoDate.slice(0, 10)}T00:00:00Z`);
   const wd = d.getUTCDay();

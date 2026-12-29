@@ -61,17 +61,22 @@ export function exportPositions(positions, t, format, currency = 'PLN', fx = 1) 
   return save(format, headers, rows, 'Portfel', 'portfel');
 }
 
+// Reszta tego, co wpływa na liczby: rodzaj (CFD, odsetki, opłata), wynik CFD, podział akcji, kwota z konta.
+// Bez niej odsetki wracałyby z pliku jako wpłata, a CFD jako zwykłe akcje. „kind=cfd; overridePL=-12.5”.
+export const EXTRA_FIELDS = ['kind', 'overridePL', 'ratio', 'cashAmount', 'cashCurrency', 'costBasis', 'unitsDate', 'closedOn', 'skipCashAdjust', 'fromClosedPosition', 'position'];
+const extras = tx => EXTRA_FIELDS.filter(f => tx[f] != null && tx[f] !== '').map(f => `${f}=${tx[f]}`).join('; ');
+
 // Nagłówki i wiersze transakcji osobno od pobierania — test sprawdza, że
 // to, co eksportujemy, da się z powrotem zaimportować (utils/transactionsCsv).
 export function transactionHeaders(t) {
-  return [t('col_date'), t('col_type'), 'Symbol', t('col_qty'), t('col_price'), t('col_currency'), t('col_note'), t('fee_label'), t('div_tax_label')];
+  return [t('col_date'), t('col_type'), 'Symbol', t('col_qty'), t('col_price'), t('col_currency'), t('col_note'), t('fee_label'), t('div_tax_label'), t('col_extra')];
 }
 export function transactionRows(transactions) {
   return transactions.map(tx => [
     tx.date ?? '', tx.type ?? '', tx.symbol ?? '',
     tx.qty != null ? tx.qty : '', tx.price != null ? tx.price : '',
     tx.currency ?? '', tx.note ?? '',
-    tx.fee ?? '', tx.tax ?? '',
+    tx.fee ?? '', tx.tax ?? '', extras(tx),
   ]);
 }
 

@@ -28,6 +28,14 @@ describe('marketCalendar', () => {
     expect(isTradingDay('2026-11-11', 'NYSE')).toBe(true);
   });
 
+  // Listy ogłoszone przez londyńską giełdę.
+  it('LSE 2025–2027', () => {
+    expect([...holidays(2025, 'LSE')]).toEqual(['2025-01-01', '2025-04-18', '2025-04-21', '2025-05-05', '2025-05-26', '2025-08-25', '2025-12-25', '2025-12-26']);
+    expect([...holidays(2026, 'LSE')]).toEqual(['2026-01-01', '2026-04-03', '2026-04-06', '2026-05-04', '2026-05-25', '2026-08-31', '2026-12-25', '2026-12-28']);
+    expect([...holidays(2027, 'LSE')]).toEqual(['2027-01-01', '2027-03-26', '2027-03-29', '2027-05-03', '2027-05-31', '2027-08-30', '2027-12-27', '2027-12-28']);
+    expect([...holidays(2022, 'LSE')].slice(-2)).toEqual(['2022-12-26', '2022-12-27']);
+  });
+
   it('giełda spółki', () => {
     expect(marketOf('PKO.WA', 'PLN')).toBe('GPW');
     expect(marketOf('AAPL', 'USD')).toBe('NYSE');

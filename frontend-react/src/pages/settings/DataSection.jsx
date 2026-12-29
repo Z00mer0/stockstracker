@@ -9,6 +9,7 @@ import { changedSinceImport } from '../../utils/importApply.js';
 import useQuickAction from '../../hooks/useQuickAction.js';
 import useShareLink from '../../hooks/useShareLink';
 import { localDate } from '../../utils/localDate.js';
+import { currencyLabel } from '../../utils/portfolioView.js';
 
 function fmtDate(iso) {
   if (!iso) return '—';
@@ -92,7 +93,7 @@ function SnapshotManagerCard() {
   const t = useT();
   const { locale } = useLanguage();
   const { snapshots, setSnapshot, deleteSnapshot, displayCurrency, fxRates, canWrite, shared } = useApp();
-  const currSymbol = { PLN: 'zł', USD: '$', EUR: '€', GBP: '£' }[displayCurrency] || displayCurrency;
+  const currSymbol = currencyLabel(displayCurrency);
   const today = localDate();
   const empty = { date: today, total: '', invested: '' };
   const [form, setForm] = useState(empty);

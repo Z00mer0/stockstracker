@@ -15,12 +15,11 @@ import { exportTransactions } from '../utils/exporters.js';
 import { positionMismatches } from '../utils/ledger.js';
 import AddTransactionModal from './transactions/AddTransactionModal.jsx';
 import ChangeLogModal from '../components/ChangeLogModal';
-import { isAggregateView } from '../utils/portfolioView.js';
+import { currencyLabel, isAggregateView } from '../utils/portfolioView.js';
 import useQuickAction from '../hooks/useQuickAction.js';
 import { allLabels } from '../utils/labels.js';
 import LabelsModal from './transactions/LabelsModal.jsx';
 
-const CUR_SYMBOLS = { PLN: 'zł', USD: '$', EUR: '€', GBP: '£' };
 const TYPE_TONE = { BUY: 'up', SELL: 'down', DIV: 'info', CASH: 'warn' };
 const TYPE_LABEL = { BUY: 'type_buy', SELL: 'type_sell', DIV: 'type_div', CASH: 'type_cash', SPLIT: 'tx_type_split' };
 
@@ -60,11 +59,11 @@ export default function Transactions() {
     return c;
   }, [transactions]);
 
-  // Najnowsze na górze; brak daty na końcu (wcześniej brak daty wywracał sort).
+  // Najnowsze na górze, także w obrębie dnia (dopisywane są na końcu listy); brak daty na końcu.
   const sorted = useMemo(() => {
     const base = transactions.filter(tx => (filter === 'all' || normalizeType(tx.type) === filter)
       && (!activeLabel || (tx.labels ?? []).includes(activeLabel)));
-    return [...base].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+    return base.reverse().sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
   }, [transactions, filter, activeLabel]);
 
   // W widoku „Wszystkie" pozycje różnych portfeli są zsumowane — porównanie
@@ -89,7 +88,7 @@ export default function Transactions() {
   const cfdQuote = tx => isCfd(tx) && normalizeType(tx.type) !== 'CASH';
   const shown = tx => {
     const v = txShown(tx);
-    return v == null ? '—' : `${cfdQuote(tx) && v > 0 ? '+' : ''}${fmt(v, 2, locale)} ${CUR_SYMBOLS[tx.currency] ?? tx.currency ?? ''}`;
+    return v == null ? '—' : `${cfdQuote(tx) && v > 0 ? '+' : ''}${fmt(v, 2, locale)} ${currencyLabel(tx.currency ?? '')}`;
   };
   const columns = [
     {
@@ -123,7 +122,7 @@ export default function Transactions() {
     },
     {
       key: 'price', header: t('price_label'), align: 'right',
-      render: tx => <span className={`text-dim ${blur ?? ''}`}>{tx.price != null ? `${fmt(tx.price, 2, locale)} ${cfdQuote(tx) ? '' : CUR_SYMBOLS[tx.currency] ?? tx.currency ?? ''}` : '—'}</span>,
+      render: tx => <span className={`text-dim ${blur ?? ''}`}>{tx.price != null ? `${fmt(tx.price, 2, locale)} ${cfdQuote(tx) ? '' : currencyLabel(tx.currency ?? '')}` : '—'}</span>,
     },
     {
       // Kwota w walucie transakcji, ale sortowanie po wartości w PLN —
@@ -155,7 +154,7 @@ export default function Transactions() {
   // Telefon: transakcja w dwóch wierszach (wcześniej ~145 px z pustą „Notatką”).
   const mobileRow = tx => {
     const k = normalizeType(tx.type);
-    const cur = CUR_SYMBOLS[tx.currency] ?? tx.currency ?? '';
+    const cur = currencyLabel(tx.currency ?? '');
     const detail = tx.ratio > 0 ? `×${fmtQty(tx.ratio)}` : tx.symbol && tx.qty != null && tx.price != null ? `${fmtQty(tx.qty)} × ${fmt(tx.price, 2, locale)}${cfdQuote(tx) ? '' : ` ${cur}`}` : null;
     return (
       <div className="flex items-center gap-3">

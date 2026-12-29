@@ -38,7 +38,8 @@ Xtrackers MSCI Emerging Markets (Acc)|ETF:em|XMME.DE XMME.L
 iShares STOXX Europe 600 (Dist)|ETF:europe|EXSA.DE
 iShares Core DAX (Acc)|ETF:europe|EXS1.DE
 Vanguard FTSE Developed Europe (Dist)|ETF:europe|VGEU.DE VEUR.AS VEUR.L
-iShares Core MSCI Europe (Dist)|ETF:europe|IMAE.AS IMEU.L
+iShares Core MSCI Europe (Acc)|ETF:europe|IMAE.AS
+iShares Core MSCI Europe (Dist)|ETF:europe|IMEU.L
 iShares MSCI Poland (Acc)|ETF:poland|SPOL.L IBCJ.DE
 iShares S&P 500 Information Technology (Acc)|Technology|QDVE.DE IUIT.L
 iShares S&P 500 Health Care (Acc)|Healthcare|QDVG.DE IUHC.L
@@ -61,7 +62,7 @@ VanEck Gold Miners (Acc)|Basic Materials|G2X.DE GDX.L
 iShares Physical Gold ETC|ETF:commodities|PPFB.DE SGLN.L IGLN.L
 Invesco Physical Gold ETC|ETF:commodities|8PSG.DE SGLD.L SGLP.L
 Xetra-Gold|ETF:commodities|4GLD.DE
-WisdomTree Physical Gold|ETF:commodities|VZLD.DE PHAU.L PHGP.L
+WisdomTree Physical Gold|ETF:commodities|PHAU.L PHGP.L
 iShares Physical Silver ETC|ETF:commodities|ISLN.L SSLN.L
 iShares Core Global Aggregate Bond EUR Hedged (Acc)|ETF:bonds|EUNA.DE
 iShares Core Global Aggregate Bond|ETF:bonds|AGGG.L AGGU.L AGGH.AS

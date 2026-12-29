@@ -10,11 +10,11 @@ import StockDetailModal from '../components/StockDetailModal';
 import SessionNotice from '../components/SessionNotice';
 import { Badge, Button, EmptyState, SegmentedControl, Skeleton } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
+import { currencyLabel } from '../utils/portfolioView.js';
 
 // Podsumowanie ostatniej sesji GPW / USA (GET /api/market-summary, liczone
 // na serwerze — market_summary.py). Ta sama strona otwiera się z pusha
 // wysyłanego po zamknięciu sesji.
-const CUR = { PLN: 'zł', USD: '$' };
 
 function tone(v) {
   return v == null ? 'text-faint' : v > 0 ? 'text-up' : v < 0 ? 'text-down' : 'text-dim';
@@ -180,7 +180,7 @@ export default function MarketSummary() {
               <BarChart3 size={22} className="shrink-0 text-dim" aria-hidden />
               <div className="min-w-0">
                 <div className="text-tiny font-bold uppercase tracking-wider text-dim">{t('mkt_turnover')}</div>
-                <div className="text-base font-bold tabular-nums text-fg sm:text-lg">{compact(data.turnover)} {CUR[data.currency] ?? data.currency}</div>
+                <div className="text-base font-bold tabular-nums text-fg sm:text-lg">{compact(data.turnover)} {currencyLabel(data.currency)}</div>
               </div>
             </div>
             <div className="card flex items-center gap-3 p-4">
