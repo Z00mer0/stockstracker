@@ -267,7 +267,7 @@ export default function Dashboard() {
   }, [allPositions, snapshots, transactions, fxRates, cash, outside.value, histFx]);
 
   // ── Zysk, procent i stopa roczna — te same liczby co w Portfelu i Historii ──
-  const flows = useFlowRows(useLiveSnapshots(enrichPosition));
+  const liveSnapshots = useLiveSnapshots(enrichPosition), flows = useFlowRows(liveSnapshots);
   const gain = useMemo(() => {
     const last = returnSeries(flows, { whole: true }).at(-1);
     // Pierwsze chwile nowego konta, przed pierwszym zapisem: suma składników.
@@ -494,7 +494,7 @@ export default function Dashboard() {
   const goals = <GoalsCard value={kpi.totalValue} monthlyDividends={kpi.annualDivPLN / 12} dispFx={dispFx} currLabel={currLabel} />;
   const outsideCard = <OutsideCard rows={outside.rows} dispFx={dispFx} currLabel={currLabel} blur={blur} />;
   // Bez zapisów wartości nie ma czego rysować — nowy portfel nie dostaje dwóch pustych kart.
-  const wig20Card = snapshots.length >= 2 && <IndexCard flows={flows} />;
+  const wig20Card = snapshots.length >= 2 && <IndexCard flows={flows} snapshots={liveSnapshots} />;
   const drawdownCard = snapshots.length >= 2 && <div className="h-[380px] lg:h-full lg:min-h-[380px]"><DrawdownCard headClass="card-head" flows={flows} /></div>;
   const editCash = viewOnly ? undefined : () => { setCashEdit({ ...cash }); setShowCashModal(true); };
 
