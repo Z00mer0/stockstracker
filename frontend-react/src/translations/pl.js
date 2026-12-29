@@ -1656,6 +1656,7 @@ export default {
   pa_conc_desc:       'Gdy jedna pozycja przekroczy próg udziału w portfelu (raz w tygodniu)',
   pa_weekly_desc:     'Podsumowanie tygodnia — w sobotę rano: wynik tygodnia bez wpłat, najlepsza i najsłabsza spółka:',
   offline_banner:     'Brak połączenia — pokazuję ostatnio zapisane dane portfela, ceny mogą być nieaktualne.',
+  offline_banner_at:  'Brak połączenia — pokazuję dane portfela z {date}, ceny mogą być nieaktualne.',
   wake_stale: 'Łączę z serwerem — na razie dane z ostatniej wizyty.',
   wake_first: 'Budzę serwer — pierwsze wczytanie może potrwać około minuty.',
   wake_failed: 'Serwer nie odpowiada — widzisz dane z ostatniej wizyty.',
