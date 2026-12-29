@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { usePrivacy } from '../../context/PrivacyContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import TickerLogo from '../../components/shared/TickerLogo';
-import { Badge, Button, Card, Input, SegmentedControl, Table } from '../../components/ui';
+import { Badge, Button, Card, Fold, Input, SegmentedControl, Table } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { lsSet } from '../../utils/safeStorage.js';
 import { rebalanceOrders, allocateNewMoney, REBAL_KEY, DRIFT_KEY, loadTargets, loadDriftThreshold } from '../../utils/rebalance.js';
@@ -169,7 +169,7 @@ function ConcentrationCard({ enriched, total }) {
     .map(p => ({ ...p, pct: total > 0 ? (p.valuePLN / total) * 100 : null }))
     .sort((a, b) => b.valuePLN - a.valuePLN);
   return (
-    <Card title={t('position_concentration')}>
+    <Card title={t('position_concentration')} fullTitle={t('position_concentration')}>
       <Table
         columns={[
           { key: 'symbol', header: t('col_symbol'), mobile: 'title', render: p => <span className="flex items-center gap-2"><TickerLogo symbol={p.symbol} /><span className="font-semibold text-fg">{p.symbol}</span></span> },
@@ -179,6 +179,7 @@ function ConcentrationCard({ enriched, total }) {
         rows={rows}
         rowKey={p => p.id ?? p.symbol}
         defaultSort={{ key: 'valuePLN', dir: 'desc' }}
+        foldId="concentration"
       />
     </Card>
   );
@@ -220,6 +221,7 @@ function RebalanceCard({ positions, total, targets, setTargets }) {
   return (
     <Card
       title={t('rebalance_section')}
+      fullTitle={t('rebalance_section')}
       actions={(
         <Button size="sm" variant={editMode ? 'primary' : 'secondary'} icon={editMode ? Save : Pencil} onClick={editMode ? saveEdit : openEdit}>
           {editMode ? t('save_goals') : t('set_goals')}
@@ -245,7 +247,7 @@ function RebalanceCard({ positions, total, targets, setTargets }) {
             {t('rebal_target_sum')}: {fmt(targetSum, 1)}%{!sumOk && ` ${t('rebal_should_be_100')}`}
           </p>
         )}
-        {positions.map(p => {
+        <Fold id="rebalance" total={positions.length}>{folded => (folded && !editMode ? positions.slice(0, 10) : positions).map(p => {
           const curPct = total > 0 ? (p.valuePLN / total) * 100 : 0;
           const tgt = targets[p.symbol] ?? null;
           const dev = tgt != null ? curPct - tgt : null;
@@ -276,7 +278,7 @@ function RebalanceCard({ positions, total, targets, setTargets }) {
               )}
             </div>
           );
-        })}
+        })}</Fold>
 
         {orders.length > 0 && (
           <div className="mt-1 border-t border-line pt-3">
@@ -294,6 +296,7 @@ function RebalanceCard({ positions, total, targets, setTargets }) {
               ]}
               rows={orders}
               rowKey={o => o.symbol}
+              foldId="rebalance_orders"
             />
           </div>
         )}

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import TickerLogo from '../../components/shared/TickerLogo';
 import EtfBadge from '../../components/shared/EtfBadge.jsx';
+import Fold from '../../components/ui/Fold.jsx';
 import { cx } from '../../components/ui/cx.js';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { formatDate, formatNumber } from '../../utils/format.js';
@@ -27,8 +28,9 @@ export default function DividendGroups({ dividends, fxRates, displayCurrency, bl
         <span className="text-dim">{t('tx_div_total').replace('{n}', groups.length)}</span>
         <span className={cx('text-[15px] font-semibold tabular-nums text-fg', blur)}>{money(total, only)}</span>
       </div>
+      <Fold id="tx_dividends" total={groups.length}>{folded => (
       <ul className="divide-y divide-line">
-        {groups.map(g => {
+        {(folded ? groups.slice(0, 10) : groups).map(g => {
           const expanded = open === g.symbol;
           return (
             <li key={g.symbol}>
@@ -64,6 +66,7 @@ export default function DividendGroups({ dividends, fxRates, displayCurrency, bl
           );
         })}
       </ul>
+      )}</Fold>
     </div>
   );
 }

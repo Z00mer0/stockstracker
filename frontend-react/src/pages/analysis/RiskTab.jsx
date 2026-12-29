@@ -204,7 +204,8 @@ function FxBreakdownCard({ enriched }) {
   const { fxRates, displayCurrency } = useApp();
   const { isPrivate } = usePrivacy();
   const breakdown = fxBreakdown(enriched, fxRates, displayCurrency);
-  const rows = enriched.filter(p => p.currency && p.currency !== displayCurrency && p.price != null);
+  const rows = enriched.filter(p => p.currency && p.currency !== displayCurrency && p.price != null)
+    .sort((x, y) => (y.valuePLN ?? 0) - (x.valuePLN ?? 0));
   if (!rows.length) return null;
 
   const pct = v => (v == null ? '—' : formatPercent(v, { locale, decimals: 2 }));
@@ -224,7 +225,7 @@ function FxBreakdownCard({ enriched }) {
   };
 
   return (
-    <Card title={t('fx_decomp')}>
+    <Card title={t('fx_decomp')} fullTitle={t('fx_decomp')}>
       <p className="px-4 pt-3 text-small text-faint">{t('fx_description')}</p>
       {done.length > 0 && (
         <div className="grid grid-cols-2 gap-3 px-4 pt-3 sm:grid-cols-3">
@@ -245,6 +246,7 @@ function FxBreakdownCard({ enriched }) {
         ]}
         rows={rows}
         rowKey={p => p.symbol}
+        foldId="fx_decomp"
       />
       <p className="px-4 pb-3 pt-2 text-tiny leading-relaxed text-faint">{t('fx_footer')}</p>
     </Card>

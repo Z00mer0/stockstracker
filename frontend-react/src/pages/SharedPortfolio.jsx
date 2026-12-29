@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 import { Lock, PieChart as PieIcon } from 'lucide-react';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { Card, EmptyState, Skeleton, Stat, Table } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
+import TickerLogo from '../components/shared/TickerLogo';
 import { tooltipProps } from '../components/charts/theme.js';
 import { formatNumber } from '../utils/format.js';
 
@@ -13,13 +14,11 @@ import { formatNumber } from '../utils/format.js';
 
 const COLORS = [
   '#60a5fa', '#34d399', '#f59e0b', '#f87171', '#a78bfa',
-  '#22d3ee', '#f472b6', '#fb7185', '#a3e635', '#fbbf24',
-  '#c084fc', '#4ade80', '#38bdf8', '#facc15', '#fb923c',
-  '#64748b',
+  '#22d3ee', '#f472b6', '#a3e635', '#fb923c', '#c084fc',
 ];
 const REST_COLOR = '#475569';
-const CHART_TOP_N = 15;        // ile spółek trafia na wykres przed "Inne"
-const LABEL_MIN_PCT = 3;       // etykiety % rysujemy tylko dla ≥3% (żeby się nie kotłowały)
+const CHART_TOP_N = 10;        // ile spółek trafia na wykres przed "Inne" — tyle, co wierszy zwiniętej tabeli
+const LABEL_MIN_PCT = 4;       // mniejszy wycinek nie mieści etykiety; nazwy są w tabeli obok
 
 // Etykieta % rysowana bezpośrednio na wycinku (label prop <Pie/>)
 function renderSliceLabel({ cx, cy, midAngle, innerRadius, outerRadius, percent, payload }) {
@@ -32,7 +31,7 @@ function renderSliceLabel({ cx, cy, midAngle, innerRadius, outerRadius, percent,
   return (
     <text x={x} y={y} fill="#fff" textAnchor="middle" dominantBaseline="central"
       style={{ fontSize: 12, fontWeight: 700, textShadow: '0 1px 2px rgba(0,0,0,0.55)' }}>
-      {payload.symbol} {formatNumber(pct, pct >= 10 ? 0 : 1)}%
+      {payload.rest && `${payload.symbol} `}{formatNumber(pct, 0)}%
     </text>
   );
 }
@@ -61,10 +60,19 @@ export default function SharedPortfolio() {
   })() : [];
 
   const m = data?.metrics || {};
+  const rows = useMemo(() => (data?.positions ?? []).map((p, i) => ({ ...p, i })), [data]);
+  const name = p => (
+    <span className="inline-flex items-center gap-2.5 font-semibold text-fg">
+      <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: p.i < CHART_TOP_N ? COLORS[p.i] : REST_COLOR }} />
+      <TickerLogo symbol={p.symbol} size={24} />
+      {p.symbol}
+    </span>
+  );
+  const result = p => <span className={cx('font-semibold tabular-nums', p.plPct == null ? 'text-faint' : p.plPct >= 0 ? 'text-up' : 'text-down')}>{p.plPct == null ? '—' : signedPct(p.plPct)}</span>;
 
   return (
     <div className="min-h-screen bg-bg px-4 py-8 text-fg">
-      <div className="mx-auto grid w-full max-w-2xl gap-4">
+      <div className="mx-auto grid w-full max-w-5xl gap-4">
         <header className="text-center">
           <p className="text-label font-semibold uppercase tracking-[0.1em] text-faint">{t('shared_kicker')}</p>
           {data && <h1 className="mt-1 text-h1 text-fg">{data.name}</h1>}
@@ -74,7 +82,7 @@ export default function SharedPortfolio() {
 
         {!data && !error && (
           <div className="grid gap-3" aria-busy="true">
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{[0, 1, 2].map(i => <Skeleton key={i} className="h-20" rounded="rounded-card" />)}</div>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-20" rounded="rounded-card" />)}</div>
             <Skeleton className="h-80" rounded="rounded-card" />
           </div>
         )}
@@ -83,7 +91,7 @@ export default function SharedPortfolio() {
 
         {data && data.positions.length > 0 && (
           <>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               {m.plPct != null && <Stat label={t('shared_result')} tone={m.plPct >= 0 ? 'up' : 'down'} value={signedPct(m.plPct)} />}
               {m.moic != null && <Stat label="MOIC" value={`${fmt(m.moic, 2)}x`} />}
               {m.irrPct != null && <Stat label={t('shared_irr')} tone={m.irrPct >= 0 ? 'up' : 'down'} value={signedPct(m.irrPct)} />}
@@ -100,11 +108,13 @@ export default function SharedPortfolio() {
             </div>
 
             <Card>
-              <div className="h-80 px-2 pt-4">
+              <div className="md:grid md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+              <div className="h-80 px-2 pt-4 md:h-96">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie data={pieData} dataKey="pct" nameKey="symbol"
-                      innerRadius="45%" outerRadius="88%"
+                      innerRadius="52%" outerRadius="92%"
+                      startAngle={90} endAngle={-270}
                       paddingAngle={1.2} strokeWidth={0} isAnimationActive={false}
                       label={renderSliceLabel} labelLine={false}>
                       {pieData.map((p, i) => (
@@ -118,26 +128,26 @@ export default function SharedPortfolio() {
                   </PieChart>
                 </ResponsiveContainer>
               </div>
+              <div className="min-w-0 md:border-l md:border-line">
               <Table
+                foldId="shared"
                 columns={[
-                  {
-                    key: 'symbol', header: t('shared_col_position'), mobile: 'title',
-                    render: p => (
-                      <span className="inline-flex items-center gap-2 font-semibold text-fg">
-                        <span aria-hidden className="h-2.5 w-2.5 rounded-[3px]" style={{ background: p.i < CHART_TOP_N ? COLORS[p.i % COLORS.length] : REST_COLOR }} />
-                        {p.symbol}
-                      </span>
-                    ),
-                  },
+                  { key: 'symbol', header: t('shared_col_position'), render: name },
                   { key: 'pct', header: t('col_share_pct'), align: 'right', render: p => <span className="tabular-nums">{fmt(p.pct)}%</span> },
-                  {
-                    key: 'plPct', header: t('shared_result'), align: 'right', mobile: 'aside',
-                    render: p => <span className={cx('font-semibold tabular-nums', p.plPct == null ? 'text-faint' : p.plPct >= 0 ? 'text-up' : 'text-down')}>{p.plPct == null ? '—' : signedPct(p.plPct)}</span>,
-                  },
+                  { key: 'plPct', header: t('shared_result'), align: 'right', render: result },
                 ]}
-                rows={data.positions.map((p, i) => ({ ...p, i }))}
+                mobileRow={p => (
+                  <div className="flex items-center gap-3">
+                    <span className="min-w-0 flex-1">{name(p)}</span>
+                    <span className="tabular-nums text-dim">{fmt(p.pct)}%</span>
+                    <span className="min-w-[4.5rem] text-right">{result(p)}</span>
+                  </div>
+                )}
+                rows={rows}
                 rowKey={p => p.symbol}
               />
+              </div>
+              </div>
             </Card>
           </>
         )}

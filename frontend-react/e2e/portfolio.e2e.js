@@ -185,3 +185,25 @@ test('ETF spoza listy: skład funduszu z USA na ten sam indeks, z podpisem', asy
   await expect(dlg).toContainText('NVIDIA');
   await expect(dlg).toContainText('Skład z raportu funduszu IVV z USA');
 });
+
+test('długa tabela pozycji: zwijanie z pamięcią i pełny ekran', async ({ page, context, user }) => {
+  const holdings = Array.from({ length: 20 }, (_, i) => ({ symbol: `FLD${String(i).padStart(2, '0')}`, qty: 1, avgPrice: 100 + i, currency: 'USD' }));
+  const p = await seedPortfolio(context.request, { holdings });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const rows = root => root.getByRole('row', { name: /FLD\d\d/ });
+  const main = page.locator('main');
+  await expect(rows(main)).toHaveCount(10);
+  await main.getByRole('button', { name: 'Pokaż wszystkie (20)' }).click();
+  await expect(rows(main)).toHaveCount(20);
+  await page.reload();
+  await expect(rows(main)).toHaveCount(20);
+  await main.getByRole('button', { name: 'Zwiń', exact: true }).click();
+  await expect(rows(main)).toHaveCount(10);
+
+  await main.getByRole('button', { name: 'Pełny ekran' }).click();
+  const full = page.getByRole('dialog', { name: 'Pozycje' });
+  await expect(rows(full)).toHaveCount(20);
+  await page.keyboard.press('Escape');
+  await expect(full).toBeHidden();
+  await expect(rows(main)).toHaveCount(10);
+});
