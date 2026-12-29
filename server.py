@@ -1421,6 +1421,10 @@ _NBP_B = {'ts': 0, 'rates': {}}
 _OWN_DAYS = 100      # wgrane ręcznie obowiązują do następnego kwartału
 
 
+# Wspólne sprawozdania pochodzą tylko ze źródeł; wpisane lub wgrane przez kogoś są w financials_own.
+_FROM_SOURCE = "source NOT IN ('manual', 'screenshot')"
+
+
 def _own_financials(username, symbol):
     """{okres: sprawozdanie} wgrane przez tę osobę."""
     if not username:
@@ -1443,7 +1447,7 @@ def _save_own_financials(username, symbol, period, data, source):
 def _stored_financials(symbol, username=None):
     """Zapisane sprawozdania [kwartalne, roczne] — te, które są; własne przed wspólnymi."""
     with _conn() as c, c.cursor() as cur:
-        cur.execute("SELECT period, data_json FROM financials WHERE symbol=%s", (symbol,))
+        cur.execute(f"SELECT period, data_json FROM financials WHERE symbol=%s AND {_FROM_SOURCE}", (symbol,))
         found = {p: json.loads(d) for p, d in cur.fetchall()}
     own = _own_financials(username, symbol)
     if 'quarterly' in found and 'quarterly' not in own:
@@ -1479,7 +1483,7 @@ def _fin_for_view(symbol, fin):
     fin = fundamentals.cleaned(fin)
     if symbol.endswith('.WA') and fin.get('period') == 'quarterly' and fin.get('source') not in ('manual', 'screenshot'):
         with _conn() as c, c.cursor() as cur:
-            cur.execute("SELECT data_json FROM financials WHERE symbol=%s AND period='annual'", (symbol,))
+            cur.execute(f"SELECT data_json FROM financials WHERE symbol=%s AND period='annual' AND {_FROM_SOURCE}", (symbol,))
             row = cur.fetchone()
         fin = fundamentals.quarter_with_final(fin, json.loads(row[0]) if row else None)
     own, quote = fin.get('currency'), (fin.get('valuation') or {}).get('priceCurrency') or _home_currency(symbol)
@@ -1514,15 +1518,11 @@ def _refresh_financials_background(symbols=None):
                 try:
                     with _conn() as conn, conn.cursor() as cur:
                         cur.execute(
-                            "SELECT fetched_at, source, data_json LIKE %s FROM financials WHERE symbol=%s AND period=%s",
+                            f"SELECT fetched_at, data_json LIKE %s FROM financials WHERE symbol=%s AND period=%s AND {_FROM_SOURCE}",
                             (f'%"version": {fundamentals.VERSION}%', sym, period)
                         )
                         row = cur.fetchone()
-                    # Dane wgrane ręcznie zostają do następnego kwartału — wcześniej
-                    # odświeżanie nadpisywało je po dwóch tygodniach.
-                    by_hand = bool(row) and row[1] in ('manual', 'screenshot')
-                    limit = cutoff - datetime.timedelta(days=90) if by_hand else cutoff
-                    stale = not row or row[0].replace(tzinfo=datetime.timezone.utc) < limit or not (by_hand or row[2])
+                    stale = not row or row[0].replace(tzinfo=datetime.timezone.utc) < cutoff or not row[1]
                     if stale:
                         to_refresh.append((sym, period))
                 except Exception:
@@ -5260,7 +5260,7 @@ def _report_to_statements(isin):
     """Nowy raport okresowy od razu w zapisanych sprawozdaniach spółki, bez czekania na Yahoo i Bankiera."""
     symbol = next((f'{t}.WA' for t, i in _GPW_ISINS['map'].items() if i == isin), None)
     with _conn() as c, c.cursor() as cur:
-        cur.execute("SELECT period, data_json FROM financials WHERE symbol=%s AND source NOT IN ('manual', 'screenshot')", (symbol,))
+        cur.execute(f"SELECT period, data_json FROM financials WHERE symbol=%s AND {_FROM_SOURCE}", (symbol,))
         rows = cur.fetchall()
     for period, stored in rows:
         old = json.loads(stored)
@@ -7374,15 +7374,15 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(200, {'runs': [], 'note': 'file mode — brak historii'}); return
             try:
                 with _conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-                    cur.execute("SELECT ran_at, stats_json FROM push_runs ORDER BY id DESC LIMIT 20")
+                    cur.execute("SELECT ran_at FROM push_runs ORDER BY id DESC LIMIT 20")
                     rows = cur.fetchall()
                     cur.execute("SELECT COUNT(*) AS n FROM push_subscriptions WHERE username=%s", (username,))
                     subs_count = cur.fetchone()['n']
-                runs = [{'ranAt': r['ran_at'].isoformat(), 'stats': json.loads(r['stats_json'])} for r in rows]
+                runs = [{'ranAt': r['ran_at'].isoformat()} for r in rows]      # bez liczb: dotyczą wszystkich kont
                 self.send_json(200, {
                     'runs': runs,
                     'subscriptions': subs_count,
-                    'espi': {**_ESPI_STATUS, 'ai': dict(_AI_ERROR)},
+                    'espi': {**{k: _ESPI_STATUS.get(k) for k in ('at', 'errors')}, 'ai': dict(_AI_ERROR)},
                     'lastRunAt': runs[0]['ranAt'] if runs else None,
                 }); return
             except Exception as e:
@@ -8021,15 +8021,14 @@ class Handler(SimpleHTTPRequestHandler):
                 if own:
                     self.send_json(200, _fin_for_view(symbol, own)); return
                 with _conn() as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-                    cur.execute("SELECT data_json, source, fetched_at FROM financials WHERE symbol=%s AND period=%s", (symbol, period))
+                    cur.execute(f"SELECT data_json, source, fetched_at FROM financials WHERE symbol=%s AND period=%s AND {_FROM_SOURCE}", (symbol, period))
                     row = cur.fetchone()
                 if row:
                     cached = {**json.loads(row['data_json']), 'source': row['source'], 'fetchedAt': row['fetched_at'].isoformat()}
                     age = (datetime.datetime.now(datetime.timezone.utc) - row['fetched_at']).days
-                    by_hand = row['source'] in ('manual', 'screenshot')
                     if cached.get('period', period) != period:
                         cached = None                       # pod kluczem kwartałów leżą dane roczne
-                    elif not force and (age < 90 if by_hand else age < _financials_days(cached) and cached.get('version') == fundamentals.VERSION):
+                    elif not force and (age < _financials_days(cached) and cached.get('version') == fundamentals.VERSION):
                         self.send_json(200, _fin_for_view(symbol, cached)); return
             except Exception as e:
                 log.warning(f'[financials] db read error: {e}')
@@ -8201,11 +8200,13 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(400, {'error': 'invalid symbol'}); return
             # Nazwa i kurs z aplikacji: bez nich AI zgadywało, czym jest spółka
             # (HOOD jako „e-commerce”), i odwracało porównanie wyceny DCF z kursem.
-            co_name = re.sub(r'[^\w .,&\'()\-]', '', qs.get('name', ''))[:120].strip()
+            # Nazwę mógł wpisać użytkownik, więc służy tylko jemu: do wspólnej pamięci idą opisy z nazwą i kursem, które zna serwer.
+            app_name = re.sub(r'[^\w .,&\'()\-]', '', qs.get('name', ''))[:120].strip()
+            co_name = ''
             try:
-                live_price = float(qs.get('price', '') or 0) or None
+                app_price = float(qs.get('price', '') or 0) or None
             except ValueError:
-                live_price = None
+                app_price = None
             force = qs.get('force') == '1'
             lang = _lang(qs.get('lang'))
             no_data = (f'Not enough data on {symbol}. Load its financials in the Analysis tab.' if lang == 'en' else
@@ -8223,7 +8224,7 @@ class Handler(SimpleHTTPRequestHandler):
                 with _conn() as conn, conn.cursor() as cur:
                     cur.execute(
                         """SELECT summary FROM stock_summaries WHERE symbol=%s AND created_at > NOW() - INTERVAL '7 days'
-                           AND created_at > '2026-12-29 15:00+00'   -- starsze miały zmianę przychodów z kwartału zamiast z roku
+                           AND created_at > '2026-12-29 17:10+00'   -- starsze mogły mieć nazwę i kurs z aplikacji
                            AND created_at > COALESCE((SELECT MAX(fetched_at) FROM financials WHERE symbol=%s), '-infinity')
                            AND created_at > COALESCE((SELECT checked_at FROM company_profiles WHERE symbol=%s AND about IS NOT NULL), '-infinity')""",
                         (_cache_key(symbol, lang), symbol, symbol))
@@ -8253,7 +8254,7 @@ class Handler(SimpleHTTPRequestHandler):
                         v = d.get(k); return v.get('raw') if isinstance(v, dict) else v
                     ap2 = yf_res.get('assetProfile', {})
                     m['bizSummary'] = ap2.get('longBusinessSummary', '')
-                    co_name = co_name or (yf_res.get('price') or {}).get('longName') or ''
+                    co_name = (yf_res.get('price') or {}).get('longName') or ''
                     m['sector']     = ap2.get('sector', '')
                     m['industry']   = ap2.get('industry', '')
                     m['country']    = ap2.get('country', '')
@@ -8269,6 +8270,9 @@ class Handler(SimpleHTTPRequestHandler):
                 'underperform': 'Sprzedaj', 'sell': 'Silna sprzedaż',
             } if lang == 'pl' else {'strong_buy': 'Strong buy', 'buy': 'Buy', 'hold': 'Hold', 'underperform': 'Sell', 'sell': 'Strong sell'}
             co_name = co_name or _company_name(symbol)
+            server_price = _share_price(symbol)
+            private = own_data or not co_name or not server_price
+            co_name, live_price = co_name or app_name, server_price or app_price
             profile = _company_profile(symbol) if DATABASE_URL else None
             if profile:
                 m['bizSummary'] = profile['about']
@@ -8288,7 +8292,6 @@ class Handler(SimpleHTTPRequestHandler):
 
             ctx_lines += facts
 
-            live_price = live_price or _share_price(symbol)      # strona AI nie podaje kursu
             results = company_text.results(snap, lang)
             valuation = company_text.valuation(snap, _snapshot_dcf(snap, live_price), live_price, datetime.date.today().strftime('%d.%m.%Y'),
                                                m.get('targetPrice'), _rec_pl.get((m.get('recKey') or '').lower()), lang)
@@ -8360,7 +8363,7 @@ class Handler(SimpleHTTPRequestHandler):
                         text = company_text.with_facts(text, results, valuation)
                 if resp.choices[0].finish_reason == 'length':
                     self.send_json(200, {'summary': text + _AI_TRUNCATED_NOTE[lang], 'profile': profile}); return
-                if own_data or not known or not whole:      # nieudane tłumaczenie: następnym razem spróbujemy znowu
+                if private or not whole:      # nieudane tłumaczenie: następnym razem spróbujemy znowu
                     self.send_json(200, {'summary': text, 'profile': profile}); return
                 try:
                     with _conn() as conn, conn.cursor() as cur:
@@ -9966,7 +9969,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(400, {'error': 'invalid_json'}); return
             symbol = body.get('symbol', '')
             period = body.get('period', '')
-            company_name = str(body.get('companyName', '')).strip()[:120]
+            app_name = str(body.get('companyName', '')).strip()[:120]
             force = body.get('force', False)
             lang = _lang(body.get('lang'))
             import re as _re
@@ -9985,7 +9988,7 @@ class Handler(SimpleHTTPRequestHandler):
                     with _conn() as c, c.cursor() as cur:
                         cur.execute(
                             """SELECT analysis FROM financial_analyses WHERE symbol=%s AND period=%s AND created_at > NOW() - INTERVAL '7 days'
-                               AND created_at > '2026-12-29 15:00+00'   -- starsze dopisywały liczby spoza sprawozdań
+                               AND created_at > '2026-12-29 17:10+00'   -- starsze mogły mieć nazwę spółki z aplikacji
                                AND created_at > COALESCE((SELECT MAX(fetched_at) FROM financials WHERE symbol=%s), '-infinity')""",
                             (symbol, _cache_key(period, lang), symbol)
                         )
@@ -10014,7 +10017,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 with _conn() as c, c.cursor() as cur:
                     cur.execute(
-                        "SELECT data_json FROM financials WHERE symbol=%s AND period=%s ORDER BY fetched_at DESC LIMIT 1",
+                        f"SELECT data_json FROM financials WHERE symbol=%s AND period=%s AND {_FROM_SOURCE}",
                         (symbol, period)
                     )
                     fin_row = cur.fetchone()
@@ -10034,6 +10037,9 @@ class Handler(SimpleHTTPRequestHandler):
             fin_data = fundamentals.cleaned(fin_row[0] if isinstance(fin_row[0], dict) else json.loads(fin_row[0]))
             currency = fin_data.get('currency', 'PLN')
             # Build prompt
+            # Nazwa z przeglądarki mogła być wpisana ręcznie — analiza z nią nie trafia do wspólnej pamięci.
+            known_name = _company_name(symbol)
+            company_name = known_name or app_name
             company_display = f'{company_name} ({symbol})' if company_name else symbol
             system_prompt = (
                 'Jesteś profesjonalnym analitykiem giełdowym (Equity Research Analyst) specjalizującym się w GPW i rynkach europejskich. '
@@ -10113,7 +10119,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.wfile.flush()
 
             # Cache to DB (własne dane — bez zapisu do wspólnej pamięci)
-            if full_text and not own:
+            if full_text and not own and (known_name or not app_name):
                 analysis_text = ''.join(full_text)
                 try:
                     with _conn() as c, c.cursor() as cur:
