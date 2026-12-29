@@ -13,7 +13,7 @@ const bench = [
 
 describe('compareWithBenchmark', () => {
   it('łącznie, rok po roku i różnica w pkt proc.', () => {
-    const r = compareWithBenchmark(rows, bench);
+    const r = compareWithBenchmark(rows, bench, { whole: true });
     expect(r.you).toBeCloseTo(45.2, 9);
     expect(r.bench).toBeCloseTo(8.9, 9);
     expect(r.diff).toBeCloseTo(36.3, 9);
@@ -24,6 +24,7 @@ describe('compareWithBenchmark', () => {
     ]);
     expect(r.years[1].diff).toBeCloseTo(20, 9);
     expect(r.youCagr).toBeGreaterThan(r.benchCagr);
+    expect(compareWithBenchmark(rows, bench).youCagr).toBeNull();
   });
 
   it('wpłata w trakcie kupuje indeks w swoim dniu, więc bez wpływu na różnicę', () => {

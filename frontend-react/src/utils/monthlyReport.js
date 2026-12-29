@@ -71,7 +71,8 @@ export function monthlyReport({ snapshots = [], transactions = [], fxRates = {},
   const flows = net ? endSnap.capital - startSnap.capital : 0;
   const result = endSnap.total - startSnap.total - flows;
   // Procent jak w Historii; bez aktywów, których dawnej wartości nie znamy (fixed).
-  const rows = asc.filter(s => s.date >= startSnap.date && s.date <= endSnap.date)
+  // Tu także dni z kontem na zero — wpłata po nich ma wtedy swój dzień.
+  const rows = [...snapshots].sort((a, b) => a.date.localeCompare(b.date)).filter(s => s.total != null && s.date >= startSnap.date && s.date <= endSnap.date)
     .map(s => ({ date: s.date, total: s.total - (s.fixed ?? 0), capital: net && s.capital != null ? s.capital - (s.fixed ?? 0) : null }));
 
   const inMonth = t => t.date && t.date.slice(0, 10) >= start && t.date.slice(0, 10) <= end;
@@ -90,7 +91,7 @@ export function monthlyReport({ snapshots = [], transactions = [], fxRates = {},
   return {
     month, startDate: startSnap.date, endDate: endSnap.date, partial,
     startValue: startSnap.total, endValue: endSnap.total,
-    net, flows, result, pct: periodPct(rows),
+    net, flows, result, pct: periodPct(rows), rows,
     dividends, fees, buys, sells, realized,
   };
 }

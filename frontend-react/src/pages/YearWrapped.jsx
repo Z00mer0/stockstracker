@@ -15,7 +15,7 @@ import { useHistoricalFx } from '../hooks/useHistoricalFx.js';
 import { currencyLabel, currencyOf, dataUrlFor } from '../utils/portfolioView.js';
 import { rebaseRows, snapshotRows } from '../utils/capital.js';
 import { fetchPriceOnDate } from '../utils/priceOnDate.js';
-import { marketChange } from '../utils/marketChange.js';
+import { useMarketBench } from '../hooks/useMarketBench.js';
 import { localDate } from '../utils/localDate.js';
 import { companyYear, yearWrapped, wrappedPersona, defaultWrappedYear } from '../utils/yearWrapped.js';
 
@@ -50,10 +50,9 @@ function useScopeData(scope, groups) {
   return data;
 }
 
-// Ceny spółek na początku i na końcu roku (gwiazda / rozczarowanie) i rynek (S&P 500, WIG20).
-function useYearPrices(data, year, currency) {
+// Ceny spółek na początku i na końcu roku (gwiazda / rozczarowanie).
+function useYearPrices(data, year) {
   const [prices, setPrices] = useState(null);
-  const [bench, setBench] = useState({});
   const today = localDate();
   const start = `${year - 1}-12-31`;
   const end = `${year}-12-31` < today ? `${year}-12-31` : today;
@@ -61,16 +60,15 @@ function useYearPrices(data, year, currency) {
   const key = useMemo(() => (!data ? '' : companyYear({ ...data, year }).filter(c => (c.start || c.end) && !isFundSymbol(c.symbol)).map(c => c.symbol).slice(0, 30).join(',')), [data, year]);
   useEffect(() => {
     let cancelled = false;
-    setPrices(null); setBench({});
+    setPrices(null);
     if (!data) return undefined;
     Promise.all(key.split(',').filter(Boolean).map(async s => {
       const [a, b] = await Promise.all([fetchPriceOnDate(s, start).catch(() => null), fetchPriceOnDate(s, end).catch(() => null)]);
       return [s, { start: a, end: b }];
     })).then(list => { if (!cancelled) setPrices(Object.fromEntries(list)); });
-    marketChange(start, end, currency).then(m => { if (!cancelled) setBench(m); });
     return () => { cancelled = true; };
-  }, [data, key, start, end, currency]);
-  return { prices, bench };
+  }, [data, key, start, end]);
+  return prices;
 }
 
 export default function YearWrapped() {
@@ -87,7 +85,7 @@ export default function YearWrapped() {
   // Kwoty i wynik w walucie portfela; całe konto w różnych walutach — w złotych.
   const currency = currencyOf(scope, portfolios, groups);
   const hist = useHistoricalFx(data?.transactions ?? [], currency);
-  const { prices, bench } = useYearPrices(data, year, currency);
+  const prices = useYearPrices(data, year);
   const snapshots = useMemo(() => {
     if (!data || currency === 'PLN') return data?.snapshots;
     const cashPLN = Object.entries(data.cash ?? {}).reduce((s, [c, a]) => s + (a || 0) * (fxRates[c] ?? 1), 0);
@@ -97,6 +95,7 @@ export default function YearWrapped() {
     () => (data ? yearWrapped({ ...data, snapshots, fxRates, hist, year, prices }) : undefined),
     [data, snapshots, fxRates, hist, year, prices],
   );
+  const bench = useMarketBench(stats?.rows, { currency, snapshots: data?.snapshots, fxRates });
   const persona = stats ? wrappedPersona(stats, bench) : null;
   const [showAmounts, setShowAmounts] = useState(!isPrivate);
 

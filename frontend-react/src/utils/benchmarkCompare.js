@@ -85,7 +85,8 @@ export function compareWithBenchmark(rows, bench, { whole = false } = {}) {
   return {
     from: pts[0].date, to: pts.at(-1).date,
     you: all.you, bench: all.bench, diff: all.diff,
-    youCagr: annualPct(pts), benchCagr: annualPct(pts, pts.at(-1).total + all.gap),
+    // Tylko dla całej historii: przy krótszej stopa roczna obok wyniku okresu wyglądała na błąd.
+    youCagr: whole ? annualPct(pts) : null, benchCagr: whole ? annualPct(pts, pts.at(-1).total + all.gap) : null,
     years: years.reverse(),
   };
 }

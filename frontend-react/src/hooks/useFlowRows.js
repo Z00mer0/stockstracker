@@ -9,7 +9,7 @@ export function useFlowRows(live) {
   const snapshots = live ?? saved;
   return useMemo(() => {
     const cashPLN = Object.entries(cash ?? {}).reduce((s, [c, a]) => s + (a || 0) * (fxRates[c] ?? 1), 0);
-    return rebaseRows(snapshotRows(snapshots, { transactions, fxRates, cashPLN, base: displayCurrency }), displayCurrency, fxRates).filter(r => r.total > 0);
+    return rebaseRows(snapshotRows(snapshots, { transactions, fxRates, cashPLN, base: displayCurrency }), displayCurrency, fxRates).filter(r => r.total != null);
   }, [displayCurrency, snapshots, transactions, fxRates, cash]);
 }
 

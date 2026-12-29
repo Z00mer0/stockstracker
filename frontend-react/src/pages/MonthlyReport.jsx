@@ -15,7 +15,7 @@ import { addOutside } from '../utils/outsideAssets.js';
 import { useLiveSnapshots } from '../hooks/useLiveSnapshots.js';
 import { snapshotRows, rebaseRows } from '../utils/capital.js';
 import { fetchPriceOnDate } from '../utils/priceOnDate.js';
-import { marketChange } from '../utils/marketChange.js';
+import { useMarketBench } from '../hooks/useMarketBench.js';
 import { isCfd, normalizeType } from '../utils/transactions.js';
 import TickerLogo from '../components/shared/TickerLogo';
 import { Button, Card, EmptyState, IconButton, PageHeader, Stat } from '../components/ui';
@@ -75,18 +75,17 @@ function Report() {
     return [...new Set([...portfolio.filter(p => p.qty > 0).map(p => p.symbol), ...sold])].filter(Boolean).slice(0, 30);
   }, [portfolio, transactions, start, end]);
   const [movers, setMovers] = useState(null);
-  const [bench, setBench] = useState({});
+  const bench = useMarketBench(report?.rows, { currency: displayCurrency, snapshots, fxRates });
   const [pdfOpen, setPdfOpen] = useState(false);
   useEffect(() => {
     let cancelled = false;
-    setMovers(null); setBench({});
+    setMovers(null);
     Promise.all(symbols.map(async s => {
       const [a, b] = await Promise.all([fetchPriceOnDate(s, prevEnd).catch(() => null), fetchPriceOnDate(s, until).catch(() => null)]);
       return { symbol: s, pct: changePct(a?.price, b?.price) };
     })).then(list => { if (!cancelled) setMovers(list.filter(m => m.pct != null).sort((x, y) => y.pct - x.pct)); });
-    marketChange(prevEnd, until, displayCurrency).then(m => { if (!cancelled) setBench(m); });
     return () => { cancelled = true; };
-  }, [symbols.join(','), prevEnd, until, displayCurrency]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [symbols.join(','), prevEnd, until]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dispFx = fxRates[displayCurrency] ?? 1;
   const cur = displayCurrency === 'PLN' ? 'zł' : displayCurrency;
