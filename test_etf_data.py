@@ -1,4 +1,5 @@
 """Karta ETF-u: etf_data.json, wyszukanie po symbolu i zasada wyboru Acc/Dist."""
+import datetime
 import json
 import re
 import sys
@@ -8,6 +9,7 @@ ROOT = Path(__file__).parent
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools')]
 import build_etf_data as build                   # noqa: E402
 import etf_data                                  # noqa: E402
+import etf_kid_ter as kid                        # noqa: E402
 
 
 def test_karta():
@@ -41,8 +43,21 @@ def test_acc_dist():
     assert build.policy(['Invesco EQQQ'], None, None) is None
 
 
+def test_oplaty():
+    today = datetime.date(2026, 12, 29)
+    text = ('ISIN: IE00B5BMR087 This document is dated 15 December 2026. Management fees and 0.07% of the value of your investment per year. '
+            'Transaction costs 0.01% of the value of your investment per year.')
+    assert kid.parse(text, 'IE00B5BMR087', today) == (0.07, '2026-12-15')
+    assert kid.parse(text, 'IE00B4L5Y983', today) is None                          # KID innego funduszu
+    assert kid.parse(text.replace('2026', '2020'), 'IE00B5BMR087', today) is None  # stary
+    rows = 'A IE00B5BMR087 0.07%\nB IE00B4L5Y983 0,20 %\nC IE00BKM4GZ66 0.18% 0.05%\nD LU0290358497 0.10%\nD LU0290358497 0.05%\nE 0.30%'
+    assert kid.parse_list(rows, 'only') == {'IE00B5BMR087': 0.07, 'IE00B4L5Y983': 0.2}   # niejednoznaczne odpadają
+    assert kid.parse_list(rows, 'first')['IE00BKM4GZ66'] == 0.18
+
+
 if __name__ == '__main__':
     test_karta()
     test_dane()
     test_acc_dist()
+    test_oplaty()
     print('WSZYSTKO OK')

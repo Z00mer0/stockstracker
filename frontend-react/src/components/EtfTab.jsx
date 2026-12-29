@@ -64,7 +64,7 @@ export default function EtfTab({ symbol, name, type, valueDisp = null, currency 
   if (!facts) return <EmptyState icon={PieChart} title={t('etf_no_data')} description={`${group ? `${t('etf_group')}: ${sectorLabel(group, t)}. ` : ''}${t('etf_no_data_hint')}`} />;
 
   const pct = (v, d = 1) => `${formatNumber(v, d, locale)}%`;
-  const ter = facts.ter != null ? pct(facts.ter, facts.ter * 100 % 1 > 0.001 ? 4 : 2) : '—';
+  const ter = facts.ter != null ? pct(facts.ter, Math.abs(facts.ter - Math.round(facts.ter * 100) / 100) > 1e-6 ? 4 : 2) : '—';
   const yearly = facts.ter > 0 && valueDisp > 0 ? valueDisp * facts.ter / 100 : null;
   const bars = (o, label) => Object.entries(o).map(([key, w]) => ({ key, w, label: key === 'Other' ? t('etf_rest') : label(key) }));
   const years = k => k.replace(/ Years$/, '').replace(/^(\d+)\+$/, `${t('etf_over')} $1`).replace(' - ', '–');

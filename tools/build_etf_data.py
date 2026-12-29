@@ -140,7 +140,11 @@ def main():
     print(f'Xetra {len(xetra)}, BETA {len(polish)} → {len(isins)} funduszy ({as_of})')
     if len(xetra) < 2500 or len(polish) < 10:
         sys.exit('Za mało funduszy — źródło zmieniło układ. Plik zostaje bez zmian.')
+    old = json.loads(OUT.read_text(encoding='utf-8'))['funds'] if OUT.exists() else {}
     data = build(xetra, polish, cfi(isins), tickers(isins), as_of)
+    for isin, f in data['funds'].items():      # opłaty dokłada tools/etf_kid_ter.py
+        if 't' not in f and 'td' in old.get(isin, {}):
+            f.update(t=old[isin]['t'], td=old[isin]['td'])
     OUT.write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
     print(f'{OUT.name}: {len(data["funds"])} funduszy, {len(data["symbols"])} symboli, {OUT.stat().st_size // 1024} kB')
 

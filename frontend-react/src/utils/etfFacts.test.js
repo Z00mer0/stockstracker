@@ -42,6 +42,7 @@ describe('dane funduszy (etfFacts.json)', () => {
   it('karta z rejestru w tym samym kształcie; czego nie ma, tego nie zgaduje', () => {
     expect(fromCard({ isin: 'LU1', country: 'LU', policy: 'D', replication: 'swap', aum: 1200, aumCurrency: 'EUR', asOf: '2026-10-31' }))
       .toEqual({ isin: 'LU1', country: 'LU', acc: false, rep: 'synthetic', aum: [1.2e9, 'EUR'], asOf: '2026-10-31', src: 'Deutsche Börse, ESMA' });
+    expect(fromCard({ isin: 'IE1', country: 'IE', ter: 0.07, terDate: '2026-12-15', family: 'iShares' })).toMatchObject({ ter: 0.07, src: 'Deutsche Börse, ESMA, iShares' });
     expect(fromCard({ isin: 'IE1', country: 'IE' })).not.toHaveProperty('acc');
     expect(fromCard(null)).toBeNull();
   });

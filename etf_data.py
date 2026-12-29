@@ -3,7 +3,7 @@ import functools
 import json
 from pathlib import Path
 
-_KEYS = {'n': 'name', 'f': 'family', 'c': 'country', 't': 'ter', 'p': 'policy', 'r': 'replication', 'a': 'aum', 'ac': 'aumCurrency',
+_KEYS = {'n': 'name', 'f': 'family', 'c': 'country', 't': 'ter', 'td': 'terDate', 'p': 'policy', 'r': 'replication', 'a': 'aum', 'ac': 'aumCurrency',
          'm': 'active', 'e': 'etc'}
 
 
