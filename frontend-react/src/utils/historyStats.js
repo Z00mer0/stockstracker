@@ -1,19 +1,15 @@
-// Statystyki Historii liczone bez wpłat i wypłat.
-//
-// Wcześniej: zysk okresu = wartość na końcu − wartość na początku, stopa
-// zwrotu = wartość / pierwsza wartość − 1, CAGR z (wartość / koszt)
-// rozciągniętego na długość okresu. Każda wpłata i każdy zakup liczyły się
-// jak zarobek — demo pokazywało +381%, a kolumna P&L tej samej strony +12,5%.
-//
-// Teraz:
+import { calcXIRR } from './xirr.js';
+
+// Zysk i stopy zwrotu liczone bez wpłat i wypłat — jedne wzory dla Startu, Portfela,
+// Historii, Raportu i porównania z indeksem.
 //   zysk dnia   = wartość − kapitał własny
 //   zysk okresu = zysk na końcu − zysk na początku
-//   stopa zwrotu — ważona czasem (TWR): dzienne stopy z wartości po odjęciu
-//                  wpłat tego dnia, przemnożone. Wpłata nie jest zyskiem,
-//                  a duża wpłata nie „rozwadnia" wcześniejszych wyników.
-//   CAGR        — TWR w skali roku, od pełnego roku (krótszy okres w skali
-//                 roku daje fikcję: +25% w 2 miesiące to „+280% rocznie”)
-//   obsunięcie  — ubytek zysku od szczytu, a nie wartości (wypłata to nie strata)
+//   procent     = zysk okresu / największa kwota, która w nim pracowała (returnSeries)
+//   rocznie     = stopa, przy której te same wpłaty dałyby dzisiejszą wartość (IRR),
+//                 od pełnego roku — krótszy okres w skali roku daje fikcję
+//   obsunięcie  = ubytek zysku od szczytu, a nie wartości (wypłata to nie strata)
+// Stopa ważona czasem (TWR) została tylko do miar ryzyka: po dużej stracie na małym
+// koncie zatrzymywała się przy −99%, choć później pracowało wielokrotnie więcej.
 //
 // rows: rosnąco po dacie, { date, total, capital } w jednej walucie.
 
@@ -64,40 +60,59 @@ export function maxDrawdown(rows) {
   return worst && { pct: -worst.dd, from: worst.peak, to: worst.date };
 }
 
-// Stopa ważona kapitałem (MWR, zmodyfikowana metoda Dietza): zysk do kapitału
-// faktycznie pracującego w okresie — wpłata z końca okresu waży mało.
-export function mwrPct(rows) {
-  if (rows.length < 2) return null;
-  const t0 = new Date(rows[0].date).getTime();
-  const span = new Date(rows[rows.length - 1].date).getTime() - t0;
-  const v0 = rows[0].total, v1 = rows[rows.length - 1].total;
-  if (!(span > 0) || v0 == null || v1 == null) return null;
-  let flows = 0, weighted = 0;
-  for (let i = 1; i < rows.length; i++) {
-    const r = rows[i], prev = rows[i - 1];
-    const f = r.capital != null && prev.capital != null ? r.capital - prev.capital : 0;
-    if (!f) continue;
-    flows += f;
-    weighted += f * (1 - (new Date(r.date).getTime() - t0) / span);
-  }
-  const base = v0 + weighted;
-  return base > 0 ? (v1 - v0 - flows) / base * 100 : null;
+// Zysk i procent dzień po dniu. Procent: zysk od początku okresu do największej kwoty, jaka w nim
+// pracowała (wartość na początku i wpłaty po odjęciu wypłat). Da się go sprawdzić na kalkulatorze,
+// nigdy nie schodzi poniżej −100%, a bez wpłat to zwykła zmiana wartości.
+// whole: okres od pierwszego zapisu — liczy się też zysk sprzed niego (wartość − wpłaty).
+export function returnSeries(rows, { whole = false } = {}) {
+  const list = rows.filter(r => r.total != null), first = list[0];
+  if (!first) return [];
+  let cap = first.capital ?? null;                     // ostatni znany kapitał
+  let funds = whole && cap != null ? cap : first.total, profit = first.total - funds;
+  let base = funds > 0 ? funds : first.total;
+  return list.map((r, i) => {
+    if (i) {
+      const flow = r.capital != null && cap != null ? r.capital - cap : 0;
+      profit += r.total - list[i - 1].total - flow;
+      funds += flow;
+      base = Math.max(base, funds);
+    }
+    cap = r.capital ?? cap;
+    return { date: r.date, profit, base, pct: base >= EMPTY ? profit / base * 100 : null };
+  });
 }
 
-export function historyStats(rows) {
-  if (!rows.length) return { profit: null, twrPct: null, mwrPct: null, cagr: null, days: 0, mdd: null, series: [] };
-  const first = rows[0], last = rows[rows.length - 1];
-  const profitAt = r => (r.total != null && r.capital != null ? r.total - r.capital : null);
-  const p0 = profitAt(first), p1 = profitAt(last);
-  const series = twrSeries(rows);
-  const twr = series[series.length - 1].index - 1;
-  const days = Math.round((new Date(last.date) - new Date(first.date)) / DAY);
+// Procent całego okresu (null: jeden zapis albo brak pieniędzy).
+export const periodPct = (rows, opts) => (rows.length > 1 ? returnSeries(rows, opts).at(-1)?.pct ?? null : null);
+
+// Stopa roczna z wpłat i wypłat w ich dniach (IRR, %), od pełnego roku. end — inna wartość na koniec
+// niż w portfelu (ten sam plan wpłat w indeksie).
+export function annualPct(rows, end = rows.at(-1)?.total) {
+  const list = rows.filter(r => r.total != null), first = list[0], last = list.at(-1);
+  if (!first || new Date(last.date) - new Date(first.date) < 365 * DAY) return null;
+  let cap = first.capital ?? null;
+  const flows = [{ date: first.date, amount: -first.total }];
+  for (const r of list.slice(1)) {
+    if (r.capital != null && cap != null && r.capital !== cap) flows.push({ date: r.date, amount: cap - r.capital });
+    cap = r.capital ?? cap;
+  }
+  return calcXIRR([...flows, { date: last.date, amount: end }]);
+}
+
+// Wiersze okresu od `date`, razem z ostatnim zapisem sprzed niego: od niego liczy się zmiana pierwszego dnia.
+export function rowsSince(rows, date) {
+  const i = rows.findLastIndex(r => r.date <= date);
+  return i > 0 ? rows.slice(i) : rows;
+}
+
+export function historyStats(rows, { whole = false } = {}) {
+  if (!rows.length) return { profit: null, pct: null, base: null, mdd: null, series: [] };
+  const series = returnSeries(rows, { whole }), last = series.at(-1);
+  const known = rows[0].capital != null && rows.at(-1).capital != null;
   return {
-    profit: p0 != null && p1 != null ? p1 - p0 : null,
-    twrPct: rows.length > 1 ? twr * 100 : null,
-    mwrPct: mwrPct(rows),
-    cagr: days >= 365 && twr > -1 ? (Math.pow(1 + twr, 365 / days) - 1) * 100 : null,
-    days,
+    profit: known ? last.profit : null,
+    pct: periodPct(rows, { whole }),
+    base: last?.base ?? null,
     mdd: maxDrawdown(rows),
     series,
   };

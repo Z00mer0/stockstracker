@@ -1,7 +1,7 @@
 // Odtwarzanie dawnej wartości portfela: kwoty policzone ręcznie na małych przykładach.
 import { describe, it, expect } from 'vitest';
 import { rebuildStatus, withRebuilt, withoutOrphanedHistory, withoutRebuilt, historyKey, simulate, pricer } from './rebuildHistory.js';
-import { drawdownSeries, historyStats } from './historyStats.js';
+import { drawdownSeries, historyStats, twrSeries } from './historyStats.js';
 import { rebaseRows, snapshotRows, todayCapital } from './capital.js';
 
 const TODAY = '2026-12-28';
@@ -24,7 +24,7 @@ describe('odtwarzanie wartości', () => {
     expect(d.snapshots).toMatchObject({ '2025-03-03': 3100, '2025-03-04': 3600, '2025-03-05': 6000, '2025-03-06': 6600 });
     expect(d.snapshotsCapital).toMatchObject({ '2025-03-03': 3000, '2025-03-04': 3000, '2025-03-05': 5000 });
     // 36/31, potem dzień z dopłatą 2000 zł: (6000 − 3600 − 2000) / 5600, potem 44/40
-    const twr = historyStats(rowsOf(d).filter(r => r.date <= '2025-03-06')).twrPct;
+    const twr = (twrSeries(rowsOf(d).filter(r => r.date <= '2025-03-06')).at(-1).index - 1) * 100;
     expect(twr).toBeCloseTo((36 / 31 * (1 + 400 / 5600) * 1.1 - 1) * 100, 6);
   });
 
@@ -71,7 +71,7 @@ describe('odtwarzanie wartości', () => {
     // Gotówka 500 zł, o której historia milczy, to wpłata z dnia łączenia: 4000 + 500.
     expect(d.snapshotsCapital).toMatchObject({ '2026-12-21': 4000, '2026-12-22': 4500, '2026-12-23': 4500 });
     const stats = historyStats(rowsOf(d));
-    expect(stats.twrPct).toBeCloseTo(-10, 6);      // tylko spadek dolara
+    expect((twrSeries(rowsOf(d)).at(-1).index - 1) * 100).toBeCloseTo(-10, 6);      // tylko spadek dolara
     expect(stats.profit).toBeCloseTo(-400, 6);
     // Kolejny zapis liczy się od ostatniego, więc przesunięcie zostaje.
     const next = todayCapital({ snapshots: rowsOf(d), holdings: d.portfolio.holdings, cash: { PLN: 500 }, transactions: d.transactions, fxRates: { PLN: 1, USD: 3.5 }, today: TODAY });

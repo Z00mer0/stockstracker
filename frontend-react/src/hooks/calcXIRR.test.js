@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { calcXIRR, fmtPeriod } from './usePortfolioMetrics.js';
+import { fmtPeriod } from './usePortfolioMetrics.js';
+import { calcXIRR } from '../utils/xirr.js';
 
 describe('calcXIRR', () => {
   it('podwojenie kapitału w rok to ~100% rocznie', () => {

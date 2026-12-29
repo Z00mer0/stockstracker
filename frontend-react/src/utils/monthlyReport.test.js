@@ -25,11 +25,10 @@ describe('monthlyReport', () => {
     { type: 'BUY', symbol: 'AAPL', qty: 1, price: 200, currency: 'USD', date: '2026-11-02' },
   ];
 
-  it('wynik bez wpłat, procent Dietza, aktywność miesiąca', () => {
+  it('wynik bez wpłat, procent od kwoty z wpłatą, aktywność miesiąca', () => {
     const r = monthlyReport({ snapshots, transactions: tx, month: '2026-10' });
     expect(r).toMatchObject({ startDate: '2026-09-30', endDate: '2026-10-31', partial: false, startValue: 10000, endValue: 12800, net: true, flows: 2000, result: 800, buys: 1, sells: 1 });
-    // wpłata 2000 zł widoczna w zapisie z 15.10 pracowała 16 z 31 dni
-    expect(r.pct).toBeCloseTo(800 / (10000 + 2000 * 16 / 31) * 100, 6);
+    expect(r.pct).toBeCloseTo(800 / 12000 * 100, 6);
     expect(r.dividends).toBeCloseTo(16.2, 6);
     expect(r.fees).toBeCloseTo(10, 6);
     expect(r.realized).toBeCloseTo(10 * (60 - 50.5) - 5, 6);
@@ -47,7 +46,7 @@ describe('monthlyReport', () => {
       { date: '2026-01-02', total: 110000, capital: 110000 },
       { date: '2026-12-31', total: 120000, capital: 110000 },
     ], month: '2026' });
-    expect(r.pct).toBeCloseTo(10000 / (10000 + 100000 * 363 / 365) * 100, 6); // ~9,1%, a nie 16,7%
+    expect(r.pct).toBeCloseTo(10000 / 110000 * 100, 6); // ~9,1%, a nie 16,7%
   });
 
   it('changePct', () => {

@@ -3,7 +3,7 @@
 // + dywidendy (netto). Spółki już sprzedane też się liczą — ich wynik nie
 // znika z portfela tylko dlatego, że pozycji już nie ma. Kwoty w PLN.
 import { computeRealizedTrades } from './realizedPL.js';
-import { isCfd, normalizeType, divNet, txAmount, txFee } from './transactions.js';
+import { cashResult, isCfd, normalizeType, divNet, txAmount, txFee } from './transactions.js';
 import { baseSymbol } from './ledger.js';
 import { rateOfTx } from './fxHistory.js';
 
@@ -30,6 +30,7 @@ export function attribution(positions = [], transactions = [], fxRates = {}, his
   }
 
   const list = [...rows.values()].map(r => ({ ...r, total: r.unrealized + r.realized + r.dividends }));
+  const interest = interestTotal(transactions, fxRates, hist);
   const sectors = new Map();
   for (const r of list) {
     const k = r.sector ?? '';
@@ -39,9 +40,12 @@ export function attribution(positions = [], transactions = [], fxRates = {}, his
   return {
     positions: list.sort(byTotal),
     sectors: [...sectors].map(([sector, total]) => ({ sector, total })).sort(byTotal),
-    total: list.reduce((s, r) => s + r.total, 0),
+    interest,      // odsetki i opłaty rachunku — nie należą do żadnej spółki
+    total: list.reduce((s, r) => s + r.total, interest),
   };
 }
+
+const interestTotal = (transactions, fxRates, hist) => transactions.reduce((s, tx) => s + cashResult(tx) * rateOfTx(tx, hist, fxRates), 0);
 
 // Ten sam łączny wynik rozłożony na źródła: zmiana cen (po kursie waluty
 // z dnia zakupu), kursy walut, dywidendy brutto, podatek u źródła i prowizje.
@@ -76,6 +80,7 @@ export function sourceBreakdown(positions = [], transactions = [], fxRates = {},
       tax += (Number(tx.tax) || 0) * r;
     }
   }
+  const interest = interestTotal(transactions, fxRates, hist);
   const price = tradeTotal - fx + fees;
   const parts = [
     { key: 'price', total: price },
@@ -84,6 +89,7 @@ export function sourceBreakdown(positions = [], transactions = [], fxRates = {},
     { key: 'dividends', total: dividends },
     { key: 'tax', total: -tax },
     { key: 'fees', total: -fees },
+    ...(interest ? [{ key: 'interest', total: interest }] : []),
   ];
   return { parts, total: parts.reduce((s, x) => s + x.total, 0) };
 }

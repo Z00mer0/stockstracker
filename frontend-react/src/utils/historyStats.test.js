@@ -1,29 +1,43 @@
 import { describe, it, expect } from 'vitest';
-import { drawdownSeries, historyStats, maxDrawdown, twrSeries, mwrPct } from './historyStats.js';
+import { annualPct, drawdownSeries, historyStats, maxDrawdown, rowsSince, twrSeries } from './historyStats.js';
 
 const row = (date, total, capital) => ({ date, total, capital });
 
 describe('historyStats', () => {
   it('wpłata nie jest zyskiem', () => {
-    const s = historyStats([row('2026-01-01', 1000, 1000), row('2026-01-02', 2000, 2000)]);
-    expect(s.profit).toBe(0);
-    expect(s.twrPct).toBeCloseTo(0, 10);
+    expect(historyStats([row('2026-01-01', 1000, 1000), row('2026-01-02', 2000, 2000)])).toMatchObject({ profit: 0, pct: 0, base: 2000 });
   });
 
-  it('zysk przed wpłatą zostaje, wpłata go nie rozwadnia', () => {
-    const s = historyStats([
-      row('2026-01-01', 1000, 1000),
-      row('2026-01-02', 1100, 1000),   // +10%
-      row('2026-01-03', 2100, 2000),   // wpłata 1000, bez zmiany cen
-    ]);
-    expect(s.profit).toBe(100);
-    expect(s.twrPct).toBeCloseTo(10, 10);
+  it('procent od największej kwoty, która pracowała', () => {
+    // +100 zł przy 1000 zł, potem wpłata 1000 zł bez zmiany cen, potem wypłata 1500 zł
+    const rows = [row('2026-01-01', 1000, 1000), row('2026-01-02', 1100, 1000), row('2026-01-03', 2100, 2000), row('2026-01-04', 600, 500)];
+    const { series, pct, profit } = historyStats(rows);
+    expect(series.map(p => p.pct)).toEqual([0, 10, 5, 5]);
+    expect([pct, profit]).toEqual([5, 100]);
+  });
+
+  it('strata nigdy nie przekracza 100%, także po opróżnieniu konta i nowej wpłacie', () => {
+    const { series } = historyStats([row('2026-01-01', 1000, 1000), row('2026-01-02', 5, 1000), row('2026-01-03', 9005, 10000), row('2026-01-04', 0, 10000)]);
+    expect(series.map(p => +p.pct.toFixed(2))).toEqual([0, -99.5, -9.95, -100]);
+  });
+
+  it('cała historia dolicza zysk sprzed pierwszego zapisu, okres — nie', () => {
+    const rows = [row('2026-01-01', 1200, 1000), row('2026-01-02', 1300, 1000)];
+    expect(historyStats(rows, { whole: true })).toMatchObject({ profit: 300, pct: 30, base: 1000 });
+    expect(historyStats(rows)).toMatchObject({ profit: 100, base: 1200 });
+  });
+
+  it('dzień bez znanego kapitału nie gubi wpłaty', () => {
+    const rows = [row('2026-01-01', 1000, 1000), row('2026-01-02', 2000, null), row('2026-01-03', 2000, 2000)];
+    expect(historyStats(rows)).toMatchObject({ profit: 0, base: 2000 });
+  });
+
+  it('puste konto z groszami nie ma procentu', () => {
+    expect(historyStats([row('2026-01-01', 0.08, 0.08), row('2026-01-31', 1.19, 0.08)])).toMatchObject({ pct: null });
   });
 
   it('wypłata nie jest obsunięciem', () => {
-    const s = historyStats([row('2026-01-01', 1000, 1000), row('2026-01-02', 500, 500)]);
-    expect(s.mdd).toBeNull();
-    expect(s.twrPct).toBeCloseTo(0, 10);
+    expect(historyStats([row('2026-01-01', 1000, 1000), row('2026-01-02', 500, 500)])).toMatchObject({ mdd: null, profit: 0 });
   });
 
   it('prawdziwe obsunięcie liczone od szczytu', () => {
@@ -32,31 +46,28 @@ describe('historyStats', () => {
     expect(s.mdd).toMatchObject({ from: '2026-01-01', to: '2026-01-02' });
   });
 
-  it('CAGR z TWR w skali roku, dopiero od 90 dni', () => {
-    const year = historyStats([row('2025-01-01', 1000, 1000), row('2026-01-01', 1100, 1000)]);
-    expect(year.cagr).toBeCloseTo(10, 10);
-    const short = historyStats([row('2026-01-01', 1000, 1000), row('2026-03-01', 1100, 1000)]);
-    expect(short.cagr).toBeNull();
+  it('stopa roczna: od pełnego roku, z datami wpłat', () => {
+    expect(annualPct([row('2026-01-01', 1000, 1000), row('2026-12-30', 1100, 1000)])).toBeNull();
+    expect(annualPct([row('2025-01-01', 1000, 1000), row('2026-01-01', 1100, 1000)])).toBeCloseTo(10, 1);
+    // Wpłata 1000 zł po roku, bez wyniku: zysk 100 zł zrobił pierwszy tysiąc w dwa lata, drugi pracował rok.
+    const late = annualPct([row('2024-01-01', 1000, 1000), row('2025-01-01', 2100, 2000), row('2026-01-01', 2100, 2000)]);
+    expect(late).toBeCloseTo(3.28, 1);
+    // Strata po dużej, późnej wpłacie też daje wynik, a nie „—”.
+    expect(annualPct([row('2022-08-25', 1000, 1000), row('2024-08-05', 10, 2500), row('2026-11-01', 100010, 102500), row('2026-12-28', 82000, 102500)])).toBeLessThan(0);
   });
 
-  it('krótki okres z wpłatami: CAGR nie eksploduje jak wcześniej', () => {
-    // Stary wzór: (wartość / koszt)^(365/dni) — przy kapitale dokładanym po
-    // drodze dawał +74% dla okresu z wynikiem +2,3%.
-    const s = historyStats([row('2026-01-01', 10000, 10000), row('2026-04-01', 30690, 30000)]);
-    expect(s.twrPct).toBeCloseTo(2.3, 10);
-    // Poniżej roku stopa w skali roku byłaby fikcją — CAGR nie ma.
-    expect(s.cagr).toBeNull();
+  it('pusta lista i jeden zapis', () => {
+    expect(historyStats([])).toMatchObject({ profit: null, pct: null, series: [] });
+    expect(historyStats([row('2026-01-01', 1000, 1000)]).pct).toBeNull();
   });
+});
 
-  it('CAGR od pełnego roku', () => {
-    const s = historyStats([row('2025-01-01', 10000, 10000), row('2026-07-02', 12100, 10000)]);
-    expect(s.days).toBe(547);
-    expect(s.cagr).toBeCloseTo((Math.pow(1.21, 365 / 547) - 1) * 100, 8);
-  });
-
-  it('pusta lista', () => {
-    expect(historyStats([])).toMatchObject({ profit: null, twrPct: null, cagr: null, series: [] });
-  });
+it('rowsSince: okres zaczyna się od ostatniego zapisu sprzed niego', () => {
+  const rows = ['2025-12-30', '2026-01-02', '2026-01-05'].map(date => ({ date }));
+  expect(rowsSince(rows, '2025-12-31')).toEqual(rows);
+  expect(rowsSince(rows, '2026-01-03').map(r => r.date)).toEqual(['2026-01-02', '2026-01-05']);
+  expect(rowsSince(rows, '')).toEqual(rows);
+  expect(rowsSince([], '2026-01-01')).toEqual([]);
 });
 
 describe('twrSeries', () => {
@@ -75,26 +86,6 @@ describe('twrSeries — wpłaty', () => {
   it('wypłata liczy się od wartości sprzed niej', () => {
     // 1000 → +10% → wypłata 600
     expect(twrSeries([row('a', 1000, 1000), row('b', 500, 400)])[1].index).toBeCloseTo(1.1, 6);
-  });
-});
-
-describe('mwrPct (zmodyfikowany Dietz)', () => {
-  it('bez wpłat równa się zwykłej stopie', () => {
-    expect(mwrPct([{ date: '2026-01-01', total: 1000, capital: 1000 }, { date: '2026-12-31', total: 1100, capital: 1000 }])).toBeCloseTo(10, 6);
-  });
-
-  it('wpłata w połowie okresu waży połowę', () => {
-    // zysk 100 na kapitale 1000 + 0,5 × 1000 = 6,67%
-    const r = mwrPct([
-      { date: '2026-01-01', total: 1000, capital: 1000 },
-      { date: '2026-01-06', total: 2000, capital: 2000 },
-      { date: '2026-01-11', total: 2100, capital: 2000 },
-    ]);
-    expect(r).toBeCloseTo(100 / 1500 * 100, 6);
-  });
-
-  it('za mało danych → null', () => {
-    expect(mwrPct([{ date: '2026-01-01', total: 1000, capital: 1000 }])).toBe(null);
   });
 });
 

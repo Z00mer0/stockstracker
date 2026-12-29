@@ -16,6 +16,7 @@ import { Button, EmptyState, SegmentedControl } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { fmt } from './positionCells.jsx';
 import { rowsInRange } from '../../utils/valueHistory.js';
+import { returnSeries } from '../../utils/historyStats.js';
 import { axisProps, tooltipProps } from '../../components/charts/theme.js';
 import DrawdownCard from './DrawdownCard.jsx';
 
@@ -84,7 +85,7 @@ function withMissing(saved, defaults) {
 const TF_OPTIONS = ['1T', '1M', '3M', '6M', '1R', 'MAX'];
 
 export default function PortfolioOverview({
-  activePortfolioId, history, cashPLN, displayCurrency, fxRates, fxStale,
+  activePortfolioId, flows, history, cashPLN, displayCurrency, fxRates, fxStale,
   totalValuePLN, staleTotal, metricsLoading, anyPriceLoaded, partialPrices, dailyChangePLN,
   totalCostPLN, positionsCount, positions, positionsValuePLN, ytdChartData, unrealizedData,
   portToDisp, portCurrLabel, portFx, onOpen, sections, onCustomize,
@@ -100,6 +101,7 @@ export default function PortfolioOverview({
   const fxEffect = fxParts.length ? fxParts.reduce((s, p) => s + p.fxEffectPLN, 0) : null;
   // Ta sama kwota co koniec przerywanej linii na wykresie.
   const paidIn = anyPriceLoaded && !staleTotal ? history.at(-1)?.capital ?? null : null;
+  const gainPct = returnSeries(flows, { whole: true }).at(-1)?.pct ?? null;
   const largest = positionsValuePLN > 0
     ? positions.reduce((best, p) => ((p.valuePLN ?? 0) > (best?.valuePLN ?? 0) ? p : best), null)
     : null;
@@ -276,6 +278,7 @@ export default function PortfolioOverview({
                         <span className="rs-lbl">{t('stats_total_gain')}</span>
                         <span className={cx('rs-val', totalValuePLN >= paidIn ? 'text-up' : 'text-down')}>
                           {totalValuePLN >= paidIn ? '+' : ''}{fmt(portToDisp(totalValuePLN - paidIn), 2, locale)} {portCurrLabel}
+                          {gainPct != null && <span className="font-normal opacity-80"> ({gainPct >= 0 ? '+' : ''}{fmt(gainPct, 1, locale)}%)</span>}
                         </span>
                       </div>
                     </>)}
@@ -295,7 +298,7 @@ export default function PortfolioOverview({
             </div>)}
 
             {/* Obsunięcie od szczytu */}
-            {on('dd') && <div key="dd" data-grid={place('dd')}><DrawdownCard headClass={head()} /></div>}
+            {on('dd') && <div key="dd" data-grid={place('dd')}><DrawdownCard headClass={head()} flows={flows} /></div>}
 
             {/* Skład portfela */}
             {on('pie') && (<div key="pie" data-grid={place('pie')}>

@@ -1,7 +1,7 @@
 // Raport miesięczny portfela z zapisanych dziennych wartości (snapshotów)
 // i transakcji. Wynik bez wpłat i wypłat: zmiana wartości minus zmiana
-// kapitału własnego (snapshot.capital), procent metodą Dietza — tak samo
-// jak podsumowanie tygodnia na serwerze.
+// kapitału własnego (snapshot.capital), procent jak w Historii.
+import { periodPct } from './historyStats.js';
 import { rateOfTx } from './fxHistory.js';
 import { computeRealizedTrades } from './realizedPL.js';
 import { isCfd, normalizeType, divNet, txFee } from './transactions.js';
@@ -70,19 +70,9 @@ export function monthlyReport({ snapshots = [], transactions = [], fxRates = {},
   const net = startSnap.capital != null && endSnap.capital != null;
   const flows = net ? endSnap.capital - startSnap.capital : 0;
   const result = endSnap.total - startSnap.total - flows;
-  // Każda wpłata waży tyle, ile czasu pracowała. Dawniej wszystkie liczyły się
-  // jak ze środka okresu — przy dużej wpłacie w styczniu wynik roku był zawyżony.
-  const t0 = Date.parse(startSnap.date), span = Date.parse(endSnap.date) - t0;
-  let weighted = 0;
-  if (net && span > 0) {
-    let prev = startSnap.capital;
-    for (const s of asc) {
-      if (s.date <= startSnap.date || s.date > endSnap.date || s.capital == null) continue;
-      weighted += (s.capital - prev) * (1 - (Date.parse(s.date) - t0) / span);
-      prev = s.capital;
-    }
-  }
-  const base = startSnap.total - (startSnap.fixed ?? 0) + weighted;
+  // Procent jak w Historii; bez aktywów, których dawnej wartości nie znamy (fixed).
+  const rows = asc.filter(s => s.date >= startSnap.date && s.date <= endSnap.date)
+    .map(s => ({ date: s.date, total: s.total - (s.fixed ?? 0), capital: net && s.capital != null ? s.capital - (s.fixed ?? 0) : null }));
 
   const inMonth = t => t.date && t.date.slice(0, 10) >= start && t.date.slice(0, 10) <= end;
   const rate = tx => rateOfTx(tx, hist, fxRates);
@@ -100,7 +90,7 @@ export function monthlyReport({ snapshots = [], transactions = [], fxRates = {},
   return {
     month, startDate: startSnap.date, endDate: endSnap.date, partial,
     startValue: startSnap.total, endValue: endSnap.total,
-    net, flows, result, pct: base > 0 ? (result / base) * 100 : null,
+    net, flows, result, pct: periodPct(rows),
     dividends, fees, buys, sells, realized,
   };
 }

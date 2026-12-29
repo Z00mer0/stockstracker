@@ -86,5 +86,9 @@ describe('CFD poza spółkami', () => {
     expect(a.sectors.find(x => x.sector === 'cfd').total).toBe(-400);
     expect(s.parts.find(p => p.key === 'cfd').total).toBe(-400);
     expect(s.total).toBeCloseTo(a.total);
+    // Odsetki i opłaty rachunku wchodzą do sumy, ale nie do żadnej spółki.
+    const more = [...txs, { type: 'CASH', kind: 'interest', price: 30, date: '2025-08-01', currency: 'PLN' }];
+    expect(attribution([], more)).toMatchObject({ interest: 30, total: a.total + 30 });
+    expect(sourceBreakdown([], more).total).toBeCloseTo(a.total + 30);
   });
 });

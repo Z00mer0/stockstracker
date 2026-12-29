@@ -109,6 +109,7 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
           : attrBy === 'sources'
             ? sources.parts.map(r => ({ key: r.key, label: t(`attr_src_${r.key}`), total: r.total, hint: t(`attr_src_${r.key}_hint`) }))
             : attr.sectors.map(r => ({ key: r.sector || '-', label: r.sector === CFD_SECTOR ? t('attr_src_cfd') : r.sector ? sectorLabel(r.sector, t) : t('attr_no_sector'), total: r.total }));
+        if (attr.interest && attrBy !== 'sources') items.push({ key: 'interest', label: t('attr_src_interest'), total: attr.interest, hint: t('attr_src_interest_hint') });
         const maxAbs = Math.max(...items.map(i => Math.abs(i.total)), 1);
         return (
           <Card

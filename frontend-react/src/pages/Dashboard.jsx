@@ -10,7 +10,7 @@ import { usePrivacy } from '../context/PrivacyContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import Sparkline from '../components/shared/Sparkline';
 import TickerLogo from '../components/shared/TickerLogo';
-import { calcXIRR, usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
+import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
 import { useExtendedHours } from '../hooks/useExtendedHours.js';
 import { withExtended } from '../utils/extendedHours.js';
 import { ExtendedTotal } from '../components/ExtendedHours';
@@ -43,10 +43,12 @@ import UnrealizedPnlBar from '../components/shared/UnrealizedPnlBar';
 import { computePortfolioValue, dailyChangePLN } from '../utils/portfolioValue.js';
 import { todayCapital } from '../utils/capital.js';
 import { valueHistory, rowsInRange } from '../utils/valueHistory.js';
-import { isCfd, normalizeType, divNet } from '../utils/transactions.js';
+import { cashResult, normalizeType, divNet } from '../utils/transactions.js';
 import { computeRealizedTrades } from '../utils/realizedPL.js';
-import { cashflowPLN, rateOfTx } from '../utils/fxHistory.js';
-import { baseSymbol, incompleteHistory } from '../utils/ledger.js';
+import { rateOfTx } from '../utils/fxHistory.js';
+import { annualPct, returnSeries } from '../utils/historyStats.js';
+import { useFlowRows } from '../hooks/useFlowRows.js';
+import { useLiveSnapshots } from '../hooks/useLiveSnapshots.js';
 import { anySessionOpen, isTradingDay } from '../utils/marketCalendar.js';
 import { driftAlerts, loadTargets, loadDriftThreshold } from '../utils/rebalance.js';
 import { lsSet } from '../utils/safeStorage.js';
@@ -263,40 +265,17 @@ export default function Dashboard() {
     };
   }, [allPositions, snapshots, transactions, fxRates, cash, outside.value, histFx]);
 
-  // ── Portfolio IRR — od pełnego roku historii ─────────────────────────────
-  const { portfolioIrr } = useMemo(() => {
-    const incomplete = incompleteHistory(transactions, portfolio);
-    const known = sym => !incomplete.has(baseSymbol(sym));
-
-    // normalizeType: dywidendy z importu brokera mają typ „DIVIDEND".
-    const cashflows = transactions
-      .map(t => ({ ...t, type: normalizeType(t.type) }))
-      .filter(t => (t.type === 'BUY' || t.type === 'SELL' || t.type === 'DIV') && t.symbol && !isCfd(t) && known(t.symbol))
-      .map(t => ({
-        // Prowizje i podatek od dywidendy — przepływ to to, co faktycznie
-        // wyszło z rachunku i na niego wpłynęło; w PLN po kursie z jego dnia.
-        amount: cashflowPLN(t, histFx, fxRates),
-        date: t.date,
-      }))
-      .sort((a, b) => a.date.localeCompare(b.date));
-
-    if (!cashflows.length) return { portfolioIrr: null };
-
-    // Stopa roczna z krótszego okresu to fikcja (demo: +646%/r po kilku
-    // miesiącach) — do roku wynik okresu pokazuje karta „Obecny zysk”.
-    const daySpan = Math.round((Date.now() - new Date(cashflows[0].date).getTime()) / 86400000);
-    if (daySpan < 365) return { portfolioIrr: null };
-
-    // Wszystkie ceny wczytane, a znana historia obejmuje większość portfela.
-    const sum = list => list.reduce((s, p) => s + (p.valuePLN ?? 0), 0);
-    const documented = allPositions.filter(p => known(p.symbol));
-    const terminalValue = sum(documented);
-    if (documented.some(p => p.valuePLN == null) || terminalValue <= sum(allPositions) / 2) return { portfolioIrr: null };
-
-    cashflows.push({ amount: terminalValue, date: localDate() });
-    const irr = calcXIRR(cashflows);
-    return { portfolioIrr: irr == null ? null : irr / 100 };
-  }, [transactions, fxRates, allPositions, histFx, portfolio]);
+  // ── Zysk, procent i stopa roczna — te same liczby co w Portfelu i Historii ──
+  const flows = useFlowRows(useLiveSnapshots(enrichPosition));
+  const gain = useMemo(() => {
+    const last = returnSeries(flows, { whole: true }).at(-1);
+    // Pierwsze chwile nowego konta, przed pierwszym zapisem: suma składników.
+    if (!last) {
+      const pln = kpi.unrealPLN + kpi.realizedPLN + kpi.dividendsPLN + transactions.reduce((s, tx) => s + cashResult(tx) * rateOfTx(tx, histFx, fxRates), 0);
+      return { pln, pct: kpi.costBasis > 0 ? pln / kpi.costBasis * 100 : null, irr: null };
+    }
+    return { pln: last.profit, pct: last.pct, irr: annualPct(flows) };
+  }, [flows, kpi, transactions, histFx, fxRates]);
 
   // ── Snapshot — only save when ALL positions are priced ──────────────────
   // `.some` zapisywał częściowy total gdy tylko jedna pozycja miała cenę
@@ -356,12 +335,12 @@ export default function Dashboard() {
     const listed = kpi.staleTotal ? kpi.totalValue : kpi.totalValue - outside.value;
     let rows = valueHistory({
       snapshots, total: kpi.totalValue > 0 ? listed : null, invested, holdings: portfolio, cash, cashPLN: kpi.cashValue,
-      transactions, fxRates, today, aggregate: isAggregateView(activePortfolioId) && !kpi.staleTotal, base: displayCurrency,
+      transactions, fxRates, today, base: displayCurrency,
     });
     // Nowy portfel z akcjami: bez zmyślania dni sprzed pierwszego zapisu.
     if (outside.rows.length && (rows.length >= 2 || !portfolio.length)) rows = addOutside(rows, outside.input, { listed, today });
     return rowsInRange(rows, tf);
-  }, [snapshots, tf, kpi.totalValue, kpi.staleTotal, kpi.cashValue, outside, invested, fxRates, portfolio, cash, transactions, activePortfolioId, displayCurrency]);
+  }, [snapshots, tf, kpi.totalValue, kpi.staleTotal, kpi.cashValue, outside, invested, fxRates, portfolio, cash, transactions, displayCurrency]);
 
   const blur = isPrivate;
 
@@ -411,10 +390,10 @@ export default function Dashboard() {
   const unrealChipVal = kpi.unrealPct != null
     ? (kpi.unrealPct >= 0 ? '+' : '') + fmtVal(kpi.unrealPct, 2) + '%'
     : null;
-  const irrChipVal = portfolioIrr != null
+  const irrChipVal = gain.irr != null
     // Z etykietą: bez niej roczna stopa zwrotu całego portfela stała pod
     // „Wolne środki" i czytała się jak oprocentowanie gotówki.
-    ? `IRR ${formatPercent(portfolioIrr * 100, { locale, decimals: 1 })}/r`
+    ? `IRR ${formatPercent(gain.irr, { locale, decimals: 1 })}/r`
     : null;
 
   // Nieaktualny kurs walut idzie przed resztą: fałszuje przeliczenie
@@ -425,8 +404,10 @@ export default function Dashboard() {
     : kpi.pricesLoaded ? t('today') : t('loading_prices');
   const valueHintWarn = Boolean(fxStale || kpi.staleTotal || kpi.partialPrices);
 
-  const currentGainPLN = (kpi.unrealPLN ?? 0) + (kpi.realizedPLN ?? 0);
-  const currentGainPct = kpi.costBasis > 0 ? (currentGainPLN / kpi.costBasis) * 100 : null;
+  const currentGainPLN = gain.pln;
+  const currentGainPct = gain.pct;
+  // Reszta zysku: dywidendy, odsetki, opłaty i waluta na gotówce.
+  const otherGainPLN = gain.pln - kpi.unrealPLN - kpi.realizedPLN;
   const gainUp = currentGainPLN >= 0;
 
   const notFound = allPositions.filter(p => p.notFound).map(p => p.symbol);
@@ -510,8 +491,8 @@ export default function Dashboard() {
   const goals = <GoalsCard value={kpi.totalValue} monthlyDividends={kpi.annualDivPLN / 12} dispFx={dispFx} currLabel={currLabel} />;
   const outsideCard = <OutsideCard rows={outside.rows} dispFx={dispFx} currLabel={currLabel} blur={blur} />;
   // Bez zapisów wartości nie ma czego rysować — nowy portfel nie dostaje dwóch pustych kart.
-  const wig20Card = snapshots.length >= 2 && <IndexCard />;
-  const drawdownCard = snapshots.length >= 2 && <div className="h-[380px] lg:h-full lg:min-h-[380px]"><DrawdownCard headClass="card-head" /></div>;
+  const wig20Card = snapshots.length >= 2 && <IndexCard flows={flows} />;
+  const drawdownCard = snapshots.length >= 2 && <div className="h-[380px] lg:h-full lg:min-h-[380px]"><DrawdownCard headClass="card-head" flows={flows} /></div>;
   const editCash = viewOnly ? undefined : () => { setCashEdit({ ...cash }); setShowCashModal(true); };
 
   // Karty Startu na komputerze; kolejność i widoczność ustawia się w „Dostosuj”.
@@ -540,13 +521,17 @@ export default function Dashboard() {
           value={`${sign(currentGainPLN)}${fmtDisp(currentGainPLN)} ${currLabel}`}
           delta={currentGainPct != null ? `${sign(currentGainPct)}${fmtVal(currentGainPct, 2)}%` : null}
           deltaTone={gainUp ? 'up' : 'down'}
-          extra={irrChipVal && <Badge tone={portfolioIrr >= 0 ? 'up' : 'down'} className={blur ? 'privacy-blur' : undefined}>{irrChipVal}</Badge>}
+          extra={irrChipVal && <Badge tone={gain.irr >= 0 ? 'up' : 'down'} className={blur ? 'privacy-blur' : undefined}>{irrChipVal}</Badge>}
           hint={
             <span className={cx('grid w-full grid-cols-[auto_1fr] gap-x-3', blur && 'privacy-blur')}>
               <span>{t('realized_short')}</span>
               <span className={cx('text-right', kpi.realizedPLN >= 0 ? 'text-up' : 'text-down')}>{sign(kpi.realizedPLN)}{fmtDisp(kpi.realizedPLN)}</span>
               <span>{t('paper_short')}</span>
               <span className={cx('text-right', kpi.unrealPLN >= 0 ? 'text-up' : 'text-down')}>{sign(kpi.unrealPLN)}{fmtDisp(kpi.unrealPLN)}</span>
+              {Math.abs(otherGainPLN / dispFx) >= 0.5 && (<>
+                <span>{t('other_gain_short')}</span>
+                <span className={cx('text-right', otherGainPLN >= 0 ? 'text-up' : 'text-down')}>{sign(otherGainPLN)}{fmtDisp(otherGainPLN)}</span>
+              </>)}
             </span>
           }
           onClick={() => navigate('/closed')}
