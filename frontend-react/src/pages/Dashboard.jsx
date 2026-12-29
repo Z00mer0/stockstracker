@@ -272,11 +272,13 @@ export default function Dashboard() {
     const last = returnSeries(flows, { whole: true }).at(-1);
     // Pierwsze chwile nowego konta, przed pierwszym zapisem: suma składników.
     if (!last) {
+      // Żadna pozycja nie ma ceny: zysk jest nieznany, a nie zerowy.
+      if (allPositions.length && allPositions.every(p => p.valuePLN == null)) return { pln: null, pct: null, irr: null };
       const pln = kpi.unrealPLN + kpi.realizedPLN + kpi.dividendsPLN + transactions.reduce((s, tx) => s + cashResult(tx) * rateOfTx(tx, histFx, fxRates), 0);
       return { pln, pct: kpi.costBasis > 0 ? pln / kpi.costBasis * 100 : null, irr: null };
     }
     return { pln: last.profit, pct: last.pct, irr: annualPct(flows) };
-  }, [flows, kpi, transactions, histFx, fxRates]);
+  }, [flows, kpi, allPositions, transactions, histFx, fxRates]);
 
   // ── Snapshot — only save when ALL positions are priced ──────────────────
   // `.some` zapisywał częściowy total gdy tylko jedna pozycja miała cenę
@@ -408,7 +410,7 @@ export default function Dashboard() {
   const currentGainPLN = gain.pln;
   const currentGainPct = gain.pct;
   // Reszta zysku: dywidendy, odsetki, opłaty i waluta na gotówce.
-  const otherGainPLN = gain.pln - kpi.unrealPLN - kpi.realizedPLN;
+  const otherGainPLN = gain.pln == null ? 0 : gain.pln - kpi.unrealPLN - kpi.realizedPLN;
   const gainUp = currentGainPLN >= 0;
 
   const notFound = allPositions.filter(p => p.notFound).map(p => p.symbol);
@@ -518,8 +520,8 @@ export default function Dashboard() {
           blur={blur}
           icon={TrendingUp}
           label={t('current_gain')}
-          tone={gainUp ? 'up' : 'down'}
-          value={`${sign(currentGainPLN)}${fmtDisp(currentGainPLN)} ${currLabel}`}
+          tone={currentGainPLN == null ? undefined : gainUp ? 'up' : 'down'}
+          value={currentGainPLN == null ? '—' : `${sign(currentGainPLN)}${fmtDisp(currentGainPLN)} ${currLabel}`}
           delta={currentGainPct != null ? `${sign(currentGainPct)}${fmtVal(currentGainPct, 2)}%` : null}
           deltaTone={gainUp ? 'up' : 'down'}
           extra={irrChipVal && <Badge tone={gain.irr >= 0 ? 'up' : 'down'} className={blur ? 'privacy-blur' : undefined}>{irrChipVal}</Badge>}
@@ -528,7 +530,8 @@ export default function Dashboard() {
               <span>{t('realized_short')}</span>
               <span className={cx('text-right', kpi.realizedPLN >= 0 ? 'text-up' : 'text-down')}>{sign(kpi.realizedPLN)}{fmtDisp(kpi.realizedPLN)}</span>
               <span>{t('paper_short')}</span>
-              <span className={cx('text-right', kpi.unrealPLN >= 0 ? 'text-up' : 'text-down')}>{sign(kpi.unrealPLN)}{fmtDisp(kpi.unrealPLN)}</span>
+              {currentGainPLN == null ? <span className="text-right">—</span>
+                : <span className={cx('text-right', kpi.unrealPLN >= 0 ? 'text-up' : 'text-down')}>{sign(kpi.unrealPLN)}{fmtDisp(kpi.unrealPLN)}</span>}
               {Math.abs(otherGainPLN / dispFx) >= 0.5 && (<>
                 <span>{t('other_gain_short')}</span>
                 <span className={cx('text-right', otherGainPLN >= 0 ? 'text-up' : 'text-down')}>{sign(otherGainPLN)}{fmtDisp(otherGainPLN)}</span>

@@ -36,8 +36,8 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
   const fmt = (n, d = 0) => (n == null || isNaN(n) ? '—' : n.toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d }));
 
   const withReturn = useMemo(() => enriched
-    .filter(p => p.costPLN > 0)
-    .map(p => ({ ...p, returnPct: (p.plPLN ?? 0) / p.costPLN * 100 })), [enriched]);
+    .filter(p => p.costPLN > 0 && p.plPLN != null)      // bez ceny wynik jest nieznany, a nie zerowy
+    .map(p => ({ ...p, returnPct: p.plPLN / p.costPLN * 100 })), [enriched]);
   const byReturn = [...withReturn].sort((a, b) => b.returnPct - a.returnPct);
   const best5 = byReturn.slice(0, 5);
   const worst5 = [...byReturn].reverse().slice(0, 5);
@@ -77,8 +77,8 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat icon={Layers} label={t('num_positions')} value={positionsCount} />
-        <Stat icon={TrendingUp} label={t('profitable')} value={profitable} tone="up" />
-        <Stat icon={TrendingDown} label={t('losing')} value={losing} tone="down" />
+        <Stat icon={TrendingUp} label={t('profitable')} value={withReturn.length ? profitable : '—'} tone={withReturn.length ? 'up' : undefined} />
+        <Stat icon={TrendingDown} label={t('losing')} value={withReturn.length ? losing : '—'} tone={withReturn.length ? 'down' : undefined} />
         <Stat
           icon={Percent}
           label={t('avg_return')}

@@ -64,7 +64,7 @@ test('XTB: plik Excela z trzema arkuszami z pustego ekranu, potem kolejny wycią
   let dlg = await open(page);
   await upload(dlg, await xlsx('konto.xlsx', { 'Cash Operations': [...CASH, ...rows], 'Open Positions': openRows }));
   await expect(dlg).toContainText('XTB · Cash Operations');
-  await expect(dlg).toContainText('Ilości zgodne z XTB (Open Positions) — 3 spółek.');
+  await expect(dlg).toContainText('Ilości zgodne z XTB (Open Positions). Sprawdzone spółki: 3.');
   await expect(dlg).toContainText('1 308,00 PLN');
   let done = await finish(page, dlg, 'Importuj (5)');
   await done.getByRole('button', { name: 'Zobacz portfel' }).click();
@@ -100,7 +100,7 @@ test('XTB od połowy historii: numery pozycji, split i wynik partii jak w XTB', 
   });
   let dlg = await open(page);
   await upload(dlg, file);
-  await expect(dlg).toContainText('Ilości zgodne z XTB (Open Positions) — 2 spółek.');
+  await expect(dlg).toContainText('Ilości zgodne z XTB (Open Positions). Sprawdzone spółki: 2.');
   await expect(dlg).toContainText('Plik zaczyna się');
   await finish(page, dlg, /^Importuj/);
   const d = await serverData(context.request, p.id);
