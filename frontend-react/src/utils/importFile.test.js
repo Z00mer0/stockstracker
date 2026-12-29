@@ -209,6 +209,49 @@ describe('XTB: arkusze połączone numerem pozycji', () => {
     expect(step(mixed, file(C, [...S, ...old], L), 'i4')).toMatchObject({ holdings: first.holdings, cash: { USD: 127 }, replaced: expect.any(Array) });
   });
 
+  // Netflix 11.2025: XTB zamknęło stare pozycje bez wyniku („STC Transfer Out”) i otworzyło nowe („Corr split”), a w operacjach gotówkowych nie ma śladu.
+  describe('split zapisany jako przeksięgowanie pozycji', () => {
+    const H = [...CLOSED, 'Comment'], moved = (r, note) => [...r, note];
+    const src = (rows, cash, open) => { const s = [{ name: 'Closed Positions', rows: [['Account number', 1], ['Closed Positions'], H, ...rows] }]; return [...readSheetSources('x.xlsx', s, 'USD'), ...file([], cash, open).filter(x => x.kind !== 'xtb' || x.transactions.length)]; };
+    const out = [moved(closed('GGG.US', 0.3, 1000, '2025-10-20', 1000, '2025-11-16', 0, 701), 'STC Transfer Out'), moved(closed('GGG.US', 0.1, 1100, '2025-10-22', 1100, '2025-11-16', 0, 702), 'STC Transfer Out')];
+    const buys = [['Stock purchase', 'GGG.US', '2025-10-22 10:00:00', -110, 'OPEN BUY GGG.US 0.1 @ 1100.00', 702], ['Stock purchase', 'GGG.US', '2025-10-20 10:00:00', -300, 'OPEN BUY GGG.US 0.3 @ 1000.00', 701], ['Deposit', '', '2025-10-01 10:00:00', 500, 'x']];
+    const sale = ['Stocks/ETF sale', 'GGG.US', '2025-11-18 10:00:00', 224, 'CLOSE BUY GGG.US 2 @ 112.00', 711];
+
+    it('stare zakupy i podział 10:1 zamiast sprzedaży i zakupu; reszta nadal w portfelu', () => {
+      const p = portfolio(src([...out, moved(closed('GGG.US', 2, 100, '2025-11-16', 112, '2025-11-18', 24, 711), 'Corr split GGG.US')], [sale, ...buys], [lot(711, 'GGG.US', 1, 100, '2025-11-16'), lot(712, 'GGG.US', 1, 110, '2025-11-16')]));
+      expect(p.plan.transactions.filter(t => t.symbol).map(t => t.type).sort()).toEqual(['BUY', 'BUY', 'SELL', 'SPLIT']);
+      expect(p.plan.transactions.find(t => t.type === 'SPLIT')).toMatchObject({ symbol: 'GGG', ratio: 10, date: '2025-11-16', after: '2025-10-22' });
+      expect([p.plan.diffs, p.plan.since, p.pos, p.cash]).toEqual([[], '', { GGG: [2, 105, 'USD'] }, { USD: 314 }]);
+      expect(positionMismatches(p.plan.transactions, p.plan.holdings)).toEqual([]);
+      expect(computeRealizedTrades(p.plan.transactions, { USD: 1 }).map(t => +t.plNative.toFixed(6))).toEqual([24]);      // koszt nowej pozycji jak w XTB
+      expect(detectSplits(p.plan.holdings, p.plan.transactions, { GGG: [{ date: '2025-11-17', numerator: 10, denominator: 1, ratio: '10:1' }] })).toEqual([]);
+      const again = combineSheets(p.read.map(s => s.transactions ?? []), p.read.flatMap(s => s.lots ?? []));
+      expect(dedupeAgainstExisting(again, p.plan.transactions)).toEqual([]);
+      expect(dedupeAgainstExisting(again.filter(t => t.type === 'SPLIT'), [{ type: 'SPLIT', symbol: 'GGG', ratio: 10, date: '2025-11-17' }])).toEqual([]);
+    });
+
+    it('historia wczytana starszą wersją: ten sam plik ją poprawia', () => {
+      const sources = src([...out, moved(closed('GGG.US', 4, 100, '2025-11-16', 112, '2025-11-18', 48, 711), 'Corr split GGG.US')], [['Stocks/ETF sale', 'GGG.US', '2025-11-18 10:00:00', 448, 'CLOSE BUY GGG.US 4 @ 112.00', 711], ...buys, ['Stock purchase', 'GGG.US', '2025-12-14 10:00:00', -240, 'OPEN BUY GGG.US 4 @ 60.00', 720]], [lot(720, 'GGG.US', 4, 60, '2025-12-14')]);
+      const lots = sources.flatMap(s => s.lots ?? []), lists = sources.map(s => s.transactions ?? []);
+      const before = planImport({}, { incoming: combineSheets(lists.map(l => l.map(({ transferOut: _t, ...t }) => t)), lots), lots, importId: 'i1' });
+      expect(positionMismatches(before.transactions, before.holdings)).toMatchObject([{ symbol: 'GGG', portfolio: 4 }]);
+      const incoming = dedupeAgainstExisting(combineSheets(lists, lots), before.transactions);
+      expect(incoming.map(t => t.type)).toEqual(['SPLIT']);
+      for (const rewrite of [false, true]) {
+        const after = planImport(before, { incoming: rewrite ? combineSheets(lists, lots) : incoming, lots, importId: 'i2', rewrite });
+        expect(after.holdings).toMatchObject([{ symbol: 'GGG', qty: 4, avgPrice: 60 }]);
+        expect(positionMismatches(after.transactions, after.holdings)).toEqual([]);
+        expect(after.cash.USD).toBeCloseTo(298, 6);
+        expect(computeRealizedTrades(after.transactions, { USD: 1 }).map(t => +t.plNative.toFixed(6))).toEqual([48]);
+      }
+    });
+
+    it('akcje naprawdę przeniesione gdzie indziej: bez podziału', () => {
+      const p = portfolio(src(out, buys, [lot(799, 'HHH.US', 1, 10, '2025-12-01')]));
+      expect(p.plan.transactions.filter(t => t.type === 'SPLIT')).toEqual([]);
+    });
+  });
+
   it('zakup sprzed okresu jest już w nowych jednostkach: bez propozycji splitu', () => {
     const p = portfolio(file([], [['Deposit', '', '2026-01-02 10:00:00', 500, 'x']], [lot(301, 'CCC.US', 10, 12, '2025-03-01')]));
     expect(p.pos).toEqual({ CCC: [10, 12, 'USD'] });
