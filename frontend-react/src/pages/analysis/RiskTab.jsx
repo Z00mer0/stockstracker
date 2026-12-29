@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Activity, TrendingDown, Gauge, ShieldCheck, Sigma, Hourglass } from 'lucide-react';
+import { Hourglass, Info } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { usePrivacy } from '../../context/PrivacyContext';
 import { isFundSymbol } from '../../utils/funds.js';
 import { fxBreakdown } from '../../hooks/useFxBreakdown';
-import { Card, EmptyState, Stat, Table } from '../../components/ui';
+import { Card, EmptyState, IconButton, Modal, Stat, Table } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
-import { formatNumber, formatPercent } from '../../utils/format.js';
+import { formatDate, formatNumber, formatPercent } from '../../utils/format.js';
 import { useFlowRows } from '../../hooks/useFlowRows.js';
 import { maxDrawdown, twrSeries } from '../../utils/historyStats.js';
 import { dailyReturns, volatility, sharpe, sortino, beta } from '../../utils/riskMetrics.js';
@@ -35,6 +35,7 @@ function RiskCard() {
   const sessions = series.length;
   const enough = sessions >= MIN_SESSIONS;
 
+  const [info, setInfo] = useState(null);   // otwarte wyjaśnienie wskaźnika
   const [betas, setBetas] = useState({ wig: null, spx: null });
   const [betaLoading, setBetaLoading] = useState(false);
   useEffect(() => {
@@ -84,29 +85,48 @@ function RiskCard() {
     </span>
   );
 
+  const pct = v => formatPercent(v, { locale, decimals: 1, showSign: false });
+  const signed = v => formatPercent(v, { locale, decimals: 1 });
+  // Wyjaśnienie pod „i”: co to jest, wynik użytkownika własnymi słowami, jak go czytać.
+  const about = (key, label, you) => (
+    <IconButton icon={Info} size="sm" label={`${t('risk_info_open')}: ${t(label)}`} className="-my-2 -mr-2 shrink-0"
+      onClick={() => setInfo({ key, title: t(label), you: you && Object.entries(you).reduce((s, [k, v]) => s.replaceAll(`{${k}}`, v), t(`risk_info_${key}_you`)) })} />
+  );
+  const aboutBeta = (label, index, v) => about('beta', label, enough && !betaLoading && v != null && { index, v: signed(-10 * v) });
+
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
       <Stat
-        icon={Activity} label={t('volatility_label')} hint={!enough ? waiting : t('volatility_sub')}
+        action={about('vol', 'volatility_label', enough && vol != null && { v: pct(vol) })} label={t('volatility_label')} hint={!enough ? waiting : t('volatility_sub')}
         value={enough && vol != null ? formatPercent(vol, { locale, decimals: 1, showSign: false }) : '—'}
         tone={!enough || vol == null ? undefined : vol < 15 ? 'up' : vol > 30 ? 'down' : 'warn'}
       />
       <Stat
-        icon={TrendingDown} label={t('max_drawdown_label')} hint={t('max_drawdown_sub')}
+        action={about('mdd', 'max_drawdown_label', mdd && { v: pct(mdd.pct), from: formatDate(mdd.from, locale), to: formatDate(mdd.to, locale) })} label={t('max_drawdown_label')} hint={t('max_drawdown_sub')}
         value={mdd ? formatPercent(-mdd.pct, { locale, decimals: 1, showSign: false }) : '—'}
         tone={!mdd ? undefined : mdd.pct < 10 ? undefined : mdd.pct > 25 ? 'down' : 'warn'}
       />
-      <Stat icon={Gauge} label={t('sharpe_label')} hint={t('sharpe_sub')} value={sh != null ? formatNumber(sh, 2, locale) : '—'} tone={ratioTone(sh)} />
-      <Stat icon={ShieldCheck} label={t('sortino_label')} hint={t('sortino_sub')} value={so != null ? formatNumber(so, 2, locale) : '—'} tone={ratioTone(so)} />
+      <Stat action={about('sharpe', 'sharpe_label', sh != null && { v: formatNumber(sh, 2, locale) })} label={t('sharpe_label')} hint={t('sharpe_sub')} value={sh != null ? formatNumber(sh, 2, locale) : '—'} tone={ratioTone(sh)} />
+      <Stat action={about('sortino', 'sortino_label', so != null && { v: formatNumber(so, 2, locale) })} label={t('sortino_label')} hint={t('sortino_sub')} value={so != null ? formatNumber(so, 2, locale) : '—'} tone={ratioTone(so)} />
       <Stat
-        icon={Sigma} label={t('beta_wig_label')} hint={!enough ? waiting : betaLoading ? t('loading') : t('beta_wig_sub')}
+        action={aboutBeta('beta_wig_label', 'WIG', betas.wig)} label={t('beta_wig_label')} hint={!enough ? waiting : betaLoading ? t('loading') : t('beta_wig_sub')}
         value={enough && !betaLoading && betas.wig != null ? formatNumber(betas.wig, 2, locale) : '—'}
       />
       <Stat
-        icon={Sigma} label={t('beta_label')} hint={!enough ? waiting : betaLoading ? t('loading') : t('beta_sub')}
+        action={aboutBeta('beta_label', 'S&P 500', betas.spx)} label={t('beta_label')} hint={!enough ? waiting : betaLoading ? t('loading') : t('beta_sub')}
         value={enough && !betaLoading && betas.spx != null ? formatNumber(betas.spx, 2, locale) : '—'}
       />
       <p className="col-span-full text-small text-faint">{t('risk_twr_note')}</p>
+      {info && (
+        <Modal title={info.title} onClose={() => setInfo(null)}>
+          <div className="space-y-4 leading-relaxed">
+            <p>{t(`risk_info_${info.key}`)}</p>
+            {info.you && <div className="rounded-card-sm border border-line bg-panel-2 px-3 py-2.5"><p className="text-label font-semibold uppercase text-faint">{t('risk_info_you')}</p><p className="mt-1">{info.you}</p></div>}
+            <div><p className="text-label font-semibold uppercase text-faint">{t('risk_info_read')}</p><p className="mt-1">{t(`risk_info_${info.key}_read`)}</p></div>
+            <p className="text-small text-faint">{t('risk_info_note').replace('{n}', sessions)}</p>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
