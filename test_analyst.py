@@ -61,6 +61,16 @@ check(server._consensus_change(trend[:1]) is None, 'jeden miesiąc')
 check(server._consensus_change([{'period': '2026-11-01', 'buy': 10}, {'period': '2026-12-01', 'buy': 12}]) is None, 'bez zmiany kategorii')
 check(server._consensus_bucket({'buy': 1, 'hold': 1}) is None, 'za mało ocen')
 
+# Strona „Dziś”: od najnowszych, z wydźwiękiem; spółki bez zmian ocen nie ma na liście
+signals = {'A': {'events': [{'ts': 100, 'firm': 'X', 'action': 'down', 'from': 'Buy', 'to': 'Hold', 'pt': None}]},
+           'B': {'events': [{'ts': 200, 'firm': 'Y', 'action': 'up', 'from': 'Hold', 'to': 'Buy', 'pt': None}]}, 'C': None}
+real, server._analyst_signal = server._analyst_signal, lambda s, stamp: signals[s]
+ch = server._analyst_changes(['A', 'B', 'C'])
+server._analyst_signal = real
+check([(c['symbol'], c['sentiment']) for c in ch] == [('B', 'positive'), ('A', 'negative')] and 'Y podnosi: Hold → Buy' in ch[0]['text'], 'zmiany ocen na stronę Dziś')
+noon = __import__('datetime').datetime(2026, 12, 29, 12, 0)
+check(server._analyst_stamp(noon) != server._analyst_stamp(noon.replace(hour=15)), 'powiadomienie o 15:00 nie bierze porannych danych')
+
 if fails:
     print('FAIL:'); [print(' -', f) for f in fails]; sys.exit(1)
 print('OK test_analyst')

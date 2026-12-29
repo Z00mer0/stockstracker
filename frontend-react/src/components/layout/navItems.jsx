@@ -1,12 +1,16 @@
 // src/components/layout/navItems.jsx
-import { Activity, ArrowLeftRight, BarChart3, Bell, Briefcase, Calculator, CalendarDays, CalendarRange, ChartPie, Coins, Eye, FileText, FlaskConical, Gift, LayoutGrid, Newspaper, Scale, Settings, Sparkles, SquareCheckBig, TrendingUpDown, Users, UsersRound } from 'lucide-react';
+import { Activity, ArrowLeftRight, BarChart3, Bell, Briefcase, Calculator, CalendarDays, CalendarRange, ChartPie, Coins, Eye, FileText, FlaskConical, Gift, LayoutGrid, Newspaper, Scale, Settings, Sparkles, SquareCheckBig, TrendingUpDown, Users, UsersRound, Zap } from 'lucide-react';
 
 // Jeden rozmiar i grubość dla całej nawigacji (docs/REDESIGN-PLAN.md).
 const ICON = { size: 18, strokeWidth: 2, 'aria-hidden': true };
 
+// Na telefonie zakładki nad treścią Portfela — Transakcje i Dywidendy nie mają miejsca na dolnym pasku.
+export const PORTFOLIO_PAGES = ['/portfolio', '/transactions', '/closed', '/dividends'];
+
 export function getNavItems(t) {
   return [
     { to: '/',             icon: <LayoutGrid {...ICON} />, group: 'portfolio', label: t('nav_dashboard') },
+    { to: '/today',        icon: <Zap {...ICON} />, group: 'portfolio', label: t('nav_today') },
     { to: '/portfolio',    icon: <Briefcase {...ICON} />, group: 'portfolio', label: t('nav_portfolio') },
     { to: '/transactions', icon: <ArrowLeftRight {...ICON} />, group: 'portfolio', label: t('nav_transactions'), section: 'nav_transactions' },
     { to: '/closed',       icon: <SquareCheckBig {...ICON} />, group: 'portfolio', label: t('nav_closed'), section: 'nav_transactions', short: t('nav_closed_short') },
