@@ -160,6 +160,7 @@ test('ETF spoza listy wystawców: Acc/Dist i siedziba z rejestru, gdy Yahoo milc
   await page.locator('table tbody tr').filter({ hasText: 'OM3L.DE' }).getByText('OM3L.DE', { exact: true }).click();
   await dlg.getByRole('tab', { name: 'O funduszu' }).click();
   await expect(dlg).toContainText('Wypłaca');
+  await expect(dlg).toContainText(/Opłata roczna \(TER\)\s*0,07%/);
   await expect(dlg).toContainText(/Siedziba funduszu\s*Irlandia/);
   await expect(dlg.getByRole('link', { name: 'zobacz w atlasETF' })).toHaveAttribute('href', 'https://atlasetf.pl/etf-details/IE00BHZPJ890');
 });

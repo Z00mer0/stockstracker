@@ -36,7 +36,7 @@ export const fromCard = c => (c ? {
   ...(c.replication ? { rep: c.replication === 'swap' ? 'synthetic' : 'physical' } : {}),
   ...(c.aum ? { aum: [c.aum * 1e6, c.aumCurrency] } : {}),
   asOf: c.asOf,
-  src: c.country === 'PL' ? 'Beta ETF, ESMA' : 'Deutsche Börse, ESMA',
+  src: c.country === 'PL' ? 'Beta ETF, ESMA' : `Deutsche Börse, ESMA${c.terDate ? `, ${c.family}` : ''}`,
 } : null);
 
 /** Kraj po kodzie ISO w języku aplikacji. */
