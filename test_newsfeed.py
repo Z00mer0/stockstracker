@@ -46,6 +46,10 @@ one = [n('AAPL', 'Apple sales rise 8%', '10', lead='Revenue reached $102 billion
 ai = lambda s: server._news_apply_ai(one, {'items': [{'i': 0, 'relevance': 2, 'sentiment': 'positive', 'summary': s}]})[0]
 check(ai('Sprzedaż wzrosła o 8%, do 102 mld USD.')['summary'], 'liczby ze źródła')
 check(server._pl_units('$1,250.5 billion, $5B, 30-million, 1,000 shares') == '$1250.5 mld, $5 mld, 30 mln, 1000 shares', server._pl_units('$1,250.5 billion, $5B, 30-million, 1,000 shares'))
+one = [n('TSLA', 'Tesla Door-Handle Probe Grows to 3.7 Million Vehicles From 174,000', '10')]
+check(ai('Kontrola klamek obejmuje 3,7 mln aut zamiast 174 tys.')['summary'] and ai('Kontrola obejmuje 3,7 miliona aut.')['summary'], 'Million wielką literą i „miliona”')
+check(ai('Kontrola obejmuje 3,8 mln aut.')['summary'] is None, 'zmyślone miliony')
+one = [n('AAPL', 'Apple sales rise 8%', '10', lead='Revenue reached $102 billion.')]
 check(ai('Sprzedaż wzrosła o 12%.')['summary'] is None and ai('Sprzedaż wzrosła o 12%.')['sentiment'] is None, 'zmyślona liczba')
 
 # Spółki z GPW: raporty ESPI jako wiadomości, po 3 na spółkę, czas w UTC jak w pozostałych.

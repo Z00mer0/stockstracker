@@ -233,7 +233,7 @@ export default function Today() {
           {!all && feed.length > ROWS && <div className="border-t border-line p-2 text-center"><Button size="sm" variant="ghost" onClick={() => setAll(true)}>{t('today_show_all').replace('{n}', feed.length)}</Button></div>}
           {pending && <p role="status" className="border-t border-line px-4 py-2.5 text-small text-faint first:border-t-0">{t('today_loading')}</p>}
           {!pending && !feed.length && !sources.failed.length && <EmptyState icon={Newspaper} title={t('today_feed_empty')} className="py-8" />}
-          {sources.failed.length > 0 && <p role="status" className="border-t border-line px-4 py-2.5 text-small text-warn first:border-t-0">{t('today_failed')}</p>}
+          {!pending && !feed.length && sources.failed.length > 0 && <p role="status" className="border-t border-line px-4 py-2.5 text-small text-warn first:border-t-0">{t('today_failed')}</p>}
         </Card>
 
         <Card title={t('today_ahead')} actions={<MoreLink to="/calendar">{t('nav_calendar')}</MoreLink>} className="min-w-0">

@@ -19,7 +19,7 @@ export default {
   today_new: 'new',
   today_show_all: 'Show all ({n})',
   today_loading: 'Looking for the latest news…',
-  today_failed: 'Some news could not be loaded. We will try again in a few minutes.',
+  today_failed: 'News could not be loaded right now. We will try again in a few minutes.',
   today_feed_empty: 'Nothing about your companies in the last week',
   today_kind_report: 'company report',
   today_kind_news: 'news',

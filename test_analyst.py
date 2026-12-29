@@ -68,12 +68,52 @@ real, server._analyst_signal = server._analyst_signal, lambda s, stamp: signals[
 ch = server._analyst_changes(['A', 'B', 'C'])
 server._analyst_signal = real
 check([(c['symbol'], c['sentiment']) for c in ch] == [('B', 'positive'), ('A', 'negative')] and 'Y podnosi: Hold → Buy' in ch[0]['text'], 'zmiany ocen na stronę Dziś')
-server._YF_REFUSED['until'] = server.time.time() + 60
+# Gdy Yahoo odmawia: zmiany z nagłówków Benzingi (z Finnhuba)
+def h(title, ts=5000, source='Benzinga'):
+    return {'headline': title, 'datetime': ts, 'source': source}
+hv = server._analyst_events_from_headlines([
+    h('Needham Maintains Buy on Robinhood Markets, Lowers Price Target to $102', 5001),
+    h('Rosenblatt Reiterates Buy on Micron Technology, Raises Price Target to $2,000.50', 5002),
+    h('Keefe, Bruyette & Woods Downgrades Coinbase Global to Market Perform, Lowers Price Target to $104', 5003),
+    h('Keybanc Upgrades Salesforce to Overweight, Announces $345 Price Target', 5004),
+    h('Citi Upgrades Nike to Buy', 5005), h('Citi Upgrades Nike to Buy', 5005),
+    h('Wedbush Reiterates Outperform on Micron Technology, Maintains $1200 Price Target'),
+    h('This Coinbase Analyst Is No Longer Bullish; Here Are Top 5 Downgrades For Tuesday'),
+    h('Bank Maintains Buy on Broadcom Stock, Raises Price Target to $5', source='Yahoo'),
+    h('Stary Maintains Buy on Nike, Raises Price Target to $5', 10),
+], 1000)
+check([(e['firm'], e['action'], e['to'], e['pt']) for e in hv] == [
+    ('Citi', 'up', 'Buy', None), ('Keybanc', 'up', 'Overweight', (None, 345.0)),
+    ('Keefe, Bruyette & Woods', 'down', 'Market Perform', (None, 104.0)),
+    ('Rosenblatt', 'pt', '', (None, 2000.5)), ('Needham', 'pt', '', (None, 102.0))], f'nagłówki: {hv}')
+check(server._analyst_push_text('HOOD', events=hv[4:]) == ('⬇️ HOOD: obniżona cena docelowa', 'Needham obniża cenę docelową do 102'), 'nagłówek pt pl')
+check(server._analyst_push_text('MU', events=hv[3:4], lang='en') == ('⬆️ MU: price target raised', 'Rosenblatt raises target to 2,000.50'), 'nagłówek pt en')
+check(server._analyst_push_text('COIN', events=hv[2:3])[1] == 'Keefe, Bruyette & Woods obniża: Market Perform, cena docelowa 104', 'nagłówek ocena')
+
+import io, json, os                              # noqa: E402
+now, asked = server.time.time(), []
+def fake(req, timeout=0):
+    asked.append(req.full_url)
+    if 'company-news' in req.full_url and 'symbol=HOOD' in req.full_url:
+        return io.BytesIO(json.dumps([h('Needham Maintains Buy on Robinhood Markets, Lowers Price Target to $102', now - 60)]).encode())
+    if 'company-news' in req.full_url and 'symbol=NKE' in req.full_url:
+        return io.BytesIO(b'[]')
+    raise OSError('brak')
+real_open, server.urllib.request.urlopen = server.urllib.request.urlopen, fake
+os.environ['FINNHUB_TOKEN'] = 'x'
+server._YF_REFUSED['until'] = now + 60
+check([c['text'] for c in server._analyst_changes(['HOOD', 'NKE'])] == ['Needham obniża cenę docelową do 102'], 'zapasowe źródło ocen')
+seen = len(asked)
+server._analyst_changes(['HOOD', 'NKE'])
+check(len(asked) == seen, 'odpowiedź bez zmian ocen też jest pamiętana')
+check(server._analyst_changes(['NKE']) == [], 'brak zmian to nie błąd')
 try:
-    server._analyst_changes(['A']); check(False, 'odmowa Yahoo podana jako brak zmian')
+    server._analyst_changes(['MU']); check(False, 'awaria obu źródeł podana jako brak zmian')
 except RuntimeError:
     pass
+server.urllib.request.urlopen = real_open
 server._YF_REFUSED['until'] = 0
+del os.environ['FINNHUB_TOKEN']
 noon = __import__('datetime').datetime(2026, 12, 29, 12, 0)
 check(server._analyst_stamp(noon) != server._analyst_stamp(noon.replace(hour=15)), 'powiadomienie o 15:00 nie bierze porannych danych')
 
