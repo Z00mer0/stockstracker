@@ -126,6 +126,7 @@ export default {
   wrp_worst_trade: 'A ta poszła gorzej',
   wrp_star: 'Gwiazda {year}: największy zysk',
   wrp_flop: 'Rozczarowanie roku: największa strata',
+  wrp_skipped: 'Nie policzono (brak ceny albo pełnej historii): {list}',
   wrp_result_kicker: 'Wynik portfela w {year}',
   wrp_result_amount: '{amount} bez wpłat i wypłat',
   wrp_result_no_flows: 'bez wpłat i wypłat',

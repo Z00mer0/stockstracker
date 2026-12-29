@@ -133,6 +133,7 @@ export default {
   wrp_worst_trade: 'This one went worse',
   wrp_star: 'Star of {year}: biggest gain',
   wrp_flop: 'Letdown of the year: biggest loss',
+  wrp_skipped: 'Not counted (missing price or full history): {list}',
   wrp_result_kicker: 'Portfolio result in {year}',
   wrp_result_amount: '{amount} excluding deposits and withdrawals',
   wrp_result_no_flows: 'excluding deposits and withdrawals',
