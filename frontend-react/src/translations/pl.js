@@ -1994,6 +1994,7 @@ export default {
   err_no_financials:    'Brak danych finansowych dla tej spółki',
   err_no_groq_key:      'Funkcja niedostępna — brak klucza GROQ',
   err_rate_limit:       'Limit zapytań Groq przekroczony, spróbuj za chwilę',
+  err_ai_limit:         'Dzienny limit analiz AI na koncie wyczerpany. Spróbuj ponownie jutro.',
   err_groq_failed:      'Błąd generowania analizy',
   err_db:               'Błąd bazy danych',
 

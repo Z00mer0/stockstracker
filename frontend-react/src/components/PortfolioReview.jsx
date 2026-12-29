@@ -94,6 +94,7 @@ export default function PortfolioReview() {
   const errorLabel = {
     err_empty_portfolio: t('review_err_empty'),
     err_rate_limit: t('review_err_rate_limit'),
+    err_ai_limit: t('err_ai_limit'),
     err_no_groq_key: t('review_err_no_key'),
   }[error] || (error ? t('review_err_failed') : '');
 

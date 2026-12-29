@@ -86,6 +86,8 @@ jobs:
       - run: python test_dcf.py
       # Bez publicznej listy kont i bez treści wyjątków w odpowiedziach 500.
       - run: python test_api_hardening.py
+      # Limit analiz AI na konto (wspólny klucz Groq).
+      - run: python test_ai_limit.py
       - run: python test_account_security.py
       - run: python test_account_delete.py
       # Zmiany rekomendacji analityków: Yahoo, konsensus Finnhub, tekst pusha.

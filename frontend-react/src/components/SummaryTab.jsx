@@ -72,7 +72,7 @@ export default function SummaryTab({ symbol, livePrice, name }) {
       .then(r => r.json())
       .then(json => {
         if (json.summary) { setSummary(json.summary); setProfile(json.profile); }
-        else setSummaryError(json.error || t('fin_summary_missing'));
+        else setSummaryError(json.error === 'err_ai_limit' ? t('err_ai_limit') : json.error || t('fin_summary_missing'));
       })
       .catch(() => setSummaryError(t('connection_error')))
       .finally(() => setSummaryLoading(false));

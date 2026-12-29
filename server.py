@@ -573,6 +573,27 @@ def _rate_limited(ip: str, limit: int = _RL_MAX) -> bool:
         return False
 
 
+_AI_SEEN = {}            # konto → [czasy zapytań do AI]
+_AI_WINDOW = 24 * 3600
+_AI_MAX = 100            # strona „Analizy AI” pyta osobno o każdą spółkę z USA, więc limit ma zapas na duży portfel
+_AI_MAX_DEMO = 20
+
+
+def _ai_limited(username) -> bool:
+    """Limit nowych analiz AI na konto (24 h). Odpowiedzi z pamięci się nie liczą.
+    Klucz Groq jest wspólny: jedno konto z „Odśwież” potrafiło zużyć limit wszystkich."""
+    now = time.time()
+    with _rl_lock:
+        if len(_AI_SEEN) > 5000:
+            for k in [k for k, v in _AI_SEEN.items() if now - v[-1] >= _AI_WINDOW]:
+                del _AI_SEEN[k]
+        hits = [t for t in _AI_SEEN.get(username, []) if now - t < _AI_WINDOW]
+        if len(hits) >= (_AI_MAX_DEMO if username.startswith('demo-') else _AI_MAX):
+            return True
+        _AI_SEEN[username] = hits + [now]
+        return False
+
+
 def _too_many_tries(handler) -> bool:
     client, hop = _client_addrs(handler)
     return _rate_limited(client) or _rate_limited('hop:' + hop, _RL_HOP_MAX)
@@ -8221,6 +8242,8 @@ class Handler(SimpleHTTPRequestHandler):
             api_key = os.environ.get('GROQ_API_KEY', '').strip()
             if not api_key:
                 self.send_json(503, {'error': 'AI unavailable'}); return
+            if _ai_limited(username):
+                self.send_json(429, {'error': 'err_ai_limit'}); return
 
             try:
                 from groq import Groq as _GroqClient
@@ -8389,6 +8412,8 @@ class Handler(SimpleHTTPRequestHandler):
                 cached = _ESPI_CACHE.get(cache_key)
                 if cached and time.time() - cached['ts'] < 3600:
                     self.send_json(200, cached['data']); return
+                if _ai_limited(username):
+                    self.send_json(429, {'error': 'err_ai_limit'}); return
                 import concurrent.futures as _cf
                 def _fetch_yf_news(sym):
                     ticker_base = sym.replace('.WA', '').upper()
@@ -9734,6 +9759,8 @@ class Handler(SimpleHTTPRequestHandler):
             api_key = os.environ.get('GROQ_API_KEY', '').strip()
             if not api_key:
                 self.send_json(503, {'error': 'GROQ_API_KEY not configured'}); return
+            if _ai_limited(username):
+                self.send_json(429, {'error': 'err_ai_limit'}); return
             try:
                 from groq import Groq as _GroqClient
                 client = _GroqClient(api_key=api_key)
@@ -9879,6 +9906,8 @@ class Handler(SimpleHTTPRequestHandler):
             api_key = os.environ.get('GROQ_API_KEY', '').strip()
             if not api_key:
                 self.send_json(503, {'error': 'err_no_groq_key'}); return
+            if _ai_limited(username):
+                self.send_json(429, {'error': 'err_ai_limit'}); return
 
             fin_data = fin_row[0] if isinstance(fin_row[0], dict) else json.loads(fin_row[0])
             currency = fin_data.get('currency', 'PLN')
@@ -10023,6 +10052,8 @@ class Handler(SimpleHTTPRequestHandler):
             api_key = os.environ.get('GROQ_API_KEY', '').strip()
             if not api_key:
                 self.send_json(503, {'error': 'err_no_groq_key'}); return
+            if _ai_limited(username):
+                self.send_json(429, {'error': 'err_ai_limit'}); return
 
             cur_code = ctx.get('currency') if re.fullmatch(r'[A-Z]{3}', str(ctx.get('currency') or '')) else 'PLN'
             system_prompt = (
