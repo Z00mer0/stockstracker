@@ -112,30 +112,31 @@ const KNOWN = new Map(LIST.flatMap(e => e.symbols.map(s => [s, e])));
 
 // Pierwsze dopasowanie wygrywa: branża przed regionem („World Health Care” to zdrowie),
 // Europa i rynki wschodzące przed światem („Developed Europe”), świat przed USA („World ex USA”).
+// Skróty z kropkami („He.Ca.Sec.”, „MSCI Wld”) to nazwy z Xetry — tak podaje je źródło kursów.
 const RULES = [
   [/bitcoin|ethereum|solana|crypto|\bbtc\b|\beth\b/, 'ETF:crypto'],
   [/miner|mining|producers/, 'Basic Materials'],
   [/\bbonds?\b|treasur|\bgilts?\b|corporate|aggregate|high yield|t-bill|\bgovt?\b|government|obligac|tbsp|money market|overnight|ultrashort|floating rate|\bcash\b(?! (cow|flow))/, 'ETF:bonds'],
-  [/health|pharma|biotech|medical/, 'Healthcare'],
-  [/semiconductor|software|technolog|artificial intel|\bai\b|robot|automation|cyber|digital|cloud|blockchain|quantum|information tech|big data/, 'Technology'],
-  [/oil (&|and) gas|\benergy\b|uranium|nuclear|hydrogen|solar/, 'Energy'],
-  [/\bgold\b|silver|platinum|palladium|commodit|crude|\boil\b|copper|natural gas|wheat/, 'ETF:commodities'],
-  [/financials?\b|\bbanks?\b|insurance/, 'Financial Services'],
+  [/health|he\.ca\.|pharma|biotech|medical/, 'Healthcare'],
+  [/semiconductor|software|technolog|inf\.te\.|artificial intel|art\.int|\bai\b|robot|automation|cyber|digital|cloud|blockchain|quantum|information tech|big data/, 'Technology'],
+  [/oil (&|and) gas|\benergy\b|energ\.|\bener\.|\buran|nuclear|hydrogen|solar/, 'Energy'],
+  [/physical (metals|markets)|\bgold\b|silver|platinum|palladium|commodit|crude|\boil\b|copper|natural gas|wheat/, 'ETF:commodities'],
+  [/financials?\b|\bfinl\b|\bbanks?\b|insurance/, 'Financial Services'],
   [/real estate|\breits?\b|property/, 'Real Estate'],
-  [/utilit|\bwater\b/, 'Utilities'],
-  [/discretionary|consumer cyclical|luxury|e-?commerce|retail|travel/, 'Consumer Cyclical'],
-  [/staples|\bfood\b|agribusiness/, 'Consumer Defensive'],
-  [/communication|telecom|\bmedia\b|video gam|esports/, 'Communication Services'],
-  [/industrials?\b(?! average)|defen[cs]e|aerospace|infrastructure/, 'Industrials'],
-  [/\bmaterials\b|basic resources|\bmetals?\b|lithium|battery/, 'Basic Materials'],
+  [/utilit|ut\.sector|\bwater\b/, 'Utilities'],
+  [/discretionary|con\.dis|consumer cyclical|luxury|e-?commerce|retail|travel/, 'Consumer Cyclical'],
+  [/staples|con\.sta|\bfood\b|agribusiness/, 'Consumer Defensive'],
+  [/commun|telecom|\bmedia\b|video gam|esports/, 'Communication Services'],
+  [/industrials?\b(?! average)|ind\.sector|defen[cs]e|aerospace|infrastructure/, 'Industrials'],
+  [/\bmaterials\b|mat\.sector|basic resources|\bmetals?\b|lithium|battery/, 'Basic Materials'],
   [/poland|polish|polsk|wig ?\d|wig20|mwig|swig/, 'ETF:poland'],
   [/emerging|\bem\b|china|chinese|india|brazil|latin america|taiwan|korea|turkey|vietnam|asia ex/, 'ETF:em'],
   [/japan|pacific|\basia\b|australia|nikkei|topix/, 'ETF:asia'],
   [/europe|euro ?stoxx|eurozone|\bemu\b|\bdax\b|\bmdax\b|ftse 100|ftse 250|united kingdom|\buk\b|german|france|cac 40|swiss|switzerland|spain|ibex|italy|nordic/, 'ETF:europe'],
-  [/\bworld\b|acwi|all[- ]country|developed|\bglobal\b(?! (x|advisors))/, 'ETF:world'],
-  [/s ?[&+] ?p ?\d|\bspx?\b|nasdaq|\bndx\b|\busa?\b|u\.s\.|united states|russell|dow jones|north america|total stock/, 'ETF:usa'],
+  [/\bworld\b|\bwld\b|msci wo\.|a\.-wo\.|acwi|a\.c\.w|all[- ]c(ountry|nt)|developed|\bglobal\b(?! (x|advisors))/, 'ETF:world'],
+  [/\bs ?[&+]? ?p ?\d|\bspx?\b|nasdaq|\bndx\b|\busa?\b|u\.s\.|united states|russell|dow jones|north america|total stock/, 'ETF:usa'],
 ];
-const FUND_NAME = /\b(ucits|etf|etc|etn|exchange traded)\b/i;
+const FUND_NAME = /\bucits\b|etfr?\b|\bet[cn]\b|exchange traded|physical (metals|markets)/i;
 
 /** Nazwa i sektor ETF-u: { name, sector } albo null, gdy to nie ETF.
  *  name, type: ze źródła kursu (longName/shortName i instrumentType). */
