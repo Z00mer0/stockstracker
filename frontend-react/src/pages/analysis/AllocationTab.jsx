@@ -416,7 +416,7 @@ export default function AllocationTab({ enriched, totalValue }) {
       {positions.length > 0 && <SectorCard positions={positions} total={total} etfs={etfs} />}
       <div className="grid gap-4 lg:grid-cols-2">
         <ConcentrationCard enriched={enriched} total={totalValue} />
-        <CurrencyCard enriched={enriched} total={totalValue} />
+        {positions.length > 0 && <CurrencyCard enriched={enriched} total={totalValue} />}
       </div>
       <LookThroughCard positions={positions} etfs={etfs} />
       <RebalanceCard positions={positions} total={total} targets={targets} setTargets={setTargets} />

@@ -61,7 +61,7 @@ export default function EtfTab({ symbol, name, type, valueDisp = null, currency 
   const ter = facts.ter != null ? pct(facts.ter, facts.ter * 100 % 1 > 0.001 ? 4 : 2) : '—';
   const yearly = facts.ter > 0 && valueDisp > 0 ? valueDisp * facts.ter / 100 : null;
   const bars = (o, label) => Object.entries(o).map(([key, w]) => ({ key, w, label: key === 'Other' ? t('etf_rest') : label(key) }));
-  const years = k => t('etf_years').replace('{n}', k.replace(/ Years$/, '').replace(/^(\d+)\+$/, `${t('etf_over')} $1`).replace(' - ', '–'));
+  const years = k => k.replace(/ Years$/, '').replace(/^(\d+)\+$/, `${t('etf_over')} $1`).replace(' - ', '–');
   const details = [
     facts.idx && [t('etf_index'), facts.idx],
     group && [t('etf_group'), sectorLabel(group, t)],
