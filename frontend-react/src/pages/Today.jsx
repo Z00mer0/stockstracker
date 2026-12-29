@@ -21,7 +21,7 @@ import { PageSkeleton } from '../components/RouteFallback';
 import StartActions from '../components/StartActions';
 import StockDetailModal from '../components/StockDetailModal';
 import TickerLogo from '../components/shared/TickerLogo';
-import { Badge, Button, Card, EmptyState, Skeleton } from '../components/ui';
+import { Badge, Button, Card, EmptyState, Modal, SegmentedControl, Skeleton } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
 
 const SEEN_KEY = 'myfund_today_seen';
@@ -99,6 +99,36 @@ function Contribution({ row, reason, pending, money, hide, onOpen }) {
   );
 }
 
+// Wszystkie spółki z dzisiejszą zmianą, po kwocie albo po procentach.
+function AllChanges({ rows, money, hide, onOpen, onClose }) {
+  const t = useT();
+  const { locale } = useLanguage();
+  const [by, setBy] = useState('pln');
+  return (
+    <Modal title={t('today_all')} onClose={onClose}>
+      <SegmentedControl block options={[{ value: 'pln', label: t('today_by_amount') }, { value: 'pct', label: t('today_by_pct') }]} value={by} onChange={setBy} />
+      <ul className="mt-2 divide-y divide-line">
+        {[...rows].sort((a, b) => b[by] - a[by]).map(r => {
+          const tone = r.pln > 0 ? 'text-up' : r.pln < 0 ? 'text-down' : 'text-dim';
+          return (
+            <li key={r.symbol}>
+              <button type="button" onClick={() => onOpen(r.pos)} className="flex min-h-[52px] w-full items-center gap-3 py-1.5 text-left">
+                <TickerLogo symbol={r.symbol} size={32} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[15px] font-semibold text-fg">{r.symbol.replace('.WA', '')}</span>
+                  {r.name && <span className="block truncate text-small text-dim">{r.name}</span>}
+                </span>
+                <span className={cx('w-[72px] shrink-0 text-right text-ui tabular-nums', tone)}>{formatPercent(r.pct, { locale })}</span>
+                <span className={cx('w-[92px] shrink-0 text-right text-[15px] font-semibold tabular-nums', tone, hide)}>{money(r.pln)}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </Modal>
+  );
+}
+
 function FeedRow({ item, isNew, onOpen }) {
   const t = useT();
   const { locale } = useLanguage();
@@ -110,7 +140,7 @@ function FeedRow({ item, isNew, onOpen }) {
         <span className="flex flex-wrap items-center gap-x-1.5 text-small text-dim">
           <Icon size={13} aria-hidden /><b className="font-semibold text-fg">{item.symbol.replace('.WA', '')}</b>
           <span>{t(`today_kind_${item.kind}`)} · {formatRelative(item.time, locale, t)}</span>
-          {isNew && <Badge tone="accent">{t('today_new')}</Badge>}
+          {isNew && <Badge tone="info">{t('today_new')}</Badge>}
         </span>
         <span className="mt-0.5 line-clamp-3 whitespace-pre-line text-[14px] leading-snug text-fg">{item.text}</span>
       </span>
@@ -148,6 +178,7 @@ export default function Today() {
   const navigate = useNavigate();
   const [stock, setStock] = useState(null);
   const [all, setAll] = useState(false);
+  const [changes, setChanges] = useState(false);
   const { enrichPosition, metricsLoading } = usePortfolioMetrics(portfolio, transactions, fxRates);
   const { events, loading: eventsLoading } = useCalendarEvents();
   // Pobieranie kursów i terminów rusza dopiero po pierwszym wyświetleniu listy.
@@ -211,9 +242,10 @@ export default function Today() {
             {group(up, t('today_gave'), 'text-up')}
             {group(down, t('today_took'), 'text-down')}
             {rest > 0 && (
-              <p className="flex justify-between gap-3 border-t border-line px-4 py-2.5 text-ui text-dim">
-                <span>{t('today_rest').replace('{n}', rest)}</span><span className={cx('tabular-nums', hide)}>{money(total - sum(shown))}</span>
-              </p>
+              <button type="button" onClick={() => setChanges(true)} className="flex min-h-12 w-full items-center gap-2 border-t border-line px-4 py-2.5 text-left text-ui text-dim">
+                <span className="flex-1 font-semibold text-accent-text">{t('today_rest').replace('{n}', rest)}</span><span className={cx('tabular-nums', hide)}>{money(total - sum(shown))}</span>
+                <ChevronRight size={16} aria-hidden className="text-accent-text" />
+              </button>
             )}
           </>
         ) : metricsLoading || !asked
@@ -262,6 +294,7 @@ export default function Today() {
         </Card>
       </div>
 
+      {changes && <AllChanges rows={rows} money={money} hide={hide} onOpen={setStock} onClose={() => setChanges(false)} />}
       {stock && <StockDetailModal item={stock} onClose={() => setStock(null)} />}
     </div>
   );

@@ -6,10 +6,10 @@ test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true
 const CHG = { 'PKO.WA': 5, 'CDR.WA': -4, AAPL: 1, MSFT: -6 };
 const ago = min => new Date(Date.now() - min * 60000).toISOString();
 
-async function mockToday(context) {
+async function mockToday(context, chg = CHG) {
   await context.route(/\/api\/quotes\?/, r => {
     const syms = new URL(r.request().url()).searchParams.get('symbols').split(',');
-    const list = syms.map(s => ({ symbol: s, ...quote(s), regularMarketChangePercent: CHG[s] ?? 0 }));
+    const list = syms.map(s => ({ symbol: s, ...quote(s), regularMarketChangePercent: chg[s] ?? 0 }));
     return r.fulfill({ json: r.request().url().includes('format=map') ? { quotes: Object.fromEntries(list.map(q => [q.symbol, { quote: q }])) } : { quoteResponse: { result: list } } });
   });
   await context.route(/\/api\/reports\?/, r => r.fulfill({ json: { items: [{ id: 1, symbol: 'PKO.WA', company: 'PKO', at: ago(30), title: 'Wyniki', number: '1/2026', summary: 'Zysk banku wzrósł o 12%', sentiment: 'positive', url: 'https://www.gpw.pl/komunikat?geru_id=1', files: [] }], missing: [], pending: false } }));
@@ -69,4 +69,24 @@ test('gdy brakuje tylko ocen analityków, lista jest bez komunikatu o błędzie'
   await expect(main).toContainText('raport spółki');
   await expect(main).not.toContainText('Szukamy najnowszych');
   await expect(main).not.toContainText('Nie udało się');
+});
+
+test('„Pozostałe spółki” otwierają dzisiejsze zmiany wszystkich spółek', async ({ page, context, user }) => {
+  const chg = { 'PKO.WA': 5, 'CDR.WA': 4, 'KGH.WA': 3, 'XTB.WA': 1, 'PZU.WA': 6, 'ALE.WA': -1, 'DNP.WA': -5, AAPL: 0 };
+  await mockToday(context, chg);
+  // PZU rośnie najmocniej, ale jest go mało: według kwoty nie jest pierwszy.
+  const p = await seedPortfolio(context.request, { name: 'Główny', holdings: Object.keys(chg).map(symbol => ({ symbol, qty: symbol === 'PZU.WA' ? 1 : 100, avgPrice: 50, currency: symbol.endsWith('.WA') ? 'PLN' : 'USD' })) });
+  await openApp(page, user, { portfolioId: p.id, path: '/today' });
+  await page.locator('main').getByRole('button', { name: /Pozostałe spółki \(\d+\)/ }).click();
+  const box = page.getByRole('dialog', { name: 'Dzisiejsze zmiany' });
+  await expect(box.locator('li')).toHaveCount(8);
+  await expect(box.locator('li').first()).not.toContainText('PZU');
+  await box.getByText('Według procentów').click();
+  await expect(box.locator('li').first()).toContainText('PZU');
+  await expect(box.locator('li').last()).toContainText('DNP');
+  await box.locator('li', { hasText: 'AAPL' }).getByRole('button').click();
+  await expect(page.getByRole('dialog')).toHaveCount(2);
+  await page.keyboard.press('Escape');
+  await expect(box).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-2.png` });
 });

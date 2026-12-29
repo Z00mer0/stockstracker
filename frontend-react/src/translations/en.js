@@ -10,6 +10,9 @@ export default {
   today_gave: 'Added the most',
   today_took: 'Cost the most',
   today_rest: 'Other companies ({n})',
+  today_all: 'Today’s changes',
+  today_by_amount: 'By amount',
+  today_by_pct: 'By percent',
   today_reason: 'Possible reason:',
   today_same_day: 'Same day:',
   today_reason_pending: 'Looking for a reason…',
@@ -1610,7 +1613,9 @@ export default {
   cal_div_removed:       'Removed dividend {sym}',
 
   // ── Watchlist ────────────────────────────────────────────────
-  watched_companies:    'Watched stocks',
+  watch_add:            'Add a company: name or symbol',
+  watch_year:           'Year',
+  watch_alerts_done:    'triggered: {n}',
   loading_quotes:       'Loading quotes…',
   watched_synced:       'Watched stocks are synced with the server.',
   owned_companies:      'Owned stocks',
@@ -1671,6 +1676,7 @@ export default {
   alerts_below:          'below',
   alerts_load_error:     'Could not load alerts',
   alerts_save_error:     'Could not save the change — alert restored',
+  alerts_delete:         'Remove alert',
   alerts_removed:        'Alert for {sym} removed',
   fx_alert_title:        'Currency rate alert',
   fx_alert_pair:         'Pair',
