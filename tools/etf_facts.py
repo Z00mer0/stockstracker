@@ -1,4 +1,4 @@
-"""Dane funduszy ETF (opłata, sektory, kraje, największe pozycje) prosto od wystawców.
+"""Dane funduszy ETF (opłata, sektory, kraje, największe pozycje) od wystawców i z raportów funduszy w SEC.
 
     python3 tools/etf_facts.py            — wszystkie fundusze
     python3 tools/etf_facts.py SXR8.DE …  — tylko wskazane (reszta zostaje, jak była)
@@ -16,11 +16,14 @@ import subprocess
 import sys
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'frontend-react' / 'src' / 'data' / 'etfFacts.json'
 UA = 'Zyskomierz/1.0'
+SEC_UA = 'Zyskomierz https://zyskomierz.com'      # SEC wpuszcza tylko automaty, które podają, czyje są
 
 # Nazwy sektorów u wystawców → te, których używa aplikacja (utils/sectors.js).
 SECTORS = {
@@ -48,7 +51,7 @@ CASH = re.compile(r'cash|derivative|future|money market|forward|swap', re.I)
 
 def get(url, data=None, headers=()):
     """curl zamiast urllib: strony wystawców odrzucają stare szyfry, a proxy obsługuje sam."""
-    cmd = ['curl', '-sfL', '--compressed', '--retry', '2', '-m', '60', '-A', UA, '-b', '']
+    cmd = ['curl', '-sfL', '--compressed', '--retry', '2', '-m', '60', '-A', SEC_UA if 'sec.gov/' in url else UA, '-b', '']
     for h in headers:
         cmd += ['-H', h]
     if data is not None:
@@ -102,6 +105,8 @@ TITLE = {'ucits': 'UCITS', 'etf': 'ETF', 'sa': 'SA', 'se': 'SE', 'nv': 'NV', 'ag
 def company(name):
     """„APPLE INC USD0.00001” → „Apple Inc”."""
     s = re.sub(r'\s+(USD|EUR|GBP|JPY|CHF|TWD|KRW|HKD|NPV|COM(MON)?( STOCK)?)\s?[\d.]*( CLASS [A-Z])?$', lambda m: (m[4] or ''), re.sub(r'\s+', ' ', html.unescape(name)).strip())
+    s = re.sub(r'/the$', '', s, flags=re.I)
+    s = re.sub(r'^Facebook Inc', 'Meta Platforms Inc', s)      # Vanguard trzyma dawną nazwę
     s = re.sub(r' N AG$', ' AG', re.sub(r' (Ps Par|PS PAR|DR|ADR) ', ' ', s))
     if s != s.upper():
         return ' '.join(TITLE.get(w.lower(), w) if w != w.lower() else w for w in s.split(' '))
@@ -275,11 +280,80 @@ def amundi(isin):
             'top': top([(r['name'], None, r['weight'] * 100) for r in eq]), 'asOf': rows[0]['date'], 'src': 'Amundi'}
 
 
-def borsa(isin):
-    """Opłata, indeks i dywidendy z karty włoskiej giełdy — dla funduszy, których wystawca nie podaje ich w pliku."""
-    t = re.sub(r'(\| ?)+', '|', re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', '|', html.unescape(get(f'https://www.borsaitaliana.it/borsa/etf/scheda/{isin}.html?lang=en').decode(errors='replace')))))
-    f = lambda k: (re.search(re.escape(k) + r'\|([^|]+)', t) or [0, ''])[1].strip()
-    return {'ter': num(f('Total Annual Fees')), 'acc': {'CAPITALIZED': True, 'DISTRIBUTED': False}.get(f('Dividends'))}
+# ── raporty funduszy z USA w SEC (formularz N-PORT, wolno je swobodnie wykorzystywać) ──
+
+# Branżę spółki rozpoznajemy po tym, który fundusz branżowy ją trzyma — raport sam jej nie podaje.
+SECTOR_FUNDS = {
+    'Technology': 'XLK IXN VGT', 'Financial Services': 'XLF IXG VFH EUFN', 'Healthcare': 'XLV IXJ VHT', 'Energy': 'XLE IXC VDE', 'Consumer Cyclical': 'XLY RXI VCR', 'Consumer Defensive': 'XLP KXI VDC',
+    'Industrials': 'XLI EXI VIS', 'Basic Materials': 'XLB MXI VAW PICK', 'Utilities': 'XLU JXI VPU', 'Communication Services': 'XLC IXP VOX', 'Real Estate': 'XLRE VNQ REET VNQI',
+}
+SEC_CIK = {'SPY': '884394', 'DIA': '1041130'}      # fundusze powiernicze: nie ma ich na liście serii SEC
+UNKNOWN_MAX = 12      # przy większym udziale nierozpoznanych spółek podział na sektory wprowadzałby w błąd
+
+
+@lru_cache(None)
+def sec_series():
+    return {r[3]: r[1] for r in json.loads(get('https://www.sec.gov/files/company_tickers_mf.json'))['data']}
+
+
+@lru_cache(None)
+def sec_report(ticker):
+    """Najnowszy raport funduszu: (data, [{nazwa, isin, lei, rodzaj, kraj, procent}])."""
+    feed = get(f'https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={SEC_CIK.get(ticker) or sec_series()[ticker]}&type=NPORT-P&dateb=&owner=include&count=10&output=atom').decode()
+    x = get(re.search(r'<filing-href>([^<]+)/[^/<]+<', feed)[1] + '/primary_doc.xml').decode()
+    f = lambda t, k: html.unescape((re.search(rf'<(?:\w+:)?{k}>([^<]*)<', t) or [0, ''])[1]).strip()
+    attr = lambda t, k: (re.search(k, t) or [0, ''])[1]
+    rows = [{'name': f(r, 'name'), 'isin': attr(r, r'<(?:\w+:)?isin value="([^"]+)"'), 'lei': f(r, 'lei').replace('N/A', ''), 'country': f(r, 'invCountry'), 'w': float(f(r, 'pctVal') or 0),
+             'kind': f(r, 'assetCat') or attr(r, 'assetCat="([^"]+)"')} for r in re.findall(r'<(?:\w+:)?invstOrSec>(.*?)</(?:\w+:)?invstOrSec>', x, re.S)]
+    return f(x, 'repPdDate'), rows
+
+
+def bare(name):
+    """„The Coca-Cola Co.” i „COCA-COLA COMPANY” → ta sama nazwa."""
+    s = re.sub(r'[^A-Z0-9 ]', ' ', name.upper())
+    return ' '.join(re.sub(r'\b(INC|CORP|CORPORATION|CO|COMPANY|LTD|LIMITED|PLC|SA|AG|NV|SE|AB|ASA|SPA|OYJ|AS|HOLDINGS?|GROUP|CLASS [A-C]|CL [A-C]|THE|ADR|SPONSORED|REIT|TRUST|KGAA|SPOLKA AKCYJNA|S A|N A|N V)\b', '', s).split())
+
+
+SEC_LOCK = Lock()
+
+
+@lru_cache(None)
+def sec_sectors():
+    out = {}
+    for level in range(4):      # najpierw fundusze z USA, potem światowe — pierwsze przypisanie zostaje
+        for sector, funds in SECTOR_FUNDS.items():
+            for t in funds.split()[level:level + 1]:
+                for r in sec_report(t)[1]:
+                    if r['kind'] == 'EC':
+                        for k in (r['isin'], r['lei'], bare(r['name'])):
+                            if k:
+                                out.setdefault(k, sector)
+    out.update({bare(n): SECTOR_PL[k] for n, k in SEC_PL.items()})
+    return out
+
+
+@lru_cache(None)
+def sec_tickers():
+    out = {}
+    for r in json.loads(get('https://www.sec.gov/files/company_tickers.json')).values():
+        out.setdefault(bare(re.sub(r'\s*/[A-Z]{2,3}/?$', '', r['title'])), r['ticker'])      # „APPLIED MATERIALS INC /DE”
+    return out
+
+
+def sec(ticker):
+    with SEC_LOCK:
+        (date, rows), sectors, symbols = sec_report(ticker), sec_sectors(), sec_tickers()
+    eq = [r for r in rows if r['kind'] in ('EC', 'EP') and r['w'] > 0]
+    stock, other = sum(r['w'] for r in eq), sum(r['w'] for r in rows if r['kind'] == 'SN')      # SN: noty strukturyzowane
+    pl, split = {bare(n): k for n, k in SEC_PL.items()}, {}
+    for r in eq:
+        k = next((sectors[x] for x in (r['isin'], r['lei'], bare(r['name'])) if x in sectors), 'Other')
+        split[k] = split.get(k, 0) + r['w'] / stock * 100
+    if split.get('Other', 0) > UNKNOWN_MAX:
+        print(f"   {ticker}: {split['Other']:.0f}% spółek bez branży, sektory pominięte")
+        split = {}
+    return {'count': len(eq), 'assets': {'stock': stock, 'other': other, 'cash': max(0, 100 - stock - other)}, 'sectors': split,
+            'top': top([(name_pl(pl[bare(r['name'])]), None, r['w']) if bare(r['name']) in pl else (r['name'], symbols.get(bare(r['name'])), r['w']) for r in eq]), 'asOf': date, 'src': 'SEC'}
 
 
 def spdr_page(slug):
@@ -348,6 +422,10 @@ def vaneck(slug):
     return out
 
 
+def name_pl(n):
+    return NAMES_PL.get(n) or (n if len(n) < 5 else n.capitalize())
+
+
 def gpw(index):
     """Skład indeksu GPW z wagami (gpwbenchmark.pl); symbole i branże spółek — SECTOR_PL."""
     page = get(f'https://gpwbenchmark.pl/ajaxindex.php?action=GPWIndexes&start=ajaxPortfolio&format=html&lang=PL&isin={index}').decode()
@@ -362,7 +440,7 @@ def gpw(index):
     if missing:
         print('   bez branży:', ', '.join(missing))
     return {'count': len(rows), 'sectors': group([(SECTOR_PL.get(n, 'x'), w) for n, w in rows], {**{s.lower(): s for s in SECTORS.values()}}),
-            'countries': {'PL': 100}, 'assets': {'stock': 100}, 'top': [{'n': NAMES_PL.get(n) or (n if len(n) < 5 else n.capitalize()), 'w': round(w, 2)} for n, w in sorted(rows, key=lambda x: -x[1])[:10]], 'asOf': iso(page), 'src': 'GPW Benchmark'}
+            'countries': {'PL': 100}, 'assets': {'stock': 100}, 'top': [{'n': name_pl(n), 'w': round(w, 2)} for n, w in sorted(rows, key=lambda x: -x[1])[:10]], 'asOf': iso(page), 'src': 'GPW Benchmark'}
 
 
 # Branże spółek z WIG20, mWIG40 i sWIG80 (nazwy skrócone z GPW), w podziale jak u wystawców ETF-ów.
@@ -370,7 +448,7 @@ SECTOR_PL = {n: k for k, names in {
     'Financial Services': 'PKOBP PEKAO PZU ERSTEPL MBANK ALIOR KRUK INGBSK MILLENNIUM XTB BNPPPL HANDLOWY GPW BOS MCI QUERCUS VOTUM',
     'Energy': 'PKNORLEN UNIMOT BOGDANKA JSW BUMECHDEF',
     'Consumer Cyclical': 'ALLEGRO LPP MODIVO PEPCO INTERCARS AUTOPARTN RAINBOW VRG OPONEO.PL ANSWEAR DADELO AMREST ENTER WIELTON SANOK AMICA FORTE REX BENEFIT AMBRA',
-    'Consumer Defensive': 'DINOPL EUROCASH WAWEL ASTARTA IMCOMPANY TOYA',
+    'Consumer Defensive': 'DINOPL ZABKA EUROCASH TARCZYNSKI WAWEL ASTARTA IMCOMPANY TOYA',
     'Basic Materials': 'KGHM GRUPAAZOTY KETY COGNOR STALPROD PCCROKITA SNIEZKA SELENAFM ARCTIC GREENX BORYSZEW STALEXP MENNICA DECORA',
     'Industrials': 'BUDIMEX NEWAG MIRBUD MOBRUK POLIMEXMS LUBAWA TORPOL FERRO APATOR ELEKTROTI NIEWIADOW UNIBEP MOSTALZAB ATREM ZREMB SCANWAY CREOTECH ONDE GRUPRACUJ ARLEN',
     'Technology': 'ASSECOPOL ASBIS CYBERFLKS COMP ABPL VERCOM TEXT DIGITANET VOXEL ASSECOSEE ASSECOBS DATAWALK SYGNITY VIGOPHOTN WASKO PASSUS NTTSYSTEM ACTION CRQUANTUM SNTVERSE',
@@ -380,7 +458,14 @@ SECTOR_PL = {n: k for k, names in {
     'Healthcare': 'DIAG SYNEKTIK NEUCA MEDINICE SELVITA CLNPHARMA SYN2BIO BIOCELTIX RYVU CAPTORTX SCPFL MEDICALG MERCATOR BIOTON',
 }.items() for n in names.split()}
 
-NAMES_PL = {'PKOBP': 'PKO BP', 'PKNORLEN': 'Orlen', 'PEKAO': 'Bank Pekao', 'ERSTEPL': 'Erste Bank Polska', 'BENEFIT': 'Benefit Systems', 'CDPROJEKT': 'CD Projekt', 'DINOPL': 'Dino Polska', 'KETY': 'Grupa Kęty', 'MBANK': 'mBank',
+# Pełne nazwy z raportu SEC → nazwy skrócone z GPW.
+SEC_PL = {'POWSZECHNA KASA OSZCZEDNOSCI BANK POLSKI': 'PKOBP', 'ORLEN': 'PKNORLEN', 'BANK POLSKA KASA OPIEKI': 'PEKAO', 'ALLEGRO.EU': 'ALLEGRO', 'POWSZECHNY ZAKLAD UBEZPIECZEN': 'PZU', 'ERSTE BANK POLSKA': 'ERSTEPL',
+          'KGHM POLSKA MIEDZ': 'KGHM', 'LPP': 'LPP', 'MBANK': 'MBANK', 'DINO POLSKA': 'DINOPL', 'BENEFIT SYSTEMS': 'BENEFIT', 'CD PROJEKT RED': 'CDPROJEKT', 'XTB': 'XTB', 'ASSECO POLAND': 'ASSECOPOL', 'ZABKA': 'ZABKA',
+          'GRUPA KETY': 'KETY', 'BANK MILLENNIUM': 'MILLENNIUM', 'ALIOR BANK': 'ALIOR', 'PGE POLSKA GRUPA ENERGETYCZNA': 'PGE', 'ORANGE POLSKA': 'ORANGEPL', 'BUDIMEX': 'BUDIMEX', 'TAURON POLSKA ENERGIA': 'TAURONPE',
+          'PEPCO': 'PEPCO', 'KRUK': 'KRUK', 'ENEA': 'ENEA', 'MODIVO': 'MODIVO', 'CYFROWY POLSAT': 'CYFRPLSAT', 'BANK HANDLOWY W WARSZAWIE': 'HANDLOWY', 'AUTO PARTNER': 'AUTOPARTN', 'DIAGNOSTYKA': 'DIAG',
+          'JASTRZEBSKA SPOLKA WEGLOWA': 'JSW', 'GRUPA AZOTY': 'GRUPAAZOTY'}
+
+NAMES_PL = {'ZABKA': 'Żabka', 'PKOBP': 'PKO BP', 'PKNORLEN': 'Orlen', 'PEKAO': 'Bank Pekao', 'ERSTEPL': 'Erste Bank Polska', 'BENEFIT': 'Benefit Systems', 'CDPROJEKT': 'CD Projekt', 'DINOPL': 'Dino Polska', 'KETY': 'Grupa Kęty', 'MBANK': 'mBank',
             'ALIOR': 'Alior Bank', 'TAURONPE': 'Tauron', 'KRUK': 'Kruk', 'INGBSK': 'ING Bank Śląski', 'ASSECOPOL': 'Asseco Poland', 'MILLENNIUM': 'Bank Millennium', 'ORANGEPL': 'Orange Polska', 'INTERCARS': 'Inter Cars',
             'BNPPPL': 'BNP Paribas Bank Polska', 'HANDLOWY': 'Bank Handlowy', 'CYFRPLSAT': 'Cyfrowy Polsat', 'CYBERFLKS': 'cyber_Folks', 'DOMDEV': 'Dom Development', 'ASSECOSEE': 'Asseco SEE', 'ASSECOBS': 'Asseco Business Solutions',
             'ECHO': 'Echo Investment', 'MENNICA': 'Mennica Polska', 'KOGENERA': 'Kogeneracja', 'ENEA': 'Enea', 'ATAL': 'Atal'}
@@ -397,19 +482,20 @@ FUNDS = {
     'VUSA.DE': lambda: vanguard('s-and-p-500-ucits-etf-usd-distributing'),
     'VFEM.L': lambda: vanguard('ftse-emerging-markets-ucits-etf-usd-distributing'),
     'VGEU.DE': lambda: vanguard('ftse-developed-europe-ucits-etf-eur-distributing'),
-    'VAGF.DE': lambda: vanguard('global-aggregate-bond-ucits-etf-gbp-hedged-accumulating') | borsa('IE00BG47KH54') | {'isin': 'IE00BG47KH54', 'start': '2019-06-18', 'count': None, 'idx': 'Bloomberg Global Aggregate Float Adjusted and Scaled'},
+    'VAGF.DE': lambda: vanguard('global-aggregate-bond-ucits-etf-gbp-hedged-accumulating') | {'isin': 'IE00BG47KH54', 'ter': 0.08, 'acc': True, 'start': '2019-06-18', 'count': None, 'idx': 'Bloomberg Global Aggregate Float Adjusted and Scaled'},
     'SPYI.DE': lambda: spdr('emea-en-spyi-gy') | spdr_page('state-street-spdr-msci-acwi-imi-ucits-etf-acc-spyi-gy'),
     'SPYY.DE': lambda: spdr('emea-en-spyy-gy') | spdr_page('state-street-spdr-msci-acwi-ucits-etf-acc-spyy-gy'),
     'SPY5.DE': lambda: spdr('emea-en-spy5-gy') | spdr_page('state-street-spdr-sp-500-ucits-etf-dist-spy5-gy'),
     'SPYL.DE': lambda: spdr('emea-en-spyl-gy') | spdr_page('state-street-spdr-sp-500-ucits-etf-acc-spyl-gy'),
     'EXSA.DE': lambda: {k: v for k, v in ishares(349428).items() if k in COMPOSITION + ('asOf', 'src', 'rep')} | {'isin': 'DE0002635307', 'ter': 0.2, 'acc': False, 'idx': 'STOXX Europe 600'},
-    'XDWD.DE': lambda: xtrackers('IE00BJ0KDQ92') | borsa('IE00BJ0KDQ92') | {'idx': 'MSCI World', 'rep': 'physical'},
-    'EXUS.L': lambda: xtrackers('IE0006WW1TQ4') | borsa('IE0006WW1TQ4') | {'idx': 'MSCI World ex USA', 'rep': 'physical'},
-    'XMME.DE': lambda: xtrackers('IE00BTJRMP35') | borsa('IE00BTJRMP35') | {'idx': 'MSCI Emerging Markets', 'rep': 'physical'},
-    'XNAS.DE': lambda: xtrackers('IE00BMFKG444') | borsa('IE00BMFKG444') | {'idx': 'Nasdaq-100', 'rep': 'physical'},
-    'XAIX.DE': lambda: xtrackers('IE00BGV5VN51') | borsa('IE00BGV5VN51') | {'idx': 'Nasdaq Global Artificial Intelligence and Big Data', 'rep': 'physical'},
+    # Opłat nie ma w pliku DWS — wpisane z kart funduszy na etf.dws.com (12.2026).
+    'XDWD.DE': lambda: xtrackers('IE00BJ0KDQ92') | {'ter': 0.12, 'acc': True, 'idx': 'MSCI World', 'rep': 'physical'},
+    'EXUS.L': lambda: xtrackers('IE0006WW1TQ4') | {'ter': 0.15, 'acc': True, 'idx': 'MSCI World ex USA', 'rep': 'physical'},
+    'XMME.DE': lambda: xtrackers('IE00BTJRMP35') | {'ter': 0.18, 'acc': True, 'idx': 'MSCI Emerging Markets', 'rep': 'physical'},
+    'XNAS.DE': lambda: xtrackers('IE00BMFKG444') | {'ter': 0.2, 'acc': True, 'idx': 'Nasdaq-100', 'rep': 'physical'},
+    'XAIX.DE': lambda: xtrackers('IE00BGV5VN51') | {'ter': 0.35, 'acc': True, 'idx': 'Nasdaq Global Artificial Intelligence and Big Data', 'rep': 'physical'},
     # Fundusz ze swapem: w pliku jest zabezpieczenie, a nie to, od czego zależy wynik.
-    'XEON.DE': lambda: borsa('LU0290358497') | {'isin': 'LU0290358497', 'idx': 'Solactive €STR +8.5 Daily', 'rep': 'synthetic', 'assets': {'cash': 100}, 'asOf': datetime.date.today().isoformat(), 'src': 'Borsa Italiana'},
+    'XEON.DE': lambda: {'isin': 'LU0290358497', 'ter': 0.1, 'acc': True, 'idx': 'Solactive €STR +8.5 Daily', 'rep': 'synthetic', 'assets': {'cash': 100}, 'asOf': datetime.date.today().isoformat(), 'src': 'Xtrackers (DWS)'},
     'WEBN.DE': lambda: amundi('IE0003XJA0J9') | {'idx': 'Solactive GBS Global Markets Large & Mid Cap'},
     'EQQQ.DE': lambda: invesco('IE0032077012') | {'acc': False, 'idx': 'Nasdaq-100'},
     'EQQB.DE': lambda: invesco('IE00BFZXGZ54') | {'acc': True, 'idx': 'Nasdaq-100'},
@@ -436,23 +522,25 @@ FUNDS = {
     'ETFBCASH.WA': lambda: beta_page()['ETFBCASH'] | {'assets': {'bond': 100}, 'countries': S('PL')},
     'ETFBSPXPL.WA': lambda: beta_page()['ETFBSPXPL'] | {'idx': 'S&P 500 PLN-Hedged'},
     'ETFBNDXPL.WA': lambda: beta_page()['ETFBNDXPL'] | {'idx': 'Nasdaq-100 PLN-Hedged'},
-    'ETFBDIVPL.WA': lambda: beta_page()['ETFBDIVPL'] | {'countries': S('PL')},
+    'ETFBDIVPL.WA': lambda: gpw('PL9999996439') | beta_page()['ETFBDIVPL'] | {'idx': 'WIGdivplus', 'acc': False},
     'SPY': lambda: spdr('us-en-spy') | {'ter': 0.0945, 'idx': 'S&P 500', 'acc': False, 'rep': 'physical', 'start': '1993-01-22'},
-    'DIA': lambda: spdr('us-en-dia') | {'ter': 0.16, 'idx': 'Dow Jones Industrial Average', 'acc': False, 'rep': 'physical', 'start': '1998-01-14'},
+    'DIA': lambda: spdr('us-en-dia') | {'sectors': sec('DIA')['sectors'], 'src': 'State Street SPDR, SEC', 'ter': 0.16, 'idx': 'Dow Jones Industrial Average', 'acc': False, 'rep': 'physical', 'start': '1998-01-14'},
     'XLK': lambda: spdr('us-en-xlk') | {'ter': 0.08, 'idx': 'Technology Select Sector', 'acc': False, 'rep': 'physical', 'start': '1998-12-16', 'sectors': S('Technology')},
     'XLF': lambda: spdr('us-en-xlf') | {'ter': 0.08, 'idx': 'Financial Select Sector', 'acc': False, 'rep': 'physical', 'start': '1998-12-16', 'sectors': S('Financial Services')},
     'XLV': lambda: spdr('us-en-xlv') | {'ter': 0.08, 'idx': 'Health Care Select Sector', 'acc': False, 'rep': 'physical', 'start': '1998-12-16', 'sectors': S('Healthcare')},
     'XLE': lambda: spdr('us-en-xle') | {'ter': 0.08, 'idx': 'Energy Select Sector', 'acc': False, 'rep': 'physical', 'start': '1998-12-16', 'sectors': S('Energy')},
     'GLD': lambda: {'ter': 0.4, 'idx': 'LBMA Gold Price', 'rep': 'physical', 'assets': {'commodity': 100}, 'start': '2004-11-18', 'src': 'State Street SPDR'},
-    **{t: (lambda t=t: vanguard_us(t)) for t in ('VTI', 'VOO', 'VYM', 'VT', 'VEA', 'VWO', 'VGT')},
+    **{t: (lambda t=t: vanguard_us(t)) for t in ('VTI', 'VOO', 'VYM', 'VEA', 'VWO', 'VGT')},
+    'VT': lambda: vanguard_us('VT') | {'sectors': sec('VT')['sectors'], 'src': 'Vanguard, SEC'},
     **{t: (lambda c=c, f=f: invesco_us(c) | {'ter': f, 'idx': 'Nasdaq-100', 'acc': False, 'rep': 'physical'}) for t, c, f in (('QQQ', '46090E103', 0.18), ('QQQM', '46138G649', 0.15))},
-    **{t: (lambda t=t: ishares_us(t) | {'acc': False, 'rep': 'physical'}) for t in ('IVV', 'IWM', 'EEM', 'IEMG', 'EPOL', 'SOXX', 'TLT')},
+    **{t: (lambda t=t: ishares_us(t) | {'acc': False, 'rep': 'physical'}) for t in ('IVV', 'EEM', 'IEMG', 'TLT')},
+    **{t: (lambda t=t: ishares_us(t) | sec(t) | {'acc': False, 'rep': 'physical', 'src': 'iShares, SEC'}) for t in ('IWM', 'EPOL', 'SOXX')},
     **{t: (lambda t=t, k=k: ishares_us(t) | {'rep': 'physical', 'assets': {k: 100}}) for t, k in (('IAU', 'commodity'), ('SLV', 'commodity'), ('IBIT', 'crypto'))},
-    # Wystawca nie wpuszcza automatów albo nie publikuje pliku — opłaty wpisane ręcznie z jego strony.
+    # Wystawca nie wpuszcza automatów albo nie publikuje pliku — opłaty wpisane ręcznie z prospektu.
     'PHAU.L': lambda: {'isin': 'JE00B1VS3770', 'ter': 0.39, 'idx': 'LBMA Gold Price', 'rep': 'physical', 'assets': {'commodity': 100}, 'src': 'WisdomTree'},
-    'SCHD': lambda: {'ter': 0.06, 'idx': 'Dow Jones U.S. Dividend 100', 'acc': False, 'rep': 'physical', 'assets': {'stock': 100}, 'countries': S('US'), 'src': 'Schwab'},
-    'JEPI': lambda: {'ter': 0.35, 'acc': False, 'countries': S('US'), 'src': 'J.P. Morgan'},
-    'SMH': lambda: {'ter': 0.35, 'idx': 'MVIS US Listed Semiconductor 25', 'acc': False, 'rep': 'physical', 'sectors': S('Technology'), 'assets': {'stock': 100}, 'src': 'VanEck'},
+    'SCHD': lambda: sec('SCHD') | {'ter': 0.06, 'idx': 'Dow Jones U.S. Dividend 100', 'acc': False, 'rep': 'physical', 'countries': S('US')},
+    'JEPI': lambda: sec('JEPI') | {'ter': 0.35, 'acc': False, 'countries': S('US')},
+    'SMH': lambda: sec('SMH') | {'ter': 0.35, 'idx': 'MVIS US Listed Semiconductor 25', 'acc': False, 'rep': 'physical', 'sectors': S('Technology')},
     '4GLD.DE': lambda: {'isin': 'DE000A0S9GB0', 'rep': 'physical', 'assets': {'commodity': 100}, 'src': 'Xetra-Gold'},
 }
 
