@@ -1928,6 +1928,7 @@ export default {
   etf_aum: 'Fund size',
   etf_start: 'Launched',
   etf_country: 'Fund domicile',
+  etf_same_index: 'Holdings from the report of the US fund {f}, which covers the same index.',
   etf_partial: 'More about this fund:',
   etf_atlas: 'see atlasETF',
   etf_source: 'Source: {src}.',

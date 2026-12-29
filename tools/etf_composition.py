@@ -1,4 +1,5 @@
-"""Skład funduszy (największe pozycje, sektory, kraje, terminy obligacji) z miesięcznych kart wystawców → etf_composition.json.
+"""Skład funduszy (największe pozycje, sektory, kraje, terminy obligacji) → etf_composition.json: z miesięcznych kart
+wystawców, a dla funduszy na popularne indeksy z raportów SEC amerykańskich funduszy na ten sam indeks (SAME).
 
     python tools/etf_kid_ter.py          # pobiera karty do .kid-cache; żeby odświeżyć, skasuj najpierw ten katalog
     python tools/etf_composition.py      # ok. 1 min
@@ -27,6 +28,30 @@ WISDOM = {'Holdings': 'top', 'Sector': 'sectors', 'Countries': 'countries'}
 
 SECTORS = {**SECTORS, 'reit': 'Real Estate', 'reoc': 'Real Estate', 'real estate investment trusts': 'Real Estate', 'real estate investment & services': 'Real Estate'}
 COUNTRY = {**COUNTRY, 'mainland china': 'CN', 'hong kong (sar)': 'HK', 'macao (sar)': 'MO', 'united arab…': 'AE', 'jersey channel islands': 'JE', 'bahrain': 'BH', 'oman': 'OM', 'nigeria': 'NG'}
+
+
+# Indeks → (wpis w etfFacts.json ze składem z raportu SEC, fundusz z USA, z którego jest ten raport).
+SAME = {
+    's&p 500': ('SXR8.DE', 'IVV'), 'nasdaq 100': ('XNAS.DE', 'QQQ'), 'msci world': ('XDWD.DE', 'URTH'), 'msci acwi': ('SPYY.DE', 'ACWI'), 'msci acwi imi': ('SPYI.DE', 'SPGM'),
+    'msci world ex usa': ('EXUS.L', 'URTH'), 'msci europe': ('IMAE.AS', 'URTH'), 'dow jones industrial average': ('DIA', 'DIA'), 'russell 2000': ('IWM', 'IWM'),
+}
+INDEX_NAME = {'s&p 500': 'S&P 500', 'nasdaq 100': 'Nasdaq-100', 'msci world': 'MSCI World', 'msci acwi': 'MSCI ACWI', 'msci acwi imi': 'MSCI ACWI IMI', 'msci world ex usa': 'MSCI World ex USA',
+              'msci europe': 'MSCI Europe', 'dow jones industrial average': 'Dow Jones Industrial Average', 'russell 2000': 'Russell 2000'}
+# Słowa bez wpływu na skład: wystawca, waluta, zabezpieczenie kursu, klasa jednostek, sposób odwzorowania.
+NEUTRAL = re.compile(r"""\b(amundi|pea|core|ishares|xtrackers|invesco|eqqq|ubs|etf|ucits|hsbc|state\ street|spdr|bnp\ paribas|easy|deka|dz\ bank|finanzen\.net|vanguard|ossiam|
+    swap|ii|2|acc|dist|dis|cap|capitali[sz]ation|distribution|accumulating|distributing|usd|eur|gbp|chf|heur|hedged|hdg|h|a-acc|[1-5][cd]|c|d|u\.s\.\ small[\ -]cap)\b|\(de\)|[()–]|(?<=\s)-(?=\s)""", re.X)
+
+
+def index_of(name):
+    """Nazwa funduszu → indeks z SAME, tylko gdy poza nim zostają same słowa obojętne („ESG”, „Equal Weight”, „2x”… wykluczają)."""
+    s = ' '.join(name.lower().split())
+    s = re.sub(r's ?& ?p ?500', 's&p 500', s)
+    s = re.sub(r'nasdaq[ -]+100', 'nasdaq 100', s).replace('all country world investable market', 'acwi imi').replace('all country world', 'acwi').replace('ex-usa', 'ex usa')
+    for index in sorted(SAME, key=len, reverse=True):
+        if index in s:
+            rest = NEUTRAL.sub(' ', s.replace(index, ' ', 1))
+            return None if re.search(r'\w', rest) else index
+    return None
 
 
 def pdftotext(path, mode):
@@ -132,8 +157,9 @@ def card(raw, tickers):
 
 def main():
     funds = json.loads((ROOT / 'etf_data.json').read_text(encoding='utf-8'))['funds']
+    facts = json.loads(FACTS.read_text(encoding='utf-8'))
     seen = collections.defaultdict(set)
-    for f in json.loads(FACTS.read_text(encoding='utf-8')).values():
+    for f in facts.values():
         for h in f.get('top') or []:
             if h.get('s'):
                 seen[bare(h['n'])].add(h['s'])
@@ -156,6 +182,12 @@ def main():
     with ThreadPoolExecutor(4) as pool:
         done = list(pool.map(one, todo))
     out = {i: c for i, c, _ in done if c}
+    for isin, f in funds.items():
+        index = isin not in out and index_of(f['n'])
+        if index:
+            key, us = SAME[index]
+            out[isin] = {k: facts[key][k] for k in ('sectors', 'countries', 'assets', 'top', 'asOf') if k in facts[key]} | {'idx': INDEX_NAME[index], 'of': us}
+    print('z raportów SEC', dict(collections.Counter(c['idx'] for c in out.values() if 'of' in c)), file=sys.stderr)
     OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
     for i, c, bad in done:
         if bad or not c:

@@ -72,10 +72,17 @@ def test_sklad():
 
     funds = json.loads((ROOT / 'etf_data.json').read_text(encoding='utf-8'))['funds']
     data = json.loads((ROOT / 'etf_composition.json').read_text(encoding='utf-8'))
-    assert len(data) > 40
-    assert {funds[i]['f'] for i in data} == {'WisdomTree'}      # State Street i HSBC zabraniają powielania kart
+    assert len(data) > 180
+    assert {funds[i]['f'] for i, c in data.items() if 'of' not in c} == {'WisdomTree'}      # State Street i HSBC zabraniają powielania kart
+    # Skład z funduszu z USA tylko przy dokładnie tym samym indeksie.
+    for name, index in (('Invesco S&P 500 UCITS ETF Acc', 's&p 500'), ('Xtrackers MSCI World Swap UCITS ETF 4C EUR Hedged', 'msci world'), ('Ossiam S&P500 - UCITS ETF 1C (EUR)', 's&p 500'),
+                        ('iShares MSCI World ex-USA UCITS ETF USD (Acc)', 'msci world ex usa'), ('iShares Nasdaq-100 UCITS ETF (DE)', 'nasdaq 100'),
+                        ('Xtrackers S&P 500 2x Leveraged Daily Swap UCITS ETF 1C', None), ('Invesco S&P 500 Equal Weight UCITS ETF', None), ('Xtrackers S&P 500 Inverse Daily Swap UCITS ETF 1C', None),
+                        ('iShares MSCI World SRI UCITS ETF EUR (Acc)', None), ('UBS MSCI World Small Cap UCITS ETF USD acc', None), ('Amundi MSCI World Ex EMU UCITS ETF Acc', None),
+                        ('Invesco MSCI Europe ex-UK UCITS ETF Acc', None), ('iShares S&P 500 3% Capped UCITS ETF USD (Acc)', None), ('Amundi Prime All Country World UCITS ETF Dist', None)):
+        assert comp.index_of(name) == index, name
     for isin, c in data.items():
-        assert isin in funds and c['asOf'] and set(c) - {'asOf', 'assets'}, isin
+        assert isin in funds and c['asOf'] and set(c) - {'asOf', 'assets', 'idx', 'of'}, isin
         for k in ('sectors', 'countries', 'maturity'):
             assert k not in c or 85 < sum(c[k].values()) < 102, (isin, k)
         assert sum(h['w'] for h in c.get('top', [])) <= 100.5, isin
@@ -83,6 +90,8 @@ def test_sklad():
     assert etf_data.lookup(symbol)['composition']['top'][0]['w'] > 1
     look = etf_data.holdings(symbol)
     assert 0.01 < look['holdings'][0]['weight'] < 0.3 and 0.9 < sum(look['sectors'].values()) < 1.02
+    sp = etf_data.lookup('SPXS.L')['composition']
+    assert sp['of'] == 'IVV' and sp['countries']['US'] > 95 and etf_data.holdings('SPXS.L')['holdings'][0]['weight'] > 0.03
     assert etf_data.holdings('AAPL') is None and 'composition' not in etf_data.lookup('ETFBW20TR.WA')
 
 

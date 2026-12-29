@@ -27,7 +27,7 @@ export const fromHoldings = d => (d ? {
   src: 'Yahoo Finance',
 } : null);
 
-// Karta z /api/etf-info (etf_data.json: rejestry i giełda, dla części funduszy skład z karty wystawcy) → ten sam kształt.
+// Karta z /api/etf-info (etf_data.json: rejestry i giełda, dla części funduszy skład: z karty wystawcy albo — gdy jest `of` — z raportu SEC funduszu z USA) → ten sam kształt.
 export const fromCard = c => (c ? {
   isin: c.isin,
   ...(c.country ? { country: c.country } : {}),
@@ -37,7 +37,7 @@ export const fromCard = c => (c ? {
   ...(c.aum ? { aum: [c.aum * 1e6, c.aumCurrency] } : {}),
   ...c.composition,                                    // sektory, kraje, terminy, największe pozycje i ich data
   asOf: c.composition?.asOf ?? c.asOf,
-  src: c.country === 'PL' ? 'Beta ETF, ESMA' : `Deutsche Börse, ESMA${c.terDate || c.composition ? `, ${c.family}` : ''}`,
+  src: c.country === 'PL' ? 'Beta ETF, ESMA' : `Deutsche Börse, ESMA${c.terDate || (c.composition && !c.composition.of) ? `, ${c.family}` : ''}${c.composition?.of ? ', SEC' : ''}`,
 } : null);
 
 /** Kraj po kodzie ISO w języku aplikacji. */

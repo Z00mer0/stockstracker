@@ -44,6 +44,7 @@ describe('dane funduszy (etfFacts.json)', () => {
       .toEqual({ isin: 'LU1', country: 'LU', acc: false, rep: 'synthetic', aum: [1.2e9, 'EUR'], asOf: '2026-10-31', src: 'Deutsche Börse, ESMA' });
     expect(fromCard({ isin: 'IE1', country: 'IE', ter: 0.07, terDate: '2026-12-15', family: 'iShares' })).toMatchObject({ ter: 0.07, src: 'Deutsche Börse, ESMA, iShares' });
     expect(fromCard({ isin: 'IE1', country: 'IE', asOf: '2026-12-20', family: 'SPDR', composition: { sectors: { Energy: 100 }, asOf: '2026-11-30' } })).toMatchObject({ sectors: { Energy: 100 }, asOf: '2026-11-30', src: 'Deutsche Börse, ESMA, SPDR' });
+    expect(fromCard({ isin: 'IE1', country: 'IE', composition: { sectors: { Energy: 100 }, of: 'IVV', asOf: '2026-09-30' } })).toMatchObject({ of: 'IVV', src: 'Deutsche Börse, ESMA, SEC' });
     expect(fromCard({ isin: 'IE1', country: 'IE' })).not.toHaveProperty('acc');
     expect(fromCard(null)).toBeNull();
   });
