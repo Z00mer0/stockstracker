@@ -106,6 +106,7 @@ def company(name):
     """„APPLE INC USD0.00001” → „Apple Inc”."""
     s = re.sub(r'\s+(USD|EUR|GBP|JPY|CHF|TWD|KRW|HKD|NPV|COM(MON)?( STOCK)?)\s?[\d.]*( CLASS [A-Z])?$', lambda m: (m[4] or ''), re.sub(r'\s+', ' ', html.unescape(name)).strip())
     s = re.sub(r'/the$', '', s, flags=re.I)
+    s = re.sub(r'Aktiengesellschaft$', 'AG', s)
     s = re.sub(r'^Facebook Inc', 'Meta Platforms Inc', s)      # Vanguard trzyma dawną nazwę
     s = re.sub(r' N AG$', ' AG', re.sub(r' (Ps Par|PS PAR|DR|ADR) ', ' ', s))
     if s != s.upper():
@@ -189,22 +190,10 @@ def table(rows, name, weight):
 
 
 def spdr(code):
-    """code: „emea-en-spyi-gy” albo „us-en-spy”."""
-    region = code.split('-')[0]
-    meta, rows = table(xlsx(get(f'https://www.ssga.com/library-content/products/fund-data/etfs/{region}/holdings-daily-{code}.xlsx')),
-                       'Security Name' if region == 'emea' else 'Name', 'Percent of Fund' if region == 'emea' else 'Weight')
-    text = ' '.join(' '.join(r.values()) for r in meta)
-    n, w = ('Security Name', 'Percent of Fund') if region == 'emea' else ('Name', 'Weight')
-    rows = [r for r in rows if num(r.get(w))]
-    isin = re.search(r'\b[A-Z]{2}[A-Z0-9]{9}\d\b', text)
-    sect = [(r.get('Sector Classification') or r.get('Sector') or '', num(r[w])) for r in rows]
-    cash = sum(num(r[w]) for r in rows if CASH.search(r[n]) or r[n].strip().upper() == 'US DOLLAR')
-    return {
-        'isin': isin and isin[0], 'count': len(rows), 'assets': {'stock': 100 - cash, 'cash': cash},
-        'sectors': group(sect, SECTORS) if any(s.lower() in SECTORS for s, _ in sect) else {},
-        'countries': group([(r.get('Trade Country Name') or '', num(r[w])) for r in rows if r.get('Trade Country Name')], COUNTRY),
-        'top': top([(r[n], r.get('Ticker'), num(r[w])) for r in rows]), 'asOf': iso(text), 'src': 'State Street SPDR',
-    }
+    """code: „spyi-gy”."""
+    meta, rows = table(xlsx(get(f'https://www.ssga.com/library-content/products/fund-data/etfs/emea/holdings-daily-emea-en-{code}.xlsx')), 'Security Name', 'Percent of Fund')
+    isin = re.search(r'\b[A-Z]{2}[A-Z0-9]{9}\d\b', ' '.join(' '.join(r.values()) for r in meta))
+    return {'isin': isin and isin[0], 'count': sum(1 for r in rows if num(r.get('Percent of Fund'))), 'src': 'State Street SPDR'}
 
 
 def xtrackers(isin):
@@ -329,6 +318,7 @@ def sec_sectors():
                             if k:
                                 out.setdefault(k, sector)
     out.update({bare(n): SECTOR_PL[k] for n, k in SEC_PL.items()})
+    out.update({n: sector for sector, names in SEC_WORLD.items() for n in names.split('; ')})
     return out
 
 
@@ -340,20 +330,46 @@ def sec_tickers():
     return out
 
 
-def sec(ticker):
+EUROPE = set('AT BE CH DE DK ES FI FR GB IE IT NL NO PT SE'.split())
+# Siedziba tylko na papierze → kraj, w którym spółka działa: ogólnie i dla znanych wyjątków.
+OFFSHORE = {'KY': 'CN', 'BM': 'HK', 'JE': 'GB', 'GG': 'GB', 'IM': 'GB'}
+LAND = {'AIRBUS': 'FR', 'STMICROELECTRONICS': 'FR', 'FERRARI': 'IT', 'STELLANTIS': 'IT', 'TENARIS': 'IT', 'DAVIDE CAMPARI MILANO': 'IT', 'FERROVIAL': 'ES', 'QIAGEN': 'DE', 'ARGENX': 'BE', 'INPOST': 'PL', 'AEGON': 'NL',
+        'SPOTIFY TECHNOLOGY': 'SE', 'AERCAP': 'IE', 'AMCOR': 'AU', 'GRAB': 'SG', 'CREDICORP': 'PE', 'NU': 'BR',
+        **dict.fromkeys(['CK HUTCHISON', 'CK ASSET', 'WH', 'SANDS CHINA', 'SITC INTERNATIONAL', 'WHARF REAL ESTATE INVESTMENT', 'ESR'], 'HK')}
+
+
+ALPHABET = {'US02079K3059': 'Alphabet Inc Class A', 'US02079K1079': 'Alphabet Inc Class C'}      # w raporcie obie klasy nazywają się tak samo
+
+
+def land(r, us):
+    """Kraj spółki: z indeksu USA → US, dalej wyjątki, chińskie papiery notowane w Hongkongu i na Kajmanach → CN."""
+    if r['isin'] in us:
+        return 'US'
+    return LAND.get(bare(r['name'])) or ('CN' if r['isin'][:3] in ('CNE', 'KYG') else OFFSHORE.get(r['country'], r['country']))
+
+
+def sec(ticker, only=None):
+    """Skład funduszu z raportu SEC. only: 'EUROPE' albo '-US' — tylko ta część indeksu światowego."""
     with SEC_LOCK:
-        (date, rows), sectors, symbols = sec_report(ticker), sec_sectors(), sec_tickers()
-    eq = [r for r in rows if r['kind'] in ('EC', 'EP') and r['w'] > 0]
-    stock, other = sum(r['w'] for r in eq), sum(r['w'] for r in rows if r['kind'] == 'SN')      # SN: noty strukturyzowane
-    pl, split = {bare(n): k for n, k in SEC_PL.items()}, {}
+        (date, rows), sectors, symbols, us = sec_report(ticker), sec_sectors(), sec_tickers(), {r['isin'] for r in sec_report('VTI')[1] if r['isin']}
+    eq = [r | {'land': land(r, us)} for r in rows if r['kind'] in ('EC', 'EP') and r['w'] > 0]
+    full, other = sum(r['w'] for r in eq), sum(r['w'] for r in rows if r['kind'] == 'SN')      # SN: noty strukturyzowane
+    eq = [r for r in eq if not only or (r['land'] in EUROPE if only == 'EUROPE' else r['land'] != 'US')]
+    stock = sum(r['w'] for r in eq)
+    pl, split, lands = {bare(n): k for n, k in SEC_PL.items()}, {}, {}
     for r in eq:
         k = next((sectors[x] for x in (r['isin'], r['lei'], bare(r['name'])) if x in sectors), 'Other')
         split[k] = split.get(k, 0) + r['w'] / stock * 100
+        lands[r['land']] = lands.get(r['land'], 0) + r['w'] / stock * 100
     if split.get('Other', 0) > UNKNOWN_MAX:
         print(f"   {ticker}: {split['Other']:.0f}% spółek bez branży, sektory pominięte")
         split = {}
-    return {'count': len(eq), 'assets': {'stock': stock, 'other': other, 'cash': max(0, 100 - stock - other)}, 'sectors': split,
-            'top': top([(name_pl(pl[bare(r['name'])]), None, r['w']) if bare(r['name']) in pl else (r['name'], symbols.get(bare(r['name'])), r['w']) for r in eq]), 'asOf': date, 'src': 'SEC'}
+
+    def symbol(r):
+        s = 'GOOG' if r['isin'] == 'US02079K1079' else (symbols.get(bare(r['name'])) or '').replace('-', '.')
+        return None if bare(r['name']) in pl or re.fullmatch(r'[A-Z]{4}[FY]', s) else s      # „NSRGY”: kwit z rynku pozagiełdowego, nie akcja z funduszu
+    return {'count': len(eq), 'assets': {'stock': full, 'other': other, 'cash': max(0, 100 - full - other)}, 'sectors': split, 'countries': lands,
+            'top': top([(name_pl(pl[bare(r['name'])]) if bare(r['name']) in pl else ALPHABET.get(r['isin'], r['name']), symbol(r), r['w'] * (full / stock)) for r in eq]), 'asOf': date, 'src': 'SEC'}
 
 
 def spdr_page(slug):
@@ -382,11 +398,6 @@ def invesco(isin):
     except RuntimeError:
         pass      # fundusz na złoto nie ma listy składników
     return out
-
-
-def invesco_us(cusip):
-    h = json.loads(get(f'https://dng-api.invesco.com/cache/v1/accounts/en_US/shareclasses/{cusip}/holdings/fund?idType=cusip&productType=ETF'))
-    return {'count': h['totalNumberOfHoldings'], 'top': top([(r['issuerName'], r.get('ticker'), r['percentageOfTotalNetAssets']) for r in h['holdings']]), 'asOf': h['effectiveBusinessDate'], 'src': 'Invesco'}
 
 
 def vaneck(slug):
@@ -465,6 +476,24 @@ SEC_PL = {'POWSZECHNA KASA OSZCZEDNOSCI BANK POLSKI': 'PKOBP', 'ORLEN': 'PKNORLE
           'PEPCO': 'PEPCO', 'KRUK': 'KRUK', 'ENEA': 'ENEA', 'MODIVO': 'MODIVO', 'CYFROWY POLSAT': 'CYFRPLSAT', 'BANK HANDLOWY W WARSZAWIE': 'HANDLOWY', 'AUTO PARTNER': 'AUTOPARTN', 'DIAGNOSTYKA': 'DIAG',
           'JASTRZEBSKA SPOLKA WEGLOWA': 'JSW', 'GRUPA AZOTY': 'GRUPAAZOTY'}
 
+# Największe spółki spoza funduszy branżowych (głównie rynki wschodzące); nazwy po bare().
+SEC_WORLD = {
+    'Financial Services': 'HDFC BANK; ICICI BANK; AL RAJHI BANKING AND INVESTMENT SJSC; ITAU UNIBANCO; ITAUSA; BANK LEUMI LE ISRAEL B M; BANK HAPOALIM B M; OTP BANK NYRT; SAUDI NATIONAL BANK SJSC; KUWAIT FINANCE HOUSE K S C P; HANA FINANCIAL; FIRSTRAND; BOC HONG KONG; '
+                          'AXIS BANK; KOTAK MAHINDRA BANK; AGRICULTURAL BANK OF CHINA; CAPITEC; BAJAJ FINANCE; E SUN FINANCIAL; STANDARD BANK; FIRST ABU DHABI BANK P J S C; NATIONAL BANK OF KUWAIT K P; MEGA FINANCIAL; SINOPAC FINANCIAL; QATAR NATIONAL BANK Q P S C; '
+                          'STATE BANK OF INDIA; GREAT WEST LIFECO; FIRST FINANCIAL; EMIRATES NBD BANK P J S C; KGI FINANCIAL; GRUPO CIBEST; SAMSUNG LIFE INSURANCE; SAMSUNG FIRE MARINE INSURANCE; PUBLIC BANK BHD; PT BANK CENTRAL ASIA TBK; WOORI FINANCIAL; '
+                          'PICC PROPERTY AND CASUALTY; MALAYAN BANKING BERHAD; BANCO BRADESCO; SINGAPORE EXCHANGE; SHRIRAM FINANCE; IA FINANCIAL; HUA NAN FINANCIAL; CIMB BERHAD; RIYAD BANK SJSC; MIZRAHI TEFAHOT BANK',
+    'Energy': 'RELIANCE INDUSTRIES; PETROLEO BRASILEIRO PETROBRAS; SAUDI ARABIAN OIL; WHITECAP RESOURCES; CHINA SHENHUA ENERGY; CHINA PETROLEUM AND CHEMICAL',
+    'Communication Services': 'SPOTIFY TECHNOLOGY; BHARTI AIRTEL; SAUDI TELECOM SJSC; MTN; CHUNGHWA TELECOM; EMIRATES TELECOMMUNICATIONS PJSC',
+    'Technology': 'SAMSUNG ELECTRO MECHANICS; UNIMICRON TECHNOLOGY; INFOSYS; NEBIUS; ASIA VITAL COMPONENTS; QUANTA COMPUTER; YAGEO; SAMSUNG SDI; ACCTON TECHNOLOGY; TATA CONSULTANCY SERVICES; CHROMA ATE; TOWER SEMICONDUCTOR; LENOVO; GLOBAL UNICHIP; ASUSTEK COMPUTER INCORPORATION; '
+                  'WIWYNN; NANYA TECHNOLOGY; KING SLIDE WORKS; JENTECH PRECISION INDUSTRIAL; WISTRON; LARGAN PRECISION; ASPEED TECHNOLOGY; WINBOND ELECTRONICS; LITE ON TECHNOLOGY; HCL TECHNOLOGIES; CHECK POINT SOFTWARE TECHNOLOGIES; TECH MAHINDRA; REALTEK SEMICONDUCTOR',
+    'Healthcare': 'TEVA PHARMACEUTICAL INDUSTRIES; ROYALTY PHARMA; CELLTRION; WUXI BIOLOGICS CAYMAN; SUN PHARMACEUTICAL INDUSTRIES; FISHER PAYKEL HEALTHCARE; INNOVENT BIOLOGICS; DIVI S LABORATORIES; PHARMAESSENTIA; SAMSUNG BIOLOGICS',
+    'Basic Materials': 'ANGLOGOLD ASHANTI; GOLD FIELDS; PAN AMERICAN SILVER',
+    'Industrials': 'SUNBELT RENTALS; LARSEN AND TOUBRO; AERCAP; ELBIT SYSTEMS; BOMBARDIER; SAMSUNG C T; RB GLOBAL; BHARAT ELECTRONICS; SINGAPORE TECHNOLOGIES ENGINEERING; GFL ENVIRONMENTAL; EMBRAER; LG ENERGY SOLUTION',
+    'Consumer Cyclical': 'NASPERS; MAHINDRA AND MAHINDRA; YUM CHINA; ETERNAL; RYOHIN KEIKAKU; MARUTI SUZUKI INDIA; HYUNDAI MOBIS; LG ELECTRONICS',
+    'Consumer Defensive': 'COCA COLA EUROPACIFIC PARTNERS; KWEICHOW MOUTAI; KT G; HINDUSTAN UNILEVER; AMBEV',
+    'Utilities': 'CLP; NTPC; POWER GRID OF INDIA',
+}
+
 NAMES_PL = {'ZABKA': 'Żabka', 'PKOBP': 'PKO BP', 'PKNORLEN': 'Orlen', 'PEKAO': 'Bank Pekao', 'ERSTEPL': 'Erste Bank Polska', 'BENEFIT': 'Benefit Systems', 'CDPROJEKT': 'CD Projekt', 'DINOPL': 'Dino Polska', 'KETY': 'Grupa Kęty', 'MBANK': 'mBank',
             'ALIOR': 'Alior Bank', 'TAURONPE': 'Tauron', 'KRUK': 'Kruk', 'INGBSK': 'ING Bank Śląski', 'ASSECOPOL': 'Asseco Poland', 'MILLENNIUM': 'Bank Millennium', 'ORANGEPL': 'Orange Polska', 'INTERCARS': 'Inter Cars',
             'BNPPPL': 'BNP Paribas Bank Polska', 'HANDLOWY': 'Bank Handlowy', 'CYFRPLSAT': 'Cyfrowy Polsat', 'CYBERFLKS': 'cyber_Folks', 'DOMDEV': 'Dom Development', 'ASSECOSEE': 'Asseco SEE', 'ASSECOBS': 'Asseco Business Solutions',
@@ -483,10 +512,10 @@ FUNDS = {
     'VFEM.L': lambda: vanguard('ftse-emerging-markets-ucits-etf-usd-distributing'),
     'VGEU.DE': lambda: vanguard('ftse-developed-europe-ucits-etf-eur-distributing'),
     'VAGF.DE': lambda: vanguard('global-aggregate-bond-ucits-etf-gbp-hedged-accumulating') | {'isin': 'IE00BG47KH54', 'ter': 0.08, 'acc': True, 'start': '2019-06-18', 'count': None, 'idx': 'Bloomberg Global Aggregate Float Adjusted and Scaled'},
-    'SPYI.DE': lambda: spdr('emea-en-spyi-gy') | spdr_page('state-street-spdr-msci-acwi-imi-ucits-etf-acc-spyi-gy'),
-    'SPYY.DE': lambda: spdr('emea-en-spyy-gy') | spdr_page('state-street-spdr-msci-acwi-ucits-etf-acc-spyy-gy'),
-    'SPY5.DE': lambda: spdr('emea-en-spy5-gy') | spdr_page('state-street-spdr-sp-500-ucits-etf-dist-spy5-gy'),
-    'SPYL.DE': lambda: spdr('emea-en-spyl-gy') | spdr_page('state-street-spdr-sp-500-ucits-etf-acc-spyl-gy'),
+    'SPYI.DE': lambda: spdr('spyi-gy') | spdr_page('state-street-spdr-msci-acwi-imi-ucits-etf-acc-spyi-gy'),
+    'SPYY.DE': lambda: spdr('spyy-gy') | spdr_page('state-street-spdr-msci-acwi-ucits-etf-acc-spyy-gy'),
+    'SPY5.DE': lambda: spdr('spy5-gy') | spdr_page('state-street-spdr-sp-500-ucits-etf-dist-spy5-gy'),
+    'SPYL.DE': lambda: spdr('spyl-gy') | spdr_page('state-street-spdr-sp-500-ucits-etf-acc-spyl-gy'),
     'EXSA.DE': lambda: {k: v for k, v in ishares(349428).items() if k in COMPOSITION + ('asOf', 'src', 'rep')} | {'isin': 'DE0002635307', 'ter': 0.2, 'acc': False, 'idx': 'STOXX Europe 600'},
     # Opłat nie ma w pliku DWS — wpisane z kart funduszy na etf.dws.com (12.2026).
     'XDWD.DE': lambda: xtrackers('IE00BJ0KDQ92') | {'ter': 0.12, 'acc': True, 'idx': 'MSCI World', 'rep': 'physical'},
@@ -523,39 +552,38 @@ FUNDS = {
     'ETFBSPXPL.WA': lambda: beta_page()['ETFBSPXPL'] | {'idx': 'S&P 500 PLN-Hedged'},
     'ETFBNDXPL.WA': lambda: beta_page()['ETFBNDXPL'] | {'idx': 'Nasdaq-100 PLN-Hedged'},
     'ETFBDIVPL.WA': lambda: gpw('PL9999996439') | beta_page()['ETFBDIVPL'] | {'idx': 'WIGdivplus', 'acc': False},
-    'SPY': lambda: spdr('us-en-spy') | {'ter': 0.0945, 'idx': 'S&P 500', 'acc': False, 'rep': 'physical', 'start': '1993-01-22'},
-    'DIA': lambda: spdr('us-en-dia') | {'sectors': sec('DIA')['sectors'], 'src': 'State Street SPDR, SEC', 'ter': 0.16, 'idx': 'Dow Jones Industrial Average', 'acc': False, 'rep': 'physical', 'start': '1998-01-14'},
-    'XLK': lambda: spdr('us-en-xlk') | {'ter': 0.08, 'idx': 'Technology Select Sector', 'acc': False, 'rep': 'physical', 'start': '1998-12-16', 'sectors': S('Technology')},
-    'XLF': lambda: spdr('us-en-xlf') | {'ter': 0.08, 'idx': 'Financial Select Sector', 'acc': False, 'rep': 'physical', 'start': '1998-12-16', 'sectors': S('Financial Services')},
-    'XLV': lambda: spdr('us-en-xlv') | {'ter': 0.08, 'idx': 'Health Care Select Sector', 'acc': False, 'rep': 'physical', 'start': '1998-12-16', 'sectors': S('Healthcare')},
-    'XLE': lambda: spdr('us-en-xle') | {'ter': 0.08, 'idx': 'Energy Select Sector', 'acc': False, 'rep': 'physical', 'start': '1998-12-16', 'sectors': S('Energy')},
+    **{t: (lambda f=f, i=i, d=d: {'ter': f, 'idx': i, 'acc': False, 'rep': 'physical', 'start': d, 'src': 'State Street SPDR'}) for t, f, i, d in (
+        ('SPY', 0.0945, 'S&P 500', '1993-01-22'), ('DIA', 0.16, 'Dow Jones Industrial Average', '1998-01-14'), ('XLK', 0.08, 'Technology Select Sector', '1998-12-16'), ('XLF', 0.08, 'Financial Select Sector', '1998-12-16'),
+        ('XLV', 0.08, 'Health Care Select Sector', '1998-12-16'), ('XLE', 0.08, 'Energy Select Sector', '1998-12-16'))},
     'GLD': lambda: {'ter': 0.4, 'idx': 'LBMA Gold Price', 'rep': 'physical', 'assets': {'commodity': 100}, 'start': '2004-11-18', 'src': 'State Street SPDR'},
-    **{t: (lambda t=t: vanguard_us(t)) for t in ('VTI', 'VOO', 'VYM', 'VEA', 'VWO', 'VGT')},
-    'VT': lambda: vanguard_us('VT') | {'sectors': sec('VT')['sectors'], 'src': 'Vanguard, SEC'},
-    **{t: (lambda c=c, f=f: invesco_us(c) | {'ter': f, 'idx': 'Nasdaq-100', 'acc': False, 'rep': 'physical'}) for t, c, f in (('QQQ', '46090E103', 0.18), ('QQQM', '46138G649', 0.15))},
-    **{t: (lambda t=t: ishares_us(t) | {'acc': False, 'rep': 'physical'}) for t in ('IVV', 'EEM', 'IEMG', 'TLT')},
-    **{t: (lambda t=t: ishares_us(t) | sec(t) | {'acc': False, 'rep': 'physical', 'src': 'iShares, SEC'}) for t in ('IWM', 'EPOL', 'SOXX')},
+    **{t: (lambda t=t: vanguard_us(t)) for t in ('VTI', 'VOO', 'VYM', 'VT', 'VEA', 'VWO', 'VGT')},
+    **{t: (lambda f=f: {'ter': f, 'idx': 'Nasdaq-100', 'acc': False, 'rep': 'physical', 'src': 'Invesco'}) for t, f in (('QQQ', 0.18), ('QQQM', 0.15))},
+    **{t: (lambda t=t: ishares_us(t) | {'acc': False, 'rep': 'physical'}) for t in ('IVV', 'IWM', 'EEM', 'IEMG', 'EPOL', 'SOXX', 'TLT')},
     **{t: (lambda t=t, k=k: ishares_us(t) | {'rep': 'physical', 'assets': {k: 100}}) for t, k in (('IAU', 'commodity'), ('SLV', 'commodity'), ('IBIT', 'crypto'))},
     # Wystawca nie wpuszcza automatów albo nie publikuje pliku — opłaty wpisane ręcznie z prospektu.
     'PHAU.L': lambda: {'isin': 'JE00B1VS3770', 'ter': 0.39, 'idx': 'LBMA Gold Price', 'rep': 'physical', 'assets': {'commodity': 100}, 'src': 'WisdomTree'},
-    'SCHD': lambda: sec('SCHD') | {'ter': 0.06, 'idx': 'Dow Jones U.S. Dividend 100', 'acc': False, 'rep': 'physical', 'countries': S('US')},
-    'JEPI': lambda: sec('JEPI') | {'ter': 0.35, 'acc': False, 'countries': S('US')},
-    'SMH': lambda: sec('SMH') | {'ter': 0.35, 'idx': 'MVIS US Listed Semiconductor 25', 'acc': False, 'rep': 'physical', 'sectors': S('Technology')},
+    'SCHD': lambda: {'ter': 0.06, 'idx': 'Dow Jones U.S. Dividend 100', 'acc': False, 'rep': 'physical'},
+    'JEPI': lambda: {'ter': 0.35, 'acc': False},
+    'SMH': lambda: {'ter': 0.35, 'idx': 'MVIS US Listed Semiconductor 25', 'acc': False, 'rep': 'physical'},
     '4GLD.DE': lambda: {'isin': 'DE000A0S9GB0', 'rep': 'physical', 'assets': {'commodity': 100}, 'src': 'Xetra-Gold'},
 }
 
+# Skład z raportu SEC: własnego albo funduszu z USA na ten sam indeks. Reszta ma skład od wystawcy, bo odpowiednika
+# w SEC nie ma (Vanguard FTSE, STOXX 600, small cap, faktory, Beta ETF) albo za mało spółek ma tam znaną branżę (rynki wschodzące).
+SEC_SAME = {
+    **{k: ('IVV',) for k in ('SXR8.DE', 'VUAA.DE', 'VUSA.DE', 'SPY5.DE', 'SPYL.DE', 'IUSA.DE', 'IVV', 'SPY', 'VOO', 'ETFBSPXPL.WA')},
+    **{k: ('QQQ',) for k in ('SXRV.DE', 'NQSE.DE', 'EQQQ.DE', 'EQQB.DE', 'XNAS.DE', 'QQQ', 'QQQM', 'ETFBNDXPL.WA')},
+    'EUNL.DE': ('URTH',), 'XDWD.DE': ('URTH',), 'EXUS.L': ('URTH', '-US'), 'IMAE.AS': ('URTH', 'EUROPE'), 'IMEU.L': ('URTH', 'EUROPE'), 'IUSQ.DE': ('ACWI',), 'SPYY.DE': ('ACWI',), 'SPYI.DE': ('SPGM',),
+    **{k: (k,) for k in ('VTI', 'VYM', 'VT', 'VGT', 'DIA', 'XLK', 'XLF', 'XLV', 'XLE', 'IWM', 'EPOL', 'SOXX', 'SCHD', 'JEPI', 'SMH')},
+}
 # Fundusz na ten sam indeks: skład (nie opłata) z innego wiersza, gdy własny wystawca go nie podaje.
-LIKE = {'IVV': 'SXR8.DE', 'SPY': 'SXR8.DE', 'VOO': 'SXR8.DE', 'ETFBSPXPL.WA': 'SXR8.DE', 'EQQQ.DE': 'SXRV.DE', 'EQQB.DE': 'SXRV.DE', 'NQSE.DE': 'SXRV.DE', 'ETFBNDXPL.WA': 'SXRV.DE', 'QQQ': 'SXRV.DE', 'QQQM': 'SXRV.DE',
-        'IEMG': 'IS3N.DE', 'EEM': 'XMME.DE', 'TLT': 'IS04.DE', 'VUSA.DE': 'VUAA.DE', 'VGWL.DE': 'VWCE.DE'}
+LIKE = {'IEMG': 'IS3N.DE', 'EEM': 'XMME.DE', 'TLT': 'IS04.DE', 'VGWL.DE': 'VWCE.DE'}
 COMPOSITION = ('sectors', 'countries', 'assets', 'top', 'count')
 # Fundusze jednej branży i jednego kraju: wystawca nie rozpisuje podziału, bo nie ma czego dzielić.
 ONE_SECTOR = {'QDVE.DE': 'Technology', 'QDVG.DE': 'Healthcare', 'QDVH.DE': 'Financial Services', 'QDVF.DE': 'Energy', 'QDVK.DE': 'Consumer Cyclical', '2B7D.DE': 'Consumer Defensive', '2B7C.DE': 'Industrials',
-              '2B7A.DE': 'Utilities', '2B7B.DE': 'Basic Materials', 'IU5C.DE': 'Communication Services', 'SOXX': 'Technology'}
-ONE_COUNTRY = {**{k: 'US' for k in ('SXR8.DE', 'IUSA.DE', 'SPY', 'VOO', 'IVV', 'VTI', 'VYM', 'VGT', 'IWM', 'DIA', 'XLK', 'XLF', 'XLV', 'XLE', 'IS04.DE', 'DTLA.L', 'TLT', 'ETFBSPXPL.WA', *(k for k in ONE_SECTOR if k != 'SOXX'))},
+              '2B7A.DE': 'Utilities', '2B7B.DE': 'Basic Materials', 'IU5C.DE': 'Communication Services', 'SOXX': 'Technology', 'SMH': 'Technology', 'VGT': 'Technology', 'XLK': 'Technology', 'XLF': 'Financial Services', 'XLV': 'Healthcare', 'XLE': 'Energy'}
+ONE_COUNTRY = {**{k: 'US' for k in (*(k for k, v in SEC_SAME.items() if v == ('IVV',)), 'VTI', 'VYM', 'IWM', 'DIA', 'SCHD', 'JEPI', 'IS04.DE', 'DTLA.L', 'TLT', *(k for k in ONE_SECTOR if k not in ('SOXX', 'SMH')))},
                'EXS1.DE': 'DE', 'SPOL.L': 'PL', 'EPOL': 'PL'}
-
-
-NASDAQ = {'SXRV.DE', 'NQSE.DE', 'EQQQ.DE', 'EQQB.DE', 'QQQ', 'QQQM', 'ETFBNDXPL.WA'}
 
 
 def tidy(d):
@@ -608,7 +636,11 @@ def main(only):
 
     def run(k):
         try:
-            return k, FUNDS[k](), None
+            d = FUNDS[k]()
+            if k in SEC_SAME:
+                c = sec(*SEC_SAME[k])
+                d |= {f: c[f] for f in COMPOSITION if c[f] and not (f == 'count' and d.get(f))} | {'asOf': c['asOf'], 'src': f"{d['src']}, SEC" if d.get('src') else 'SEC'}
+            return k, d, None
         except Exception as e:
             return k, None, f'{type(e).__name__}: {e}'
     with ThreadPoolExecutor(6) as ex:
@@ -619,10 +651,8 @@ def main(only):
         src = raw.get(LIKE.get(k)) or {}
         d = d | {f: src[f] for f in COMPOSITION if src.get(f) and not d.get(f)}
         for one, f in ((ONE_SECTOR, 'sectors'), (ONE_COUNTRY, 'countries')):
-            if k in one and not d.get(f):
+            if k in one:
                 d[f] = S(one[k])
-        if k in NASDAQ and raw.get('XNAS.DE') and not d.get('countries'):
-            d['countries'] = raw['XNAS.DE']['countries']
         try:
             out[k] = tidy(d)
         except ValueError as e:
