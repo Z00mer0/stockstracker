@@ -95,7 +95,7 @@ test('lokata terminowa liczy odsetki netto', async ({ page, context, user }) => 
 test('Analiza: wszystkie zakładki, korelacje i bety', async ({ page, context, user }) => {
   const p = await seedPortfolio(context.request, {
     holdings: [{ symbol: 'PKO.WA', qty: 100, avgPrice: 50, currency: 'PLN' }, { symbol: 'AAPL', qty: 10, avgPrice: 150, currency: 'USD' }, { symbol: 'MSFT', qty: 2, avgPrice: 400, currency: 'USD' }],
-    snapshots: snapshots(),
+    snapshots: { ...snapshots(), [day(-20)]: 980 },     // jeden spadek, żeby było co opisać
   });
   await openApp(page, user, { portfolioId: p.id, path: '/analysis' });
   for (const tab of ['Przegląd', 'Alokacja', 'Ryzyko', 'Podatki', 'FIRE']) {
@@ -106,6 +106,22 @@ test('Analiza: wszystkie zakładki, korelacje i bety', async ({ page, context, u
   await page.getByRole('tab', { name: 'Ryzyko' }).click();
   await expect(page.getByText('Korelacje między pozycjami')).toBeVisible();
   await expect(page.getByText('Beta (WIG)')).toBeVisible();
+  // „i” przy każdym wskaźniku: wyjaśnienie z wynikiem użytkownika, bez pustych miejsc po {…}
+  if (process.env.SHOT) await page.setViewportSize({ width: 390, height: 844 });
+  const infos = page.getByRole('button', { name: /^Co to znaczy: / });
+  await expect(infos).toHaveCount(6);
+  await expect(page.getByText('wczytywanie', { exact: false })).toHaveCount(0);
+  for (let i = 0; i < 6; i++) {
+    await infos.nth(i).click();
+    const box = page.getByRole('dialog');
+    await expect(box).toContainText('Jak to czytać');
+    await expect(box).toContainText('Twój wynik');
+    expect(await box.innerText()).not.toMatch(/[{}]|risk_info|NaN|undefined/);
+    if (process.env.SHOT) { await page.waitForTimeout(500); await page.screenshot({ path: `${process.env.SHOT}-${i}.png` }); }
+    await page.keyboard.press('Escape');
+    await expect(box).toHaveCount(0);
+  }
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-karty.png` });
 });
 
 test('Historia: wykres, stopa zwrotu i porównanie z indeksem', async ({ page, context, user }) => {

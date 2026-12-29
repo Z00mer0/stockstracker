@@ -10,10 +10,11 @@ import Badge from './Badge.jsx';
 //   blurHint  — tryb prywatności: rozmywa też podpis (gdy są w nim kwoty)
 //   hintTone  — 'warn' dla podpisów-ostrzeżeń (np. nieaktualny kurs walut)
 //   footer    — dodatkowa linia na dole
+//   action    — przycisk w rogu zamiast ikony (np. „i” z wyjaśnieniem)
 //   extra     — drugi znacznik obok zmiany (np. stopa roczna przy zysku)
 export default function Stat({
   label, value, delta, deltaTone = 'neutral', extra, hint, hintTone, icon: Icon,
-  tone, spark, hero = false, blur = false, blurHint = false, onClick, className, footer,
+  tone, spark, hero = false, blur = false, blurHint = false, onClick, className, footer, action,
 }) {
   const Tag = onClick ? 'button' : 'div';
   return (
@@ -33,7 +34,7 @@ export default function Stat({
         <span className="text-label font-semibold uppercase text-faint">{label}</span>
         {/* Sama ikona, bez ramki — cztery obramowane kwadraty w rzędzie
             odciągały wzrok od liczb. */}
-        {Icon && <Icon size={15} aria-hidden className="shrink-0 text-faint" />}
+        {action ?? (Icon && <Icon size={15} aria-hidden className="shrink-0 text-faint" />)}
       </div>
       <div className="flex items-end justify-between gap-3">
         <div className={cx('min-w-0 max-w-full break-words text-[21px]', spark && 'shrink-0', 'font-semibold leading-tight tracking-tight sm:text-kpi', tone === 'up' ? 'text-up' : tone === 'down' ? 'text-down' : tone === 'warn' ? 'text-warn' : 'text-fg', blur && 'privacy-blur')}>
