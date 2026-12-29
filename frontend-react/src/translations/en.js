@@ -2321,6 +2321,7 @@ export default {
   ks_loss: 'loss',
   ks_revenue_ttm: 'Revenue (12 mo)',
   ks_yoy: 'y/y',
+  ks_yoy_quarter: 'y/y in the last quarter',
   ks_52w_pos: 'Price at {n}% of the range',
   ks_discount: 'Discount: {n}%',
   ks_premium: 'Market premium: +{n}%',

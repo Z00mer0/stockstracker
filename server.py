@@ -1476,6 +1476,7 @@ def _financials_days(fin):
 def _fin_for_view(symbol, fin):
     """Sprawozdanie dla aplikacji: z przelicznikiem na walutę kursu (`fxToPrice`)
     i sumami za 12 miesięcy (`summary`) — tymi samymi, z których liczą się Wskaźniki."""
+    fin = fundamentals.cleaned(fin)
     if symbol.endswith('.WA') and fin.get('period') == 'quarterly' and fin.get('source') not in ('manual', 'screenshot'):
         with _conn() as c, c.cursor() as cur:
             cur.execute("SELECT data_json FROM financials WHERE symbol=%s AND period='annual'", (symbol,))
@@ -8149,7 +8150,7 @@ class Handler(SimpleHTTPRequestHandler):
                 with _conn() as conn, conn.cursor() as cur:
                     cur.execute(
                         """SELECT summary FROM stock_summaries WHERE symbol=%s AND created_at > NOW() - INTERVAL '7 days'
-                           AND created_at > '2026-12-23 19:15+00'   -- starsze miały inną wycenę DCF i funty jako dolary
+                           AND created_at > '2026-12-29 15:00+00'   -- starsze miały zmianę przychodów z kwartału zamiast z roku
                            AND created_at > COALESCE((SELECT MAX(fetched_at) FROM financials WHERE symbol=%s), '-infinity')
                            AND created_at > COALESCE((SELECT checked_at FROM company_profiles WHERE symbol=%s AND about IS NOT NULL), '-infinity')""",
                         (_cache_key(symbol, lang), symbol, symbol))
@@ -9889,6 +9890,7 @@ class Handler(SimpleHTTPRequestHandler):
                     with _conn() as c, c.cursor() as cur:
                         cur.execute(
                             """SELECT analysis FROM financial_analyses WHERE symbol=%s AND period=%s AND created_at > NOW() - INTERVAL '7 days'
+                               AND created_at > '2026-12-29 15:00+00'   -- starsze dopisywały liczby spoza sprawozdań
                                AND created_at > COALESCE((SELECT MAX(fetched_at) FROM financials WHERE symbol=%s), '-infinity')""",
                             (symbol, _cache_key(period, lang), symbol)
                         )
@@ -9934,7 +9936,7 @@ class Handler(SimpleHTTPRequestHandler):
             if not api_key:
                 self.send_json(503, {'error': 'err_no_groq_key'}); return
 
-            fin_data = fin_row[0] if isinstance(fin_row[0], dict) else json.loads(fin_row[0])
+            fin_data = fundamentals.cleaned(fin_row[0] if isinstance(fin_row[0], dict) else json.loads(fin_row[0]))
             currency = fin_data.get('currency', 'PLN')
             # Build prompt
             company_display = f'{company_name} ({symbol})' if company_name else symbol
@@ -9943,6 +9945,8 @@ class Handler(SimpleHTTPRequestHandler):
                 'Przeprowadzasz rygorystyczną analizę fundamentalną spółki na podstawie danych finansowych. '
                 'Bądź krytyczny, szukaj anomalii, unikaj ogólników. '
                 'Skup się na liczbach, trendach i faktach — ale zawsze osadzaj analizę w kontekście branży i makroekonomii. '
+                'Podawaj wyłącznie liczby z dostarczonych danych albo wprost z nich policzone. Nie pisz z pamięci o wynikach segmentów, premierach produktów, '
+                'datach, udziałach w rynku ani prognozach dla branży: branżę opisuj słowami, bez liczb. Przyczyny zmian, których nie ma w danych, pomiń. '
                 'Sektor i branżę spółki MUSISZ wywnioskować z jej pełnej nazwy — nie zgaduj na podstawie skrótu giełdowego. '
                 'Oceń perspektywy wzrostu całej branży, wskaż strukturalne trendy, czynniki napędowe i zagrożenia sektorowe. '
                 f'{_AI_LANGUAGE[lang]} '

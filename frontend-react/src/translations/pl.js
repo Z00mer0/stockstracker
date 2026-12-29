@@ -2321,6 +2321,7 @@ export default {
   ks_loss: 'strata',
   ks_revenue_ttm: 'Przychody (12 mies.)',
   ks_yoy: 'r/r',
+  ks_yoy_quarter: 'r/r w ostatnim kwartale',
   ks_52w_pos: 'Kurs: {n}% zakresu',
   ks_discount: 'Dyskonto: {n}%',
   ks_premium: 'Premia rynkowa: +{n}%',
