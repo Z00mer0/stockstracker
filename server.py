@@ -38,6 +38,7 @@ import fundamentals
 import gpw_calendar
 import gpw_reports
 import outside_assets
+import portfolio_delta
 import private_notes
 
 # Harmonogram snapshotów liczył offset Warszawy z miesiąca (`2 if 4 <= month <= 10`).
@@ -1657,6 +1658,8 @@ if DATABASE_URL:
                     created_at TIMESTAMP DEFAULT NOW()
                 )""")
             cur.execute("ALTER TABLE portfolio_list ADD COLUMN IF NOT EXISTS data_version BIGINT NOT NULL DEFAULT 0")
+            # data_version z ostatniej zmiany transakcji: bez niej aplikacja nie pobiera ich drugi raz (_tx_tag).
+            cur.execute("ALTER TABLE portfolio_list ADD COLUMN IF NOT EXISTS tx_version BIGINT NOT NULL DEFAULT 0")
             # Z czego odtworzono dawną wartość portfela (utils/rebuildHistory.js).
             cur.execute("ALTER TABLE portfolio_list ADD COLUMN IF NOT EXISTS history_meta TEXT")
             cur.execute("""
@@ -2134,16 +2137,18 @@ if DATABASE_URL:
                 for table in ('portfolio_bonds', 'portfolio_import_snapshots', 'portfolio_layouts', 'share_links'):
                     cur.execute(f"DELETE FROM {table} WHERE portfolio_id=%s", (portfolio_id,))
 
-    def load_portfolio_data(portfolio_id):
+    def load_portfolio_data(portfolio_id, with_tx=True):
+        """with_tx=False — bez transakcji (wynik nie ma tego klucza)."""
         with _conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute("SELECT id, symbol, qty, avg_price, currency, asset_type, name FROM portfolio_holdings WHERE portfolio_id=%s", (portfolio_id,))
             holdings = [{'id': r['id'], 'symbol': r['symbol'], 'qty': float(r['qty']),
                          'avgPrice': float(r['avg_price']), 'currency': r['currency'], 'name': r['name'] or '',
                          **({'assetType': r['asset_type']} if r['asset_type'] else {})} for r in cur.fetchall()]
-            cur.execute("""SELECT id, type, symbol, qty, price, currency, date::text, note, broker_position_id, extra_json
-                           FROM portfolio_transactions WHERE portfolio_id=%s ORDER BY date""", (portfolio_id,))
             transactions = []
-            for r in cur.fetchall():
+            if with_tx:
+                cur.execute("""SELECT id, type, symbol, qty, price, currency, date::text, note, broker_position_id, extra_json
+                               FROM portfolio_transactions WHERE portfolio_id=%s ORDER BY date""", (portfolio_id,))
+            for r in cur.fetchall() if with_tx else ():
                 tx = {'id': r['id'], 'type': r['type'], 'symbol': r['symbol'],
                       'qty': float(r['qty']) if r['qty'] is not None else None,
                       'price': float(r['price']) if r['price'] is not None else None,
@@ -2206,7 +2211,7 @@ if DATABASE_URL:
             cur.execute("SELECT history_meta FROM portfolio_list WHERE id=%s", (portfolio_id,))
             row = cur.fetchone()
             history_meta = json.loads(row['history_meta']) if row and row['history_meta'] else None
-        return {'portfolio': {'holdings': holdings}, 'transactions': transactions,
+        return {'portfolio': {'holdings': holdings}, **({'transactions': transactions} if with_tx else {}),
                 'snapshotsRebuilt': [r['date'] for r in snaps_rows if r['rebuilt']], 'historyMeta': history_meta,
                 'snapshots': snapshots, 'snapshotsInvested': snapshots_inv,
                 'snapshotsFx': snapshots_fx, 'snapshotsCapital': snapshots_cap,
@@ -2249,7 +2254,7 @@ if DATABASE_URL:
         if fixed:
             log.warning(f'[save] portfolio {portfolio_id}: poprawione/pominięte wiersze: {fixed[:20]}')
         return {**data, 'portfolio': {**(data.get('portfolio') or {}), 'holdings': holdings},
-                'transactions': txs, 'cash': cash}
+                **({'transactions': txs} if 'transactions' in data else {}), 'cash': cash}
 
     # Pola „inne aktywa" spoza stałych kolumn, które zapisujemy w extra_json.
     _OTHER_ASSET_EXTRA = ('deposit', 'future', 'pension', 'history', 'memberNotes')
@@ -2267,10 +2272,11 @@ if DATABASE_URL:
                               tx.get('brokerPositionId'), json.dumps(extra))
         return list(rows.values())
 
-    def _bump_data_version(cur, portfolio_id):
-        """Każda zmiana danych portfela (także serwerowa wartość dnia) podbija wersję."""
-        cur.execute("UPDATE portfolio_list SET data_version = data_version + 1 WHERE id=%s RETURNING data_version",
-                    (portfolio_id,))
+    def _bump_data_version(cur, portfolio_id, tx=False):
+        """Każda zmiana danych portfela (także serwerowa wartość dnia) podbija wersję.
+        tx — zmieniły się też transakcje."""
+        cur.execute("UPDATE portfolio_list SET data_version = data_version + 1, tx_version = CASE WHEN %s THEN data_version + 1 ELSE tx_version END WHERE id=%s RETURNING data_version",
+                    (tx, portfolio_id))
         row = cur.fetchone()
         return row[0] if row else None
 
@@ -2280,9 +2286,13 @@ if DATABASE_URL:
             row = cur.fetchone()
             return row[0] if row else 0
 
-    def save_portfolio_data(portfolio_id, data, expected_version=None):
+    def save_portfolio_data(portfolio_id, data, expected_version=None, stored=None):
         """Zwraca nową wersję. expected_version (z odczytu klienta) — gdy dane
-        zmieniły się od tamtej pory, VersionConflict i nic nie jest zapisane."""
+        zmieniły się od tamtej pory, VersionConflict i nic nie jest zapisane.
+        stored — dane wczytane przed zapisem, w tej samej wersji: przepisujemy tylko
+        to, co się od nich różni. Bez klucza `transactions` transakcje zostają."""
+        if expected_version is None:
+            stored = None                    # bez kontroli wersji `stored` może być nieaktualne
         data = _clean_portfolio_data(data, portfolio_id)
         holdings = data.get('portfolio', {}).get('holdings', [])
         transactions = data.get('transactions', [])
@@ -2317,9 +2327,16 @@ if DATABASE_URL:
                                ON CONFLICT (portfolio_id, symbol) DO UPDATE
                                SET qty=EXCLUDED.qty, avg_price=EXCLUDED.avg_price, currency=EXCLUDED.currency, asset_type=EXCLUDED.asset_type, name=EXCLUDED.name""",
                             (hid, portfolio_id, h['symbol'], h.get('qty', 0), h.get('avgPrice', 0), h.get('currency', 'PLN'), h.get('assetType', ''), h.get('name') or ''))
-            cur.execute("DELETE FROM portfolio_transactions WHERE portfolio_id=%s", (portfolio_id,))
-            cur.execute("SELECT id FROM portfolio_transactions WHERE id = ANY(%s)",
-                        ([tx['id'] for tx in transactions],))
+            keep_tx = 'transactions' not in data
+            if not keep_tx and stored and 'transactions' in stored:
+                transactions, gone = portfolio_delta.changed_rows(stored['transactions'], transactions)
+                keep_tx = not transactions and not gone
+                if gone:
+                    cur.execute("DELETE FROM portfolio_transactions WHERE portfolio_id=%s AND id = ANY(%s)", (portfolio_id, gone))
+            elif not keep_tx:
+                cur.execute("DELETE FROM portfolio_transactions WHERE portfolio_id=%s", (portfolio_id,))
+            cur.execute("SELECT id FROM portfolio_transactions WHERE id = ANY(%s) AND portfolio_id <> %s",
+                        ([tx['id'] for tx in transactions], portfolio_id))
             taken_t = {r[0] for r in cur.fetchall()}
             if taken_t:
                 log.warning(f'[save] portfolio {portfolio_id}: {len(taken_t)} transakcji z id zajętym w innym portfelu — nowe id')
@@ -2335,9 +2352,12 @@ if DATABASE_URL:
                                currency=EXCLUDED.currency, date=EXCLUDED.date, note=EXCLUDED.note,
                                broker_position_id=EXCLUDED.broker_position_id, extra_json=EXCLUDED.extra_json""",
                     _transaction_rows(portfolio_id, transactions), page_size=1000)
-            cur.execute("DELETE FROM portfolio_snapshots WHERE portfolio_id=%s", (portfolio_id,))
+            same_days = stored is not None and all((stored.get(k) or {}) == (data.get(k) or {}) for k in portfolio_delta.KEYS if k.startswith('snapshots') and k != 'snapshotsRebuilt') \
+                and set(stored.get('snapshotsRebuilt') or []) == set(data.get('snapshotsRebuilt') or [])
+            if not same_days:
+                cur.execute("DELETE FROM portfolio_snapshots WHERE portfolio_id=%s", (portfolio_id,))
             rebuilt, rows = set(data.get('snapshotsRebuilt') or []), []
-            for date, total in snapshots.items():
+            for date, total in () if same_days else snapshots.items():
                 inv = snapshots_inv.get(date)
                 fx  = snapshots_fx.get(date)
                 fx_str = json.dumps(fx) if isinstance(fx, dict) and fx else None
@@ -2372,7 +2392,7 @@ if DATABASE_URL:
             cur.execute("""INSERT INTO portfolio_bonds (portfolio_id, bonds_json) VALUES (%s, %s)
                            ON CONFLICT (portfolio_id) DO UPDATE SET bonds_json = EXCLUDED.bonds_json""",
                         (portfolio_id, json.dumps(bonds, ensure_ascii=False)))
-            return _bump_data_version(cur, portfolio_id)
+            return _bump_data_version(cur, portfolio_id, tx=not keep_tx)
 
     def save_snapshot_row(portfolio_id, date, total, invested, fx_map=None, capital=None, cap_native=None):
         """Sama wartość dnia — bez przepisywania całego portfela. Wcześniej
@@ -2689,7 +2709,7 @@ if DATABASE_URL:
                         cur.execute("UPDATE portfolio_changes SET changes_json=%s WHERE id=%s", (json.dumps(entry, ensure_ascii=False), cid))
                         stats['changes'] += 1
                 if fixed or snaps:
-                    _bump_data_version(cur, pid)        # otwarta aplikacja wczyta dane od nowa, zamiast odesłać stare opisy
+                    _bump_data_version(cur, pid, tx=True)        # otwarta aplikacja wczyta dane od nowa, zamiast odesłać stare opisy
                     stats['transactions'] += len(fixed)
                     stats['portfolios'] += 1
         for uname in blobs:                             # dane sprzed podziału na portfele
@@ -2788,17 +2808,20 @@ else:
         if f.exists():
             f.unlink()
 
-    def load_portfolio_data(portfolio_id):
+    def load_portfolio_data(portfolio_id, with_tx=True):
         f = BASE / f'pdata_{portfolio_id}.json'
         if f.exists():
-            return json.loads(f.read_text(encoding='utf-8'))
+            data = json.loads(f.read_text(encoding='utf-8'))
+            return data if with_tx else {k: v for k, v in data.items() if k != 'transactions'}
         return {'portfolio': {'holdings': []}, 'transactions': [], 'snapshots': {}, 'snapshotsInvested': {}, 'cash': {}}
 
     def get_data_version(portfolio_id):
         f = BASE / f'pdata_{portfolio_id}.json'
         return json.loads(f.read_text(encoding='utf-8')).get('_version', 0) if f.exists() else 0
 
-    def save_portfolio_data(portfolio_id, data, expected_version=None):
+    def save_portfolio_data(portfolio_id, data, expected_version=None, stored=None):
+        if 'transactions' not in data:
+            data = {**data, 'transactions': load_portfolio_data(portfolio_id).get('transactions', [])}
         f = BASE / f'pdata_{portfolio_id}.json'
         current = json.loads(f.read_text(encoding='utf-8')).get('_version', 0) if f.exists() else 0
         if expected_version is not None and current != expected_version:
@@ -3000,6 +3023,18 @@ def _portfolio_changes(old, new, limit=30):
     return {'items': items[:limit], 'more': max(0, len(items) - limit)}
 
 
+def _tx_tag(username, pids):
+    """Znacznik transakcji tych portfeli, tak jak widzi je ta osoba. Aplikacja odsyła go w X-Have-Tx
+    i przy zgodności dostaje dane bez transakcji (203) — przy długiej historii to 95% odpowiedzi.
+    None bez bazy. Nowe wydanie serwera unieważnia znaczniki, bo mogło zmienić ich zapis."""
+    if not DATABASE_URL:
+        return None
+    with _conn() as c, c.cursor() as cur:
+        cur.execute("SELECT id, tx_version, name, user_id FROM portfolio_list WHERE id = ANY(%s) ORDER BY created_at, id", (list(pids),))
+        rows = cur.fetchall()
+    return hashlib.md5(json.dumps([os.environ.get('RENDER_GIT_COMMIT', ''), username, rows], ensure_ascii=False).encode()).hexdigest()
+
+
 def migrate_user_to_portfolios(username):
     """If user has old blob data but no portfolios, create a default portfolio and migrate."""
     existing = list_portfolios(username)
@@ -3041,7 +3076,7 @@ def _filled_snapshot_dates(own, all_dates, active):
     return out
 
 
-def load_aggregate_data(username, only_ids=None):
+def load_aggregate_data(username, only_ids=None, with_tx=True):
     """Merge all portfolios into a single data blob for dashboard 'Wszystkie' view.
     only_ids — tylko te portfele (grupa portfeli, np. „Emerytura” = IKE + zwykły)."""
     portfolios = list_portfolios(username)
@@ -3064,7 +3099,7 @@ def load_aggregate_data(username, only_ids=None):
     # Dni z własnym zapisem każdego portfela i to, z czego odtworzono wcześniejsze (utils/rebuildHistory.js).
     rebuilt_dates, history_by_portfolio = set(), {}
 
-    loaded = [(p, private_notes.view(load_portfolio_data(p['id']), username, True)) for p in portfolios]
+    loaded = [(p, private_notes.view(load_portfolio_data(p['id'], with_tx), username, True)) for p in portfolios]
     all_dates = {d for _, data in loaded for d in data.get('snapshots', {})}
     for p, data in loaded:
         own_rebuilt = set(data.get('snapshotsRebuilt') or [])
@@ -3127,7 +3162,7 @@ def load_aggregate_data(username, only_ids=None):
     return {
         'portfolio': {'holdings': merged_holdings},
         'holdingsByPortfolio': holdings_by_portfolio,
-        'transactions': merged_txs,
+        **({'transactions': merged_txs} if with_tx else {}),
         'snapshots': merged_snaps,
         'snapshotsInvested': merged_snaps_inv,
         'snapshotsCapital': {d: v for d, v in merged_snaps_cap.items() if d not in cap_incomplete},
@@ -7613,7 +7648,10 @@ class Handler(SimpleHTTPRequestHandler):
                     migrate_user_to_portfolios(username)
                     qs = dict(urllib.parse.parse_qsl(self.path.split('?', 1)[1] if '?' in self.path else ''))
                     ids = {i for i in qs.get('ids', '').split(',') if re.fullmatch(r'[a-f0-9]{24}', i)} if 'ids' in qs else None
-                    data = load_aggregate_data(username, ids)
+                    # Znacznik PRZED danymi, jak wersja niżej.
+                    tag = _tx_tag(username, [p['id'] for p in list_portfolios(username) if ids is None or p['id'] in ids])
+                    same = bool(tag) and self.headers.get('X-Have-Tx') == tag
+                    data = load_aggregate_data(username, ids, not same)
                 else:
                     role = portfolio_role(username, pid)
                     if not role:
@@ -7621,10 +7659,16 @@ class Handler(SimpleHTTPRequestHandler):
                     # Wersja PRZED danymi: przy zapisie w międzyczasie klient
                     # dostanie fałszywy konflikt, a nie nadpisze cudzej zmiany.
                     version = get_data_version(pid)
-                    data = private_notes.view(load_portfolio_data(pid), username, role == 'owner')
+                    tag = _tx_tag(username, [pid])
+                    same = bool(tag) and self.headers.get('X-Have-Tx') == tag
+                    data = private_notes.view(load_portfolio_data(pid, not same), username, role == 'owner')
                     data['_version'] = version
                     data['_role'] = role
-                self.send_json(200, data)
+                    data['_delta'] = True            # ten serwer przyjmuje zapis samych zmian
+                data['_txTag'] = tag
+                if same:
+                    data.pop('transactions', None)
+                self.send_json(203 if same else 200, data)            # 203: service worker zapamiętuje tylko pełne odpowiedzi (200)
             except Exception as e:
                 self.send_server_error(e)
 
@@ -9539,26 +9583,34 @@ async function doRecover() {
                 data = json.loads(raw)
                 if not isinstance(data, dict):
                     self.send_json(400, {'error': 'expected object'}); return
+                expected = data.pop('_baseVersion', None)
+                if isinstance(expected, bool) or not isinstance(expected, int):
+                    expected = None
+                stored = None
+                if data.get('_changes'):
+                    # Same zmiany (portfolio_delta.py) — tylko na wersji, którą klient widział.
+                    if expected is None or get_data_version(pid) != expected:
+                        raise VersionConflict()
+                    stored = load_portfolio_data(pid, not portfolio_delta.keeps_transactions(data))
+                    data = portfolio_delta.expand(private_notes.view(stored, username, role == 'owner'), data)
+                    private_notes.clean_all(data.get('transactions') or [])
                 # Aplikacja zawsze odsyła obie listy, choćby puste. Bez nich zapis skasowałby cały portfel.
                 portfolio = data.get('portfolio')
-                if not isinstance(data.get('transactions'), list) or not isinstance(portfolio, dict) or not isinstance(portfolio.get('holdings'), list):
+                if not (isinstance(data.get('transactions'), list) or (stored is not None and 'transactions' not in data)) or not isinstance(portfolio, dict) or not isinstance(portfolio.get('holdings'), list):
                     self.send_json(400, {'error': 'Odrzucono zapis: brakuje listy pozycji lub transakcji.'}); return
                 # Wersja, na której klient zbudował zapis (_baseVersion). Odczyt
                 # zwraca ją jako _version, a starsze wersje aplikacji odsyłają
                 # cały odczyt z tym polem i nigdy go nie aktualizują — dlatego
                 # sprawdzamy tylko osobne pole, a _version odrzucamy. Bez
                 # _baseVersion zapis bez kontroli, jak dotąd.
-                data.pop('_version', None)
-                data.pop('_role', None)
-                expected = data.pop('_baseVersion', None)
-                if isinstance(expected, bool) or not isinstance(expected, int):
-                    expected = None
+                for k in ('_version', '_role', '_txTag', '_delta', '_changes'):
+                    data.pop(k, None)
                 # Safety net: refuse writes that would silently wipe most of a
                 # portfolio's transaction history (e.g. frontend race conditions
                 # writing with a stale/empty rawData snapshot). Legitimate large
                 # deletions (broker-import undo) rarely remove more than half of
                 # all transactions at once, so this only blocks runaway data loss.
-                if DATABASE_URL:
+                if DATABASE_URL and 'transactions' in data:
                     with _conn() as _c, _c.cursor() as _cur:
                         _cur.execute("SELECT count(*) FROM portfolio_transactions WHERE portfolio_id=%s", (pid,))
                         existing_count = _cur.fetchone()[0]
@@ -9570,8 +9622,10 @@ async function doRecover() {
                             f'odśwież stronę i spróbuj ponownie.'
                         )})
                         return
-                private_notes.clean_all(data['transactions'])
-                changes, stored = None, load_portfolio_data(pid)
+                changes = None
+                if stored is None:
+                    private_notes.clean_all(data['transactions'])
+                    stored = load_portfolio_data(pid)
                 if DATABASE_URL:
                     # Historia zmian to dodatek — jej błąd nie może zatrzymać zapisu.
                     try:
@@ -9580,14 +9634,14 @@ async function doRecover() {
                         log.exception(f'[changes] portfolio {pid}')
                 # Opisy innych osób, których ta nie widzi, zostają bez zmian.
                 private_notes.merge(stored, data, username, role == 'owner')
-                version = save_portfolio_data(pid, data, expected)
+                version = save_portfolio_data(pid, data, expected, stored)
                 if changes:
                     try:
                         log_portfolio_changes(pid, username, changes)
                     except Exception:
                         log.exception(f'[changes] portfolio {pid}')
                 self.send_json(200, {'ok': True, 'version': version})
-            except VersionConflict:
+            except (VersionConflict, portfolio_delta.Stale):
                 self.send_json(409, {'conflict': True,
                                      'error': 'Dane portfela zmieniły się w innym oknie lub na innym urządzeniu.'})
             except (ValueError, json.JSONDecodeError) as e:

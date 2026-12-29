@@ -9,7 +9,8 @@ import { usePull } from '../hooks/useRefresh.js';
 import { pack, unpack } from '../utils/pack.js';
 import { planImport, undoPoint } from '../utils/importApply.js';
 import { withoutOrphanedHistory } from '../utils/rebuildHistory.js';
-import { getWithRetry, readLastKnown } from '../utils/lastKnown.js';
+import { getWithRetry, readLastKnown, rememberLast } from '../utils/lastKnown.js';
+import { buildDelta } from '../utils/portfolioDelta.js';
 import { currencyOf, isAggregateView, groupIdOf, dataUrlFor } from '../utils/portfolioView.js';
 import { lsSet } from '../utils/safeStorage.js';
 import * as bondCash from '../utils/bondCash.js';
@@ -91,6 +92,8 @@ export function AppProvider({ children }) {
   // Wersja danych portfela z serwera — zapis jej nie zgodny (inna karta,
   // urządzenie, serwerowa wartość dnia) jest odrzucany zamiast nadpisać zmiany.
   const versionRef                  = useRef(null);
+  // Dane, które na pewno ma serwer: { url, data } — podstawa zapisu samych zmian (utils/portfolioDelta.js).
+  const serverRef                   = useRef(null);
   // Licznik rozpoczętych zapisów: odczyt, w trakcie którego ruszył zapis, niesie
   // stan sprzed niego — nie może nadpisać ekranu ani być bazą kolejnego zapisu.
   const writeGenRef                 = useRef(0);
@@ -185,6 +188,7 @@ export function AppProvider({ children }) {
     if (typeof caches !== 'undefined') caches.delete('api-last-known').catch(() => {});
     setAuthed(false);
     setRawData(null);
+    serverRef.current = null;
     markStale(false);
     setDisplayName('');
   }
@@ -229,12 +233,14 @@ export function AppProvider({ children }) {
     return () => api.interceptors.response.eject(id);
   }, []);
 
+  // Skład grup zmienia tylko dane grupy: wczytanie go po starcie pobierało wszystko drugi raz.
+  const groupsReady = !groupIdOf(activePortfolioId) || groupsLoaded;
   const fetchData = useCallback(async () => {
     if (!authed) return;
     if (writeInProgressRef.current > 0) { refetchPendingRef.current = true; return; }
     // Grupa: skład znany dopiero po wczytaniu grup — wcześniej adres był bez
     // portfeli i na chwilę pokazywał się pusty portfel.
-    if (groupIdOf(activePortfolioId) && !groupsLoaded) return;
+    if (!groupsReady) return;
     const writeGen = writeGenRef.current;
     // Guard against out-of-order responses: if activePortfolioId changes while a
     // fetch is in flight, an older (e.g. "all") request can resolve AFTER a newer
@@ -244,22 +250,25 @@ export function AppProvider({ children }) {
     setLoading(true);
     setError(null);
     const isCurrent = () => myFetchId === fetchIdRef.current;
-    let settled = false;
+    let known = serverRef.current?.url === fetchUrl ? serverRef.current.data : null;
     if (!rawDataRef.current || staleRef.current) {
-      readLastKnown(['/api/portfolios', fetchUrl]).then(last => {
-        if (!last || settled || !isCurrent()) return;
+      const last = await readLastKnown(['/api/portfolios', fetchUrl]);
+      if (!isCurrent()) return;
+      if (last && Array.isArray(last[1]?.transactions)) {
+        known ??= last[1];
         markStale(true);
         setPortfolios(last[0]);
         rawOwnerRef.current = activePortfolioId;
         setRawData(labelView(last[1], labelsKey));
-      });
+      }
     }
+    // Transakcje, które już mamy, serwer pomija (203) — przy długiej historii to prawie cała odpowiedź.
+    const tag = known?._txTag;
     try {
       const [portfoliosRes, dataRes] = await Promise.all([
         getWithRetry(api.get, '/api/portfolios', { isCurrent }),
-        getWithRetry(api.get, fetchUrl, { isCurrent }),
+        getWithRetry(api.get, fetchUrl, { isCurrent, headers: tag ? { 'X-Have-Tx': tag } : undefined }),
       ]);
-      settled = true;
       if (myFetchId !== fetchIdRef.current) return; // stale response, ignore
       if (writeGenRef.current !== writeGen) {
         // W trakcie odczytu ruszył zapis — odczyt jest starszy niż ekran.
@@ -268,10 +277,13 @@ export function AppProvider({ children }) {
         return;
       }
       setPortfolios(portfoliosRes.data);
-      versionRef.current = isAggregateView(activePortfolioId) ? null : (dataRes.data?._version ?? null);
+      const fresh = dataRes.status === 203 ? { ...dataRes.data, transactions: known.transactions } : dataRes.data;
+      if (dataRes.status === 203) rememberLast(fetchUrl, fresh);
+      serverRef.current = { url: fetchUrl, data: fresh };
+      versionRef.current = isAggregateView(activePortfolioId) ? null : (fresh?._version ?? null);
       markStale(false);
       rawOwnerRef.current = activePortfolioId;
-      setRawData(labelView(dataRes.data, labelsKey));
+      setRawData(labelView(fresh, labelsKey));
     } catch (err) {
       if (myFetchId !== fetchIdRef.current) return; // stale error, ignore
       if (err.response?.status === 401) {
@@ -287,7 +299,7 @@ export function AppProvider({ children }) {
     } finally {
       if (myFetchId === fetchIdRef.current) setLoading(false);
     }
-  }, [authed, activePortfolioId, fetchUrl, labelsKey, groupsLoaded]);
+  }, [authed, activePortfolioId, fetchUrl, labelsKey, groupsReady]);
 
   fetchDataRef.current = fetchData;
 
@@ -431,10 +443,13 @@ export function AppProvider({ children }) {
     writeGenRef.current += 1;
     const url = dataUrl;
     const run = postChainRef.current.catch(() => {}).then(async () => {
-      const body = versionRef.current != null ? { ...updated, _baseVersion: versionRef.current } : updated;
+      const acked = serverRef.current?.url === url ? serverRef.current.data : null;
+      const delta = versionRef.current != null ? buildDelta(acked, updated) : null;
+      const body = versionRef.current != null ? { ...(delta ?? updated), _baseVersion: versionRef.current } : updated;
       try {
         const res = await api.post(url, body);
         if (res.data?.version != null) versionRef.current = res.data.version;
+        serverRef.current = { url, data: { ...updated, _txTag: acked && updated.transactions === acked.transactions ? acked._txTag : null } };
         return res;
       } catch (e) {
         if (e.response?.status === 409 && e.response.data?.conflict) {
@@ -913,9 +928,9 @@ export function AppProvider({ children }) {
     writeGenRef.current += 1;
     const url = `/api/portfolios/${id}/data`;
     const run = postChainRef.current.catch(() => {}).then(async () => {
-      const { _version, _role, ...current } = (await api.get(url)).data;
+      const { _version, _role, _txTag, ...current } = (await api.get(url)).data;
       const next = change(current);
-      if (next) await api.post(url, { ...next, _baseVersion: _version });
+      if (next) await api.post(url, { ...(buildDelta(current, next) ?? next), _baseVersion: _version });
       return !!next;
     });
     postChainRef.current = run;
