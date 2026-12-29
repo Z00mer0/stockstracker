@@ -134,11 +134,11 @@ export default function MarketSummary() {
               type="button"
               onClick={() => openIndex(head)}
               className={cx('card flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-5 py-4', PRESS)}
-              style={{ backgroundImage: `linear-gradient(90deg, var(${head.changePct >= 0 ? '--up-soft' : '--down-soft'}), transparent)` }}
+              style={head.changePct == null ? undefined : { backgroundImage: `linear-gradient(90deg, var(${head.changePct >= 0 ? '--up-soft' : '--down-soft'}), transparent)` }}
             >
               <span className="text-lg font-bold text-fg">{head.name}</span>
               <span className="text-3xl font-bold tabular-nums text-fg">
-                {head.value.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {head.value == null ? '—' : head.value.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
               <span className={cx('text-xl font-bold tabular-nums', tone(head.changePct))}>{formatPercent(head.changePct, { locale })}</span>
             </button>

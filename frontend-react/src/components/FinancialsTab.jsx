@@ -358,6 +358,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
     } catch (e) {
       if (e.message === 'parse_failed') setUploadError(t('fin_ocr_failed'));
       else if (e.message === 'api_key_missing') setUploadError(t('review_err_no_key'));
+      else if (e.message === 'err_ai_limit') setUploadError(t('err_ai_limit'));
       else setUploadError(`${t('error')}: ${e.message}`);
     } finally {
       setUploading(false);

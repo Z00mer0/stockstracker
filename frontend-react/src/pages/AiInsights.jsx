@@ -141,18 +141,20 @@ export default function AiInsights() {
     setLoading(true); setError(null);
     try {
       const base = import.meta.env.VITE_API_URL ?? '';
+      let limited = false;
+      const read = r => { if (r.status === 429) limited = true; return r.ok ? r.json() : null; };
       const usSymbols = allSymbols.filter(s => !s.endsWith('.WA'));
 
       const [espiResult, ...usSummaries] = await Promise.all([
         waSymbols.length
           ? fetch(`${base}/api/espi-digest?symbols=${encodeURIComponent(waSymbols.join(','))}&lang=${language}`, {
               headers: authHeader(), signal: AbortSignal.timeout(90000),
-            }).then(r => r.ok ? r.json() : null).catch(() => null)
+            }).then(read).catch(() => null)
           : Promise.resolve(null),
         ...usSymbols.map(sym =>
           fetch(`${base}/api/financials/summary?symbol=${encodeURIComponent(sym)}&lang=${language}`, {
             headers: authHeader(), signal: AbortSignal.timeout(30000),
-          }).then(r => r.ok ? r.json() : null).catch(() => null).then(j => ({
+          }).then(read).catch(() => null).then(j => ({
             symbol: sym,
             summary: j?.summary || null,
             profile: j?.profile,
@@ -166,6 +168,7 @@ export default function AiInsights() {
         generatedAt: new Date().toISOString(),
         items: [...waItems, ...usSummaries],
       });
+      if (limited) setError(t('err_ai_limit'));
     } catch (e) {
       setError(e.message || t('error'));
     } finally { setLoading(false); }

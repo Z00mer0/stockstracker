@@ -2027,6 +2027,7 @@ export default {
   err_no_financials:    'No financial data available for this stock',
   err_no_groq_key:      'Feature unavailable — GROQ key not configured',
   err_rate_limit:       'Groq rate limit exceeded, try again in a moment',
+  err_ai_limit:         'Daily AI analysis limit for your account reached. Try again tomorrow.',
   err_groq_failed:      'Analysis generation failed',
   err_db:               'Database error',
 

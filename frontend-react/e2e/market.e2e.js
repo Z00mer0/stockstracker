@@ -43,3 +43,12 @@ test('podsumowanie sesji: wykres po dotknięciu', async ({ page, context, user }
   await dialog.getByRole('radio', { name: '3M' }).or(dialog.getByRole('button', { name: '3M' })).first().click();
   await expect(chart).toBeVisible();
 });
+
+test('podsumowanie sesji: indeks bez kursu to kreska, nie błąd strony', async ({ page, context, user }) => {
+  const s = summary('gpw');
+  s.indices[0] = { ...s.indices[0], value: null, changePct: null, spark: [] };
+  await context.route(/\/api\/market-summary/, route => route.fulfill({ json: s }));
+  await openApp(page, user, { path: '/market' });
+  await expect(page.getByRole('button', { name: /WIG20/ }).first()).toContainText('—');
+  await expect(page.getByRole('button', { name: /PKO/ })).toBeVisible();
+});
