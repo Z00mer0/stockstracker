@@ -280,13 +280,13 @@ def sec_series():
 
 @lru_cache(None)
 def sec_report(ticker):
-    """Najnowszy raport funduszu: (data, [{nazwa, isin, lei, rodzaj, kraj, procent}])."""
+    """Najnowszy raport funduszu: (data, [{nazwa, isin, lei, rodzaj, kraj, procent, wykup}])."""
     feed = get(f'https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={SEC_CIK.get(ticker) or sec_series()[ticker]}&type=NPORT-P&dateb=&owner=include&count=10&output=atom').decode()
     x = get(re.search(r'<filing-href>([^<]+)/[^/<]+<', feed)[1] + '/primary_doc.xml').decode()
     f = lambda t, k: html.unescape((re.search(rf'<(?:\w+:)?{k}>([^<]*)<', t) or [0, ''])[1]).strip()
     attr = lambda t, k: (re.search(k, t) or [0, ''])[1]
     rows = [{'name': f(r, 'name'), 'isin': attr(r, r'<(?:\w+:)?isin value="([^"]+)"'), 'lei': f(r, 'lei').replace('N/A', ''), 'country': f(r, 'invCountry'), 'w': float(f(r, 'pctVal') or 0),
-             'kind': f(r, 'assetCat') or attr(r, 'assetCat="([^"]+)"')} for r in re.findall(r'<(?:\w+:)?invstOrSec>(.*?)</(?:\w+:)?invstOrSec>', x, re.S)]
+             'mat': f(r, 'maturityDt'), 'kind': f(r, 'assetCat') or attr(r, 'assetCat="([^"]+)"')} for r in re.findall(r'<(?:\w+:)?invstOrSec>(.*?)</(?:\w+:)?invstOrSec>', x, re.S)]
     return f(x, 'repPdDate'), rows
 
 
@@ -341,19 +341,58 @@ def land(r, us):
     return LAND.get(bare(r['name'])) or ('CN' if r['isin'][:3] in ('CNE', 'KYG') else OFFSHORE.get(r['country'], r['country']))
 
 
-def sec(ticker, only=None):
-    """Skład funduszu z raportu SEC. only: 'EUROPE', '-US' albo kod kraju — tylko ta część indeksu światowego."""
+REGIONS = {'EUROPE': EUROPE, 'EMU': set('AT BE DE ES FI FR IE IT NL PT'.split())}
+
+
+def within(only):
+    """„US CA” → tylko te kraje, „-EMU” → bez nich, „EUROPE -GB” → Europa bez Wielkiej Brytanii."""
+    pick = lambda minus: set().union(*(REGIONS.get(p.lstrip('-'), {p.lstrip('-')}) for p in only.split() if p.startswith('-') == minus))
+    yes, no = pick(False), pick(True)
+    return lambda c: (not yes or c in yes) and c not in no
+
+
+# Indeksy branżowe funduszy w UE mają limit na spółkę (największa 35%, reszta 20%, przy rewizji z zapasem 10%).
+# Poniżej tych progów limit nic nie zmienia, a skład to po prostu ta branża z indeksu.
+CAP = (31.5, 18)
+YEARS = ((1, '0 - 1'), (2, '1 - 2'), (3, '2 - 3'), (5, '3 - 5'), (7, '5 - 7'), (10, '7 - 10'), (15, '10 - 15'), (20, '15 - 20'), (999, '20+'))
+
+
+def sec_bonds(ticker):
+    """Fundusz obligacji z raportu SEC: terminy wykupu i kraje emitentów."""
+    date, rows = sec_report(ticker)
+    rows, day = [r for r in rows if r['mat'] and r['w'] > 0], datetime.date.fromisoformat
+    full, maturity, lands = sum(r['w'] for r in rows), {}, {}
+    for r in rows:
+        k = next(n for limit, n in YEARS if (day(r['mat']) - day(date)).days / 365.25 <= limit) + ' Years'
+        maturity[k] = maturity.get(k, 0) + r['w'] / full * 100
+        k = r['country'].replace('XX', 'Other') or 'Other'      # XX: instytucje międzynarodowe
+        lands[k] = lands.get(k, 0) + r['w'] / full * 100
+    return {'count': len(rows), 'assets': {'bond': full, 'cash': max(0, 100 - full)}, 'maturity': {f'{n} Years': maturity[f'{n} Years'] for _, n in YEARS if f'{n} Years' in maturity}, 'countries': lands, 'asOf': date, 'src': 'SEC'}
+
+
+def sec(ticker, only=None, sector=None):
+    """Skład funduszu z raportu SEC. only: część indeksu światowego (within) albo 'BONDS'; sector: tylko ta branża."""
+    if only == 'BONDS':
+        return sec_bonds(ticker)
     with SEC_LOCK:
         (date, rows), sectors, symbols, us = sec_report(ticker), sec_sectors(), sec_tickers(), {r['isin'] for r in sec_report('VTI')[1] if r['isin']}
     eq = [r | {'land': land(r, us)} for r in rows if r['kind'] in ('EC', 'EP') and r['w'] > 0]
     full, other = sum(r['w'] for r in eq), sum(r['w'] for r in rows if r['kind'] == 'SN')      # SN: noty strukturyzowane
-    eq = [r for r in eq if not only or (r['land'] in EUROPE if only == 'EUROPE' else r['land'] != 'US' if only == '-US' else r['land'] == only)]
+    of = lambda r: next((sectors[x] for x in (r['isin'], r['lei'], bare(r['name'])) if x in sectors), 'Other')
+    eq = [r for r in eq if (not only or within(only)(r['land'])) and (not sector or of(r) == sector)]
     stock = sum(r['w'] for r in eq)
     pl, split, lands = {bare(n): k for n, k in SEC_PL.items()}, {}, {}
     for r in eq:
-        k = next((sectors[x] for x in (r['isin'], r['lei'], bare(r['name'])) if x in sectors), 'Other')
+        k = of(r)
         split[k] = split.get(k, 0) + r['w'] / stock * 100
         lands[r['land']] = lands.get(r['land'], 0) + r['w'] / stock * 100
+    if sector:
+        firms = {}
+        for r in eq:
+            firms[bare(r['name'])] = firms.get(bare(r['name']), 0) + r['w'] / stock * 100
+        big = sorted(firms.values(), reverse=True)
+        if big[0] > CAP[0] or big[1] > CAP[1]:
+            raise ValueError(f'{ticker} {sector}: limit na spółkę zmienia skład ({big[0]:.0f}%, {big[1]:.0f}%)')
     if split.get('Other', 0) > UNKNOWN_MAX:
         print(f"   {ticker}: {split['Other']:.0f}% spółek bez branży, sektory pominięte")
         split = {}
@@ -648,11 +687,13 @@ SEC_SAME = {
     **{k: ('QQQ',) for k in ('SXRV.DE', 'NQSE.DE', 'EQQQ.DE', 'EQQB.DE', 'XNAS.DE', 'QQQ', 'QQQM', 'ETFBNDXPL.WA')},
     'EUNL.DE': ('URTH',), 'XDWD.DE': ('URTH',), 'EXUS.L': ('URTH', '-US'), 'IMAE.AS': ('URTH', 'EUROPE'), 'IMEU.L': ('URTH', 'EUROPE'), 'IUSQ.DE': ('ACWI',), 'SPYY.DE': ('ACWI',), 'SPYI.DE': ('SPGM',),
     'IS3N.DE': ('IEMG',), 'EXS1.DE': ('DAX',), 'IQQH.DE': ('ICLN',),
+    'QDVG.DE': ('IVV', None, 'Healthcare'), 'QDVH.DE': ('IVV', None, 'Financial Services'), '2B7D.DE': ('IVV', None, 'Consumer Defensive'), '2B7C.DE': ('IVV', None, 'Industrials'), '2B7A.DE': ('IVV', None, 'Utilities'), '2B7B.DE': ('IVV', None, 'Basic Materials'),
+    'IS04.DE': ('TLT', 'BONDS'), 'DTLA.L': ('TLT', 'BONDS'), 'TLT': ('TLT', 'BONDS'), 'IB01.L': ('SHV', 'BONDS'),
     **{k: (k,) for k in ('VTI', 'VYM', 'VT', 'VGT', 'DIA', 'XLK', 'XLF', 'XLV', 'XLE', 'IWM', 'EPOL', 'SOXX', 'SCHD', 'JEPI', 'SMH', 'EEM', 'IEMG')},
 }
 # Fundusz na ten sam indeks: skład (nie opłata) z innego wiersza, gdy własny wystawca go nie podaje.
-LIKE = {'TLT': 'IS04.DE', 'VGWL.DE': 'VWCE.DE'}
-COMPOSITION = ('sectors', 'countries', 'assets', 'top', 'count')
+LIKE = {'VGWL.DE': 'VWCE.DE'}
+COMPOSITION = ('sectors', 'countries', 'assets', 'maturity', 'top', 'count')
 # Fundusze jednej branży i jednego kraju: wystawca nie rozpisuje podziału, bo nie ma czego dzielić.
 ONE_SECTOR = {'QDVE.DE': 'Technology', 'QDVG.DE': 'Healthcare', 'QDVH.DE': 'Financial Services', 'QDVF.DE': 'Energy', 'QDVK.DE': 'Consumer Cyclical', '2B7D.DE': 'Consumer Defensive', '2B7C.DE': 'Industrials',
               '2B7A.DE': 'Utilities', '2B7B.DE': 'Basic Materials', 'IU5C.DE': 'Communication Services', 'SOXX': 'Technology', 'SMH': 'Technology', 'VGT': 'Technology', 'XLK': 'Technology', 'XLF': 'Financial Services', 'XLV': 'Healthcare', 'XLE': 'Energy'}
@@ -713,7 +754,7 @@ def main(only):
             d = FUNDS[k]()
             if k in SEC_SAME:
                 c = sec(*SEC_SAME[k])
-                d |= {f: c[f] for f in COMPOSITION if c[f] and not (f == 'count' and d.get(f))} | {'asOf': c['asOf'], 'src': f"{d['src']}, SEC" if d.get('src') else 'SEC'}
+                d |= {f: c[f] for f in COMPOSITION if c.get(f) and not (f == 'count' and d.get(f))} | {'asOf': c['asOf'], 'src': f"{d['src']}, SEC" if d.get('src') else 'SEC'}
             return k, d, None
         except Exception as e:
             return k, None, f'{type(e).__name__}: {e}'

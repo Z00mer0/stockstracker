@@ -72,16 +72,19 @@ def test_sklad():
 
     funds = json.loads((ROOT / 'etf_data.json').read_text(encoding='utf-8'))['funds']
     data = json.loads((ROOT / 'etf_composition.json').read_text(encoding='utf-8'))
-    assert len(data) > 340
+    assert len(data) > 460
     assert {funds[i]['f'] for i, c in data.items() if 'of' not in c} == {'WisdomTree'}      # State Street i HSBC zabraniają powielania kart
     # Skład z funduszu z USA tylko przy dokładnie tym samym indeksie.
     for name, index in (('Invesco S&P 500 UCITS ETF Acc', 's&p 500'), ('Xtrackers MSCI World Swap UCITS ETF 4C EUR Hedged', 'msci world'), ('Ossiam S&P500 - UCITS ETF 1C (EUR)', 's&p 500'),
                         ('iShares MSCI World ex-USA UCITS ETF USD (Acc)', 'msci world ex usa'), ('iShares Nasdaq-100 UCITS ETF (DE)', 'nasdaq 100'),
                         ('Xtrackers S&P 500 2x Leveraged Daily Swap UCITS ETF 1C', None), ('Invesco S&P 500 Equal Weight UCITS ETF', 's&p 500 equal weight'), ('Xtrackers S&P 500 Equal Weight ESG UCITS ETF 2C - EUR Hedged', None),
                         ('iShares MSCI EM ex-China UCITS ETF USD (Acc)', 'msci em ex china'), ('BNP Paribas Easy MSCI Emerging UCITS ETF Capitalisation', 'msci em'), ('iShares MSCI EMU Large Cap UCITS ETF EUR (Acc)', None),
-                        ('iShares Core DAX UCITS ETF (DE) EUR (Acc)', 'dax'), ('Deka DAXplus Maximum Dividend UCITS ETF', None), ('HSBC MSCI China A UCITS ETF', None), ('Amundi MSCI India IMI UCITS ETF Acc', None), ('Xtrackers S&P 500 Inverse Daily Swap UCITS ETF 1C', None),
-                        ('iShares MSCI World SRI UCITS ETF EUR (Acc)', None), ('UBS MSCI World Small Cap UCITS ETF USD acc', None), ('Amundi MSCI World Ex EMU UCITS ETF Acc', None),
-                        ('Invesco MSCI Europe ex-UK UCITS ETF Acc', None), ('iShares S&P 500 3% Capped UCITS ETF USD (Acc)', None), ('Amundi Prime All Country World UCITS ETF Dist', None)):
+                        ('iShares Core DAX UCITS ETF (DE) EUR (Acc)', 'dax'), ('Deka DAXplus Maximum Dividend UCITS ETF', None),
+                        ('iShares USD Treasury Bond 7-10yr UCITS ETF EUR Hedged (Dist)', 'ishares usd treasury bond 7-10yr'), ('Invesco US Treasury Bond 3-7 Year UCITS ETF', None), ('iShares USD Corp Bond UCITS ETF USD (Dist)', 'ishares usd corp bond'),
+                        ('iShares USD Corp Bond 0-3yr ESG SRI UCITS ETF USD (Acc)', None), ('State Street SPDR S&P U.S. HEALTH CARE SELECT SECTOR UCITS ETF (Acc)', 's&p 500 health care'), ('iShares MSCI World Health Care Sector Advanced UCITS ETF USD (Dist)', None),
+                        ('Xtrackers MSCI World Financials UCITS ETF 1C', 'msci world financials'), ('Amundi S&P SmallCap 600 Screened UCITS ETF DIST', None), ('HSBC MSCI China A UCITS ETF', None), ('Amundi MSCI India IMI UCITS ETF Acc', None), ('Xtrackers S&P 500 Inverse Daily Swap UCITS ETF 1C', None),
+                        ('iShares MSCI World SRI UCITS ETF EUR (Acc)', None), ('UBS MSCI World Small Cap UCITS ETF USD acc', None), ('Amundi MSCI World Ex EMU UCITS ETF Acc', 'msci world ex emu'),
+                        ('Invesco MSCI Europe ex-UK UCITS ETF Acc', 'msci europe ex uk'), ('iShares S&P 500 3% Capped UCITS ETF USD (Acc)', None), ('Amundi Prime All Country World UCITS ETF Dist', None)):
         assert comp.index_of(name) == index, name
     for isin, c in data.items():
         assert isin in funds and c['asOf'] and set(c) - {'asOf', 'assets', 'idx', 'of'}, isin
