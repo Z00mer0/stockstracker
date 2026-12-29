@@ -10,7 +10,7 @@ import ConfirmModal from '../components/ConfirmModal';
 import AiText from '../components/shared/AiText';
 import ProfileSource from '../components/shared/ProfileSource';
 import TickerLogo from '../components/shared/TickerLogo';
-import { Badge, Button, Callout, Card, EmptyState, IconButton, PageHeader, Skeleton, Spinner, Tabs, TabPanel } from '../components/ui';
+import { Badge, Button, Callout, Card, EmptyState, Fold, IconButton, PageHeader, Skeleton, Spinner, Tabs, TabPanel } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
 import { authHeader } from '../utils/auth.js';
 import { lsSet } from '../utils/safeStorage.js';
@@ -287,8 +287,9 @@ export default function AiInsights() {
 
             {emptyListSymbols.length > 0 && (
               <Card title={`${t('ai_to_fill')} (${emptyListSymbols.length})`}>
+                <Fold id="ai_to_fill" total={emptyListSymbols.length}>{folded => (
                 <ul className="divide-y divide-line">
-                  {emptyListSymbols.map(sym => (
+                  {(folded ? emptyListSymbols.slice(0, 10) : emptyListSymbols).map(sym => (
                     <li key={sym} className="flex items-center gap-3 px-4 py-2.5">
                       <TickerLogo symbol={sym} size={28} />
                       <span className="flex-1 text-small font-semibold text-dim">{sym}</span>
@@ -296,6 +297,7 @@ export default function AiInsights() {
                     </li>
                   ))}
                 </ul>
+                )}</Fold>
               </Card>
             )}
           </div>

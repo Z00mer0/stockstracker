@@ -18,7 +18,7 @@ export default function BenchmarkCompareCard({ cmp, label, usdIndex, inPLN, onIn
   const fmtDate = d => new Date(`${d}T00:00:00`).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' });
 
   return (
-    <Card
+    <Card collapsible collapseKey="bench_vs"
       title={t('bench_vs_title').replace('{index}', label)}
       actions={usdIndex && (
         <SegmentedControl

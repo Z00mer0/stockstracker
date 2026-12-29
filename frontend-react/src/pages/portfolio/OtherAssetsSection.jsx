@@ -405,7 +405,7 @@ export default function OtherAssetsSection() {
   if (canWrite) columns.push({ key: 'actions', header: '', align: 'right', render: actions });
 
   return (
-    <Card
+    <Card collapsible collapseKey="other_assets"
       title={
         <span>
           {t('other_assets')}
@@ -414,7 +414,7 @@ export default function OtherAssetsSection() {
       }
       actions={canWrite && <Button size="sm" icon={Plus} onClick={openAdd}>{t('add')}</Button>}
     >
-      <Table columns={columns} rows={otherAssets} rowKey={a => a.id} mobileRow={mobileRow} />
+      <Table columns={columns} rows={otherAssets} rowKey={a => a.id} mobileRow={mobileRow} foldId="other_assets" />
       {otherAssets.some(a => a.category === 'ppk' && a.pension) && <p className="px-4 pb-3.5 pt-2.5 text-tiny text-faint">{t('ppk_refund_note')}</p>}
       {modals}
     </Card>

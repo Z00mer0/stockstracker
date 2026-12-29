@@ -63,7 +63,7 @@ export default function Pit38Card() {
   }
 
   return (
-    <Card
+    <Card collapsible collapseKey="pit38"
       title={t('pit38_title')}
       actions={(
         <div className="flex flex-wrap items-center gap-2">
@@ -178,6 +178,7 @@ export default function Pit38Card() {
           rows={rows}
           rowKey={r => r.id ?? `${r.symbol}-${r.date}-${r.qty}`}
           pageSize={20}
+          foldPages
         />
       )}
       <p className="flex gap-2 border-t border-line px-4 py-2.5 text-tiny leading-relaxed text-faint">

@@ -1927,6 +1927,8 @@ export default {
   fold_all:             'Show all ({n})',
   fold_less:            'Show less',
   card_fullscreen:      'Full screen',
+  card_fold:            'Collapse card',
+  card_unfold:          'Expand card',
   attr_between:         '… {n} positions in between',
   show_more:            'Show {n} more ({left} left)',
   add_btn:              '+ Add',

@@ -1,7 +1,10 @@
 // src/components/shared/Card.jsx
 import { useMemo, useRef, useState } from 'react';
 import { lsSet } from '../../utils/safeStorage.js';
+import { ChevronDown } from 'lucide-react';
+import { useT } from '../../context/LanguageContext';
 import Modal from '../ui/Modal.jsx';
+import IconButton from '../ui/IconButton.jsx';
 import FullscreenButton from '../ui/FullscreenButton.jsx';
 import { FullscreenContext } from '../ui/fullscreen.js';
 
@@ -30,6 +33,7 @@ function clampAncestorScroll(el) {
 // fullTitle — karta ma przycisk pełnego ekranu (w nagłówku; karta bez `title`
 // wstawia <FullscreenButton /> sama), a tekst jest tytułem okna.
 export default function Card({ title, actions, children, className = '', collapsible = false, collapseKey, defaultCollapsed = false, fullTitle }) {
+  const t = useT();
   const storageKey = collapseKey ?? (typeof title === 'string' ? title : null);
   const [collapsed, setCollapsed] = useState(() => {
     if (!collapsible) return false;
@@ -64,15 +68,18 @@ export default function Card({ title, actions, children, className = '', collaps
           onClick={collapsible ? toggle : undefined}
           style={collapsible ? { flexWrap: actions ? undefined : 'nowrap', cursor: 'pointer', userSelect: 'none', touchAction: 'manipulation' } : undefined}
         >
-          <span className="card-title">{title}</span>
+          <span className={`card-title ${collapsible ? 'min-w-0 flex-1' : ''}`}>{title}</span>
+          {/* Na telefonie przyciski karty schodzą pod tytuł, a strzałka zostaje obok niego. */}
+          {collapsible && !collapsed && actions && <div className="flex items-center gap-2 max-md:order-last max-md:w-full" onClick={e => e.stopPropagation()}>{actions}</div>}
           <div className="flex items-center gap-2" onClick={e => collapsible && e.stopPropagation()}>
-            {actions}
+            {!collapsible && actions}
             <FullscreenButton />
             {collapsible && (
-              <span
-                onClick={toggle}
-                style={{ fontSize: 12, color: 'var(--text-faint)', cursor: 'pointer', transition: 'transform 0.2s', transform: collapsed ? 'rotate(0deg)' : 'rotate(180deg)', padding: '0 2px', touchAction: 'manipulation' }}
-              >▼</span>
+              <IconButton
+                icon={ChevronDown} size="sm" onClick={toggle} aria-expanded={!collapsed}
+                label={t(collapsed ? 'card_unfold' : 'card_fold')}
+                className={`-my-1 [&>svg]:transition-transform ${collapsed ? '' : '[&>svg]:rotate-180'}`}
+              />
             )}
           </div>
         </div>

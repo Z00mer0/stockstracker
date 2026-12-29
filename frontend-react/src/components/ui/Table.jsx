@@ -22,26 +22,34 @@ import Fold from './Fold.jsx';
 // mobileRow — row => własny, zwarty wiersz na telefonie zamiast siatki pól.
 // pageSize — pokazuj tyle wierszy (po sortowaniu) i przycisk „Pokaż kolejne";
 //            przy setkach transakcji cała lista na raz mieliła telefon.
+// foldPages — z pageSize: na początku (i po „Zwiń”) tylko kilka wierszy.
 // foldId — długa tabela zwinięta do kilku pierwszych wierszy (patrz Fold).
 
-const FOLD_ROWS = 10;
+// Na telefonie wiersz to wysoka karta z siatką pól, więc w skrócie jest ich mniej.
+const foldRows = (isMobile, mobileRow) => (isMobile && !mobileRow ? 5 : 10);
 
 const valueOf = (col, row) => (col.value ? col.value(row) : row[col.key]);
 const cellOf = (col, row) => (col.render ? col.render(row) : valueOf(col, row));
 
 export default function Table({ foldId, ...props }) {
+  const rows = foldRows(useIsMobile(), props.mobileRow);
   if (!foldId) return <TableBody {...props} />;
-  return <Fold id={foldId} total={props.rows.length}>{folded => <TableBody {...props} limit={folded ? FOLD_ROWS : Infinity} />}</Fold>;
+  return <Fold id={foldId} total={props.rows.length} limit={rows}>{folded => <TableBody {...props} limit={folded ? rows : Infinity} />}</Fold>;
 }
 
-function TableBody({ columns, rows, rowKey, onRowClick, defaultSort = null, empty, pageSize, limit = Infinity, mobileRow, className }) {
+function TableBody({ columns, rows, rowKey, onRowClick, defaultSort = null, empty, pageSize, foldPages, limit = Infinity, mobileRow, className }) {
   const t = useT();
   const isMobile = useIsMobile();
   const [sort, setSort] = useState(defaultSort);
-  const [shown, setShown] = useState(pageSize ?? Infinity);
-  // Nowe dane (np. inny filtr) → znowu od pierwszej strony.
-  const [prevRows, setPrevRows] = useState(rows);
-  if (rows !== prevRows) { setPrevRows(rows); setShown(pageSize ?? Infinity); }
+  // Dla jednej czy dwóch ukrytych pozycji zwijanie nie ma sensu (jak w Fold).
+  const short = foldRows(isMobile, mobileRow);
+  const first = foldPages && rows.length > short + 2 ? short : pageSize ?? Infinity;
+  const [shown, setShown] = useState(first);
+  // Inna lista (np. filtr) → znowu od pierwszej strony. Samo odświeżenie kursów
+  // daje nową tablicę z tymi samymi wierszami i nie może zwinąć rozwiniętej listy.
+  const listId = `${rows.length}|${rows.length ? rowKey(rows[0]) : ''}`;
+  const [prevId, setPrevId] = useState(listId);
+  if (listId !== prevId) { setPrevId(listId); setShown(first); }
 
   const sorted = useMemo(() => {
     const col = sort && columns.find(c => c.key === sort.key);
@@ -52,17 +60,17 @@ function TableBody({ columns, rows, rowKey, onRowClick, defaultSort = null, empt
 
   const visible = sorted.slice(0, Math.min(shown, limit));
   const left = pageSize ? sorted.length - visible.length : 0;
-  const more = (left > 0 || visible.length > pageSize) && (
+  const more = (left > 0 || visible.length > first) && (
     <div className="border-t border-line p-2 text-center">
       {left > 0 && (
         <Button size="sm" variant="ghost" onClick={() => setShown(s => s + pageSize)}>
           {t('show_more').replace('{n}', Math.min(pageSize, left)).replace('{left}', left)}
         </Button>
       )}
-      {visible.length > pageSize && (
+      {visible.length > first && (
         <Button
           size="sm" variant="ghost"
-          onClick={e => { const el = e.currentTarget.parentElement; setShown(pageSize); requestAnimationFrame(() => el.scrollIntoView({ block: 'center' })); }}
+          onClick={e => { const el = e.currentTarget.parentElement; setShown(first); requestAnimationFrame(() => el.scrollIntoView({ block: 'center' })); }}
         >
           {t('fold_less')}
         </Button>

@@ -409,7 +409,7 @@ export default function History() {
         </Callout>
       )}
 
-      <Card title={t('portfolio_value_tf')} fullTitle={t('portfolio_value_tf')}>
+      <Card collapsible collapseKey="hist_value" title={t('portfolio_value_tf')} fullTitle={t('portfolio_value_tf')}>
         <div className="flex flex-1 flex-col px-4 pb-4 pt-2">
           <div className="relative min-h-[292px] flex-1">
           <HistoryChart
@@ -422,7 +422,7 @@ export default function History() {
         </div>
       </Card>
 
-      <Card title={t('return_rate')} fullTitle={t('return_rate')}>
+      <Card collapsible collapseKey="hist_return" title={t('return_rate')} fullTitle={t('return_rate')}>
         <div className="flex flex-1 flex-col px-4 pb-4 pt-2">
           <div className="relative min-h-[292px] flex-1">
           <ReturnRateChart
@@ -454,7 +454,7 @@ export default function History() {
         </div>
       </Card>
 
-      <Card
+      <Card collapsible collapseKey="hist_list"
         title={t('hist_list_title')}
         fullTitle={t('hist_list_title')}
         actions={(
@@ -478,6 +478,7 @@ export default function History() {
           rowKey={r => r.key}
           defaultSort={{ key: 'date', dir: 'desc' }}
           pageSize={50}
+          foldPages
         />
         )}
       </Card>

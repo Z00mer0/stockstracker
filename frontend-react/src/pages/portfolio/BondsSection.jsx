@@ -241,7 +241,7 @@ export default function BondsSection() {
   if (canWrite) columns.push({ key: 'actions', header: '', align: 'right', render: actions });
 
   return (
-    <Card
+    <Card collapsible collapseKey="bonds"
       title={
         <span>
           {t('bonds_title')}
@@ -250,7 +250,7 @@ export default function BondsSection() {
       }
       actions={canWrite && <Button size="sm" icon={Plus} onClick={openAdd}>{t('add')}</Button>}
     >
-      {valued.length > 0 && <Table columns={columns} rows={valued} rowKey={b => b.id} mobileRow={mobileRow} />}
+      {valued.length > 0 && <Table columns={columns} rows={valued} rowKey={b => b.id} mobileRow={mobileRow} foldId="bonds" />}
       {closed.length > 0 && (
         <details className="border-t border-line px-4 py-3">
           <summary className="cursor-pointer text-ui font-semibold text-fg">{t('bond_closed_title').replace('{n}', closed.length)}</summary>

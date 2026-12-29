@@ -64,6 +64,7 @@ export default function PublicPortfolios() {
         <Table
           columns={columns}
           rows={rows}
+          foldId="public"
           rowKey={r => r.token}
           empty={<EmptyState icon={Users} title={t('pub_empty_title')} description={t('pub_empty_desc')} />}
         />

@@ -140,7 +140,7 @@ function CorrelationCard({ positions, charts }) {
     : `color-mix(in srgb, var(${r >= 0 ? '--accent' : '--info'}) ${Math.round(Math.abs(r) * 70)}%, transparent)`);
 
   return (
-    <Card title={t('corr_title')}>
+    <Card collapsible collapseKey="corr" title={t('corr_title')}>
       <div className="space-y-3 px-4 py-3">
         <p className="text-small text-faint">{t('corr_desc')}</p>
         {!corr ? (
@@ -225,7 +225,7 @@ function FxBreakdownCard({ enriched }) {
   };
 
   return (
-    <Card title={t('fx_decomp')} fullTitle={t('fx_decomp')}>
+    <Card collapsible collapseKey="fx_decomp" title={t('fx_decomp')} fullTitle={t('fx_decomp')}>
       <p className="px-4 pt-3 text-small text-faint">{t('fx_description')}</p>
       {done.length > 0 && (
         <div className="grid grid-cols-2 gap-3 px-4 pt-3 sm:grid-cols-3">

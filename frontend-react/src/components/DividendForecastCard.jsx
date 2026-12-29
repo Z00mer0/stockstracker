@@ -18,7 +18,7 @@ export default function DividendForecastCard({ forecast, isNet, dispFx, currency
   const empty = forecast.gross <= 0;
 
   return (
-    <Card title={t('divfc_title')} actions={loading && <Spinner size="sm" label={t('loading')} />}>
+    <Card collapsible collapseKey="div_forecast" title={t('divfc_title')} actions={loading && <Spinner size="sm" label={t('loading')} />}>
       <div className="grid gap-3 px-4 pb-4 pt-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Stat blur={isPrivate} blurHint={isPrivate} icon={Coins} label={t('divfc_total')} value={money(forecast.gross)} hint={`${t('net')}: ${money(forecast.net)}`} />

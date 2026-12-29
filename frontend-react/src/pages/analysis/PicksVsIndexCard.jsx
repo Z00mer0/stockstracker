@@ -57,7 +57,7 @@ export default function PicksVsIndexCard({ positions, histFx }) {
   ];
 
   return (
-    <Card title={t('pvi_title')}>
+    <Card collapsible collapseKey="pvi" title={t('pvi_title')}>
       {!data ? <Skeleton className="m-4 h-24" /> : (
         <>
           <div className="px-4 py-3">

@@ -182,6 +182,7 @@ function SnapshotManagerCard() {
             rows={rows}
             rowKey={s => s.date}
             pageSize={20}
+            foldPages
           />
         </>
       )}
