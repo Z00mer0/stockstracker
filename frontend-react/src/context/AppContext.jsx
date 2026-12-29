@@ -7,7 +7,7 @@ import { resetJournalCache } from '../services/journalService';
 import { migratePortfolioAlertsOnce } from '../services/watchlistService';
 import { weightedAvg } from '../utils/weightedAvg.js';
 import { applyTransaction, revertTransaction } from '../utils/ledger.js';
-import { usePull } from '../hooks/useRefresh.js';
+import { usePull, useVisibleInterval } from '../hooks/useRefresh.js';
 import { pack, unpack } from '../utils/pack.js';
 import { planImport, undoPoint } from '../utils/importApply.js';
 import { withoutOrphanedHistory } from '../utils/rebuildHistory.js';
@@ -35,7 +35,7 @@ const DEMO_KEY   = 'myfund_demo';
 const AUTH_NOTICE_KEY = 'myfund_auth_notice';
 const FX_CACHE_KEY = 'myfund_fx_rates';
 const FX_PERSIST_KEY = 'myfund_fx_last';
-const FX_CACHE_TTL = 30 * 60 * 1000; // 30 min
+const FX_CACHE_TTL = 5 * 60 * 1000; // 5 min
 const FX_FALLBACK  = { PLN: 1, USD: 3.62, EUR: 4.24, GBP: 4.91 };
 const DISPLAY_NAME_KEY = 'myfund_display_name';
 
@@ -333,8 +333,10 @@ export function AppProvider({ children }) {
   useEffect(() => {
     if (authed) fetchData();
   }, [authed, activePortfolioId, fetchData]);
-  // Pociągnięcie strony w dół: zmiany z innych urządzeń i kursy walut.
-  usePull(() => Promise.all([fetchData(), loadFxRates({ fresh: true }).then(({ rates, stale }) => { if (!stale) { setFxRates(rates); setFxStale(null); } })]));
+  // Pociągnięcie strony w dół: zmiany z innych urządzeń i kursy walut; same kursy także co 5 minut i po powrocie do aplikacji.
+  const refreshFx = opts => loadFxRates(opts).then(({ rates, stale }) => { if (!stale) { setFxRates(rates); setFxStale(null); } });
+  usePull(() => Promise.all([fetchData(), refreshFx({ fresh: true })]));
+  useVisibleInterval(refreshFx, FX_CACHE_TTL);
 
   // Grupy portfeli (np. „Emerytura” = IKE + zwykły) — z serwera, wspólne dla urządzeń.
   useEffect(() => {

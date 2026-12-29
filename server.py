@@ -4083,6 +4083,18 @@ def _nbp_rates():
         return _nbp_fallback_rates()
 
 
+def _live_fx():
+    """Bieżące kursy rynkowe, te same co w aplikacji (api/fx.js): {'USD': 4.16, ...}. Bez odpowiedzi — {}."""
+    try:
+        req = urllib.request.Request(f'{QUOTES_BASE}/api/fx', headers={'User-Agent': _APP_UA, 'Accept': 'application/json'})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            rates = json.loads(r.read())['rates']
+        return {'USD': rates['PLN'], **{c: rates['PLN'] / v for c, v in rates.items() if c != 'PLN' and v > 0}}
+    except Exception as e:
+        log.warning(f'[fx] bieżące kursy: {type(e).__name__}')
+        return {}
+
+
 # Zapamiętane "NBP nie ma kursu na ten dzień". Prawdziwy kurs jest zawsze
 # dodatni, więc zero nie koliduje z danymi i nie wymaga zmiany schematu.
 _FX_MISS = 0.0
@@ -4718,7 +4730,7 @@ def _widget_summary(username, wanted='', own_currency=False):
     for sym in syms:
         if sym not in quotes:
             quotes[sym] = _fetch_quote(sym)
-    rates, today, extra = _nbp_rates(), datetime.datetime.now(_WARSAW).date(), None
+    rates, today, extra = {**_nbp_rates(), **_live_fx()}, datetime.datetime.now(_WARSAW).date(), None
     fx = 1.0
     if ccy != 'PLN':
         if rates.get(ccy):

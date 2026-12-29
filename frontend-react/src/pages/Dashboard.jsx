@@ -29,7 +29,7 @@ import useMissingDividends from '../hooks/useMissingDividends';
 import GoalsCard from '../components/GoalsCard';
 import ShareModal from '../components/ShareModal';
 import CustomizeModal, { useSections } from '../components/CustomizeModal.jsx';
-import { useSplitDetector } from '../hooks/useSplitDetector';
+import { splitMessage, useSplitDetector } from '../hooks/useSplitDetector';
 import { formatNumber, formatPercent } from '../utils/format.js';
 import InsightStrip from '../components/shared/InsightStrip';
 import StackedAllocation from '../components/shared/StackedAllocation';
@@ -142,7 +142,7 @@ function HomeBlocks({ ids, blocks }) {
 }
 
 export default function Dashboard() {
-  const { portfolio, transactions, snapshots, loading, stale, error, fxRates, fxStale, cash, saveCash, invested, saveSnapshot, saveBatchSnapshots, activePortfolioId, portfolios, displayName, displayCurrency, refresh, applySplit, canWrite, shared, viewOnly } = useApp();
+  const { portfolio, transactions, snapshots, loading, stale, error, fxRates, fxStale, cash, saveCash, invested, saveSnapshot, saveBatchSnapshots, activePortfolioId, portfolios, displayName, displayCurrency, refresh, applySplit, canWrite, shared, viewOnly, holdingsByPortfolio, switchPortfolio } = useApp();
   const currLabel = displayCurrency === 'PLN' ? 'zł' : displayCurrency;
   const { isPrivate } = usePrivacy();
   const { locale } = useLanguage();
@@ -172,7 +172,7 @@ export default function Dashboard() {
   }, [outside.input, canWrite]);
   // Do uzupełnienia: niezastosowane splity i dywidendy bez zapisu — bez tego
   // widać je tylko po wejściu na Portfel albo Dywidendy.
-  const { alerts: splitAlerts } = useSplitDetector(portfolio, transactions);
+  const { alerts: splitAlerts, dismissAlert } = useSplitDetector(holdingsByPortfolio ?? portfolio, transactions);
   const missingDivs = useMissingDividends(portfolio, transactions);
   const [applyingSplit, setApplyingSplit] = useState(null);
   const [showShare, setShowShare] = useState(false);
@@ -445,9 +445,12 @@ export default function Dashboard() {
         <Callout tone="info" icon={ListChecks} title={t('todo_title')} className="mb-4">
           <ul className="mt-1 grid gap-1.5">
             {splitAlerts.map(a => (
-              <li key={a.key} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span>{t('todo_split').replace('{sym}', a.symbol).replace('{ratio}', a.label).replace('{date}', new Date(`${a.date}T12:00:00`).toLocaleDateString(locale))}</span>
-                <Button size="sm" variant="primary" loading={applyingSplit === a.key} disabled={!canWrite} onClick={() => applySplitNow(a)}>{t('split_apply')}</Button>
+              <li key={`${a.portfolioId ?? ''}|${a.key}`} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="w-full"><b>{a.symbol}</b>. {splitMessage(a, t, locale)}</span>
+                {a.portfolioId
+                  ? <Button size="sm" variant="primary" onClick={() => switchPortfolio(a.portfolioId)}>{t('split_open_portfolio').replace('{name}', portfolios.find(p => p.id === a.portfolioId)?.name ?? '')}</Button>
+                  : <Button size="sm" variant="primary" loading={applyingSplit === a.key} disabled={!canWrite} onClick={() => applySplitNow(a)}>{t('split_apply')}</Button>}
+                <Button size="sm" onClick={() => dismissAlert(a.key)}>{t('split_already')}</Button>
               </li>
             ))}
             {missingDivs.length > 0 && (

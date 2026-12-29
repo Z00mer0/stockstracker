@@ -118,6 +118,7 @@ server._prefill_quotes = lambda syms, out: out.update(AAPL={'price': 200.0, 'cha
 server._widget_market = lambda: []
 nbp = {'PLN': 1.0, 'USD': 3.5}
 server._nbp_rates = lambda: dict(nbp)
+server._live_fx = lambda: {}
 u = server._widget_summary('ja', 'Dolarowy', True)
 z = server._widget_summary('ja', 'Dolarowy')
 check(u['currency'] == 'USD' and u['value'] == 1200.0 and u['dayChange'] == round(1000 - 1000 / 1.01, 2), f"USD: {u}")

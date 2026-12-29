@@ -222,3 +222,22 @@ test('zmiana nazwy portfela: z menu i z ustawień, dane i typ konta bez zmian', 
   expect((await now()).name).toBe('IKE na emeryturę');
   expect((await serverData(context.request, p.id)).cash).toEqual({ PLN: 100 });
 });
+
+test('split we „Wszystkie”: dotyczy właściwego portfela, przycisk do niego prowadzi, a ostrzeżenie da się zamknąć', async ({ page, context, user }) => {
+  await context.route(/\/api\/splits/, r => r.fulfill({ json: { AAPL: [{ date: '2020-08-31', numerator: 4, denominator: 1, ratio: '4:1' }], MSFT: [{ date: '2020-08-31', numerator: 2, denominator: 1, ratio: '2:1' }] } }));
+  const buy = (id, symbol, date) => ({ id, type: 'BUY', symbol, qty: 1, price: 400, currency: 'USD', date });
+  const held = symbol => ({ symbol, qty: 1, avgPrice: 400, currency: 'USD' });
+  await seedPortfolio(context.request, { name: 'Stary', holdings: [held('AAPL'), held('MSFT')], transactions: [buy('a', 'AAPL', '2020-01-02'), buy('m', 'MSFT', '2020-01-02')] });
+  await seedPortfolio(context.request, { name: 'Nowy', holdings: [held('AAPL')], transactions: [buy('b', 'AAPL', '2024-01-02')] });
+  await openApp(page, user, { portfolioId: 'all' });
+  const todo = page.locator('li', { hasText: 'Split 4:1' });
+  await expect(todo).toHaveCount(1);
+  await expect(todo).toContainText('Masz 1 szt. po średnio 400 USD — po przeliczeniu 4 szt. po 100 USD');
+  const msft = page.locator('li', { hasText: 'Split 2:1' });
+  await msft.getByRole('button', { name: 'Już uwzględniony' }).click();
+  await expect(msft).toHaveCount(0);
+  await todo.getByRole('button', { name: 'Otwórz portfel „Stary”' }).click();
+  await todo.getByRole('button', { name: 'Przelicz pozycję' }).click();
+  await expect(todo).toHaveCount(0);
+  await expect(page.locator('main')).toContainText(/4\s680\szł/);      // AAPL 4 × 200 × 3,6 + MSFT 500 × 3,6
+});

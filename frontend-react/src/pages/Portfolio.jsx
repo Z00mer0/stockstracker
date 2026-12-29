@@ -5,7 +5,6 @@
 //   PositionsTable     — tabela pozycji (telefon: karty) z paskiem narzędzi
 //   OtherAssetsSection, BondsSection, AddCryptoModal (eksport: utils/exporters)
 // Wcześniej wszystko było w jednym pliku na ~2050 linii.
-import { formatDate } from '../utils/format.js';
 import { useEffect, useMemo, useState } from 'react';
 import { Briefcase, TriangleAlert, WifiOff, RefreshCw } from 'lucide-react';
 import { isAuthed } from '../utils/auth.js';
@@ -28,7 +27,7 @@ import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
 import { useExtendedHours } from '../hooks/useExtendedHours.js';
 import { withExtended } from '../utils/extendedHours.js';
 import useDividendEvents from '../hooks/useDividendEvents';
-import { useSplitDetector } from '../hooks/useSplitDetector';
+import { splitMessage, useSplitDetector } from '../hooks/useSplitDetector';
 import { addRetro, loadJournal, setThesis } from '../services/journalService';
 import { apiLoadWatchlist, apiSaveWatchlist, addAlertToItems } from '../services/watchlistService';
 import { computePortfolioValue, dailyChangePLN } from '../utils/portfolioValue.js';
@@ -63,7 +62,7 @@ export default function Portfolio() {
     portfolio, transactions, snapshots, loading, error, fxRates, fxStale,
     addTransaction, renameSymbol, setSymbolCurrency, addPosition, editPosition, applySplit, removePosition, sellPosition,
     refresh, displayCurrency, activePortfolioId, watchlistMigrationPending, cash,
-    canWrite, viewOnly,
+    canWrite, viewOnly, holdingsByPortfolio, portfolios,
   } = useApp();
   const t = useT();
   const { locale } = useLanguage();
@@ -104,8 +103,7 @@ export default function Portfolio() {
   }, []);
 
   const { addDividend } = useDividendEvents(portfolio.map(p => p.symbol));
-  const { alerts: splitAlerts, dismissAlert } = useSplitDetector(portfolio, transactions);
-  const fmtNum = v => (v == null ? '—' : Number(v).toLocaleString(locale, { maximumFractionDigits: 4 }));
+  const { alerts: splitAlerts, dismissAlert } = useSplitDetector(holdingsByPortfolio ?? portfolio, transactions);
   async function applySplitAlert(alert) {
     try {
       await applySplit({ symbol: alert.symbol, date: alert.date, ratio: alert.ratio, label: alert.label });
@@ -409,7 +407,7 @@ export default function Portfolio() {
       <OkiAccountCard positions={enriched} />
       {splitAlerts.map(alert => (
         <Callout
-          key={alert.key}
+          key={`${alert.portfolioId ?? ''}|${alert.key}`}
           tone="warn"
           icon={TriangleAlert}
           title={alert.symbol}
@@ -420,12 +418,8 @@ export default function Portfolio() {
             </div>
           )}
         >
-          {t('split_alert_msg')
-            .replace('{ratio}', alert.label).replace('{date}', formatDate(alert.date, locale))
-            .replace('{qty}', fmtNum(alert.qty)).replace('{avg}', fmtNum(alert.avgPrice))
-            .replace('{newQty}', fmtNum(alert.qty * alert.ratio)).replace('{newAvg}', fmtNum(alert.avgPrice / alert.ratio))
-            .replace(/\{cur\}/g, alert.currency ?? '')}
-          {isAggregateView(activePortfolioId) && <span className="block text-faint">{t('split_pick_portfolio')}</span>}
+          {splitMessage(alert, t, locale)}
+          {isAggregateView(activePortfolioId) && <span className="block text-faint">{t('split_pick_portfolio').replace('{name}', portfolios.find(p => p.id === alert.portfolioId)?.name ?? '')}</span>}
         </Callout>
       ))}
 
