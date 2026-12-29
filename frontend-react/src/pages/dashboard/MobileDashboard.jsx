@@ -154,7 +154,7 @@ export default function MobileDashboard({
     alloc: held.length > 0 && (
         <Card className="mb-4" title={t('sector_alloc')}>
           <div className="p-4">
-            <StackedAllocation compact positions={positions} totalValue={kpi.positionsValue} currency={displayCurrency} fxRate={dispFx} />
+            <StackedAllocation compact onOpenStock={onOpenStock} positions={positions} totalValue={kpi.positionsValue} currency={displayCurrency} fxRate={dispFx} />
           </div>
         </Card>
     ),

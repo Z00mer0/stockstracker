@@ -359,6 +359,8 @@ export default {
   account_label:        'account',
   top_movers_today:     'Top movers today',
   sector_alloc:         'Sector allocation',
+  sector_share:         '{pct} of the portfolio',
+  sector_etf_part:      'part of the fund in this sector',
   winners_losers:       'Winners & Losers',
   unreal_pl_title:      'Unrealized P&L',
   unreal_pl_sub:        'Paper result on open positions',
