@@ -36,6 +36,7 @@ const COLLAPSE_KEY = 'myfund_sidebar_collapsed';
 // widać, gdzie się jest. Strony z własnym tytułem (Dashboard, AI) celowo
 // tu nie występują.
 const PAGE_HEADINGS = {
+  '/today':        ['nav_today',        'page_sub_today'],
   '/portfolio':    ['nav_portfolio',    'page_sub_portfolio'],
   '/history':      ['nav_history',      'page_sub_history'],
   '/closed':       ['closed_positions_title', 'closed_positions_subtitle'],

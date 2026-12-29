@@ -6063,8 +6063,29 @@ def _analyst_push_text(symbol, events=None, change=None, lang='pl'):
     return None
 
 
+def _analyst_stamp(now):
+    """Klucz pamięci zmian ocen: rano (strona Dziś) i od 15:00 osobno — powiadomienie nie dostaje porannych danych."""
+    return now.date(), now.hour >= 15
+
+
+def _analyst_changes(symbols, lang='pl'):
+    """Zmiany ocen i cen docelowych z ostatnich 3 dni na stronę Dziś, od najnowszych."""
+    import concurrent.futures as _cf
+    stamp = _analyst_stamp(datetime.datetime.now(_WARSAW))
+    with _cf.ThreadPoolExecutor(max_workers=4) as ex:
+        found = list(ex.map(lambda s: _analyst_signal(s, stamp), symbols))
+    out = []
+    for sym, sig in zip(symbols, found):
+        events = (sig or {}).get('events')
+        if events:
+            title, text = _analyst_push_text(sym, events, lang=lang)
+            out.append({'symbol': sym, 'at': datetime.datetime.fromtimestamp(events[0]['ts'], tz=datetime.timezone.utc).isoformat(), 'text': text,
+                        'sentiment': 'positive' if title.startswith('⬆') else 'negative' if title.startswith('⬇') else 'neutral'})
+    return sorted(out, key=lambda e: e['at'], reverse=True)
+
+
 def _analyst_signal(symbol, today):
-    """Zmiany ocen spółki z ostatnich 3 dni (cache na dzień, wspólny dla użytkowników)."""
+    """Zmiany ocen spółki z ostatnich 3 dni (cache wspólny dla użytkowników; today: _analyst_stamp)."""
     hit = _ANALYST_CACHE.get(symbol)
     if hit and hit[0] == today:
         return hit[1]
@@ -6372,9 +6393,8 @@ def _run_push_checks():
                                      else f'⚓ {sym} — nowe 52-tyg. minimum')
                         body = f'Aktualna cena: {_num_txt(price, 2)} {cur_lbl}'.strip()
                         _send_push(username, title, body, '/watchlist')
-                        if mode == 'repeat':
-                            alert['lastSentAt'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
-                        else:
+                        alert['lastSentAt'] = datetime.datetime.now(datetime.timezone.utc).isoformat()      # odstęp przy „repeat” i strona Dziś
+                        if mode != 'repeat':
                             alert['triggered'] = True
                         dirty = True
                         stats['priceAlerts'] += 1
@@ -6718,7 +6738,7 @@ def _run_push_checks():
                                        WHERE p.user_id=%s AND h.qty > 0""", (username,))
                         held = sorted({r[0] for r in cur.fetchall() if r[0]})[:40]
                     for sym in held:
-                        sig = _analyst_signal(sym, now_w.date())
+                        sig = _analyst_signal(sym, _analyst_stamp(now_w))
                         if not sig:
                             continue
                         if sig.get('events'):
@@ -8711,6 +8731,17 @@ class Handler(SimpleHTTPRequestHandler):
                        if re.match(r'^[A-Z0-9.\-^=]{1,20}$', s)][:100]
             try:
                 self.send_json(200, _symbol_profiles(symbols) if symbols else {})
+            except Exception as e:
+                self.send_server_error(e)
+
+        elif path == '/api/analyst-changes':
+            # Zmiany ocen analityków (strona Dziś). Yahoo ma je dla spółek z USA.
+            if not get_username(self):
+                self.send_json(401, {'error': 'unauthorized'}); return
+            qs = dict(urllib.parse.parse_qsl(self.path.split('?', 1)[1] if '?' in self.path else ''))
+            symbols = [s for s in dict.fromkeys(x.strip().upper() for x in qs.get('symbols', '').split(',')) if re.match(r'^[A-Z]{1,5}(-[AB])?$', s)][:40]
+            try:
+                self.send_json(200, {'items': _analyst_changes(symbols, 'en' if qs.get('lang') == 'en' else 'pl')})
             except Exception as e:
                 self.send_server_error(e)
 

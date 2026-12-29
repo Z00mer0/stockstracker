@@ -9,14 +9,8 @@ import { useToast } from '../context/ToastContext';
 import { Badge, Button, Card, EmptyState, Field, IconButton, Input, Select, Table } from '../components/ui';
 import { useApp } from '../context/AppContext';
 import { formatNumber } from '../utils/format.js';
+import { alertCondition } from '../utils/alertText.js';
 import { addAlertToItems, apiLoadWatchlist, apiSaveWatchlist, collectAllAlerts, genAlertId, removeAlertFromItems } from '../services/watchlistService';
-
-function condition(a, t) {
-  if (a.kind === 'dailyChange') return `${a.type === 'above' ? '↑' : '↓'} ${a.targetPercent}% ${t('alerts_today')}`;
-  if (a.kind === 'fromCost') return `${a.type === 'above' ? '↑ +' : '↓ −'}${a.targetPercent}% ${t('alerts_from_cost')}`;
-  if (a.kind === 'week52') return a.type === 'above' ? `52W ↑ (${t('alert_new_high')})` : `52W ↓ (${t('alert_new_low')})`;
-  return `${a.type === 'above' ? `↑ ${t('alerts_above')}` : `↓ ${t('alerts_below')}`} ${a.targetPrice != null ? formatNumber(a.targetPrice, 2) : ''}`;
-}
 
 // Alert kursu walut: para jako symbol Yahoo (USDPLN=X) na liście obserwowanych —
 // serwer sprawdza go jak każdy alert cenowy.
@@ -118,7 +112,7 @@ export default function Alerts() {
           columns={[
             { key: 'symbol', header: t('col_symbol'), mobile: 'title', render: a => <span className="flex items-center gap-2"><TickerLogo symbol={a.symbol} /><span className="font-semibold text-fg">{a.symbol}</span></span> },
             { key: 'kind', header: t('col_type'), render: a => <span className="text-dim">{kind(a)}</span> },
-            { key: 'cond', header: t('alerts_condition'), render: a => <span className="font-medium text-fg">{condition(a, t)}</span> },
+            { key: 'cond', header: t('alerts_condition'), render: a => <span className="font-medium text-fg">{alertCondition(a, t)}</span> },
             { key: 'mode', header: t('alerts_mode'), render: a => <span className="text-faint">{t(`alert_mode_${a.mode || 'once'}`)}</span> },
             { key: 'status', header: t('alerts_status'), mobile: 'aside', render: a => (a.triggered ? <Badge tone="warn">{t('alerts_triggered')}</Badge> : <Badge tone="up">{t('alerts_armed')}</Badge>) },
             { key: 'x', header: '', align: 'right', render: a => <IconButton size="sm" icon={Trash2} label={`${t('delete_btn')} — ${a.symbol}`} onClick={() => handleRemove(a)} className="hover:text-down" /> },

@@ -2,7 +2,7 @@
 // NaN/undefined, brak błędów JS), wersja na telefon, kreator powitalny.
 import { test, expect, seedPortfolio, openApp, closeOverlays, day, wizardHandler, USD_PLN } from './fixtures.js';
 
-const ROUTES = ['/', '/portfolio', '/history', '/transactions', '/closed', '/dividends', '/calendar', '/market', '/watchlist',
+const ROUTES = ['/', '/today', '/portfolio', '/history', '/transactions', '/closed', '/dividends', '/calendar', '/market', '/watchlist',
   '/moves', '/public', '/clients', '/invite', '/report', '/alerts', '/scenario', '/accounts', '/oki', '/analysis', '/ai', '/news', '/espi', '/settings'];
 const BAD = /\b(NaN|undefined|Infinity)\b|\[object Object\]|null zł|null%/;
 
@@ -102,11 +102,22 @@ test.describe('telefon', () => {
     test.setTimeout(180_000);
     const p = await seedFull(context.request);
     await openApp(page, user, { portfolioId: p.id });
-    for (const [label, path] of [['Portfel', '/portfolio'], ['Transakcje', '/transactions'], ['Dywidendy', '/dividends'], ['Start', '/']]) {
+    for (const [label, path] of [['Portfel', '/portfolio'], ['Dziś', '/today'], ['Obserwowane', '/watchlist'], ['Start', '/']]) {
       await page.locator('nav.fixed').getByRole('link', { name: label }).click();
       await expect(page).toHaveURL(new RegExp(`${path === '/' ? '/$' : path}`));
       await closeOverlays(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), `przewijanie w bok na ${path}`).toBe(false);
+    }
+    // Transakcje i Dywidendy: zakładki w Portfelu, na pasku świeci wtedy Portfel
+    await page.locator('nav.fixed').getByRole('link', { name: 'Portfel' }).click();
+    for (const [label, path] of [['Transakcje', '/transactions'], ['Zamknięte', '/closed'], ['Dywidendy', '/dividends']]) {
+      await page.locator('main').getByRole('navigation', { name: 'Portfel' }).getByRole('link', { name: label }).click();
+      await expect(page).toHaveURL(new RegExp(path));
+      await expect(page.locator('nav.fixed [aria-current=page]')).toHaveText('Portfel');
+      await expect(page.locator('main').getByRole('navigation', { name: 'Portfel' }).getByRole('link', { name: label })).toBeInViewport({ ratio: 1 });
+    }
+    for (const label of await page.locator('nav.fixed .truncate').all()) {
+      expect(await label.evaluate(e => e.scrollWidth <= e.clientWidth), `ucięty napis: ${await label.innerText()}`).toBe(true);
     }
     await page.locator('nav.fixed').getByRole('button', { name: 'Więcej' }).click();
     // Pokrewne strony to jedna pozycja w menu, przełączane zakładkami nad treścią
