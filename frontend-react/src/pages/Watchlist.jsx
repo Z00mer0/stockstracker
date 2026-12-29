@@ -1,9 +1,10 @@
 // src/pages/Watchlist.jsx
 import { useEffect, useRef, useState } from 'react';
-import { Bell, BellRing, Eye, Plus, Search, Trash2 } from 'lucide-react';
+import { Bell, BellOff, BellRing, Ellipsis, Eye, Plus, Search, Trash2 } from 'lucide-react';
 import { isAuthed } from '../utils/auth.js';
 import { useApp } from '../context/AppContext';
 import { usePull } from '../hooks/useRefresh.js';
+import { fetchYahooBatch } from '../hooks/usePortfolioMetrics';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useToast } from '../context/ToastContext';
@@ -13,14 +14,15 @@ import TickerLogo from '../components/shared/TickerLogo';
 import EtfBadge from '../components/shared/EtfBadge.jsx';
 import PushToggle from '../components/PushToggle';
 import AlertModal from '../components/AlertModal';
-import { Button, Card, EmptyState, IconButton, Input, Skeleton, Spinner, Table } from '../components/ui';
+import { Badge, Button, Card, EmptyState, IconButton, Input, Menu, Skeleton, Spinner, Table } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
 import {
   apiLoadWatchlist, apiSaveWatchlist, loadWatchlistLocal, saveWatchlistLocal,
   addAlertToItems, removeAlertFromItems,
 } from '../services/watchlistService';
-import { formatNumber } from '../utils/format.js';
+import { formatNumber, formatPercent } from '../utils/format.js';
 import { yahooSymbol } from '../utils/crypto.js';
+import { currencyLabel } from '../utils/portfolioView.js';
 import { fromQuote } from '../utils/quoteCurrency.js';
 
 async function fetchLivePrice(sym) {
@@ -40,6 +42,29 @@ async function fetchLivePrice(sym) {
     }
   } catch { /* brak ceny */ }
   return null;
+}
+
+// Wszystkie spółki jednym zapytaniem (z nazwą, walutą i zakresem roku); pojedynczo tylko te bez odpowiedzi.
+async function fetchPrices(symbols) {
+  const batch = await fetchYahooBatch(symbols);
+  const found = await Promise.all(symbols.map(async sym => [sym, batch[sym]?.price ? batch[sym] : await fetchLivePrice(sym)]));
+  return Object.fromEntries(found.filter(([, q]) => q));
+}
+
+// Gdzie kurs jest między najniższą a najwyższą ceną z 52 tygodni.
+function YearRange({ low, high, price, money }) {
+  const t = useT();
+  if (!(high > low) || !(price > 0)) return null;
+  const pos = Math.min(100, Math.max(0, ((price - low) / (high - low)) * 100));
+  return (
+    <span className="mt-2 flex items-center gap-2 text-tiny tabular-nums text-faint">
+      <span>{t('watch_year')}</span><span>{money(low)}</span>
+      <span aria-hidden className="relative h-1 flex-1 rounded-full bg-line-strong">
+        <span className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent" style={{ left: `${pos}%` }} />
+      </span>
+      <span>{money(high)}</span>
+    </span>
+  );
 }
 
 const genId = () => Math.random().toString(36).slice(2, 10);
@@ -125,11 +150,7 @@ export default function Watchlist() {
   // Sama liczba nie wystarczała — zamiana jednej spółki na inną zostawiała
   // nową bez kursu.
   const watchSymbolsKey = [...new Set(watchItems.map(w => w.symbol))].join(',');
-  const loadPrices = () => Promise.allSettled(watchSymbolsKey.split(',').filter(Boolean).map(async sym => ({ sym, data: await fetchLivePrice(sym) }))).then(results => {
-    const prices = {};
-    results.forEach(r => { if (r.status === 'fulfilled' && r.value.data) prices[r.value.sym] = r.value.data; });
-    return prices;
-  });
+  const loadPrices = () => fetchPrices(watchSymbolsKey.split(',').filter(Boolean));
   useEffect(() => {
     if (!watchSymbolsKey) return;
     setLoading(true);
@@ -147,7 +168,7 @@ export default function Watchlist() {
     const id = genId();
     setWatchItems(prev => [...prev, { id, symbol: sym, name: sym, alerts: [] }]);
     setInputTicker('');
-    const live = await fetchLivePrice(sym);
+    const live = (await fetchPrices([sym]))[sym];
     if (live) {
       setLivePrices(prev => ({ ...prev, [sym]: live }));
       // Kolumna „Cena dodania" była zawsze pusta — cena z chwili dodania
@@ -171,6 +192,55 @@ export default function Watchlist() {
     showToast(message, { type: 'success', action: { label: t('undo'), onClick: () => setWatchItems(prev) } });
   }
 
+  const nameOf = w => (w.name && w.name !== w.symbol ? w.name : livePrices[w.symbol]?.name);
+  const priceOf = w => `${money(livePrices[w.symbol].price)} ${currencyLabel(w.currency ?? livePrices[w.symbol].quoteCcy ?? '')}`;
+  const removeAlert = (w, a) => withUndo(removeAlertFromItems(watchItems, w.id, a.id), t('alerts_removed').replace('{sym}', w.symbol));
+  const removeItem = w => withUndo(watchItems.filter(x => x.id !== w.id), t('watch_removed').replace('{sym}', w.symbol));
+
+  // Telefon: nazwa, kurs, zmiana i zakres roku; alerty i usuwanie w menu ⋯.
+  const mobileRow = w => {
+    const live = livePrices[w.symbol], alerts = w.alerts ?? [], active = alerts.filter(a => !a.triggered);
+    return (
+      <div className="flex items-center gap-3">
+        <TickerLogo symbol={w.symbol} size={40} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-3">
+            <span className="min-w-0">
+              <span className="flex items-center gap-1.5 text-[15px] font-semibold text-fg">{w.symbol.replace('.WA', '')}<EtfBadge symbol={w.symbol} name={w.name} type={live?.type} /></span>
+              {nameOf(w) && <span className="block truncate text-small text-dim">{nameOf(w)}</span>}
+            </span>
+            <span className="shrink-0 text-right">
+              <span className="block text-[15px] font-semibold tabular-nums text-fg">{live ? priceOf(w) : loading ? '…' : '—'}</span>
+              {live?.dailyChg != null && <span className={cx('block text-ui font-medium tabular-nums', live.dailyChg > 0 ? 'text-up' : live.dailyChg < 0 ? 'text-down' : 'text-dim')}>{formatPercent(live.dailyChg, { locale })}</span>}
+            </span>
+          </div>
+          {live && <YearRange low={live.low52} high={live.high52} price={live.price} money={money} />}
+          {alerts.length > 0 && (
+            <span className="mt-2 flex flex-wrap items-center gap-1.5 text-small text-dim">
+              <Bell size={13} aria-hidden />
+              {active.map(a => <Badge key={a.id} tone="info">{alertLabel(a, t)}</Badge>)}
+              {alerts.length > active.length && <span>{t('watch_alerts_done').replace('{n}', alerts.length - active.length)}</span>}
+            </span>
+          )}
+        </div>
+        {/* Menu jest w portalu, ale zdarzenia i tak dochodzą do wiersza, który otwiera spółkę. */}
+        <span onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
+          <Menu
+            align="right" width={248}
+            label={t('pf_row_actions').replace('{symbol}', w.symbol)}
+            items={[
+              { label: t('watch_set_alert'), icon: Bell, onSelect: () => setAlertTarget(w) },
+              ...alerts.map(a => ({ label: `${t('alerts_delete')}: ${alertLabel(a, t)}`, icon: BellOff, onSelect: () => removeAlert(w, a) })),
+              { separator: true },
+              { label: t('watch_remove'), icon: Trash2, danger: true, onSelect: () => removeItem(w) },
+            ]}
+            trigger={<IconButton icon={Ellipsis} size="sm" label={t('pf_row_actions').replace('{symbol}', w.symbol)} className="-mr-2" />}
+          />
+        </span>
+      </div>
+    );
+  };
+
   const columns = [
     {
       key: 'symbol', header: t('col_symbol'), mobile: 'title',
@@ -179,21 +249,21 @@ export default function Watchlist() {
           <TickerLogo symbol={w.symbol} />
           <span className="min-w-0">
             <span className="flex items-center gap-1.5 font-semibold text-fg">{w.symbol}<EtfBadge symbol={w.symbol} name={w.name} type={livePrices[w.symbol]?.type} /></span>
-            {w.name && w.name !== w.symbol && <span className="block truncate text-tiny text-faint">{w.name}</span>}
+            {nameOf(w) && <span className="block truncate text-tiny text-faint">{nameOf(w)}</span>}
           </span>
         </span>
       ),
     },
-    { key: 'addedPrice', header: t('col_added_price'), align: 'right', render: w => <span className="text-dim">{w.addedPrice != null ? `${money(w.addedPrice)} ${w.currency ?? ''}` : '—'}</span> },
+    watchItems.some(w => w.addedPrice != null) && { key: 'addedPrice', header: t('col_added_price'), align: 'right', render: w => <span className="text-dim">{w.addedPrice != null ? `${money(w.addedPrice)} ${w.currency ?? ''}` : '—'}</span> },
     {
       key: 'price', header: t('col_price'), align: 'right', mobile: 'aside',
       render: w => {
         const live = livePrices[w.symbol];
-        return loading && !live ? <span className="text-faint">…</span> : live ? <span className="font-semibold">{money(live.price)} {w.currency ?? ''}</span> : <span className="text-faint">—</span>;
+        return loading && !live ? <span className="text-faint">…</span> : live ? <span className="font-semibold">{priceOf(w)}</span> : <span className="text-faint">—</span>;
       },
     },
     { key: 'day', header: t('col_day'), align: 'right', render: w => (livePrices[w.symbol]?.dailyChg != null ? <Chip value={livePrices[w.symbol].dailyChg} /> : <span className="text-faint">—</span>) },
-    { key: 'note', header: t('col_note'), render: w => <span className="text-faint">{w.note || '—'}</span> },
+    watchItems.some(w => w.note) && { key: 'note', header: t('col_note'), render: w => <span className="text-faint">{w.note || '—'}</span> },
     {
       key: 'alerts', header: t('nav_alerts'), align: 'right',
       render: w => (
@@ -201,7 +271,7 @@ export default function Watchlist() {
           {(w.alerts ?? []).map(a => (
             <button
               key={a.id} type="button"
-              onClick={() => withUndo(removeAlertFromItems(watchItems, w.id, a.id), t('alerts_removed').replace('{sym}', w.symbol))}
+              onClick={() => removeAlert(w, a)}
               title={`${t(`alert_mode_${a.mode || 'once'}_hint`)} — ${t('click_to_remove')}`}
               className={cx('rounded-full px-2 py-0.5 text-tiny font-semibold', a.triggered ? 'bg-warn-soft text-warn line-through' : a.type === 'above' ? 'bg-up-soft text-up' : 'bg-down-soft text-down')}
             >
@@ -209,24 +279,21 @@ export default function Watchlist() {
             </button>
           ))}
           <IconButton size="sm" icon={(w.alerts ?? []).length ? BellRing : Bell} label={`${t('watch_set_alert')} — ${w.symbol}`} onClick={() => setAlertTarget(w)} className={(w.alerts ?? []).length ? 'text-warn' : undefined} />
-          <IconButton size="sm" icon={Trash2} label={`${t('watch_remove')} — ${w.symbol}`} onClick={() => withUndo(watchItems.filter(x => x.id !== w.id), t('watch_removed').replace('{sym}', w.symbol))} className="hover:text-down" />
+          <IconButton size="sm" icon={Trash2} label={`${t('watch_remove')} — ${w.symbol}`} onClick={() => removeItem(w)} className="hover:text-down" />
         </span>
       ),
     },
-  ];
+  ].filter(Boolean);
 
   return (
     <div className="space-y-4">
-      <Card
-        title={`${t('watched_companies')}${watchItems.length ? ` · ${watchItems.length}` : ''}`}
-        actions={<div className="flex items-center gap-2">{loading && <Spinner size="sm" label={t('loading_quotes')} />}<PushToggle /></div>}
-      >
-        <div className="flex gap-2 px-4 pt-3">
-          <div ref={sugRef} className="relative w-full max-w-60">
+      <Card>
+        <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+          <div ref={sugRef} className="relative w-full sm:max-w-80">
             <Input
               icon={Search}
               aria-label={t('col_symbol')}
-              placeholder={t('pf_eg').replace('{v}', 'AAPL, PKN.WA')}
+              placeholder={t('watch_add')}
               value={inputTicker}
               onChange={e => { setInputTicker(e.target.value); setShowSug(true); }}
               onFocus={() => suggestions.length > 0 && setShowSug(true)}
@@ -247,17 +314,20 @@ export default function Watchlist() {
               </ul>
             )}
           </div>
-          <Button variant="primary" icon={Plus} loading={adding} disabled={!inputTicker.trim()} onClick={addWatchItem}>{t('add')}</Button>
+          {(inputTicker.trim() || adding) && <Button variant="primary" icon={Plus} loading={adding} onClick={addWatchItem}>{t('add')}</Button>}
+          {loading && <Spinner size="sm" label={t('loading_quotes')} />}
         </div>
         <Table
           columns={columns}
           rows={watchItems}
           rowKey={w => w.id ?? w.symbol}
+          mobileRow={mobileRow}
           onRowClick={w => setSelectedItem({ symbol: w.symbol, name: w.name })}
           empty={!initialized ? (
             <div className="grid gap-3 p-4" role="status" aria-label={t('loading')}>{[0, 1, 2].map(i => <Skeleton key={i} className="h-10 w-full" />)}</div>
           ) : <EmptyState icon={Eye} title={t('watch_empty_title')} description={t('watched_synced')} />}
         />
+        {watchItems.length > 0 && <div className="flex justify-end border-t border-line px-4 py-2.5"><PushToggle /></div>}
       </Card>
 
       {portfolio.length > 0 && (

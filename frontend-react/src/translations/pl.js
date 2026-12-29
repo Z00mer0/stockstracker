@@ -1608,7 +1608,9 @@ export default {
   cal_div_removed:       'Usunięto dywidendę {sym}',
 
   // ── Watchlist ────────────────────────────────────────────────
-  watched_companies:    'Obserwowane spółki',
+  watch_add:            'Dodaj spółkę: nazwa lub symbol',
+  watch_year:           'Rok',
+  watch_alerts_done:    'zadziałało: {n}',
   loading_quotes:       'Ładowanie kursów…',
   watched_synced:       'Spółki obserwowane synchronizowane są z serwerem.',
   owned_companies:      'Posiadane spółki',
@@ -1668,6 +1670,7 @@ export default {
   alerts_below:          'poniżej',
   alerts_load_error:     'Nie udało się załadować alertów',
   alerts_save_error:     'Nie udało się zapisać zmiany — alert przywrócony',
+  alerts_delete:         'Usuń alert',
   alerts_removed:        'Usunięto alert {sym}',
   fx_alert_title:        'Alert kursu walut',
   fx_alert_pair:         'Para',

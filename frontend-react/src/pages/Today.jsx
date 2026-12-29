@@ -140,7 +140,7 @@ function FeedRow({ item, isNew, onOpen }) {
         <span className="flex flex-wrap items-center gap-x-1.5 text-small text-dim">
           <Icon size={13} aria-hidden /><b className="font-semibold text-fg">{item.symbol.replace('.WA', '')}</b>
           <span>{t(`today_kind_${item.kind}`)} · {formatRelative(item.time, locale, t)}</span>
-          {isNew && <Badge tone="accent">{t('today_new')}</Badge>}
+          {isNew && <Badge tone="info">{t('today_new')}</Badge>}
         </span>
         <span className="mt-0.5 line-clamp-3 whitespace-pre-line text-[14px] leading-snug text-fg">{item.text}</span>
       </span>

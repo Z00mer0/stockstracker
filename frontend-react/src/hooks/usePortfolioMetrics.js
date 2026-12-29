@@ -48,7 +48,7 @@ export function fmtPeriod(days, locale = 'pl-PL') {
 // { notFound: true } gdy symbol nigdzie nie istnieje.
 const YQ_CHUNK = 60;   // limit przyjmowany przez api/quotes.js
 
-async function fetchYahooBatch(symbols) {
+export async function fetchYahooBatch(symbols) {
   const out = {};
   const chunks = [];
   for (let i = 0; i < symbols.length; i += YQ_CHUNK) chunks.push(symbols.slice(i, i + YQ_CHUNK));
@@ -71,6 +71,7 @@ async function fetchYahooBatch(symbols) {
               pe: null, peFwd: null, pb: null, sector: null, earningsTs: null,
               marketTime: q.regularMarketTime ?? null, tz: q.exchangeTimezoneName ?? null,
               name: q.longName ?? q.shortName ?? null, type: q.type ?? null,
+              low52: fromQuote(q.fiftyTwoWeekLow, q.currency).price, high52: fromQuote(q.fiftyTwoWeekHigh, q.currency).price,
               quoteCcy: fq.currency, source: 'yahoo', priceCheck: q.priceCheck ?? null }
           : null;
       }

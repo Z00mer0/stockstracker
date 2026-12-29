@@ -1608,7 +1608,9 @@ export default {
   cal_div_removed:       'Removed dividend {sym}',
 
   // ── Watchlist ────────────────────────────────────────────────
-  watched_companies:    'Watched stocks',
+  watch_add:            'Add a company: name or symbol',
+  watch_year:           'Year',
+  watch_alerts_done:    'triggered: {n}',
   loading_quotes:       'Loading quotes…',
   watched_synced:       'Watched stocks are synced with the server.',
   owned_companies:      'Owned stocks',
@@ -1668,6 +1670,7 @@ export default {
   alerts_below:          'below',
   alerts_load_error:     'Could not load alerts',
   alerts_save_error:     'Could not save the change — alert restored',
+  alerts_delete:         'Remove alert',
   alerts_removed:        'Alert for {sym} removed',
   fx_alert_title:        'Currency rate alert',
   fx_alert_pair:         'Pair',
