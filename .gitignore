@@ -21,6 +21,7 @@ multiportfolio_*.json
 watchlist_*.json
 insights_*.json
 journal_*.json
+settings_*.json
 share_links.json
 
 # Wyniki testów E2E (Playwright) — raporty i zrzuty z nieudanych testów.

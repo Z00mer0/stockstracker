@@ -6,7 +6,7 @@ import Button from './Button.jsx';
 import { FullscreenContext } from './fullscreen.js';
 
 // Zwijanie długiej listy: na początku `limit` pozycji i „Pokaż wszystkie (n)”,
-// po rozwinięciu „Zwiń”. Wybór jest zapamiętany na urządzeniu pod `id`.
+// po rozwinięciu „Zwiń”. Wybór jest zapamiętany pod `id` i wraca po zalogowaniu (services/account.js).
 // children(folded) — treść; folded mówi, czy pokazać skrót. W oknie na pełnym
 // ekranie lista jest zawsze cała.
 const KEY = 'myfund_folds';
