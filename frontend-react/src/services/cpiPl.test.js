@@ -7,15 +7,33 @@ const YOY = 'Analogiczny miesiąc poprzedniego roku', MOM = 'Poprzedni miesiąc'
 describe('inflacja', () => {
   it('GUS: iloraz do miesiąca sprzed roku to ogłoszone r/r; puste miesiące kończą serię', () => {
     const lines = ['Nazwa zmiennej;Jednostka terytorialna;Sposób prezentacji;Rok;Miesiąc;Wartość;Flaga;;'];
-    for (let m = 1; m <= 12; m++) { lines.push(row(MOM, 1995, m, '101,0')); lines.push(row(YOY, 1996, m, '119,9')); }
+    for (let m = 1; m <= 12; m++) { lines.push(row(MOM, 1996, m, '101,0')); lines.push(row(YOY, 1996, m, '119,9')); }
     lines.push(row(YOY, 1997, 1, '117,8'), row(YOY, 1997, 2, '117,3'), row(YOY, 1997, 3, ''), row('Grudzień poprzedniego roku', 1997, 1, '102,9'));
     const pts = parseGusCpi(lines.reverse().join('\r\n'));
     const at = d => pts.find(p => p.date === d).price;
     expect(pts[0].date).toBe('1996-01-01');
     expect(pts.at(-1).date).toBe('1997-02-01');
     expect(at('1997-02-01') / at('1996-02-01')).toBeCloseTo(1.173, 6);
-    expect(at('1996-02-01') / at('1996-01-01')).toBeCloseTo(1.01, 6);
+    expect(at('1996-12-01') / at('1996-11-01')).toBeCloseTo(1.01, 6);
     expect(parseGusCpi('<html>')).toEqual([]);
+  });
+
+  it('GUS: r/r z danego miesiąca, a nie średnia od początku roku; ostatnie 12 miesięcy zgodne z m/m', () => {
+    // Tabele GUS. Wskaźnik narastający też zaczyna się od „Analogiczny” i nadpisywał miesięczny: 3,7% zamiast 2,5%.
+    const yoy = { 2025: [4.9, 4.9, 4.9, 4.3, 4.0, 4.1, 3.1, 2.9, 2.9, 2.8, 2.5, 2.4], 2026: [2.1, 2.1, 3.0, 3.2, 3.1, 2.5, 3.0, 3.4, 4.1, 3.5, 3.1] };
+    const mom = [0.7, 0.3, 1.1, 0.6, -0.3, -0.5, 0.8, 0.3, 0.7, -0.4, -0.2], pl = v => (100 + v).toFixed(1).replace('.', ',');
+    const lines = [];
+    for (let y = 1996; y <= 2026; y++) for (let m = 1; m <= (y === 2026 ? 11 : 12); m++) {
+      lines.push(row(YOY, y, m, pl(yoy[y]?.[m - 1] ?? 5)));
+      if (y === 2026) lines.push(row(MOM, y, m, pl(mom[m - 1])));
+      const sofar = (yoy[y] ?? Array(12).fill(5)).slice(0, m);
+      lines.push(row('Analogiczny okres narastający poprzedniego roku', y, m, pl(sofar.reduce((s, v) => s + v, 0) / m)));
+    }
+    const pts = parseGusCpi(lines.join('\r\n')), change = (a, b) => (pts.find(p => p.date === `${b}-01`).price / pts.find(p => p.date === `${a}-01`).price - 1) * 100;
+    expect(change('2024-11', '2025-11')).toBeCloseTo(2.5, 4);
+    expect(change('2025-11', '2026-11')).toBeCloseTo(3.1, 4);
+    expect(change('2026-10', '2026-11')).toBeCloseTo(-0.2, 4);
+    expect(change('2025-12', '2026-11')).toBeCloseTo(3.12, 1);
   });
 
   it('Eurostat i świeżość serii', () => {

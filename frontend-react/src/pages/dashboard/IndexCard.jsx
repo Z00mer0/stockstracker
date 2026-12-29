@@ -26,10 +26,11 @@ const loadHidden = () => { try { const v = JSON.parse(localStorage.getItem(HIDDE
 // Zarobek portfela obok zarobku, gdyby te same wpłaty i wypłaty szły w tych samych dniach w indeks.
 // Kwoty, bo stopa ważona czasem po dużej stracie na małym koncie zostaje przy −99%, choć później
 // pracuje wielokrotnie więcej pieniędzy. Wszystko w walucie portfela, indeksy po kursie z dnia.
-export default function IndexCard({ flows }) {
+// snapshots: z dzisiejszym kursem walut (useLiveSnapshots), z których są też flows.
+export default function IndexCard({ flows, snapshots }) {
   const t = useT();
   const { locale } = useLanguage();
-  const { snapshots, fxRates, displayCurrency } = useApp();
+  const { fxRates, displayCurrency } = useApp();
   const [period, setPeriod] = useState('MAX');
   const [hidden, setHidden] = useState(loadHidden);
   const [raw, setRaw] = useState(null);      // null — wczytuje się

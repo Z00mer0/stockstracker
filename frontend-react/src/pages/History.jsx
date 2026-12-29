@@ -9,6 +9,7 @@ import RollingReturnsChart from '../components/RollingReturnsChart';
 import BenchmarkCompareCard from '../components/BenchmarkCompareCard.jsx';
 import { benchInBase, compareWithBenchmark, indexProfit } from '../utils/benchmarkCompare.js';
 import { parseMix, blendSeries } from '../utils/benchmarkMix.js';
+import { depositSeries, monthEndSeries } from '../utils/syntheticBench.js';
 import { lsSet } from '../utils/safeStorage.js';
 import { loadSeries } from '../services/chartSeries.js';
 import { PageSkeleton } from '../components/RouteFallback';
@@ -54,22 +55,6 @@ const PERIODS_BASE = [
   { key: 'MAX', pl: 'MAX', en: 'MAX', days: null },
 ];
 
-
-// Lokata 5% rocznie, kapitalizowana codziennie.
-function generateDeposit(startDate, endDate) {
-  const start = new Date(startDate);
-  const end   = new Date(endDate);
-  const pts   = [];
-  let price   = 1000;
-  const d     = new Date(start);
-  while (d <= end) {
-    const dateStr = d.toISOString().slice(0, 10);
-    pts.push({ date: dateStr, price });
-    price *= Math.pow(1.05, 1 / 365);
-    d.setDate(d.getDate() + 1);
-  }
-  return pts;
-}
 
 // Indeksy z dywidendami: portfel też je liczy, więc sam indeks cenowy (WIG20, ^GSPC) zaniżałby rynek.
 const USD_BENCHMARKS = new Set(['^SP500TR', '^XCMP', 'URTH']);
@@ -235,12 +220,12 @@ export default function History() {
         // na stałe, z miesiącami od września 2025 „na oko”.
         return fetch('/api/cpi-pl', { signal: AbortSignal.timeout(12000) })
           .then(r => r.json())
-          .then(json => (Array.isArray(json) ? json : []))
+          .then(json => (Array.isArray(json) ? monthEndSeries(json) : []))
           .catch(() => []);
       }
       if (key.startsWith('SYNTH:')) {
         // SYNTH:LOK5 and other synthetic benchmarks — generated locally
-        return Promise.resolve(generateDeposit(startDate, endDate));
+        return Promise.resolve(depositSeries(startDate, endDate));
       }
       if (key.startsWith('PL:')) {
         return fetch(`/api/bench-pl?s=${key.slice(3)}`, { signal: AbortSignal.timeout(15000) })
