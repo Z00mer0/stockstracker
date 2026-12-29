@@ -487,6 +487,8 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
       // Profil spółki z serwera; wpisana na stałe lista tylko, gdy go nie ma.
       sector:      isCrypto ? 'Cryptocurrency' : (profiles[pos.symbol]?.sector || m.sector || etf?.sector || null),
       name:        pos.name || etf?.name || '',
+      etf:         !isCrypto && !!etf,
+      type:        m.type ?? null,
       industry:    profiles[pos.symbol]?.industry || null,
       earningsTs:  m.earningsTs  ?? null,
       notFound,

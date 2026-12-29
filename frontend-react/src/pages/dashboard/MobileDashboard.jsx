@@ -6,6 +6,7 @@ import HistoryChart from '../../components/HistoryChart';
 import PortfolioHeatmap from '../../components/shared/PortfolioHeatmap';
 import StackedAllocation from '../../components/shared/StackedAllocation';
 import TickerLogo from '../../components/shared/TickerLogo';
+import EtfBadge from '../../components/shared/EtfBadge.jsx';
 import { ExtendedPct, ExtendedTotal } from '../../components/ExtendedHours';
 import WrappedBanner from '../../components/WrappedBanner';
 import HistoryRebuild from '../../components/HistoryRebuild';
@@ -130,7 +131,7 @@ export default function MobileDashboard({
                     <button type="button" onClick={() => onOpenStock(p)} className="flex min-h-[60px] w-full items-center gap-3 text-left">
                       <TickerLogo symbol={p.symbol} size={38} />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[15px] font-semibold text-fg">{p.symbol.replace('.WA', '')}</span>
+                        <span className="flex items-center gap-1.5 text-[15px] font-semibold text-fg"><span className="truncate">{p.symbol.replace('.WA', '')}</span><EtfBadge symbol={p.symbol} name={p.name} type={p.type} /></span>
                         <span className="block truncate text-ui text-dim">{p.name || share}</span>
                       </span>
                       <span className="shrink-0 text-right tabular-nums">

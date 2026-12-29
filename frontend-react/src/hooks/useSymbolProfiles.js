@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { authHeader } from '../utils/auth.js';
+import { factsOf, loadEtfFacts, toHoldings } from '../utils/etfFacts.js';
 
 // Dane o spółkach z serwera, wspólne dla wszystkich stron. Pamiętane do
 // odświeżenia aplikacji, żeby przejście między stronami nie pytało ponownie.
@@ -39,17 +40,22 @@ export function useSymbolProfiles(positions) {
   return profiles;
 }
 
-// Skład ETF-ów z serwera (Yahoo): największe składniki i rozkład sektorowy.
-// null — jeszcze nie wiadomo.
+// Skład ETF-ów: dane od wystawców (utils/etfFacts.js), a reszta z serwera (Yahoo). null — jeszcze nie wiadomo.
 export function useEtfHoldings(positions) {
   const symbols = keyOf(positions);
   const [state, setState] = useState(null);
   useEffect(() => {
     if (!symbols || etfCache[symbols]) return;
     let cancelled = false;
-    get('/api/etf-holdings', symbols.split(','))
-      .then(d => { etfCache[symbols] = d || {}; if (!cancelled) setState(d || {}); })
-      .catch(() => { if (!cancelled) setState({}); });
+    (async () => {
+      const facts = await loadEtfFacts().catch(() => null), list = symbols.split(',');
+      const known = Object.fromEntries(list.map(s => [s, toHoldings(factsOf(facts, s))]).filter(([, h]) => h));
+      const rest = list.filter(s => !factsOf(facts, s));
+      if (!cancelled) setState(known);
+      const d = rest.length ? await get('/api/etf-holdings', rest) : {};
+      etfCache[symbols] = { ...known, ...d };
+      if (!cancelled) setState(etfCache[symbols]);
+    })().catch(() => { if (!cancelled) setState(s => s ?? {}); });
     return () => { cancelled = true; };
   }, [symbols]);
   return etfCache[symbols] ?? state;

@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import TickerLogo from '../components/shared/TickerLogo';
+import EtfBadge from '../components/shared/EtfBadge.jsx';
 import { PageSkeleton } from '../components/RouteFallback';
 import { Badge, Button, Callout, Card, EmptyState, IconButton, Stat, Table, Tabs, TabPanel, Menu } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
@@ -110,7 +111,7 @@ export default function Transactions() {
             ? <TickerLogo symbol={tx.symbol} />
             : <span className="ticker-logo" aria-hidden><Wallet size={14} /></span>}
           <span className="text-ui font-semibold text-fg">{tx.symbol || (normalizeType(tx.type) === 'CASH' ? t('type_cash') : '—')}</span>
-          {isCfd(tx) && <Badge>CFD</Badge>}
+          {isCfd(tx) ? <Badge>CFD</Badge> : tx.symbol && <EtfBadge symbol={tx.symbol} name={tx.name} />}
           {tx.name && tx.name !== tx.symbol && <span className="truncate text-tiny font-normal text-faint">{tx.name}</span>}
           {isAggregateView(activePortfolioId) && tx._portfolioName && <Badge>{tx._portfolioName}</Badge>}
         </span>
@@ -162,6 +163,7 @@ export default function Transactions() {
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-2">
             <span className="truncate text-[15px] font-semibold text-fg">{tx.symbol || t('type_cash')}</span>
+            {tx.symbol && !isCfd(tx) && <EtfBadge symbol={tx.symbol} name={tx.name} />}
             <Badge tone={TYPE_TONE[k] ?? 'neutral'}>{TYPE_LABEL[k] ? t(TYPE_LABEL[k]) : k}</Badge>
           </div>
           <div className="text-small text-dim">{fmtDate(tx.date, locale)}</div>

@@ -9,7 +9,7 @@
 //   kwota „PLN” podzielona na ekranie przez dzisiejszy kurs daje dokładnie tyle
 //   dolarów, ile było w dniu transakcji. Bez tego akcje kupione za 1000 $ miały
 //   w portfelu dolarowym koszt 905 $, bo dolar w międzyczasie podrożał.
-import { normalizeType, txAmount, txFee, buyUnitCost, divNet, isCfd } from './transactions.js';
+import { normalizeType, txAmount, txFee, buyUnitCost, divNet, isCfd, tradeOrder } from './transactions.js';
 
 // Daty do pobrania: { USD: Set(dat) } — kupno, sprzedaż i dywidendy w walucie.
 export function fxDatesNeeded(transactions = [], base = 'PLN') {
@@ -48,14 +48,14 @@ export function replayFx(transactions, hist) {
     // Portfele osobno: sprzedaż w jednym nie zmienia kosztu w drugim.
     const key = `${t._portfolioId ?? ''}|${t.symbol}|${t.currency || 'PLN'}`;
     if (!bySym.has(key)) bySym.set(key, []);
-    bySym.get(key).push({ t, type });
+    bySym.get(key).push(t);
   }
   const sums = new Map();   // symbol|waluta → { native, pln, known } ze wszystkich portfeli
   const atSell = new Map();
   for (const list of bySym.values()) {
-    list.sort((a, b) => (a.t.date || '').localeCompare(b.t.date || '') || (a.type === 'BUY' ? 0 : 1) - (b.type === 'BUY' ? 0 : 1));
     let qty = 0, native = 0, pln = 0, known = true;
-    for (const { t, type } of list) {
+    for (const t of tradeOrder(list)) {
+      const type = normalizeType(t.type);
       const rate = rateOn(hist, t.currency, t.date);
       if (type === 'BUY') {
         const cost = t.fromSnapshot ? t.qty * (t.price ?? 0) : t.qty * buyUnitCost(t);
@@ -72,7 +72,7 @@ export function replayFx(transactions, hist) {
         if (qty <= 1e-9) { qty = 0; native = 0; pln = 0; known = true; }
       }
     }
-    const lot = `${list[0].t.symbol}|${list[0].t.currency || 'PLN'}`, s = sums.get(lot) ?? { native: 0, pln: 0, known: true };
+    const lot = `${list[0].symbol}|${list[0].currency || 'PLN'}`, s = sums.get(lot) ?? { native: 0, pln: 0, known: true };
     sums.set(lot, { native: s.native + native, pln: s.pln + pln, known: s.known && known });
   }
   const byLot = new Map([...sums].map(([lot, s]) => [lot, s.known && s.native > 0 ? s.pln / s.native : null]));

@@ -1,4 +1,4 @@
-// Cały majątek w podziale na klasy aktywów: akcje i ETF-y, fundusze, krypto,
+// Cały majątek w podziale na klasy aktywów: akcje, ETF-y, fundusze, krypto,
 // obligacje, gotówka i „inne aktywa” (lokaty, PPK, nieruchomości…).
 //   bonds: [{ type, valuePLN }] — już wycenione.
 // → { rows: [{ key, valuePLN, pct }] malejąco, total } — key to klucz tłumaczenia.
@@ -13,7 +13,7 @@ export function assetClasses({ positions = [], bonds = [], cash = {}, otherAsset
   const sums = new Map();
   const add = (key, v) => { if (v > 0) sums.set(key, (sums.get(key) ?? 0) + v); };
   for (const p of positions) {
-    add(p.assetType === 'fund' ? 'ac_funds' : p.assetType === 'crypto' || isCryptoSymbol(p.symbol) ? 'ac_crypto' : 'ac_stocks',
+    add(p.assetType === 'fund' ? 'ac_funds' : p.assetType === 'crypto' || isCryptoSymbol(p.symbol) ? 'ac_crypto' : p.etf ? 'ac_etfs' : 'ac_stocks',
       p.valuePLN ?? p.costPLN);
   }
   for (const b of bonds) add(b.type === 'CORP' ? 'ac_corp_bonds' : 'ac_treasury', b.valuePLN);

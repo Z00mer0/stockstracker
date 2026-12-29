@@ -10412,7 +10412,12 @@ def _parse_etf_holdings(summary):
                 sectors[name] = sectors.get(name, 0.0) + float(v)
     if not holdings and not sectors:
         return None
-    return {'name': qt.get('longName') or qt.get('shortName') or '', 'holdings': holdings, 'sectors': sectors}
+    raw = lambda v: v.get('raw') if isinstance(v, dict) else v
+    top, fees = summary.get('topHoldings') or {}, (summary.get('fundProfile') or {}).get('feesExpensesInvestment') or {}
+    assets = {k: float(raw(top.get(f'{k}Position')) or 0) for k in ('stock', 'bond', 'cash', 'other')}
+    ter = raw(fees.get('annualReportExpenseRatio'))
+    return {'name': qt.get('longName') or qt.get('shortName') or '', 'holdings': holdings, 'sectors': sectors,
+            'assets': {k: v for k, v in assets.items() if v > 0.0005}, **({'ter': float(ter)} if ter else {})}
 
 
 def _fetch_etf_holdings(symbol):
@@ -10420,7 +10425,7 @@ def _fetch_etf_holdings(symbol):
     if hit and time.time() - hit[0] < 24 * 3600:
         return hit[1]
     try:
-        data = _parse_etf_holdings(_yf_quotesummary(symbol, 'topHoldings,quoteType'))
+        data = _parse_etf_holdings(_yf_quotesummary(symbol, 'topHoldings,quoteType,fundProfile'))
     except Exception as e:
         log.warning(f'[etf] {symbol}: {e}')
         return None  # bez cache — spróbujemy przy następnym wejściu

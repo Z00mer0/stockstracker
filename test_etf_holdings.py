@@ -28,6 +28,10 @@ def test_etf():
         {'symbol': None, 'name': 'Cash', 'weight': 0.001},
     ]
     assert r['sectors'] == {'Technology': 0.31, 'Real Estate': 0.02, 'Inne': 0.01}
+    assert r['assets'] == {} and 'ter' not in r
+    full = server._parse_etf_holdings({**SPY, 'topHoldings': {**SPY['topHoldings'], 'stockPosition': {'raw': 0.995}, 'cashPosition': {'raw': 0.005}, 'bondPosition': {'raw': 0}},
+                                       'fundProfile': {'feesExpensesInvestment': {'annualReportExpenseRatio': {'raw': 0.000945}}}})
+    assert full['assets'] == {'stock': 0.995, 'cash': 0.005} and full['ter'] == 0.000945
 
 
 def test_nie_etf():

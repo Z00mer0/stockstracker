@@ -48,3 +48,24 @@ export function last30Totals(transactions, fxRates, displayCurrency, now = new D
 // Bez 'cfd': wynik CFD niosą już zamknięte pozycje (`overridePL`), razem ze swapem.
 const RESULT_KINDS = new Set(['interest', 'fee', 'tax', 'correction']);
 export const cashResult = tx => (normalizeType(tx.type) === 'CASH' && RESULT_KINDS.has(tx.kind) ? Number(tx.price) || 0 : 0);
+
+// Kupna i sprzedaże w kolejności, w jakiej liczy je portfel (utils/importApply.js): dniami, a w obrębie dnia tak,
+// jak są zapisane. Sprzedaż bez pokrycia czeka na zakup z tego samego dnia — biura podają je w różnej kolejności.
+// Jedna kolejność dla wszystkich wyliczeń: inaczej suma źródeł zysku różniła się od zysku portfela o kilka złotych.
+export function tradeOrder(trades) {
+  const held = new Map(), out = [];
+  let waiting = [], day = null;
+  const key = t => `${t._portfolioId ?? ''}|${t.symbol}`;
+  const apply = t => {
+    const have = held.get(key(t)) ?? 0;
+    held.set(key(t), normalizeType(t.type) === 'BUY' ? (t.fromSnapshot ? t.qty : have + t.qty) : Math.max(0, have - t.qty));
+    out.push(t);
+  };
+  for (const t of [...trades].sort((a, b) => (a.date || '').localeCompare(b.date || ''))) {
+    if (t.date !== day) { waiting.forEach(apply); waiting = []; day = t.date; }
+    if (normalizeType(t.type) === 'SELL' && (held.get(key(t)) ?? 0) + 1e-6 < t.qty) waiting.push(t);
+    else apply(t);
+  }
+  waiting.forEach(apply);
+  return out;
+}

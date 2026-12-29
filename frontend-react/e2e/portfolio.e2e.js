@@ -106,3 +106,48 @@ test('zamknięte pozycje i dywidendy pokazują wyniki z historii', async ({ page
   await expect(page.locator('main')).toContainText(/Dziś: 8 zł\/mies\./);
   await expect(page.getByText('dopisujesz ręcznie')).toHaveCount(0);
 });
+
+test('ETF i akcja: znacznik, przełącznik listy i osobne okna z danymi', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }, { symbol: 'SXR8.DE', qty: 2, avgPrice: 600, currency: 'EUR' }] });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const row = s => page.locator('table tbody tr').filter({ hasText: s });
+  await expect(row('SXR8.DE').getByText('ETF', { exact: true })).toBeVisible();
+  await expect(row('PKO.WA').getByText('ETF', { exact: true })).toHaveCount(0);
+
+  const kind = page.getByRole('group', { name: 'Rodzaj' }).or(page.getByRole('radiogroup', { name: 'Rodzaj' })).first();
+  await kind.getByText('ETF-y', { exact: true }).click();
+  await expect(row('PKO.WA')).toHaveCount(0);
+  await kind.getByText('Akcje', { exact: true }).click();
+  await expect(row('SXR8.DE')).toHaveCount(0);
+  await kind.getByText('Wszystkie', { exact: true }).click();
+
+  // Fundusz: opłata, sektory, kraje i skład zamiast wskaźników i sprawozdań.
+  await row('SXR8.DE').getByText('SXR8.DE', { exact: true }).click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg.getByRole('tab')).toHaveText(['Wykres', 'O funduszu', 'Notatki']);
+  await dlg.getByRole('tab', { name: 'O funduszu' }).click();
+  await expect(dlg).toContainText(/Opłata roczna \(TER\)\s*0,07%/i);
+  await expect(dlg).toContainText('Reinwestuje');
+  await expect(dlg).toContainText(/Technologia\s*\d\d,\d%/);
+  await expect(dlg).toContainText(/Stany Zjednoczone\s*100,0%/);
+  await expect(dlg).toContainText('Źródło: iShares.');
+  await page.keyboard.press('Escape');
+
+  await row('PKO.WA').getByText('PKO.WA', { exact: true }).click();
+  await expect(dlg.getByRole('tab')).toHaveText(['Wykres', 'Wskaźniki', 'Finanse', 'AI', 'Notatki']);
+});
+
+test('ETF spoza listy: dane z serwera, a bez nich krótka informacja', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'ZZA.DE', name: 'Alfa World UCITS ETF', qty: 1, avgPrice: 10, currency: 'EUR' }, { symbol: 'ZZB.DE', name: 'Beta World UCITS ETF', qty: 1, avgPrice: 10, currency: 'EUR' }] });
+  await context.route(/\/api\/etf-holdings/, r => r.fulfill({ json: { 'ZZA.DE': { name: 'Alfa', ter: 0.0045, assets: { stock: 0.98, cash: 0.02 }, holdings: [{ symbol: 'AAPL', name: 'Apple Inc', weight: 0.08 }], sectors: { Technology: 0.4, Energy: 0.6 } } } }));
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const dlg = page.getByRole('dialog');
+  await page.locator('table tbody tr').filter({ hasText: 'ZZA.DE' }).getByText('ZZA.DE', { exact: true }).click();
+  await dlg.getByRole('tab', { name: 'O funduszu' }).click();
+  await expect(dlg).toContainText(/0,45%/);
+  await expect(dlg).toContainText(/Energia\s*60,0%/);
+  await page.keyboard.press('Escape');
+  await page.locator('table tbody tr').filter({ hasText: 'ZZB.DE' }).getByText('ZZB.DE', { exact: true }).click();
+  await dlg.getByRole('tab', { name: 'O funduszu' }).click();
+  await expect(dlg).toContainText('Nie mamy jeszcze danych tego funduszu');
+});

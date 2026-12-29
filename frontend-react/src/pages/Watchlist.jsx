@@ -10,6 +10,7 @@ import { useToast } from '../context/ToastContext';
 import StockDetailModal from '../components/StockDetailModal';
 import Chip from '../components/shared/Chip';
 import TickerLogo from '../components/shared/TickerLogo';
+import EtfBadge from '../components/shared/EtfBadge.jsx';
 import PushToggle from '../components/PushToggle';
 import AlertModal from '../components/AlertModal';
 import { Button, Card, EmptyState, IconButton, Input, Skeleton, Spinner, Table } from '../components/ui';
@@ -177,7 +178,7 @@ export default function Watchlist() {
         <span className="flex min-w-0 items-center gap-2">
           <TickerLogo symbol={w.symbol} />
           <span className="min-w-0">
-            <span className="block font-semibold text-fg">{w.symbol}</span>
+            <span className="flex items-center gap-1.5 font-semibold text-fg">{w.symbol}<EtfBadge symbol={w.symbol} name={w.name} type={livePrices[w.symbol]?.type} /></span>
             {w.name && w.name !== w.symbol && <span className="block truncate text-tiny text-faint">{w.name}</span>}
           </span>
         </span>
@@ -263,7 +264,7 @@ export default function Watchlist() {
         <Card title={t('owned_companies')}>
           <Table
             columns={[
-              { key: 'symbol', header: t('col_symbol'), mobile: 'title', render: p => <span className="flex items-center gap-2"><TickerLogo symbol={p.symbol} /><span className="font-semibold text-fg">{p.symbol}</span></span> },
+              { key: 'symbol', header: t('col_symbol'), mobile: 'title', render: p => <span className="flex items-center gap-2"><TickerLogo symbol={p.symbol} /><span className="font-semibold text-fg">{p.symbol}</span><EtfBadge symbol={p.symbol} name={p.name} /></span> },
               { key: 'qty', header: t('col_qty'), align: 'right', render: p => <span className={isPrivate ? 'privacy-blur' : undefined}>{p.qty?.toLocaleString(locale) ?? '—'}</span> },
               { key: 'avgPrice', header: t('col_avg_price_short'), align: 'right', mobile: 'aside', render: p => <span className={cx('text-dim', isPrivate && 'privacy-blur')}>{p.avgPrice != null ? money(p.avgPrice) : '—'} {p.currency}</span> },
             ]}

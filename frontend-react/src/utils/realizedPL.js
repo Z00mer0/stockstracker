@@ -6,7 +6,7 @@
 // zakupu w historii nadal jest pomijana (nie znamy kosztu).
 import { avgAfterSell, weightedAvg } from './weightedAvg.js';
 import { splitAdjusted } from './splits.js';
-import { buyUnitCost, isCfd, txFee } from './transactions.js';
+import { buyUnitCost, isCfd, tradeOrder, txFee } from './transactions.js';
 import { replayFx, rateOn } from './fxHistory.js';
 
 function backfillCostBasis(transactions) {
@@ -20,14 +20,8 @@ function backfillCostBasis(transactions) {
   }
   const filled = new Map(); // tx (referencja) → odtworzony costBasis
   for (const txs of bySym.values()) {
-    const sorted = [...txs].sort((a, b) => {
-      const d = (a.date || '').localeCompare(b.date || '');
-      if (d !== 0) return d;
-      // Within a day, apply BUYs first so a same-day SELL has coverage.
-      return (a.type === 'BUY' ? 0 : 1) - (b.type === 'BUY' ? 0 : 1);
-    });
     let qty = 0, avg = 0;
-    for (const tx of sorted) {
+    for (const tx of tradeOrder(txs)) {
       if (tx.type === 'BUY' && tx.fromSnapshot) {
         qty = tx.qty; avg = tx.price ?? 0;   // stan z importu zastępuje dotychczasowy (jak w holdingsAt)
       } else if (tx.type === 'BUY') {

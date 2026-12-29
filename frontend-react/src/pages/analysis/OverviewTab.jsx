@@ -5,6 +5,7 @@ import { useApp } from '../../context/AppContext';
 import { usePrivacy } from '../../context/PrivacyContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import TickerLogo from '../../components/shared/TickerLogo';
+import EtfBadge from '../../components/shared/EtfBadge.jsx';
 import { Card, SegmentedControl, Stat, Table } from '../../components/ui';
 import { attribution, sourceBreakdown, CFD_SECTOR } from '../../utils/attribution.js';
 import { useHistoricalFx } from '../../hooks/useHistoricalFx.js';
@@ -58,7 +59,7 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
   const perfColumns = [
     {
       key: 'symbol', header: t('col_symbol'), mobile: 'title',
-      render: p => <span className="flex items-center gap-2"><TickerLogo symbol={p.symbol} /><span className="font-semibold text-fg">{p.symbol}</span></span>,
+      render: p => <span className="flex items-center gap-2"><TickerLogo symbol={p.symbol} /><span className="font-semibold text-fg">{p.symbol}</span><EtfBadge symbol={p.symbol} name={p.name} type={p.type} /></span>,
     },
     {
       key: 'plPLN', header: t('col_pl'), align: 'right', sortable: true, firstDir: 'desc',

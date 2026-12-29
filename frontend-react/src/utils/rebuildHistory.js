@@ -18,7 +18,7 @@ import { baseSymbol, cashAmount, incompleteHistory } from './ledger.js';
 import { capitalNative } from './capital.js';
 import { coverShortfall } from './importApply.js';
 import { avgAfterSell } from './weightedAvg.js';
-import { normalizeType, buyUnitCost, divNet, cashResult } from './transactions.js';
+import { normalizeType, buyUnitCost, divNet, cashResult, tradeOrder } from './transactions.js';
 
 const MAX_YEARS = 10;          // tyle dziennych kursów daje źródło notowań
 const MIN_GAP_DAYS = 4;        // dłuższy weekend to jeszcze nie luka
@@ -52,7 +52,7 @@ const realDates = data => {
 function shareOf(names, txs, holdings) {
   const list = new Set(names), pos = new Map(), cost = {}, peak = {}, own = {};
   const put = (symbol, currency, v) => { cost[currency] = (cost[currency] ?? 0) + v; peak[currency] = Math.max(peak[currency] ?? 0, cost[currency]); if (list.has(baseSymbol(symbol))) { const o = (own[symbol] ??= { currency, now: 0, peak: 0 }); o.now += v; o.peak = Math.max(o.peak, o.now); } };
-  for (const t of splitAdjusted(txs).filter(x => ['BUY', 'SELL'].includes(x.type) && x.qty > 0 && !x.fromClosedPosition).sort((a, b) => a.date.localeCompare(b.date) || (a.type === 'BUY' ? 0 : 1) - (b.type === 'BUY' ? 0 : 1))) {
+  for (const t of tradeOrder(splitAdjusted(txs).filter(x => ['BUY', 'SELL'].includes(x.type) && x.qty > 0 && !x.fromClosedPosition))) {
     const c = t.currency || 'PLN', p = pos.get(t.symbol) ?? { qty: 0, cost: 0 };
     if (t.type === 'BUY') { p.qty += t.qty; p.cost += t.qty * t.price; put(t.symbol, c, t.qty * t.price); }
     else {
@@ -134,8 +134,9 @@ export function pricer(transactions, series, rate) {
 
 /** Stan portfela w podanych dniach (rosnąco): { [dzień]: { total, invested, capital, native } }, kwoty w złotych. */
 export function simulate(transactions, dates, { price, rate }) {
-  const ORDER = { CASH: 0, DIV: 1, BUY: 2, SELL: 3 };
-  const events = splitAdjusted(dated(transactions)).filter(t => t.type in ORDER && !(t.kind === 'cfd' && t.type !== 'CASH'))
+  const ORDER = { CASH: 0, DIV: 1, BUY: 2, SELL: 2 };      // kupna i sprzedaże w kolejności portfela (tradeOrder)
+  const all = splitAdjusted(dated(transactions)).filter(t => t.type in ORDER && !(t.kind === 'cfd' && t.type !== 'CASH'));
+  const events = [...all.filter(t => ORDER[t.type] < 2), ...tradeOrder(all.filter(t => ORDER[t.type] === 2))]
     .sort((a, b) => a.date.localeCompare(b.date) || ORDER[a.type] - ORDER[b.type]);
   const gains = computeRealizedTrades(dated(transactions), {}).sort((a, b) => a.date.localeCompare(b.date));
   const pos = new Map(), cash = {}, earned = {}, out = {};
