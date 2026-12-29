@@ -1,5 +1,5 @@
 // Kursy, których nie ma Yahoo: fundusze TFI i kontrakty terminowe z GPW (tabele
-// Bankiera) oraz drugi kurs spółek z GPW (BiznesRadar) — do kontroli kursu
+// Bankiera) oraz drugi kurs spółek i ETF-ów z GPW (BiznesRadar) — do kontroli kursu
 // z Yahoo i jako zapas. Do grudnia 2026 było to stooq.com, ale przestało
 // udostępniać kursy programom.
 //
@@ -10,6 +10,7 @@ const UA = 'Zyskomierz/1.0 (+https://myfund-app.vercel.app)';
 const MIN = 60_000;
 const TABLES = {
   shares:  { url: 'https://www.biznesradar.pl/gielda/akcje_gpw', ttl: 5 * MIN, parse: parseShares },
+  etfs:    { url: 'https://www.biznesradar.pl/gielda/etf', ttl: 5 * MIN, parse: parseShares },
   futures: { url: 'https://www.bankier.pl/gielda/notowania/futures', ttl: 5 * MIN, parse: parseFutures },
   funds:   { url: 'https://www.bankier.pl/fundusze/notowania/wszystkie', ttl: 360 * MIN, parse: parseFunds },
 };
@@ -43,7 +44,7 @@ export function tradeTime(s, now = new Date()) {
 export function parseShares(html, now = new Date()) {
   const out = new Map();
   for (const row of rowsOf(html)) {
-    const ticker = row.match(/<a href="\/notowania\/[^"]+"[^>]*>\s*([A-Z0-9]{2,6})(?:\s|\(|<)/)?.[1];
+    const ticker = row.match(/<a href="\/notowania\/[^"]+"[^>]*>\s*([A-Z0-9]{2,16})(?:\s|\(|<)/)?.[1];
     const pick = type => text(row.match(new RegExp(`data-push-type="${type}"[^>]*>([\\s\\S]*?)</span>`))?.[1] ?? '');
     const price = number(pick('QuoteClose')), at = tradeTime(pick('time'), now);
     if (ticker && price && at) out.set(`${ticker}.WA`, { source: 'BiznesRadar', price, ...at });
@@ -98,7 +99,7 @@ export async function table(name, { fetchImpl = fetch, now = Date.now() } = {}) 
 /** { source, price, date, time } albo null — brak kursu albo źródło nie odpowiada. */
 export async function gpwQuote(sym, opts) {
   const s = String(sym ?? '').toUpperCase();
-  const name = isFundSymbol(s) ? 'funds' : isFuture(s) ? 'futures' : s.endsWith('.WA') ? 'shares' : null;
+  const name = isFundSymbol(s) ? 'funds' : isFuture(s) ? 'futures' : /^ETF\w+\.WA$/.test(s) ? 'etfs' : s.endsWith('.WA') ? 'shares' : null;
   if (!name || /^\d+\.N$/.test(s)) return null;
   return (await table(name, opts)).get(isFuture(s) ? s.slice(6) : s) ?? null;
 }

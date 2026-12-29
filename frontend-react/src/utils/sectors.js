@@ -14,6 +14,17 @@ const KEYS = {
   'Communication Services': 'sector_CommunicationServices',
   'Cryptocurrency': 'sector_Cryptocurrency',
   'Inne': 'sector_Other',
+  // Szerokie ETF-y (utils/etf.js) — rynek zamiast sektora.
+  'ETF:world': 'sector_etf_world',
+  'ETF:usa': 'sector_etf_usa',
+  'ETF:em': 'sector_etf_em',
+  'ETF:europe': 'sector_etf_europe',
+  'ETF:poland': 'sector_etf_poland',
+  'ETF:asia': 'sector_etf_asia',
+  'ETF:bonds': 'sector_etf_bonds',
+  'ETF:commodities': 'sector_etf_commodities',
+  'ETF:crypto': 'sector_etf_crypto',
+  'ETF:other': 'sector_etf_other',
 };
 
 export const sectorLabel = (name, t) => (KEYS[name] ? t(KEYS[name]) : name);

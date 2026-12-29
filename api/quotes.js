@@ -56,6 +56,9 @@ async function fetchOne(sym) {
         // Do podsumowania sesji (obrót = cena × wolumen, nazwa spółki).
         regularMarketVolume: meta.regularMarketVolume ?? null,
         shortName: meta.shortName ?? meta.longName ?? null,
+        // Pełna nazwa i rodzaj („ETF”, „EQUITY”) — z nich aplikacja rozpoznaje fundusze (utils/etf.js).
+        longName: meta.longName ?? null,
+        type: meta.instrumentType ?? null,
         // Waluta notowania (Londyn: GBp = pensy) — klient sprawdza z walutą pozycji.
         currency: meta.currency ?? null,
         // Kurs z drugiego źródła (GPW) — klient porównuje i ostrzega przy rozjeździe.

@@ -19,6 +19,13 @@ describe('tabele kursów GPW', () => {
     expect(tradeTime('30 gru 17:00', new Date('2026-01-02T10:00:00Z')).date).toBe('2025-12-30');
     expect(tradeTime('b.d.')).toBeNull();
   });
+  it('ETF-y z GPW: długi ticker, osobna tabela', async () => {
+    const page = SHARES.replace('/notowania/PKO"', '/notowania/ETFBM40TR"').replace('PKO (PKOBP)', 'ETFBM40TR (BETA ETF MWIG40TR)');
+    _clearTables();
+    const fetchImpl = vi.fn(async url => ({ ok: true, text: async () => (url.endsWith('/etf') ? page : SHARES) }));
+    expect((await gpwQuote('ETFBM40TR.WA', { fetchImpl })).price).toBe(103.74);
+    expect(fetchImpl.mock.calls.map(c => c[0])).toEqual(['https://www.biznesradar.pl/gielda/etf']);
+  });
   it('kontrakty i fundusze', () => {
     expect(parseFutures(FUTURES).get('FW20H2720')).toEqual({ source: 'Bankier.pl', price: 4114, date: '2026-12-22', time: '16:07' });
     expect(parseFunds(FUNDS).get('PCS61.TFI')).toEqual({ source: 'Bankier.pl', price: 274.94, date: '2026-12-21', time: null, name: 'PKO Akcji Dużych Spółek Europejskich (PKO Parasolowy FIO)', currency: 'PLN' });

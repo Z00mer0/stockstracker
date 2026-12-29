@@ -9,6 +9,7 @@
 // Zwraca [{ kind: 'warn'|'up'|'down'|'info', title, lines: string[] }].
 
 import { sectorLookThrough } from '../../utils/lookThrough.js';
+import { isEtfGroup } from '../../utils/etf.js';
 import { sectorLabel } from '../../utils/sectors.js';
 
 // Stałe poziomy orientacyjne C/Z — nie bieżące średnie (tak je opisują teksty).
@@ -59,7 +60,7 @@ export function buildInsights(positions, { t, locale, realizedYtdPLN = 0, taxabl
     secMap[sec] = (secMap[sec] || 0) + p.valuePLN;
   }
   const topSec = Object.entries(secMap).sort((a, b) => b[1] - a[1])[0];
-  if (topSec && topSec[1] / totalValue > 0.30 && topSec[0] !== 'Inne') {
+  if (topSec && topSec[1] / totalValue > 0.30 && topSec[0] !== 'Inne' && !isEtfGroup(topSec[0])) {
     out.push({
       kind: 'warn',
       title: rp('insight_sec_title', { sec: sectorLabel(topSec[0], t) }),

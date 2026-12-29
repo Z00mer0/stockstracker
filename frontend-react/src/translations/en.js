@@ -1835,6 +1835,16 @@ export default {
   sector_CommunicationServices:   'Communication Services',
   sector_Cryptocurrency:         'Cryptocurrency',
   sector_Other:                   'Other',
+  sector_etf_world: 'World (ETF)',
+  sector_etf_usa: 'USA (ETF)',
+  sector_etf_em: 'Emerging markets (ETF)',
+  sector_etf_europe: 'Europe (ETF)',
+  sector_etf_poland: 'Poland (ETF)',
+  sector_etf_asia: 'Asia-Pacific (ETF)',
+  sector_etf_bonds: 'Bonds (ETF)',
+  sector_etf_commodities: 'Gold and commodities (ETF)',
+  sector_etf_crypto: 'Crypto (ETF)',
+  sector_etf_other: 'Other ETFs',
 
   // ── Portfolio column headers ──────────────────────────────────
   col_qty_lbl:          'Qty',
