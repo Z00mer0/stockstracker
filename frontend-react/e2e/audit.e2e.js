@@ -29,9 +29,9 @@ for (const cur of ['PLN', 'USD', 'EUR', 'GBP']) {
     const plus = v => (v >= 0 ? '+' : '-');
 
     await expectAfter('Wartość portfela', o.total, 2);
-    await expectAfter('Koszt zakupu', o.cost, 2);
+    await expectAfter('Koszt otwartych pozycji', o.cost, 2);
     await expectAfter('Zysk niezrealizowany', o.unreal, 2, plus(o.unreal));
-    await expectAfter('Wpłaty minus wypłaty', o.paidIn, 2);
+    await expectAfter('Wpłacono netto', o.paidIn, 2);
     await expectAfter('Zysk razem', o.total - o.paidIn, 2, plus(o.total - o.paidIn));
 
     await go('/');
@@ -97,7 +97,7 @@ test('ta sama spółka w złotych i w dolarach, obligacje i inne aktywa w portfe
 
   await openApp(page, user, { portfolioId: a.id, path: '/portfolio' });
   await expect(page.locator('main')).toContainText(val(2 * 200 * USD + 100, 'zł'));      // 200 $ to nie 200 zł
-  await expect(stat('Koszt zakupu')).toContainText(val(1400, 'zł'));
+  await expect(stat('Koszt otwartych pozycji')).toContainText(val(1400, 'zł'));
 
   const choose = async id => { await page.evaluate(x => localStorage.setItem('myfund_active_portfolio', x), id); };
   await page.addInitScript(() => { const x = sessionStorage.getItem('pf'); if (x) localStorage.setItem('myfund_active_portfolio', x); });
@@ -105,7 +105,7 @@ test('ta sama spółka w złotych i w dolarach, obligacje i inne aktywa w portfe
 
   await open('all', '/portfolio');
   await expect(page.locator('main')).toContainText(val(5 * 200 * USD + 100 + 50 * USD, 'zł'));
-  await expect(stat('Koszt zakupu')).toContainText(val(1400 + 450 * then, 'zł'));         // każda część po swoim kursie
+  await expect(stat('Koszt otwartych pozycji')).toContainText(val(1400 + 450 * then, 'zł'));         // każda część po swoim kursie
 
   await open(b.id, '/');
   await expect(page.locator('main')).toContainText(val(650 + 3600 / USD + 1000 * EUR / USD, 'USD', 0));   // akcje, gotówka, obligacje, złoto

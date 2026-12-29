@@ -560,6 +560,7 @@ export default {
   // ── Chart legend ─────────────────────────────────────────────
   legend_portfolio_value: 'Portfolio value',
   legend_invested:        'Deposits minus withdrawals',
+  legend_off_scale:       'off the scale',
 
   // ── Winners/Losers toggle ────────────────────────────────────
   wl_mode_pct:          '%',
@@ -823,7 +824,6 @@ export default {
   export_csv:           '⬇ Export CSV',
   no_data_short:        'no data',
   gain_loss_short:      'Gain / loss',
-  invested_label_short: 'Paid in',
   value_filter:         'Value at period end',
   rolling_returns:      'Rolling Returns',
   rolling_3m:           'Rolling 3M',
@@ -1758,11 +1758,12 @@ export default {
 
   // ── Portfolio stats / allocation ─────────────────────────────
   stats_section:        'Statistics',
-  stats_cost:           'Purchase cost',
+  stats_cost:           'Cost of open positions',
   stats_daily:          'Daily result',
   totals_roi_hint:      'ROI computed from cost basis (value / cost − 1).',
   stats_unrealized:     'Unrealized profit',
-  stats_paid_in:        'Deposits minus withdrawals',
+  paid_net:             'Net paid in',
+  paid_out_more:        'Withdrawn above deposits',
   stats_total_gain:     'Total gain',
   stats_total_gain_hint: 'Portfolio value minus deposits: open positions, sold stocks and dividends.',
   stats_largest:        'Largest position',
