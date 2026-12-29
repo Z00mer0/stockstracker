@@ -7,7 +7,7 @@ import { rateLimited } from './_rateLimit.js';
 // Źródło: GUS (CPI — ten wskaźnik jest w listach emisyjnych), a gdy nie odpowie,
 // Eurostat (HICP, koszyk trochę inny, różnica do ok. 0,5 pkt proc.).
 
-const UA = 'Zyskomierz/1.0 (+https://myfund-app.vercel.app)';
+const UA = 'Zyskomierz/1.0 (+https://zyskomierz.com)';
 const GUS_PAGE = 'https://stat.gov.pl/obszary-tematyczne/ceny-handel/wskazniki-cen/wskazniki-cen-towarow-i-uslug-konsumpcyjnych-pot-inflacja-/miesieczne-wskazniki-cen-towarow-i-uslug-konsumpcyjnych-od-1982-roku/';
 const EUROSTAT_URL = 'https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_hicp_minr?geo=PL&unit=I25&coicop18=TOTAL&format=JSON';
 const FROM_YEAR = 1996;

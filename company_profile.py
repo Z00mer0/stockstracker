@@ -9,7 +9,7 @@ import urllib.parse
 import urllib.request
 import urllib.robotparser
 
-UA = 'Zyskomierz/1.0 (+https://myfund-app.vercel.app)'
+UA = 'Zyskomierz/1.0 (+https://zyskomierz.com)'
 
 
 def _get(url, data=None, accept='*/*', timeout=15, limit=600_000):
