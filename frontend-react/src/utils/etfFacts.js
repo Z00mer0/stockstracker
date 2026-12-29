@@ -13,6 +13,9 @@ export const factsOf = (facts, symbol) => facts?.[etfKey(symbol)] ?? null;
 const share = o => Object.fromEntries(Object.entries(o ?? {}).map(([k, v]) => [k === 'Other' ? 'Inne' : k, v / 100]));
 
 // Skład w kształcie /api/etf-holdings (wagi 0–1) — dla alokacji sektorowej i „Co naprawdę masz”.
+// Fundusz akcyjny bez składu w pliku (wystawca nie pozwala go powielać) — skład daje serwer. Złoto i obligacje zostają swoją grupą.
+export const lacksHoldings = f => !f.top && !f.sectors && f.assets?.stock > 50;
+
 export const toHoldings = f => (f?.sectors || f?.top
   ? { name: '', holdings: (f.top ?? []).map(h => ({ symbol: h.s ?? null, name: h.n, weight: h.w / 100 })), sectors: share(f.sectors) } : null);
 

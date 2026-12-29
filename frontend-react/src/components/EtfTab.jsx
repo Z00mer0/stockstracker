@@ -3,7 +3,7 @@ import { useT, useLanguage } from '../context/LanguageContext';
 import { authHeader } from '../utils/auth.js';
 import { etfInfo } from '../utils/etf.js';
 import { fundInfo, loadFundInfo } from '../services/fundInfo.js';
-import { countryName, factsOf, fromCard, fromHoldings, loadEtfFacts } from '../utils/etfFacts.js';
+import { lacksHoldings, countryName, factsOf, fromCard, fromHoldings, loadEtfFacts } from '../utils/etfFacts.js';
 import { formatDate, formatLarge, formatNumber } from '../utils/format.js';
 import { currencyLabel } from '../utils/portfolioView.js';
 import { sectorLabel } from '../utils/sectors.js';
@@ -48,9 +48,9 @@ export default function EtfTab({ symbol, name, type, valueDisp = null, currency 
     setFacts(undefined);
     (async () => {
       const [all] = await Promise.all([loadEtfFacts().catch(() => null), loadFundInfo([symbol]).catch(() => {})]);
-      const own = factsOf(all, symbol), card = fromCard(fundInfo(symbol));
-      if (own) return { country: card?.country, ...own };
-      if (card?.top || card?.sectors || card?.maturity) return card;
+      const own = factsOf(all, symbol), listed = fromCard(fundInfo(symbol));
+      const card = own ? { country: listed?.country, ...own } : listed;
+      if (own ? !lacksHoldings(own) : card?.top || card?.sectors || card?.maturity) return card;
       // Skład z Yahoo potrafi iść długo albo wcale — rejestr pokazujemy od razu.
       if (card && !cancelled) setFacts({ ...card, more: true });
       const yahoo = await fetch(`/api/etf-holdings?symbols=${encodeURIComponent(symbol)}`, { headers: authHeader(), signal: AbortSignal.timeout(25000) })

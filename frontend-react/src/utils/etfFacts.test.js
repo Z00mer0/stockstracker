@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import facts from '../data/etfFacts.json';
 import { etfInfo, etfKey } from './etf.js';
-import { countryName, factsOf, fromCard, fromHoldings, toHoldings } from './etfFacts.js';
+import { countryName, factsOf, fromCard, fromHoldings, lacksHoldings, toHoldings } from './etfFacts.js';
 import { sectorLabel } from './sectors.js';
 
 const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
@@ -30,6 +30,9 @@ describe('dane funduszy (etfFacts.json)', () => {
     const h = toHoldings({ sectors: { Technology: 60, Other: 40 }, top: [{ n: 'Apple Inc', s: 'AAPL', w: 7.5 }, { n: 'Nestle SA', w: 2 }] });
     expect(h.sectors).toEqual({ Technology: 0.6, Inne: 0.4 });
     expect(h.holdings).toEqual([{ symbol: 'AAPL', name: 'Apple Inc', weight: 0.075 }, { symbol: null, name: 'Nestle SA', weight: 0.02 }]);
+    // iShares: skład tylko do użytku osobistego, więc nie ma go w pliku; o akcje pytamy serwer, o obligacje i złoto nie.
+    for (const [k, f] of Object.entries(facts)) if (f.src === 'iShares') expect([f.top, f.maturity], k).toEqual([undefined, undefined]);
+    expect(['IUSN.DE', 'QDVE.DE', 'SXR8.DE', 'EUNA.DE', 'PPFB.DE'].map(k => lacksHoldings(facts[k]))).toEqual([true, false, false, false, false]);
     expect([toHoldings(facts['PPFB.DE']), toHoldings(facts['EUNA.DE']), toHoldings(null)]).toEqual([null, null, null]);
   });
 
