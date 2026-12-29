@@ -175,3 +175,13 @@ test('ETF spoza listy: skład, sektory i kraje z karty wystawcy, bez pytania Yah
   await expect(dlg).toContainText(/Stany Zjednoczone\s*70,0%/);
   await expect(dlg).toContainText('WisdomTree. Stan na');
 });
+
+test('ETF spoza listy: skład funduszu z USA na ten sam indeks, z podpisem', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'SPXS.L', name: 'Invesco S&P 500 UCITS ETF Acc', qty: 1, avgPrice: 10, currency: 'USD' }] });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const dlg = page.getByRole('dialog');
+  await page.locator('table tbody tr').filter({ hasText: 'SPXS.L' }).getByText('SPXS.L', { exact: true }).click();
+  await dlg.getByRole('tab', { name: 'O funduszu' }).click();
+  await expect(dlg).toContainText('NVIDIA');
+  await expect(dlg).toContainText('Skład z raportu funduszu IVV z USA');
+});

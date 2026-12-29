@@ -1928,6 +1928,7 @@ export default {
   etf_aum: 'Wielkość funduszu',
   etf_start: 'Działa od',
   etf_country: 'Siedziba funduszu',
+  etf_same_index: 'Skład z raportu funduszu {f} z USA, który obejmuje ten sam indeks.',
   etf_partial: 'Pozostałe dane funduszu:',
   etf_atlas: 'zobacz w atlasETF',
   etf_source: 'Źródło: {src}.',

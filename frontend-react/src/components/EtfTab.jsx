@@ -128,6 +128,7 @@ export default function EtfTab({ symbol, name, type, valueDisp = null, currency 
         </Section>
       )}
       <p className="text-tiny leading-relaxed text-faint">{t('etf_source').replace('{src}', facts.src)}{facts.asOf ? ` ${t('etf_as_of').replace('{date}', formatDate(facts.asOf, locale))}` : ''}
+        {facts.of && <> {t('etf_same_index').replace('{f}', facts.of)}</>}
         {facts.more && <> {t('etf_partial')} <a href={`https://atlasetf.pl/etf-details/${facts.isin}`} target="_blank" rel="noopener noreferrer" className="underline">{t('etf_atlas')}</a></>}
       </p>
     </div>
