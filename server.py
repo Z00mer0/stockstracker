@@ -711,7 +711,7 @@ _YF_UA          = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/5
 
 # Własna nazwa zamiast udawanej przeglądarki: na taką Yahoo odpowiada przy
 # sprawozdaniach 429, a na podpisane zapytanie — danymi.
-_APP_UA = 'Zyskomierz/1.0 (+https://myfund-app.vercel.app)'
+_APP_UA = 'Zyskomierz/1.0 (+https://zyskomierz.com)'
 
 def _yf_open(opener, url, extra_headers=None, timeout=15):
     headers = {'User-Agent': _APP_UA, 'Accept-Encoding': 'identity'}
@@ -1188,7 +1188,7 @@ def _fetch_biznesradar_valuation(symbol):
 # SEC wymaga w User-Agent nazwy i kontaktu (najlepiej e-mail), inaczej potrafi
 # odpowiadać 403. Adres tylko w zmiennej środowiskowej — repozytorium jest
 # publiczne. Bez niej podajemy adres aplikacji.
-_SEC_UA = 'StocksTracker ' + (os.environ.get('SEC_CONTACT', '').strip() or 'https://myfund-app.vercel.app')
+_SEC_UA = 'StocksTracker ' + (os.environ.get('SEC_CONTACT', '').strip() or 'https://zyskomierz.com')
 
 _SEC_TICKERS_CACHE = {'data': None, 'ts': 0}
 _SEC_TICKERS_TTL   = 86400  # 1 day
@@ -1601,7 +1601,7 @@ VAPID_PRIVATE_KEY = os.environ.get('VAPID_PRIVATE_KEY', '').strip()
 VAPID_PUBLIC_KEY  = os.environ.get('VAPID_PUBLIC_KEY', '').strip()
 # Kontakt dla usług push (mailto: albo https:). Prawdziwy adres tylko w zmiennej
 # środowiskowej — repozytorium jest publiczne. Zapas: adres aplikacji.
-VAPID_CLAIM_EMAIL = os.environ.get('VAPID_CLAIM_EMAIL', '').strip() or 'https://myfund-app.vercel.app'
+VAPID_CLAIM_EMAIL = os.environ.get('VAPID_CLAIM_EMAIL', '').strip() or 'https://zyskomierz.com'
 PUSH_CRON_SECRET  = os.environ.get('PUSH_CRON_SECRET', '').strip()
 
 
@@ -3346,7 +3346,7 @@ def _mail_later(to, message):
 
 # ── Plany Darmowy i Pro (billing.py) ─────────────────────────────────────────
 _PRO_PATHS = {'/api/portfolio-review', '/api/analyze', '/api/financials/summary', '/api/espi-digest'}      # analizy AI
-_APP_URL = os.environ.get('APP_URL', 'https://myfund-app.vercel.app').rstrip('/')
+_APP_URL = os.environ.get('APP_URL', 'https://zyskomierz.com').rstrip('/')
 
 
 def _billing_row(username=None, customer=None, create=False):

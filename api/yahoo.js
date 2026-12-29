@@ -10,7 +10,7 @@ import { yahooSymbol } from './_crypto.js';
 
 // Własna nazwa, nie udawana przeglądarka: na taką Yahoo odpowiada przy
 // sprawozdaniach kodem 429, a na podpisane zapytanie — danymi.
-const UA = 'Zyskomierz/1.0 (+https://myfund-app.vercel.app)';
+const UA = 'Zyskomierz/1.0 (+https://zyskomierz.com)';
 const SYMBOL  = /^[A-Z0-9.\-^=]{1,20}$/i;
 const TYPES   = /^((quarterly|annual|trailing)[A-Za-z]{2,60},?){1,90}$/;
 const MODULES = new Set(['defaultKeyStatistics', 'calendarEvents', 'financialData', 'summaryDetail', 'price', 'earningsTrend',

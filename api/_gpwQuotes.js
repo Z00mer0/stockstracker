@@ -6,7 +6,7 @@
 // Każda tabela to jedna strona z całym rynkiem, więc pobieramy ją raz na
 // kilka minut (fundusze raz na 6 godzin — wycena jest dzienna) i odpowiadamy z pamięci.
 
-const UA = 'Zyskomierz/1.0 (+https://myfund-app.vercel.app)';
+const UA = 'Zyskomierz/1.0 (+https://zyskomierz.com)';
 const MIN = 60_000;
 const TABLES = {
   shares:  { url: 'https://www.biznesradar.pl/gielda/akcje_gpw', ttl: 5 * MIN, parse: parseShares },

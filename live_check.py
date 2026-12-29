@@ -19,7 +19,7 @@ results = []
 
 
 def get(url, as_json=True):
-    req = urllib.request.Request(url, headers={'User-Agent': 'Zyskomierz/1.0 (+https://myfund-app.vercel.app)', 'Accept': '*/*'})
+    req = urllib.request.Request(url, headers={'User-Agent': 'Zyskomierz/1.0 (+https://zyskomierz.com)', 'Accept': '*/*'})
     with urllib.request.urlopen(req, timeout=40) as r:
         body = r.read()
     return json.loads(body) if as_json else body
