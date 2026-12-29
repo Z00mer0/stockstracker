@@ -59,7 +59,9 @@ test('konta: druga osoba nie widzi ani nie zmienia niczego z pierwszego konta', 
     expect(body, path).not.toContain(MARK);
     expect(body, path).not.toContain(p.id);
   }
-  expect(await (await b.post('/api/financials?symbol=PKO.WA&period=annual')).text()).not.toContain(MARK);
+  const statements = '/api/financials?symbol=PKO.WA&period=annual';
+  expect(await (await a.get(statements)).text()).toContain(MARK);
+  expect(await (await b.get(statements)).text()).not.toContain(MARK);
   for (const path of ['data', 'layout', 'access', 'changes']) expect((await b.get(`/api/portfolios/${p.id}/${path}`)).status(), path).toBe(403);
   expect((await b.get(`/api/share?portfolio_id=${p.id}`)).status()).toBe(404);
 
