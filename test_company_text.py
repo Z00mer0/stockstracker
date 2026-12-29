@@ -38,4 +38,12 @@ assert re.search(c.NEWS[1:], 'Ostatnio ogłosiła plan inwestycyjny.', re.I) and
 assert c.with_facts('A.\n\nB.', 'F.', '') == 'A.\n\nF.\n\nB.' and c.with_facts(None, 'F.') == 'F.' and c.with_facts('', '') == ''
 assert c.with_profile('P.', 'Umowa.\n\nSzansa.', 'F.') == 'P.\n\nUmowa.\n\nF.\n\n**Szanse i ryzyka (ocena AI):** Szansa.'
 assert c.with_profile('P.', 'Brak nowości.\n\nSzansa.', 'F.', '') == 'P.\n\nF.\n\n**Szanse i ryzyka (ocena AI):** Szansa.' and c.with_profile('P.', '', 'F.') == 'P.\n\nF.'
+
+# angielska wersja: te same liczby, angielski zapis, ani słowa po polsku
+en = c.results(snt, 'en') + ' ' + c.valuation({'currency': 'PLN', 'equity': 700e6, 'sharesOutstanding': 14.14e6}, dcf, 1254.4, '29.12.2026', 120, 'Buy', lang='en')
+assert '**898.71m PLN**' in en and 'Revenue fell 17.2% year on year' in en and '**58.70m PLN** more cash than debt' in en and '1,254.40 PLN is above this range, 175% above the base case' in en, en
+assert not re.search('[ąćęłńóśźż]', en), en
+assert c.with_profile('P.', 'Deal.\n\nGrowth.', 'F.', lang='en') == 'P.\n\nDeal.\n\nF.\n\n**Opportunities and risks (AI view):** Growth.'
+assert c.drop_empty_news('BRAK NOWOŚCI\n\nSzansa.') == 'Szansa.'
+assert c.numbers_kept('Umowa na 1 234,5 mln zł w III kwartale, 35 krajów', 'A PLN 1,234.5m deal in Q3, 35 countries') and not c.numbers_kept('35 krajów', '53 countries')
 print('OK test_company_text')

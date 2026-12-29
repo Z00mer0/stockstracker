@@ -28,6 +28,26 @@ full = len(json.dumps(fin)); short = len(json.dumps(c, separators=(',', ':')))
 check(short * 4 < full, f'rozmiar: {short} vs {full}')
 check(server._compact_financials({'periods': None})['periods'] == [], 'brak okresów')
 
+# Tłumaczenie na angielski: tekst ze zmienioną liczbą albo pominięty przez model wypada, awaria nie wywraca odpowiedzi.
+class Fake:
+    def __init__(self, reply):
+        self.reply, self.asked = reply, []
+        self.chat = self.completions = self
+
+    def create(self, **kw):
+        self.asked.append(kw)
+        if isinstance(self.reply, Exception):
+            raise self.reply
+        return type('R', (), {'choices': [type('C', (), {'message': type('M', (), {'content': self.reply})()})()]})()
+
+
+fake = Fake(json.dumps({'a': 'The company operates in 35 countries.', 'b': 'A PLN 45m contract.'}))
+got = server._in_english(fake, {'a': 'Spółka działa w 35 krajach.', 'b': 'Umowa na 54 mln zł.', 'c': 'Szansa.', 'd': ''})
+check(got == {'a': 'The company operates in 35 countries.'}, f'tłumaczenie: {got}')
+check('"d"' not in fake.asked[0]['messages'][0]['content'], 'pusty tekst w zapytaniu')
+check(server._in_english(Fake(RuntimeError('x')), {'a': 'Tekst.'}) == {} and server._in_english(fake, {}) == {}, 'awaria tłumaczenia')
+check([server._lang(x) for x in ('en', 'pl', None, 'de')] == ['en', 'pl', 'pl', 'pl'] and server._cache_key('AAPL', 'en') != server._cache_key('AAPL', 'pl') == 'AAPL', 'język')
+
 if fails:
     print('FAIL:'); [print(' -', f) for f in fails]; sys.exit(1)
 print('OK test_ai_prompt')

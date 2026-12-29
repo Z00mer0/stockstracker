@@ -42,7 +42,7 @@ function UpsideCard({ label, value, upside, note, range }) {
 
 export default function SummaryTab({ symbol, livePrice, name }) {
   const t = useT();
-  const { locale } = useLanguage();
+  const { locale, language } = useLanguage();
   const [raw, setRaw] = useState(null);
   const [summary, setSummary] = useState(null);
   const [profile, setProfile] = useState(null);
@@ -52,8 +52,6 @@ export default function SummaryTab({ symbol, livePrice, name }) {
   useEffect(() => {
     if (!symbol) return;
     setRaw(null);
-    setSummary(null);
-    setSummaryError(null);
     fetch(`/api/financials/keystats?symbol=${encodeURIComponent(symbol)}`, {
       })
       .then(r => r.json())
@@ -61,12 +59,15 @@ export default function SummaryTab({ symbol, livePrice, name }) {
       .catch(() => {});
   }, [symbol]);
 
+  // Inna spółka albo język: podsumowanie do pobrania od nowa.
+  useEffect(() => { setSummary(null); setSummaryError(null); }, [symbol, language]);
+
   // force: „Odśwież” — bez niego serwer oddawał zapisane podsumowanie (cache 7 dni).
   // Nazwa i kurs: bez nich AI zgadywało, czym jest spółka, i myliło wycenę z kursem.
   function fetchSummary(force = false) {
     setSummaryLoading(true);
     setSummaryError(null);
-    const qs = new URLSearchParams({ symbol, ...(name ? { name } : {}), ...(livePrice ? { price: String(livePrice) } : {}), ...(force ? { force: '1' } : {}) });
+    const qs = new URLSearchParams({ symbol, lang: language, ...(name ? { name } : {}), ...(livePrice ? { price: String(livePrice) } : {}), ...(force ? { force: '1' } : {}) });
     fetch(`/api/financials/summary?${qs}`, {
       })
       .then(r => r.json())
@@ -107,7 +108,7 @@ export default function SummaryTab({ symbol, livePrice, name }) {
       )}
 
       <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-faint)', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: 8 }}>
-        Podsumowanie AI
+        {t('sum_title')}
       </div>
 
       {summary ? (
@@ -118,7 +119,7 @@ export default function SummaryTab({ symbol, livePrice, name }) {
             style={{ display: 'inline-block', marginLeft: 8, fontSize: 12, color: 'var(--text-faint)', cursor: 'pointer', textDecoration: 'underline' }}
             onClick={() => fetchSummary(true)}
           >
-            Odśwież
+            {t('ai_refresh')}
           </span>
         </div>
       ) : (
@@ -140,7 +141,7 @@ export default function SummaryTab({ symbol, livePrice, name }) {
           )}
           {!summaryError && (
             <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 6 }}>
-              Groq AI · cache 7 dni
+              {t('sum_cache')}
             </div>
           )}
         </div>

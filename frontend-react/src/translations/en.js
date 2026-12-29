@@ -2338,6 +2338,8 @@ export default {
   search_exchange: 'Exchange',
   profile_source: 'Business description:',
   profile_source_site: 'company website',
+  sum_title: 'AI summary',
+  sum_cache: 'Groq AI · kept for 7 days',
   sum_generate: 'Generate summary',
   sum_generating: 'Generating…',
   err_boundary_title: 'Something went wrong',
