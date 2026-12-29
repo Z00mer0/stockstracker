@@ -8,6 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).parent
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools')]
 import build_etf_data as build                   # noqa: E402
+import etf_composition as comp                   # noqa: E402
 import etf_data                                  # noqa: E402
 import etf_kid_ter as kid                        # noqa: E402
 
@@ -55,9 +56,37 @@ def test_oplaty():
     assert kid.parse_list(rows, 'first')['IE00BKM4GZ66'] == 0.18
 
 
+def test_sklad():
+    rows = [(f'Spółka {n}', 10 - n / 2) for n in range(10)]
+    assert len(comp.positions(rows, {})) == 10
+    for zle in (rows[:9], [('Energy', 88.0), *rows[1:]], [('', 10.0), *rows[1:]]):      # niepełna, pomieszane kategorie, pusta nazwa
+        try:
+            comp.positions(zle, {})
+        except ValueError:
+            continue
+        raise AssertionError(zle)
+    assert comp.sector('Consumer…', ['Consumer…', 'Consumer Staples']) == 'consumer discretionary'
+    assert comp.ROW.search('ASML HOLDING NV        7.72     Austria      0.20').groups() == ('ASML HOLDING NV', '7.72')
+
+    funds = json.loads((ROOT / 'etf_data.json').read_text(encoding='utf-8'))['funds']
+    data = json.loads((ROOT / 'etf_composition.json').read_text(encoding='utf-8'))
+    assert len(data) > 200
+    for isin, c in data.items():
+        assert isin in funds and c['asOf'] and set(c) - {'asOf', 'assets'}, isin
+        for k in ('sectors', 'countries', 'maturity'):
+            assert k not in c or 85 < sum(c[k].values()) < 102, (isin, k)
+        assert sum(h['w'] for h in c.get('top', [])) <= 100.5, isin
+    sp = etf_data.lookup('SPYL.DE')['composition']
+    assert sp['countries']['US'] > 95 and sp['top'][0]['w'] > 3
+    look = etf_data.holdings('SPYL.DE')
+    assert 0.03 < look['holdings'][0]['weight'] < 0.2 and 0.9 < sum(look['sectors'].values()) < 1.02
+    assert etf_data.holdings('AAPL') is None and 'composition' not in etf_data.lookup('ETFBW20TR.WA')
+
+
 if __name__ == '__main__':
     test_karta()
     test_dane()
     test_acc_dist()
     test_oplaty()
+    test_sklad()
     print('WSZYSTKO OK')

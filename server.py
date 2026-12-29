@@ -10430,6 +10430,8 @@ def _parse_etf_holdings(summary):
 
 
 def _fetch_etf_holdings(symbol):
+    if own := etf_data.holdings(symbol):      # karta wystawcy; reszta z Yahoo
+        return own
     hit = _ETF_CACHE.get(symbol)
     if hit and time.time() - hit[0] < 24 * 3600:
         return hit[1]

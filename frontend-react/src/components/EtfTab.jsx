@@ -50,6 +50,7 @@ export default function EtfTab({ symbol, name, type, valueDisp = null, currency 
       const [all] = await Promise.all([loadEtfFacts().catch(() => null), loadFundInfo([symbol]).catch(() => {})]);
       const own = factsOf(all, symbol), card = fromCard(fundInfo(symbol));
       if (own) return { country: card?.country, ...own };
+      if (card?.top || card?.sectors || card?.maturity) return card;
       // Skład z Yahoo potrafi iść długo albo wcale — rejestr pokazujemy od razu.
       if (card && !cancelled) setFacts({ ...card, more: true });
       const yahoo = await fetch(`/api/etf-holdings?symbols=${encodeURIComponent(symbol)}`, { headers: authHeader(), signal: AbortSignal.timeout(25000) })
