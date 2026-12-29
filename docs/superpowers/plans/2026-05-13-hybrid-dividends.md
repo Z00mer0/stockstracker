@@ -318,7 +318,7 @@ W bloku `do_GET`, tuż przed linią `elif path in ('/', '/index.html', '/myfund.
         elif path.startswith('/api/dividends/upcoming'):
             qs      = dict(urllib.parse.parse_qsl(self.path.split('?', 1)[1] if '?' in self.path else ''))
             symbols = [s.strip() for s in qs.get('symbols', '').split(',') if s.strip()]
-            token   = os.environ.get('FINNHUB_TOKEN', 'd7uhj69r01qnv95nm3e0d7uhj69r01qnv95nm3eg')
+            token   = os.environ.get('FINNHUB_TOKEN', '')
             today   = __import__('datetime').datetime.now().strftime('%Y-%m-%d')
             results = []
 
