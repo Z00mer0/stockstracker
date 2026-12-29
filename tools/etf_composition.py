@@ -16,7 +16,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-from etf_facts import COUNTRY, SECTORS, bare, group, sec, sec_report, tidy, top
+from etf_facts import COUNTRY, SECTORS, bare, group, sec, sec_report, sec_tickers, tidy, top
 from etf_kid_ter import CACHE, MAX_AGE, ROOT, parse
 
 OUT = ROOT / 'etf_composition.json'
@@ -40,10 +40,28 @@ SAME = {
     'msci japan': ('MSCI Japan', 'EWJ'), 'msci australia': ('MSCI Australia', 'EWA'), 'msci pacific ex japan': ('MSCI Pacific ex Japan', 'EPP'), 'msci ac asia ex japan': ('MSCI AC Asia ex Japan', 'AAXJ'),
     'msci em': ('MSCI Emerging Markets', 'EEM'), 'msci em imi': ('MSCI Emerging Markets IMI', 'IEMG'), 'msci em ex china': ('MSCI Emerging Markets ex China', 'EMXC'), 'msci em asia': ('MSCI EM Asia', 'EEMA'),
     'msci china': ('MSCI China', 'MCHI'), 'msci india': ('MSCI India', 'INDA'),
+    'msci north america': ('MSCI North America', 'URTH', 'US CA'), 'msci nordic': ('MSCI Nordic Countries', 'URTH', 'DK FI NO SE'), 'msci europe ex uk': ('MSCI Europe ex UK', 'URTH', 'EUROPE -GB'),
+    'msci world ex emu': ('MSCI World ex EMU', 'URTH', '-EMU'), 'msci world ex europe': ('MSCI World ex Europe', 'URTH', '-EUROPE'), 'vanguard ftse global all cap': ('FTSE Global All Cap', 'VT'),
+    's&p smallcap 600': ('S&P SmallCap 600', 'IJR'), 's&p 500 quality': ('S&P 500 Quality', 'SPHQ'), 's&p 500 scored & screened': ('S&P 500 Scored & Screened', 'SNPE'),
+    'l&g artificial intelligence': ('ROBO Global Artificial Intelligence', 'THNQ'), 'vaneck junior gold miners': ('MVIS Global Junior Gold Miners', 'GDXJ'), 'invesco solar energy': ('MAC Global Solar Energy', 'TAN'),
+    # Branże: część indeksu szerokiego.
+    **{f'{base} {word}': (f'{name} {full}', *us, sector) for base, name, *us in (('s&p 500', 'S&P 500', 'IVV', None), ('msci usa', 'MSCI USA', 'PBUS', None), ('msci world', 'MSCI World', 'URTH', None), ('msci europe', 'MSCI Europe', 'URTH', 'EUROPE'))
+       for word, full, sector in (('technology', 'Information Technology', 'Technology'), ('health care', 'Health Care', 'Healthcare'), ('financials', 'Financials', 'Financial Services'), ('energy', 'Energy', 'Energy'),
+                                  ('consumer discretionary', 'Consumer Discretionary', 'Consumer Cyclical'), ('consumer staples', 'Consumer Staples', 'Consumer Defensive'), ('industrials', 'Industrials', 'Industrials'),
+                                  ('materials', 'Materials', 'Basic Materials'), ('utilities', 'Utilities', 'Utilities'), ('communication', 'Communication Services', 'Communication Services'))},
+    # Obligacje: ICE w iShares, Bloomberg u pozostałych.
+    **{f'ishares usd treasury bond{k}': (f'ICE US Treasury {n}', us, 'BONDS') for k, n, us in (('', 'Core Bond', 'GOVT'), (' 0-1yr', 'Short Bond', 'SHV'), (' 1-3yr', '1-3 Year Bond', 'SHY'), (' 3-7yr', '3-7 Year Bond', 'IEI'),
+                                                                                  (' 7-10yr', '7-10 Year Bond', 'IEF'), (' 10-20yr', '10-20 Year Bond', 'TLH'), (' 20+yr', '20+ Year Bond', 'TLT'))},
+    **dict.fromkeys(('invesco us treasury bond 1-3 year', 'spdr bloomberg 1-3 year us treasury bond'), ('Bloomberg US Treasury 1-3 Year', 'VGSH', 'BONDS')),
+    **dict.fromkeys(('invesco us treasury bond 10+ year', 'spdr bloomberg 10+ year us treasury bond', 'amundi us treasury bond long dated'), ('Bloomberg US Long Treasury', 'SPTL', 'BONDS')),
+    'spdr bloomberg 1-3 month t-bill': ('Bloomberg US Treasury Bills 1-3 Month', 'BIL', 'BONDS'), 'ishares us aggregate bond': ('Bloomberg US Aggregate Bond', 'AGG', 'BONDS'),
+    'ishares us mortgage backed securities': ('Bloomberg US Mortgage Backed Securities', 'MBB', 'BONDS'), 'ishares j.p. morgan usd em bond': ('J.P. Morgan EMBI Global Core', 'EMB', 'BONDS'),
+    'ishares usd corp bond': ('iBoxx $ Liquid Investment Grade', 'LQD', 'BONDS'), 'ishares broad usd high yield corp bond': ('ICE BofA US High Yield Constrained', 'USHY', 'BONDS'),
+    'ishares usd floating rate bond': ('Bloomberg US Floating Rate Note < 5 Years', 'FLOT', 'BONDS'),
 }
 # Słowa bez wpływu na skład: wystawca, waluta, zabezpieczenie kursu, klasa jednostek, sposób odwzorowania.
 NEUTRAL = re.compile(r"""\b(amundi|pea|core|ishares|xtrackers|invesco|eqqq|ubs|etf|ucits|hsbc|state\ street|spdr|bnp\ paribas|easy|deka|dz\ bank|finanzen\.net|vanguard|ossiam|dr|
-    swap|sf|ii|2|acc|dist|dis|cap|capitali[sz]ation|distribution|accumulating|distributing|usd|eur|gbp|jpy|cad|chf|heur|hedged|hdg|h|a-acc|[1-5][cd]|c|d|us\ small[\ -]cap)\b|\((de|ausschuettend)\)|[()–]|(?<=\s)-(?=\s)""", re.X)
+    swap|sf|ii|2|acc|dist|dis|cap|capitali[sz]ation|distribution|accumulating|distributing|sector|usd|eur|gbp|jpy|cad|mxn|sgd|chf|heur|hedged|hdg|h|a-acc|[1-5][cd]|c|d|us\ small[\ -]cap)\b|\((de|ausschuettend)\)|[()–]|(?<=\s)-(?=\s)""", re.X)
 
 
 def index_of(name):
@@ -52,6 +70,8 @@ def index_of(name):
     s = re.sub(r's ?& ?p ?500', 's&p 500', s)
     s = re.sub(r'nasdaq[ -]+100', 'nasdaq 100', s).replace('all country world investable market', 'acwi imi').replace('all country world', 'acwi').replace('ex-', 'ex ')
     s = re.sub(r'msci emerging( markets)?\b', 'msci em', s).replace('u.s.', 'us').replace('russell 1000 growth', 'russell 1000 us growth')
+    s = s.replace('ishares $', 'ishares usd').replace('all-cap', 'all cap').replace('scored and screened', 'scored & screened')
+    s = re.sub(r's&p us (.*) select sector', r's&p 500 \1', s).replace('information technology', 'technology').replace('communication services', 'communication')
     for index in sorted(SAME, key=len, reverse=True):
         if index in s:
             rest = NEUTRAL.sub(' ', s.replace(index, ' ', 1))
@@ -169,7 +189,8 @@ def main():
             if h.get('s'):
                 seen[bare(h['n'])].add(h['s'])
                 seen[h['n'].upper()].add(h['s'])
-    tickers = {n: s.copy().pop() for n, s in seen.items() if len(s) == 1}
+    # Spółki z giełd w USA z listy SEC („NSRGY”, „EADSF” to kwity z rynku pozagiełdowego, nie akcje z funduszu).
+    tickers = {n: s.replace('-', '.') for n, s in sec_tickers().items() if not re.fullmatch(r'[A-Z]{4}[FY]', s)} | {n: s.copy().pop() for n, s in seen.items() if len(s) == 1}
     readers = {'WisdomTree': wisdomtree}
 
     def one(isin):
@@ -190,10 +211,17 @@ def main():
     same = {isin: index for isin, f in funds.items() if isin not in out and (index := index_of(f['n']))}
     with ThreadPoolExecutor(3) as pool:      # SEC pozwala na 10 pytań na sekundę
         list(pool.map(sec_report, {SAME[i][1] for i in same.values()}))
-    parts = {index: tidy(sec(*SAME[index][1:])) for index in set(same.values())}
+    parts = {}
+    for index in sorted(set(same.values())):
+        try:
+            parts[index] = tidy(sec(*SAME[index][1:]))
+        except ValueError as e:
+            print('  ', index, '—', e, file=sys.stderr)
     for isin, index in same.items():
+        if index not in parts:
+            continue
         name, *us = SAME[index]
-        out[isin] = {k: parts[index][k] for k in ('sectors', 'countries', 'assets', 'top', 'asOf') if k in parts[index]} | {'idx': name, 'of': us[0]}
+        out[isin] = {k: parts[index][k] for k in ('sectors', 'countries', 'assets', 'maturity', 'top', 'asOf') if k in parts[index]} | {'idx': name, 'of': us[0]}
     print('z raportów SEC', dict(collections.Counter(c['idx'] for c in out.values() if 'of' in c)), file=sys.stderr)
     OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
     for i, c, bad in done:
