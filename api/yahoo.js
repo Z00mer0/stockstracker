@@ -21,8 +21,12 @@ const get = (url, headers = {}) => fetch(url, { headers: { 'User-Agent': UA, Acc
 
 // Ciasteczko i crumb wspólne dla ciepłej instancji funkcji.
 let session = null;
+// Po odmowie nie pytamy przez kwadrans: kolejne próby (po trzy zapytania na spółkę) tylko przedłużają limit.
+const PAUSE = 15 * 60_000;
+let refusedAt = 0;
 async function getSession(fresh) {
   if (session && !fresh && Date.now() - session.at < 3600_000) return session;
+  if (Date.now() - refusedAt < PAUSE) throw new Error('brak crumb');
   const seed = await get('https://fc.yahoo.com/').catch(() => null);
   const cookie = (seed?.headers.getSetCookie?.() ?? []).map(c => c.split(';')[0]).join('; ');
   for (const host of ['query1', 'query2']) {
@@ -30,6 +34,7 @@ async function getSession(fresh) {
     const crumb = r.ok ? (await r.text()).trim() : '';
     if (crumb && crumb.length < 40 && !crumb.includes('<')) return (session = { at: Date.now(), cookie, crumb });
   }
+  refusedAt = Date.now();
   throw new Error('brak crumb');
 }
 
