@@ -6092,9 +6092,13 @@ def _analyst_stamp(now):
 def _analyst_changes(symbols, lang='pl'):
     """Zmiany ocen i cen docelowych z ostatnich 3 dni na stronę Dziś, od najnowszych."""
     import concurrent.futures as _cf
-    stamp = _analyst_stamp(datetime.datetime.now(_WARSAW))
-    with _cf.ThreadPoolExecutor(max_workers=4) as ex:
-        found = list(ex.map(lambda s: _analyst_signal(s, stamp), symbols))
+    stamp, refused = _analyst_stamp(datetime.datetime.now(_WARSAW)), lambda: time.time() < _YF_REFUSED['until']
+    found = []
+    if not refused():
+        with _cf.ThreadPoolExecutor(max_workers=4) as ex:
+            found = list(ex.map(lambda s: _analyst_signal(s, stamp), symbols))
+    if refused():                       # strona ma napisać, że nie wiemy, a nie że zmian nie było
+        raise RuntimeError('Yahoo odmawia sesji')
     out = []
     for sym, sig in zip(symbols, found):
         events = (sig or {}).get('events')
@@ -6126,7 +6130,8 @@ def _analyst_signal(symbol, today):
                 sig = {'change': ch} if ch else None
             except Exception as e2:
                 log.warning(f'[analyst/finnhub] {symbol}: {type(e2).__name__}')
-                return None                 # bez cache — następne sprawdzenie spróbuje znowu
+        if not sig:
+            return None                     # bez cache — następne sprawdzenie spróbuje znowu
     _ANALYST_CACHE[symbol] = (today, sig)
     return sig
 

@@ -2699,7 +2699,7 @@ export default {
   // Import from a file (components/ImportModal.jsx)
   imp_title: 'Import from a file',
   imp_formats: 'CSV, Excel, PDF or a photo. You can pick several files at once.',
-  imp_supported: 'Upload a file from your broker: XTB, mBank, Bossa, DEGIRO, Interactive Brokers, Trading 212 or Revolut. Files from other brokers and your own spreadsheet work too. We work out what is inside.',
+  imp_supported: 'Upload a file from your broker: XTB, mBank, Bossa, DEGIRO, Interactive Brokers, Trading 212, Revolut or Trade Republic. Files from other brokers and your own spreadsheet work too. We work out what is inside.',
   imp_where: 'Best to export your whole transaction history, from the day you opened the account. In XTB: Account history → Export (XLSX).',
   imp_paste_title: 'Paste a table instead',
   imp_paste_hint: 'Copied from a spreadsheet or typed in: symbol, quantity, purchase price, currency, date.',

@@ -128,6 +128,72 @@ export function mbankRows(headers, rows) {
   };
 }
 
+// „Historia finansowa” z BOŚ: cała transakcja siedzi w kolumnie „szczegóły”
+// („PKOBP (PLPKO0000016) 10 x 62.10 PLN nr 000000000001”), a kwota ma już w sobie prowizję.
+// Zwraca { headers, rows } albo null, gdy to nie ten plik.
+const BOSSA_TRADE = /^(.+?) \((\w{12})\) ([\d\s.,]+) x ([\d\s.,]+) ([A-Z]{3})\b/;
+export function bossaRows(headers, rows) {
+  const names = headers.map(h => h.toLowerCase());
+  const at = ['data', 'tytuł operacji', 'szczegóły', 'kwota', 'waluta'].map(n => names.indexOf(n));
+  if (at.some(i => i < 0)) return null;
+  const num = v => parseFloat(String(v ?? '').replace(/\s/g, '').replace(',', '.'));
+  const lines = rows.map(r => { const [date, title, details, amount, currency] = at.map(i => r[i] ?? ''); return { date, title, amount, currency, trade: BOSSA_TRADE.exec(details) }; });
+  // Dywidenda ma samą nazwę, czasem dłuższą niż w transakcjach (ELEKTROTIM, a tam ELEKTROTI) — bierzemy tamtą, z ISIN-em.
+  const traded = new Map(lines.filter(l => l.trade).map(l => [l.trade[1], l.trade[2]]));
+  const known = name => (traded.has(name) ? name : [...traded.keys()].find(n => n.length > 4 && name.startsWith(n)) ?? name);
+  const out = (l, type, { name = '', isin = '', qty = '', price = '', currency = l.currency, fee = '', note = '' } = {}) => {
+    const symbol = currency === 'PLN' && name ? gpwTicker(name) ?? '' : '';
+    return [l.date, type, symbol, name, isin, qty, price, currency, fee, l.amount, l.currency, note, isin && currency === 'PLN' ? 'GPW' : ''];
+  };
+  return {
+    headers: ['date', 'type', 'symbol', 'name', 'isin', 'qty', 'price', 'currency', 'fee', 'total', 'currency (total)', 'note', 'exchange'],
+    rows: lines.map(l => {
+      const { title, trade } = l, amount = num(l.amount);
+      if (trade) {
+        const [, name, isin, q, p, currency] = trade, qty = num(q), price = num(p), value = qty * price, sold = /sprzeda/i.test(title);
+        const base = { name, isin, qty: String(qty), price: String(price), currency };
+        if (currency !== l.currency) return out(l, sold ? 'SELL' : 'BUY', base);      // z konta zeszła kwota po przeliczeniu
+        const fee = sold ? value - amount : -amount - value;
+        // Obligacje mają kurs w procentach nominału: cenę liczymy wtedy z kwoty.
+        if (fee < -0.01 || fee > value * 0.1 + 50) return out(l, sold ? 'SELL' : 'BUY', { ...base, price: String(Math.abs(amount) / qty) });
+        return out(l, sold ? 'SELL' : 'BUY', { ...base, fee: fee > 0.004 ? fee.toFixed(2) : '' });
+      }
+      const dividend = /^wypłata dywidendy (?:(?:brutto|netto) )?(.+)$/i.exec(title);
+      if (dividend && amount > 0) { const name = known(dividend[1].trim()); return out(l, 'DIV', { name, isin: traded.get(name) }); }
+      if (/podat|dywidend/i.test(title)) return out(l, 'fee', { note: title });
+      if (/odset/i.test(title)) return out(l, 'interest', { note: title });
+      if (/^(przelew|wpłat|wypłat)/i.test(title)) return out(l, amount < 0 ? 'withdrawal' : 'deposit');
+      return out(l, title || '?');
+    }),
+  };
+}
+
+// Eksport z Trade Republic: ISIN jest w kolumnie „symbol”, a konto służy też do płatności,
+// więc operacje bez papieru to zwykłe wpłaty i wypłaty. null, gdy to nie ten plik.
+export function tradeRepublicRows(headers, rows) {
+  const names = headers.map(h => h.toLowerCase());
+  if (['date', 'category', 'type', 'asset_class', 'symbol', 'shares', 'price', 'amount', 'fee', 'tax', 'currency'].some(n => !names.includes(n))) return null;
+  return rows.map(r => {
+    const c = Object.fromEntries(names.map((n, i) => [n, r[i] ?? ''])), num = v => parseFloat(v) || 0;
+    const isin = /^[A-Z]{2}\w{9}\d$/.test(c.symbol) ? c.symbol : '', name = c.name || c.symbol;
+    if (c.category === 'TRADING' && /^(BUY|SELL)$/.test(c.type)) return [c.date, c.type, '', name, isin, String(Math.abs(num(c.shares))), c.price, c.currency, c.fee, '', '', ''];
+    if (/^(DIVIDEND|DISTRIBUTION)$/.test(c.type) && num(c.amount) > 0) return [c.date, 'DIV', '', name, isin, '', c.amount, c.currency, '', c.tax, '', ''];
+    // Podział, akcje w prezencie, wykup obligacji: zostaje nazwa operacji, okno importu wymieni ją jako pominiętą.
+    if (c.symbol || c.category !== 'CASH') return [c.date, `TR ${c.type}`];
+    const net = num(c.amount) + num(c.fee) + num(c.tax);
+    return [c.date, c.type === 'INTEREST_PAYMENT' ? 'interest' : net < 0 ? 'withdrawal' : 'deposit', '', '', '', '', net.toFixed(2), c.currency, '', '', '', ''];
+  });
+}
+
+// „Historia transakcji” z ING nie ma nagłówka: data, numer, papier, rodzaj, liczba, kurs, wartość, prowizja, saldo.
+// Rozpoznajemy ją po tym, że w każdym wierszu liczba razy kurs daje wartość.
+export const ING_HEADERS = ['date', '', 'name', 'type', 'qty', 'price', 'total', 'fee', ''];
+export function isIngHistory(lines) {
+  const num = v => parseFloat(String(v ?? '').replace(/\s/g, '').replace(',', '.'));
+  return lines.every(c => c.length >= 8 && /^\d{1,4}[-./]\d{1,2}[-./]\d{1,4}/.test(c[0]) && /^(k|s|kupno|sprzedaż)$/i.test(c[3])
+    && Math.abs(num(c[4]) * num(c[5]) - Math.abs(num(c[6]))) <= 0.02);
+}
+
 // Skrócone nazwy z GPW (tak podają je biura) → ticker, gdy różnią się od niego. ETF-y mają nazwę równą tickerowi.
 const GPW_NAMES = {
   PKOBP: 'PKO', PKNORLEN: 'PKN', ORLEN: 'PKN', PEKAO: 'PEO', KGHM: 'KGH', CDPROJEKT: 'CDR', DINOPL: 'DNP', ALLEGRO: 'ALE',
@@ -136,6 +202,7 @@ const GPW_NAMES = {
   HANDLOWY: 'BHW', MILLENNIUM: 'MIL', BOGDANKA: 'LWB', GRUPAAZOTY: 'ATT', EUROCASH: 'EUR', TSGAMES: 'TEN', PLAYWAY: 'PLW',
   DOMDEV: 'DOM', DEVELIA: 'DVL', AMREST: 'EAT', WIRTUALNA: 'WPL', KERNEL: 'KER', BENEFIT: 'BFT', RAINBOW: 'RBW', NEUCA: 'NEU',
   AUTOPARTN: 'APR', INTERCARS: 'CAR', COGNOR: 'COG', SYNEKTIK: 'SNT', CREOTECH: 'CRI', LUBAWA: 'LBW', ASBIS: 'ASB', ATAL: '1AT',
+  ELEKTROTI: 'ELT', ELEKTROTIM: 'ELT', CYBERFLKS: 'CBF', DIAG: 'DIA',
 };
 export const gpwTicker = name => { const key = String(name).toUpperCase().replace(/\s/g, ''), t = GPW_NAMES[key] ?? (/^ETF[A-Z0-9]+$/.test(key) ? key : null); return t ? `${t}.WA` : null; };
 

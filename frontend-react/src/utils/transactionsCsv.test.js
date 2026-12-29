@@ -190,6 +190,61 @@ describe('import z wyciągów', () => {
     expect(parseTransactionsCsv(csv, id).valid.map(x => [x.type, x.symbol, x.qty, x.price, x.fee])).toEqual([['BUY', 'PKO.WA', 10, 62.1, 3], ['SELL', 'PKO.WA', 4, 70, 3]]);
   });
 
+  it('BOŚ, historia finansowa: transakcja w kolumnie „szczegóły”, prowizja w kwocie', () => {
+    const csv = [
+      'data;tytuł operacji;szczegóły;kwota;waluta',
+      '2026-05-20;Przelew z DM BOŚ;;-100,00;PLN',
+      '2026-05-19;Opłata za prowadzenie rachunku;;-10,00;PLN',
+      '2026-05-18;Podatek od dywidendy ELEKTROTIM;;-3,80;PLN',
+      '2026-05-18;Wypłata dywidendy brutto ELEKTROTIM;;20,00;PLN',
+      '2026-05-15;Rozliczenie transakcji kupna:;APPLE (US0378331005) 2 x 200.00 USD nr 000000000005;-1610,00;PLN',
+      '2026-05-14;Rozliczenie transakcji sprzedaży:;ASBIS (CY1000031710) 4 x 30.00 PLN nr 000000000004;115,00;PLN',
+      '2026-05-13;Rozliczenie transakcji sprzedaży:;ASBIS (CY1000031710) 1 x 30.00 PLN nr 000000000003;30,00;PLN',
+      '2026-05-12;Rozliczenie transakcji kupna:;ELEKTROTI (PLELEKT00016) 1 000 x 40.50 PLN nr 000000000002;-40653,90;PLN',
+      '2026-05-11;Przekształcenie papierów;;0,00;PLN',
+      '2026-05-11;Rozliczenie transakcji kupna:;OBLIGACJA (PL0000000001) 2 x 99.50 PLN nr 000000000001;-1994,00;PLN',
+      '2026-05-10;Przelew do DM BOŚ;;50000,00;PLN',
+    ].join('\n');
+    const { headers, rows } = readCsv(csv), r = rowsToTransactions(rows, guessMapping(headers, rows), id);
+    expect(r.valid.map(x => [x.type, x.symbol, x.qty, x.price, x.currency, x.fee])).toEqual([
+      ['CASH', '', null, -100, 'PLN', undefined], ['CASH', '', null, -10, 'PLN', undefined], ['CASH', '', null, -3.8, 'PLN', undefined],
+      ['DIV', 'ELT.WA', null, 20, 'PLN', undefined], ['BUY', '', 2, 200, 'USD', undefined],
+      ['SELL', 'ASB.WA', 4, 30, 'PLN', 5], ['SELL', 'ASB.WA', 1, 30, 'PLN', undefined], ['BUY', 'ELT.WA', 1000, 40.5, 'PLN', 153.9],
+      ['BUY', '', 2, 997, 'PLN', undefined], ['CASH', '', null, 50000, 'PLN', undefined],
+    ]);
+    expect(r.valid[4]).toMatchObject({ cashAmount: -1610, cashCurrency: 'PLN' });
+    expect(r.valid.map(x => x.kind)).toEqual([undefined, 'fee', 'fee', ...Array(7).fill(undefined)]);
+    expect(r.unresolved.map(u => [u.key, u.suffix])).toEqual([['US0378331005', undefined], ['PL0000000001', '.WA']]);
+    expect([r.skippedCount, r.skippedTypes]).toEqual([1, [{ type: 'Przekształcenie papierów', n: 1 }]]);
+    // Gotówka po imporcie to suma kolumny „kwota”.
+    const all = rowsToTransactions(rows, guessMapping(headers, rows), id, { US0378331005: 'AAPL', PL0000000001: 'OBL.WA' }).valid.reverse();
+    expect(planImport({}, { incoming: all, rate: () => 1 }).cash.PLN).toBeCloseTo(5793.3, 2);
+  });
+
+  it('Trade Republic: ISIN w kolumnie symbolu, płatności kartą jako wypłaty', () => {
+    const csv = [
+      'datetime,date,account_type,category,type,asset_class,name,symbol,shares,price,amount,fee,tax,currency,original_amount,original_currency,fx_rate,description,transaction_id',
+      '"2026-03-01T10:00:00Z","2026-03-01","DEFAULT","CASH","CUSTOMER_INBOUND","","","","","","500.000000","","","EUR","","","","",a',
+      '"2026-03-02T10:00:00Z","2026-03-02","DEFAULT","TRADING","BUY","STOCK","Apple","US0378331005","0.5000000000","200.000000","-100.000000","-1.000000","","EUR","","","","",b',
+      '"2026-03-03T10:00:00Z","2026-03-03","DEFAULT","CASH","CARD_TRANSACTION","","Sklep","","","","-6.400000","","","EUR","","","","",c',
+      '"2026-03-04T10:00:00Z","2026-03-04","DEFAULT","CASH","INTEREST_PAYMENT","","","","","","4.000000","","-1.000000","EUR","","","","",d',
+      '"2026-03-05T10:00:00Z","2026-03-05","DEFAULT","CASH","DIVIDEND","STOCK","Apple","US0378331005","0.5000000000","","2.870000","","-0.760000","EUR","3.12","USD","0.919872","",e',
+      '"2026-03-06T10:00:00Z","2026-03-06","DEFAULT","CORPORATE_ACTION","SPLIT","STOCK","Apple","US0378331005","1.5000000000","","","","","EUR","","","","",f',
+      '"2026-03-07T10:00:00Z","2026-03-07","DEFAULT","TRADING","SELL","STOCK","Apple","US0378331005","-0.2000000000","210.000000","42.000000","-1.000000","","EUR","","","","",g',
+    ].join('\n');
+    const { headers, rows } = readCsv(csv), r = rowsToTransactions(rows, guessMapping(headers, rows), id, { US0378331005: 'APC.DE' });
+    expect(r.valid.map(x => [x.date, x.type, x.symbol, x.qty, x.price, x.currency, x.fee ?? x.tax])).toEqual([
+      ['2026-03-01', 'CASH', '', null, 500, 'EUR', undefined], ['2026-03-02', 'BUY', 'APC.DE', 0.5, 200, 'EUR', 1], ['2026-03-03', 'CASH', '', null, -6.4, 'EUR', undefined],
+      ['2026-03-04', 'CASH', '', null, 3, 'EUR', undefined], ['2026-03-05', 'DIV', 'APC.DE', null, 2.87, 'EUR', 0.76], ['2026-03-07', 'SELL', 'APC.DE', 0.2, 210, 'EUR', 1],
+    ]);
+    expect(r.skippedTypes).toEqual([{ type: 'TR SPLIT', n: 1 }]);
+  });
+
+  it('ING: historia transakcji bez nagłówka', () => {
+    const csv = '2026-04-01;100001;PKOBP;K;10;62,10;621,00;3,00;5000,00\n2026-05-01;100002;PKOBP;S;4;70,00;280,00;3,00;5277,00';
+    expect(parseTransactionsCsv(csv, id).valid.map(x => [x.date, x.type, x.symbol, x.qty, x.price, x.fee])).toEqual([['2026-04-01', 'BUY', 'PKO.WA', 10, 62.1, 3], ['2026-05-01', 'SELL', 'PKO.WA', 4, 70, 3]]);
+  });
+
   it('DEGIRO: waluta w kolumnie bez nazwy, opłata w euro przeliczona', () => {
     const csv = [
       'Date,Time,Product,ISIN,Reference exchange,Venue,Quantity,Price,,Local value,,Value EUR,Exchange rate,AutoFX Fee,Transaction and/or third party fees EUR,Total EUR,Order ID',
