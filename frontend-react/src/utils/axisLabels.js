@@ -34,6 +34,6 @@ export function roundTicks(min, max, count = 4) {
   const mag = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].map(k => k * mag).find(s => s >= raw);
   const out = [];
-  for (let k = Math.ceil(min / step); k * step <= max; k++) out.push(k * step);
+  for (let k = Math.ceil(min / step); k * step <= max; k++) out.push(k * step || 0);     // -0 pokazywało się jako „-0”
   return out;
 }

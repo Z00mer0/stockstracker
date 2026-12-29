@@ -1,5 +1,6 @@
 import { axisDate, dateAxisLabels, roundTicks } from '../utils/axisLabels.js';
 import { formatDate } from '../utils/format.js';
+import { paidText, valueScale } from '../utils/valueChart.js';
 import { useRef, useState, useEffect } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { usePrivacy } from '../context/PrivacyContext';
@@ -21,7 +22,6 @@ const LEGEND_H = 34;
 export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1, compact = false, fill = false }) {
   const { M, H: baseH } = compact ? SIZE.compact : SIZE.full;
   const [boxH, setBoxH] = useState(0);
-  const H = fill ? Math.max(baseH, boxH - M.top - M.bottom - LEGEND_H) : baseH;
   const { locale } = useLanguage();
   const t = useT();
   const { isPrivate } = usePrivacy();
@@ -57,23 +57,19 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
   if (!data || data.length < 2) return null;
 
   const chartW = svgWidth - M.right - M.left;
-  const totalH = H + M.top + M.bottom;
 
   // Przekonwertowane od razu na displayCurrency przez per-pkt fx —
   // Y-oś i scale operują na spójnych jednostkach niezależnie od dnia.
   const totals    = data.map(d => (d.total    ?? 0) / rateFor(d));
-  const investeds = data.map(d => (d.invested ?? 0) / rateFor(d));
-  const hasInvested = !compact && data.some(d => d.invested != null && d.invested > 0);
+  const investeds = data.map(d => (d.invested == null ? null : d.invested / rateFor(d)));
+  const hasInvested = !compact && investeds.some(v => v != null);
 
-  // Scale based on totals; never let stale/zero invested values distort the Y-axis
-  const scaleVals = [...totals];
-  const minTotal = Math.min(...totals);
-  // Include invested in scale only if it's in a reasonable range (≥ 30% of min total)
-  const saneinvesteds = investeds.filter(v => v > 0 && v >= minTotal * 0.3);
-  if (!compact && saneinvesteds.length) scaleVals.push(...saneinvesteds);
-
-  const minVal = Math.min(...scaleVals) * 0.992;
-  const maxVal = Math.max(...scaleVals) * 1.008;
+  const { min: minVal, max: maxVal, showPaid } = valueScale(totals, compact ? [] : investeds);
+  // Gdy linia wpłat jest poza skalą, legenda podaje jej kwotę i zajmuje dwa wiersze.
+  const offScale = hasInvested && !showPaid ? paidText(investeds.findLast(v => v != null)) : null;
+  const legendH = offScale ? LEGEND_H + 20 : LEGEND_H;
+  const H = fill ? Math.max(baseH + LEGEND_H - legendH, boxH - M.top - M.bottom - legendH) : baseH;
+  const totalH = H + M.top + M.bottom;
   const range  = maxVal - minVal || 1;
 
   const xScale = (i) => M.left + (i / (data.length - 1)) * chartW;
@@ -83,7 +79,7 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
     values.map((v, i) => `${i === 0 ? 'M' : 'L'}${xScale(i).toFixed(1)},${yScale(v).toFixed(1)}`).join(' ');
 
   const totalPath = buildPath(totals);
-  const baseY = (M.top + H).toFixed(1);
+  const baseY = yScale(Math.max(0, minVal)).toFixed(1);
   const areaPath = `${totalPath} L${xScale(data.length - 1).toFixed(1)},${baseY} L${M.left.toFixed(1)},${baseY} Z`;
 
   const isUp      = totals[totals.length - 1] >= totals[0];
@@ -92,7 +88,7 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
   // Y-axis ticks
   const tickCount = 5;
   const tickStep  = (maxVal - minVal) / (tickCount - 1);
-  const yTicks    = compact ? roundTicks(minVal, maxVal) : Array.from({ length: tickCount }, (_, i) => minVal + i * tickStep);
+  const yTicks    = compact ? roundTicks(minVal, maxVal) : minVal < 0 ? roundTicks(minVal, maxVal, 6) : Array.from({ length: tickCount }, (_, i) => minVal + i * tickStep);
   const tickText  = v => (!compact ? `${fmtVal(v)} ${currLabel}`
     : Math.abs(v) >= 1e6 ? v.toLocaleString(locale, { notation: 'compact', maximumFractionDigits: 2 }) : fmtVal(v));
 
@@ -100,6 +96,10 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
   const dateLabels = compact
     ? dateAxisLabels(data, chartW, 80).map(l => (l.i === 0 ? { ...l, dx: 16 } : l))
     : dateAxisLabels(data, chartW);
+
+  const paid = hasInvested && tooltip?.invested != null ? paidText(tooltip.invested) : null;
+  const tipW = paid ? 240 : 160;
+  const pl = Math.round(tooltip?.pl ?? 0) || 0;     // „-0 zł” to zero
 
   const handleMouseMove = (e) => {
     if (!svgRef.current) return;
@@ -156,19 +156,15 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
         {/* Area fill */}
         <path d={areaPath} fill="url(#hc-area)" />
 
-        {/* Invested line (dashed, slate) — skip zero/outlier segments */}
-        {hasInvested && saneinvesteds.length > 0 && (() => {
-          const parts = [];
-          let pen = true;
-          for (let i = 0; i < investeds.length; i++) {
-            const v = investeds[i];
-            if (!v || v < minTotal * 0.3) { pen = true; continue; }
-            parts.push(`${pen ? 'M' : 'L'}${xScale(i).toFixed(1)},${yScale(v).toFixed(1)}`);
-            pen = false;
-          }
-          const d = parts.join(' ');
-          return d ? <path d={d} fill="none" stroke="var(--border-strong)" strokeWidth={1.5} strokeDasharray="5,3" /> : null;
-        })()}
+        {minVal < 0 && <line x1={M.left} x2={svgWidth - M.right} y1={yScale(0)} y2={yScale(0)} stroke="var(--text-faint)" strokeWidth={1} />}
+
+        {/* Wpłaty minus wypłaty; przerwa tam, gdzie brak danych */}
+        {showPaid && (
+          <path
+            d={investeds.map((v, i) => (v == null ? '' : `${investeds[i - 1] == null ? 'M' : 'L'}${xScale(i).toFixed(1)},${yScale(v).toFixed(1)}`)).join(' ')}
+            fill="none" stroke="var(--text-dim)" strokeWidth={1.5} strokeDasharray="5,3"
+          />
+        )}
 
         {/* Portfolio value line */}
         <path d={totalPath} fill="none" stroke={lineColor} strokeWidth={2} strokeLinejoin="round" />
@@ -203,21 +199,22 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
         <div
           className="absolute z-10 bg-slate-900 border border-slate-600 rounded-lg p-2.5 text-small pointer-events-none shadow-xl"
           style={{
-            left: tooltip.screenX > svgWidth / 2 ? tooltip.screenX - 185 : tooltip.screenX + 14,
+            width: tipW,
+            left: Math.max(0, Math.min(svgWidth - tipW, tooltip.screenX > svgWidth / 2 ? tooltip.screenX - tipW - 14 : tooltip.screenX + 14)),
             top:  Math.max(4, tooltip.y - 72),
           }}
         >
           <p className="font-semibold text-slate-300 mb-1.5">{formatDate(tooltip.date, locale)}</p>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-slate-400">
+          <div className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 text-slate-400 [&>span:nth-child(even)]:whitespace-nowrap">
             <span>{t('hist_value')}</span>
             <span className={`text-slate-100 text-right font-semibold${isPrivate ? ' privacy-blur' : ''}`}>{fmtVal(tooltip.total)} {currLabel}</span>
-            {hasInvested && tooltip.invested != null && (
+            {paid && (
               <>
-                <span>{t('invested_label_short')}</span>
-                <span className={`text-slate-400 text-right${isPrivate ? ' privacy-blur' : ''}`}>{fmtVal(tooltip.invested)} {currLabel}</span>
-                <span>{t('col_pl')}</span>
-                <span className={`text-right font-semibold ${tooltip.pl >= 0 ? 'text-emerald-400' : 'text-rose-400'}${isPrivate ? ' privacy-blur' : ''}`}>
-                  {tooltip.pl >= 0 ? '+' : ''}{fmtVal(tooltip.pl)} {currLabel}
+                <span>{t(paid.label)}</span>
+                <span className={`text-slate-400 text-right${isPrivate ? ' privacy-blur' : ''}`}>{fmtVal(paid.amount)} {currLabel}</span>
+                <span>{t('stats_total_gain')}</span>
+                <span className={`text-right font-semibold ${pl >= 0 ? 'text-emerald-400' : 'text-rose-400'}${isPrivate ? ' privacy-blur' : ''}`}>
+                  {pl > 0 ? '+' : ''}{fmtVal(pl)} {currLabel}
                 </span>
               </>
             )}
@@ -234,7 +231,9 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
         {hasInvested && (
           <div className="hc-legend-item">
             <svg width="18" height="4" aria-hidden="true"><line x1="0" y1="2" x2="18" y2="2" stroke="var(--text-dim)" strokeWidth="1.8" strokeDasharray="5,3" strokeLinecap="round" /></svg>
-            <span>{t('legend_invested')}</span>
+            {offScale
+              ? <span>{t(offScale.label)} <span className={blurCls}>{fmtVal(offScale.amount)} {currLabel}</span> ({t('legend_off_scale')})</span>
+              : <span>{t('legend_invested')}</span>}
           </div>
         )}
       </div>}

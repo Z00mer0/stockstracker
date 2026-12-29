@@ -183,9 +183,9 @@ test('portfel w dolarach: koszt i wpłaty w dolarach z dnia zakupu, legenda i st
   await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
   const stats = page.locator('.card', { hasText: 'Statystyki' }).first();
   const row = name => stats.locator('.rail-stat', { hasText: name });
-  await expect(row('Koszt zakupu')).toContainText('900,00 USD');              // 5 × 180 $, a nie 900 × 3,2 / dzisiejszy kurs
+  await expect(row('Koszt otwartych pozycji')).toContainText('900,00 USD');              // 5 × 180 $, a nie 900 × 3,2 / dzisiejszy kurs
   await expect(row('Zysk niezrealizowany')).toContainText('+100,00 USD');     // 5 × (200 − 180)
-  await expect(row('Wpłaty minus wypłaty')).toContainText('800,00 USD');      // 900 + 100 − 200 zysku ze sprzedaży
+  await expect(row('Wpłacono netto')).toContainText('800,00 USD');      // 900 + 100 − 200 zysku ze sprzedaży
   await expect(row('Zysk razem')).toContainText('+300,00 USD');
   await expect(row('w tym kursy walut')).toHaveCount(0);
   for (const size of [{ width: 1366, height: 900 }, { width: 393, height: 852 }]) {

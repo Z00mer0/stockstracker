@@ -16,6 +16,7 @@ import { Button, Card, EmptyState, FullscreenButton, SegmentedControl } from '..
 import { cx } from '../../components/ui/cx.js';
 import { fmt } from './positionCells.jsx';
 import { rowsInRange } from '../../utils/valueHistory.js';
+import { paidText } from '../../utils/valueChart.js';
 import { returnSeries } from '../../utils/historyStats.js';
 import { axisProps, tooltipProps } from '../../components/charts/theme.js';
 import DrawdownCard from './DrawdownCard.jsx';
@@ -275,8 +276,8 @@ export default function PortfolioOverview({
                     )}
                     {paidIn != null && (<>
                       <div className="rail-stat">
-                        <span className="rs-lbl">{t('stats_paid_in')}</span>
-                        <span className="rs-val">{fmt(portToDisp(paidIn), 2, locale)} {portCurrLabel}</span>
+                        <span className="rs-lbl">{t(paidText(paidIn).label)}</span>
+                        <span className="rs-val">{fmt(portToDisp(paidText(paidIn).amount), 2, locale)} {portCurrLabel}</span>
                       </div>
                       <div className="rail-stat" title={t('stats_total_gain_hint')}>
                         <span className="rs-lbl">{t('stats_total_gain')}</span>

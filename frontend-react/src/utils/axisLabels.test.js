@@ -34,3 +34,7 @@ it('axisDate: rok dopiero przy danych dłuższych niż rok', () => {
   expect(axisDate('2024-03-20', span('2024-03-20', '2026-12-28'), 'pl-PL')).toBe('03.2024');
   expect(axisDate('2026-03-20', span('2026-01-02', '2026-12-28'), 'pl-PL')).toBe('20 mar');
 });
+
+it('roundTicks: oś przez zero ma zero bez minusa', () => {
+  expect(roundTicks(-28000, 104000)).toEqual([0, 50000, 100000]);
+});
