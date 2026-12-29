@@ -6,6 +6,7 @@ import { useApp } from '../context/AppContext';
 import SymbolInput from './shared/SymbolInput.jsx';
 import { usePriceOnDate } from '../hooks/usePriceOnDate.js';
 import { currencyForSymbol } from '../utils/priceOnDate.js';
+import { symbolUnknown } from '../utils/tradeCheck.js';
 
 const CURRENCIES = ['PLN', 'USD', 'EUR', 'GBP'];
 
@@ -27,6 +28,7 @@ export default function AddStockModal({ existingPortfolio, onSave, onClose, init
   const [funding, setFunding]  = useState('topup');
   const [saving, setSaving]    = useState(false);
   const [error, setError]      = useState('');
+  const [warned, setWarned]    = useState('');       // nieznany symbol: drugie „Dodaj” zapisuje
   // Waluta i cena podpowiadane z symbolu i kursu z dnia zakupu, dopóki
   // użytkownik sam ich nie zmieni.
   const [currencyTouched, setCurrencyTouched] = useState(false);
@@ -54,7 +56,11 @@ export default function AddStockModal({ existingPortfolio, onSave, onClose, init
     if (isNaN(resolvedPrice) || resolvedPrice <= 0) { setError(t('err_enter_price')); return; }
     const feeNum = parseFloat(fee);
     if (feeNum < 0) { setError(t('err_enter_price')); return; }
+    if (date > today) { setError(t('err_future_date')); return; }
     setSaving(true); setError('');
+    if (!existing && warned !== sym && await symbolUnknown(sym)) {
+      setWarned(sym); setError(`${t('warn_symbol_unknown')} ${t('warn_save_anyway')}`); setSaving(false); return;
+    }
     try {
       await onSave({ symbol: sym, qty: resolvedQty, price: resolvedPrice, currency: effCurrency, date, note: note.trim(), funding, ...(feeNum > 0 ? { fee: feeNum } : {}) });
       onClose();

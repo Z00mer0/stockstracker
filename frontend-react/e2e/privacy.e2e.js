@@ -78,7 +78,7 @@ test('tryb prywatności ukrywa kwoty w rozwiniętych podatkach', async ({ page, 
   await expect(main).toContainText('z 1377 szt.');
   const leaks = () => page.evaluate(() => {
     const hidden = el => { for (let e = el; e; e = e.parentElement) if (/blur/.test(getComputedStyle(e).filter)) return true; return false; };
-    const inputs = [...document.querySelectorAll('main input[type=number]')].filter(i => Number(i.value) > 0 && !hidden(i)).map(i => `pole ${i.getAttribute('aria-label')}: ${i.value}`);
+    const inputs = [...document.querySelectorAll('main input[inputmode=decimal], main input[inputmode=numeric]')].filter(i => Number(i.value) > 0 && !hidden(i)).map(i => `pole ${i.getAttribute('aria-label')}: ${i.value}`);
     const labels = [...document.querySelectorAll('main [title], main [aria-label]')].flatMap(e => [e.getAttribute('title'), e.getAttribute('aria-label')]).filter(v => /\d[\d\s\u00a0\u202f,]*(zł|PLN|szt)/.test(v ?? ''));
     return [...inputs, ...labels];
   });

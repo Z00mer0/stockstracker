@@ -58,7 +58,7 @@ test('cykl życia pozycji: dodaj → dokup → sprzedaj → edytuj → dywidenda
   // Edycja średniej
   await (await rowMenu(page, 'AAPL')).getByRole('menuitem', { name: 'Edytuj pozycję' }).click();
   const edit = page.getByRole('dialog');
-  await edit.locator('input[type=number]').nth(1).fill('185');
+  await edit.locator('input[inputmode=decimal]').nth(1).fill('185');
   await edit.getByRole('button', { name: /Zapisz/ }).click();
   await expect(edit).toBeHidden();
   await expect.poll(async () => holding(await serverData(context.request, p.id), 'AAPL').avgPrice).toBe(185);
