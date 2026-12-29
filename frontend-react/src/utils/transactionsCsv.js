@@ -6,7 +6,7 @@
 // pozwala każde dopasowanie poprawić ręcznie. Liczby „1 234,56", „$12.30",
 // „USD 12.30" i daty „17.10.2026", „2026-10-17 14:30" są rozpoznawane.
 
-import { COMMON_HEADERS, degiroRows, gpwTicker, ibkrRows, mbankRows, venueSuffix } from './csvBrokers.js';
+import { COMMON_HEADERS, degiroRows, gpwTicker, ibkrRows, isPence, mbankRows, venueSuffix } from './csvBrokers.js';
 import { localDate } from './localDate.js';
 import { excelSerialToISO } from './spreadsheet.js';
 import { brokerCurrency, normalizeSymbol } from './brokerImport.js';
@@ -222,8 +222,7 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
     }
     let currency = (cell(row, 'currency') || cell(row, 'totalCurrency') || (isin.startsWith('PL') || !symbol ? 'PLN' : brokerCurrency(symbol))).toUpperCase();
 
-    // Londyn podaje ceny w pensach.
-    if (currency === 'GBX') { currency = 'GBP'; price /= 100; }
+    if (isPence(cell(row, 'currency') || cell(row, 'totalCurrency'))) { currency = 'GBP'; price /= 100; }
 
     const kind = { INTEREST: 'interest', FEE: 'fee' }[type];
     const isCash = type === 'CASH' || type === 'CASH_IN' || type === 'CASH_OUT' || !!kind;

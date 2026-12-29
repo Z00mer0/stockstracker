@@ -104,6 +104,9 @@ const venueTicker = name => {
   return m && m[2] in VENUE_SUFFIX ? m[1] + VENUE_SUFFIX[m[2]] : '';
 };
 
+// Londyn podaje ceny w pensach: „GBX” albo „GBp” („GBP” to funty).
+export const isPence = currency => currency === 'GBp' || /^gbx$/i.test(currency);
+
 // Historia z mBanku: kurs jest w walucie giełdy, a wartość i prowizja zwykle w złotych — tyle
 // naprawdę zeszło z rachunku. Zwraca { headers, rows } albo null, gdy to nie ten plik.
 export function mbankRows(headers, rows) {
@@ -115,10 +118,12 @@ export function mbankRows(headers, rows) {
   return {
     headers: ['date', 'type', 'symbol', 'name', 'qty', 'price', 'currency', 'fee', 'total', 'currency (total)', 'exchange'],
     rows: rows.map(r => {
-      const cur = r[price + 1], paid = num(r[total]), cost = num(r[fee]), sold = /^s$/i.test(r[side] ?? '');
-      const inTrade = r[fee + 1] === cur || !paid ? cost : cost * num(r[qty]) * num(r[price]) / paid;
-      const settled = r[fee + 1] === r[total + 1] ? paid + (sold ? -cost : cost) : paid;
-      return [r[date], r[side], venueTicker(r[name]), r[name], r[qty], r[price], cur, inTrade ? inTrade.toFixed(2) : '', settled ? settled.toFixed(2) : '', r[total + 1], r[venue] ?? ''];
+      const pence = isPence(r[price + 1]), cur = pence ? 'GBP' : r[price + 1], unit = pence ? num(r[price]) / 100 : num(r[price]);
+      const paid = num(r[total]), cost = num(r[fee]), sold = /^s$/i.test(r[side] ?? ''), value = num(r[qty]) * unit;
+      const inTrade = r[fee + 1] === cur || !paid ? cost : cost * value / paid;
+      const onAccount = r[fee + 1] === r[total + 1] ? cost : r[fee + 1] === cur && value ? cost * paid / value : 0;
+      const settled = paid + (sold ? -onAccount : onAccount);
+      return [r[date], r[side], venueTicker(r[name]), r[name], r[qty], pence ? String(unit) : r[price], cur, inTrade ? inTrade.toFixed(2) : '', settled ? settled.toFixed(2) : '', r[total + 1], r[venue] ?? ''];
     }),
   };
 }
