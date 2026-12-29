@@ -1,24 +1,25 @@
 import { dateAxisLabels } from '../utils/axisLabels.js';
 import { formatDate, formatNumber } from '../utils/format.js';
+import { periodPct } from '../utils/historyStats.js';
 import { useRef, useState, useEffect, useMemo } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
 
 const M = { top: 10, right: 56, bottom: 28, left: 10 };
 const H = 190;
 
+// Wynik ostatnich `windowDays` dni, liczony jak wszędzie (utils/historyStats.js).
 function calcRolling(snapshots, windowDays) {
   return snapshots.map((s, i) => {
     const target = new Date(s.date);
     target.setDate(target.getDate() - windowDays);
     const targetStr = target.toISOString().slice(0, 10);
-    let past = null;
-    for (let j = i - 1; j >= 0; j--) {
-      if (snapshots[j].date <= targetStr) { past = snapshots[j]; break; }
-    }
-    if (!past || !(past.total > 0) || !(s.total > 0)) return null;
+    let j = i - 1;
+    while (j >= 0 && snapshots[j].date > targetStr) j--;
+    const past = snapshots[j];
+    if (!past) return null;
     const actualDays = (new Date(s.date) - new Date(past.date)) / 86400000;
     if (actualDays < windowDays * 0.5) return null;
-    return (s.total / past.total - 1) * 100;
+    return periodPct(snapshots.slice(j, i + 1));
   });
 }
 
@@ -28,6 +29,7 @@ const DISPLAY_PERIODS_KEYS = [
   { key: 'MAX', pl: 'MAX',  en: 'MAX', days: null },
 ];
 
+// data: [{ date, total, capital }] rosnąco.
 export default function RollingReturnsChart({ data }) {
   const { locale } = useLanguage();
   const t = useT();
@@ -88,7 +90,7 @@ export default function RollingReturnsChart({ data }) {
   const rawMin = Math.min(...allVals);
   const rawMax = Math.max(...allVals);
   const pad    = Math.max((rawMax - rawMin) * 0.1, 1);
-  const minVal = rawMin - pad;
+  const minVal = Math.max(rawMin - pad, Math.min(rawMin, -100));
   const maxVal = rawMax + pad;
   const range  = maxVal - minVal || 1;
 

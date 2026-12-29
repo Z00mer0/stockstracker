@@ -82,7 +82,7 @@ export default function PdfReportModal({ report, bench, period, periodLabel, ran
       report, bench,
       risk: { vol: volatility(returns), mdd: maxDrawdown(flows)?.pct ?? null, sharpe: sharpe(returns) },
       history: inPeriod.map(r => ({ date: r.date, value: r.total, capital: r.capital })),
-      months: monthRows(days, series.map(p => ({ date: p.date, total: p.index }))).filter(m => m.pct != null).map(m => ({
+      months: monthRows(days, flows).filter(m => m.pct != null).map(m => ({
         ...m, label: new Date(`${m.month}-15T12:00:00`).toLocaleDateString(locale, { month: 'long', year: 'numeric' }),
       })),
       positions: rows.map(r => ({ ...r, share: r.value / total * 100 })),

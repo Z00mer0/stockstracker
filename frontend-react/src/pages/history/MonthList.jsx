@@ -11,7 +11,7 @@ export default function MonthList({ months, money, signed, blur }) {
   const { locale } = useLanguage();
   const [open, setOpen] = useState(null);
   const tone = v => (v == null ? 'text-faint' : v >= 0 ? 'text-up' : 'text-down');
-  const pct = v => `${v >= 0 ? '+' : ''}${v.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+  const pct = v => `${v >= 0.05 ? '+' : ''}${(Math.abs(v) < 0.05 ? 0 : v).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
   return (
     <ul className="divide-y divide-line">
       {months.map(m => {

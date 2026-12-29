@@ -7,7 +7,7 @@ import HistoryChart from '../components/HistoryChart';
 import ReturnRateChart from '../components/ReturnRateChart';
 import RollingReturnsChart from '../components/RollingReturnsChart';
 import BenchmarkCompareCard from '../components/BenchmarkCompareCard.jsx';
-import { benchInBase, compareWithBenchmark } from '../utils/benchmarkCompare.js';
+import { benchInBase, compareWithBenchmark, indexProfit } from '../utils/benchmarkCompare.js';
 import { parseMix, blendSeries } from '../utils/benchmarkMix.js';
 import { lsSet } from '../utils/safeStorage.js';
 import { loadSeries } from '../services/chartSeries.js';
@@ -24,7 +24,7 @@ import { monthRows } from '../utils/monthRows.js';
 import { snapshotRows } from '../utils/capital.js';
 import { useLiveSnapshots } from '../hooks/useLiveSnapshots.js';
 import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
-import { historyStats } from '../utils/historyStats.js';
+import { annualPct, historyStats, returnSeries, rowsSince } from '../utils/historyStats.js';
 import { formatPercent } from '../utils/format.js';
 import { localDate } from '../utils/localDate.js';
 import StartActions from '../components/StartActions';
@@ -155,34 +155,31 @@ export default function History() {
 
   const filtered = useMemo(() => {
     const p = PERIODS_BASE.find(p => p.key === period);
-    if (p?.ytd) {
-      const jan1 = `${new Date().getFullYear()}-01-01`;
-      return allRows.filter(s => s.date >= jan1);
-    }
+    if (p?.ytd) return rowsSince(allRows, `${new Date().getFullYear() - 1}-12-31`);
     if (!p?.days) return allRows;
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - p.days);
     const cutStr = cutoff.toISOString().slice(0, 10);
-    return allRows.filter(s => s.date >= cutStr);
+    return rowsSince(allRows, cutStr);
   }, [allRows, period]);
 
   const filteredLast  = filtered[filtered.length - 1];
 
-  // Zysk, stopa zwrotu (ważona czasem), CAGR i obsunięcie bez wpłat i wypłat —
+  // Zysk, procent, stopa roczna i obsunięcie bez wpłat i wypłat —
   // patrz utils/historyStats.js. W walucie wyświetlania, po kursie z dnia.
   // Procenty bez aktywów o nieznanej historii — stała kwota by je rozwadniała.
   const inDisplay = rows => rows.map(withoutFixed).map(r => ({ date: r.date, total: toDispAt(r.total, r), capital: toDispAt(r.capital, r) }));
-  const stats = useMemo(
-    () => historyStats(inDisplay(filtered)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [filtered, displayCurrency, fxRates]
-  );
-  const allSeries = useMemo(
-    () => historyStats(inDisplay(allRows)).series.map(p => ({ date: p.date, total: p.index })),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [allRows, displayCurrency, fxRates]
-  );
-  const { profit: gainDisp, twrPct, mwrPct, cagr, days, mdd } = stats;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const allFlows = useMemo(() => inDisplay(allRows), [allRows, displayCurrency, fxRates]);
+  const flows = useMemo(() => allFlows.slice(-filtered.length || allFlows.length), [allFlows, filtered.length]);
+  const whole = flows.length === allFlows.length;
+  const stats = useMemo(() => historyStats(flows, { whole }), [flows, whole]);
+  const { profit: gainDisp, pct: gainPct, base: gainBase, mdd } = stats;
+  // Stopa roczna zawsze z całej historii — ta sama co na Starcie; z krótszego okresu wychodzi fikcja.
+  const annual = useMemo(() => annualPct(allFlows), [allFlows]);
+  const days = allFlows.length ? Math.round((new Date(allFlows.at(-1).date) - new Date(allFlows[0].date)) / 86400000) : 0;
+  // Procent od początku na każdy dzień — do listy dni.
+  const pctAt = useMemo(() => new Map(returnSeries(allFlows, { whole: true }).map(p => [p.date, p.pct])), [allFlows]);
 
   // Indeksy domyślnie w walucie portfela — kurs z dnia zapisu (a przed
   // pierwszym — najstarszy znany). Inaczej porównanie pomijałoby ruch kursu.
@@ -193,16 +190,21 @@ export default function History() {
     return benchInBase(benchData, ccy, displayCurrency, sorted, fxRates);
   }, [benchmark, benchData, benchInPln, displayCurrency, sorted, fxRates]);
   const benchLabel = BENCHMARKS.find(b => b.key === benchmark)?.label;
-  const benchLines = useMemo(() => (benchmark ? [{ label: benchLabel, data: benchView }] : []), [benchmark, benchLabel, benchView]);
+  // Indeks: te same wpłaty i wypłaty w tych samych dniach, w procentach tej samej kwoty.
+  const benchLines = useMemo(() => {
+    if (!benchmark || !flows.length) return [];
+    const profit = indexProfit(flows, benchView, stats.series);
+    return [{ label: benchLabel, values: profit?.map((v, i) => { const b = stats.series[i].base; return b > 0 ? v / b * 100 : 0; }) ?? null }];
+  }, [benchmark, benchLabel, benchView, flows, stats.series]);
   const benchCmp = useMemo(
-    () => (benchmark && benchView.length ? compareWithBenchmark(stats.series, benchView) : null),
-    [benchmark, benchView, stats.series]
+    () => (benchmark && benchView.length ? compareWithBenchmark(flows, benchView, { whole }) : null),
+    [benchmark, benchView, flows, whole]
   );
   // Ostatni dzień okresu z kapitałem szacowanym (sprzed jego zapisywania).
   const estimatedUntil = [...filtered].reverse().find(r => r.capitalEstimated)?.date ?? null;
   const gainApprox = Boolean(filtered[0]?.capitalEstimated || filteredLast?.capitalEstimated);
 
-  const cagrUnlockStr = cagr == null && allRows.length > 0 ? (() => {
+  const annualUnlockStr = annual == null && days < 365 && allRows.length > 0 ? (() => {
     const unlock = new Date(allRows[0].date);
     unlock.setDate(unlock.getDate() + 365);
     return unlock.toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -298,8 +300,7 @@ export default function History() {
     const capDisp = toDispAt(s.capital, s);
     const totDisp = toDispAt(s.total, s);
     const pl      = totDisp != null && capDisp != null ? totDisp - capDisp : null;
-    const paid    = toDispAt(withoutFixed(s).capital, s);
-    const pct     = paid > 0 && pl != null ? (pl / paid) * 100 : null;
+    const pct     = pctAt.get(s.date) ?? null;
     const prev    = rowsDesc[i + 1];
     const prevTot = prev != null ? toDispAt(prev.total, prev) : null;
     const delta   = prevTot != null && totDisp != null ? totDisp - prevTot : null;
@@ -308,7 +309,7 @@ export default function History() {
 
   const blur = isPrivate ? 'privacy-blur' : undefined;
   const upDown = v => (v == null ? 'text-faint' : v >= 0 ? 'text-up' : 'text-down');
-  const signed = v => `${v >= 0 ? '+' : ''}${fmt(v, 0, locale)} ${currLabel}`;
+  const signed = v => `${v >= 0.5 ? '+' : ''}${fmt(Math.abs(v) < 0.5 ? 0 : v, 0, locale)} ${currLabel}`;
   const columns = [
     { key: 'date', header: t('col_date'), sortable: true, firstDir: 'desc', mobile: 'title', render: r => <span className="text-dim">{fmtDate(r.date)}</span> },
     {
@@ -328,7 +329,7 @@ export default function History() {
       render: r => (r.pl == null ? <span className="text-faint">—</span> : (
         <span className={cx('font-medium', upDown(r.pl), blur)}>
           {signed(r.pl)}
-          <span className="ml-1 text-tiny opacity-70">({r.pct >= 0 ? '+' : ''}{fmt(r.pct, 1, locale)}%)</span>
+          {r.pct != null && <span className="ml-1 text-tiny opacity-70">({r.pct >= 0 ? '+' : ''}{fmt(r.pct, 1, locale)}%)</span>}
         </span>
       )),
     },
@@ -384,18 +385,19 @@ export default function History() {
           value={gainApprox && gainDisp != null
             ? `≈ ${gainDisp > 0 ? '+' : ''}${fmt(gainDisp, 0, locale)} ${currLabel}`
             : `${gainDisp > 0 ? '+' : ''}${fmtMoney(gainDisp, currLabel, locale)}`}
-          delta={twrPct != null ? formatPercent(twrPct, { locale, decimals: 2 }) : null}
-          deltaTone={twrPct >= 0 ? 'up' : 'down'}
-          hint={t('history_net_of_deposits')}
+          delta={gainPct != null ? formatPercent(gainPct, { locale, decimals: 2 }) : null}
+          deltaTone={gainPct >= 0 ? 'up' : 'down'}
+          blurHint={isPrivate}
+          hint={gainBase > 0 ? t('history_pct_base').replace('{v}', `${fmt(gainBase, 0, locale)} ${currLabel}`) : t('history_net_of_deposits')}
         />
         <Stat
           icon={Gauge}
           label={t('cagr_label')}
-          value={cagr != null ? formatPercent(cagr, { locale, decimals: 1 }) : '—'}
-          hint={cagr == null ? (
+          value={annual != null ? formatPercent(annual, { locale, decimals: 1 }) : '—'}
+          hint={annual != null ? t('history_irr_hint') : days < 365 ? (
             <>
               {t('cagr_min_days')} ({days} {t('days_of_history')})
-              {cagrUnlockStr && <span className="block text-faint">{t('history_cagr_from').replace('{date}', cagrUnlockStr)}</span>}
+              {annualUnlockStr && <span className="block text-faint">{t('history_cagr_from').replace('{date}', annualUnlockStr)}</span>}
             </>
           ) : null}
         />
@@ -434,16 +436,11 @@ export default function History() {
 
       <Card title={t('return_rate')}>
         <div className="px-4 pb-4 pt-2">
-          {/* Indeks TWR zamiast wartość / pierwsza wartość — wpłaty nie są zwrotem. */}
           <ReturnRateChart
-            data={stats.series.map(p => ({ date: p.date, total: p.index }))}
+            data={stats.series.map(p => ({ date: p.date, value: p.pct }))}
             benches={benchLines}
           />
-          <p className="mt-2 text-small text-faint">
-            {twrPct != null && mwrPct != null
-              ? t('history_twr_mwr').replace('{twr}', formatPercent(twrPct, { locale, decimals: 2 })).replace('{mwr}', formatPercent(mwrPct, { locale, decimals: 2 }))
-              : t('history_twr_note')}
-          </p>
+          <p className="mt-2 text-small text-faint">{t('history_pct_note')}</p>
         </div>
       </Card>
 
@@ -462,7 +459,7 @@ export default function History() {
 
       <Card title={t('rolling_returns')} collapsible collapseKey="history_rolling">
         <div className="px-4 pb-4 pt-2">
-          <RollingReturnsChart data={allSeries} />
+          <RollingReturnsChart data={allFlows} />
         </div>
       </Card>
 
@@ -481,7 +478,7 @@ export default function History() {
         )}
       >
         {listBy === 'months' ? (
-          <MonthList months={monthRows(tableRows, allSeries)} money={v => `${fmt(v, 0, locale)} ${currLabel}`} signed={signed} blur={blur} />
+          <MonthList months={monthRows(tableRows, allFlows)} money={v => `${fmt(v, 0, locale)} ${currLabel}`} signed={signed} blur={blur} />
         ) : (
         <Table
           columns={columns}

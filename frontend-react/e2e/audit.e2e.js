@@ -36,7 +36,7 @@ for (const cur of ['PLN', 'USD', 'EUR', 'GBP']) {
 
     await go('/');
     await expectAfter('Majątek łącznie', o.total);
-    await expectAfter('Obecny zysk', o.unreal + o.realizedSum, 0, plus(o.unreal + o.realizedSum));
+    await expectAfter('Obecny zysk', o.total - o.paidIn, 0, plus(o.total - o.paidIn));
     await expectAfter('Dywidendy 12 mies.', o.div);
     await expectAfter('Wolne środki', o.cash);
 
@@ -59,10 +59,10 @@ for (const cur of ['PLN', 'USD', 'EUR', 'GBP']) {
     await expectAfter('Dywidendy (netto)', o.div);
     await expectAfter('zrealizowany zysk:', o.realizedSum, 0, plus(o.realizedSum));
 
-    // Historia, bez czekania na zapis dnia. Zysk = wartość − wpłaty na końcu i na początku, każde po kursie z dnia.
+    // Historia, bez czekania na zapis dnia. Zysk całej historii = wartość − wpłaty, ten sam co w Portfelu i na Starcie.
     await go('/history');
     await expectAfter('Wartość na koniec okresu', o.total, 2);
-    await expectAfter('Zysk/strata', o.total - o.startValue, 2, plus(o.total - o.startValue));
+    await expectAfter('Zysk/strata', o.total - o.paidIn, 2, plus(o.total - o.paidIn));
 
     // Żadna strona portfela w obcej walucie nie pokazuje złotówek (podatki i obligacje są w PLN celowo).
     if (cur !== 'PLN') for (const path of ['/', '/portfolio', '/history', `/report?m=${YEAR}`, '/analysis?tab=overview', '/analysis?tab=allocation', '/analysis?tab=risk', '/analysis?tab=fire']) {

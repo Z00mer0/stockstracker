@@ -3,7 +3,7 @@
   1. start = ostatni snapshot sprzed miesiąca, koniec = ostatni z miesiąca;
      nowy portfel (bez dni sprzed) zaczyna się od pierwszego dnia z danymi,
      portfel bez danych w miesiącu jest pomijany,
-  2. wynik bez wpłat (zmiana kapitału) i procent Dietza — wspólne
+  2. wynik bez wpłat (zmiana kapitału) i procent jak w aplikacji — wspólne
      z podsumowaniem tygodnia (_week_result),
   3. tekst: nazwa miesiąca, wynik, wartość, wpłaty i dywidendy, gdy są.
 """

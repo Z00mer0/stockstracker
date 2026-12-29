@@ -897,7 +897,8 @@ test('Portfel: wykres obsunięcia od szczytu, wpłata nie jest nowym szczytem', 
   const total = [1000, 1200, 1000, 900, 1900, 1900], capital = [1000, 1000, 1000, 1000, 2000, 2000];
   const map = list => Object.fromEntries(list.map((v, i) => [at(i), v]));
   const p = await seedPortfolio(context.request, {
-    holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }],
+    // Dziś na żywo: 10 × 62 + 1280 = 1900, wpłacone 720 + 1280 = 2000 — jak ostatni zapis.
+    holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 72, currency: 'PLN' }], cash: { PLN: 1280 },
     snapshots: map(total), extra: { snapshotsCapital: map(capital), snapshotsInvested: map(capital) },
   });
   await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });

@@ -10,6 +10,7 @@ import { fromQuote, currencyMismatch } from '../utils/quoteCurrency.js';
 import { useHistoricalFx } from './useHistoricalFx.js';
 import { replayFx, cashflowPLN } from '../utils/fxHistory.js';
 import { splitAdjusted } from '../utils/splits.js';
+import { calcXIRR } from '../utils/xirr.js';
 import { isCfd, normalizeType } from '../utils/transactions.js';
 import { positionStats } from '../utils/positionStats.js';
 import { cryptoQuoteCurrency, isCryptoSymbol } from '../utils/crypto.js';
@@ -29,42 +30,6 @@ const MINUTE = 60 * 1000;
 // bo dane i tak są już w stanie komponentu.
 export function writeCache(key, data) {
   lsSet(key, JSON.stringify({ ts: Date.now(), data }));
-}
-
-// ── XIRR ────────────────────────────────────────────────────────────────────
-// cashFlows: [{ date: 'YYYY-MM-DD', amount: number }]
-// Returns annualised rate as percentage (e.g. 12.0 = 12%), or null if can't converge
-export function calcXIRR(cashFlows) {
-  if (!cashFlows || cashFlows.length < 2) return null;
-  const sorted = [...cashFlows].sort((a, b) => a.date.localeCompare(b.date));
-  const t0 = new Date(sorted[0].date).getTime();
-
-  function npv(r) {
-    return sorted.reduce((sum, cf) => {
-      const t = (new Date(cf.date).getTime() - t0) / (365.25 * 86400 * 1000);
-      return sum + cf.amount / Math.pow(1 + r, t);
-    }, 0);
-  }
-
-  let r = 0.1;
-  for (let i = 0; i < 300; i++) {
-    const f = npv(r);
-    const df = (npv(r + 0.0001) - f) / 0.0001;
-    if (Math.abs(df) < 1e-10) break;
-    const next = r - f / df;
-    if (Math.abs(next - r) < 1e-8) { r = next; break; }
-    r = Math.max(-0.99, next);
-  }
-  if (!isFinite(r) || r <= -0.99) return null;
-  // Samo zakończenie pętli nic nie znaczy: przy płaskim NPV (np. pozycja
-  // wyzerowana, bo ceny się nie załadowały) pochodna jest zerowa, pętla
-  // przerywa się w pierwszym kroku i na zewnątrz wyciekało `r` = 0.1, czyli
-  // "+10%" na inwestycji wartej zero. Wynik uznajemy tylko wtedy, gdy NPV
-  // faktycznie wyszło na zero — w skali samych przepływów, bo bezwzględny
-  // próg znaczyłby co innego dla portfela za 1 tys. i za 1 mln.
-  const scale = sorted.reduce((s, cf) => s + Math.abs(cf.amount), 0);
-  if (scale > 0 && Math.abs(npv(r)) > 1e-4 * scale) return null;
-  return r * 100;
 }
 
 // ── Period formatter ─────────────────────────────────────────────────────────

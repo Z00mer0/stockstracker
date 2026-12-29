@@ -23,7 +23,7 @@ def test_wplata_nie_jest_zyskiem():
     assert s['net'] is True
     assert abs(s['flows'] - 1000) < 1e-9
     assert abs(s['result'] - 200) < 1e-9
-    assert abs(s['pct'] - 200 / 10500 * 100) < 1e-9   # Dietz: 10000 + 1000/2
+    assert abs(s['pct'] - 200 / 11000 * 100) < 1e-9   # 10000 + wpłata 1000
     assert s['end'] == 11200.0
 
 
@@ -41,7 +41,7 @@ def test_caly_majatek():
     outside = [((D(2026, 9, 18), 500000.0, 500000.0, 500000.0), (D(2026, 9, 25), 501010.0, 501000.0, 500000.0))]
     s = server._week_result(listed + outside)
     assert abs(s['result'] - 210) < 1e-9 and abs(s['flows'] - 1000) < 1e-9 and s['end'] == 511210.0
-    assert abs(s['pct'] - 210 / 10500 * 100) < 1e-9
+    assert abs(s['pct'] - 210 / 11000 * 100) < 1e-9
     assert 'Cały majątek: 511 210 zł' in server._weekly_summary_text(s, {}, 'pl', True)[1]
     assert 'Portfel: 511 210 zł' in server._weekly_summary_text(s, {}, 'pl')[1]
     assert 'Cały majątek: 511 210 zł' in server._monthly_report_text(s, D(2026, 9, 1), 0, 'pl', 'month', True)[1]

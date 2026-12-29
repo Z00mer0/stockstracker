@@ -2543,7 +2543,7 @@ if DATABASE_URL:
 
     def list_shared_portfolios(username):
         """Portfele innych osób, do których użytkownik ma dostęp — z ostatnią
-        wartością i wynikiem 30 dni (bez wpłat, metoda Dietza)."""
+        wartością i wynikiem 30 dni (bez wpłat)."""
         with _conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute("""
                 SELECT p.id, p.name, p.currency, p.account_type, u.display_name AS owner, a.role,
@@ -2568,7 +2568,7 @@ if DATABASE_URL:
                 k_end, k_start = k if all(k) else (1, 1)
                 flows = float(r['capital'] - r['s_capital']) / k_end
                 result = float(r['total']) / k_end - float(r['s_total']) / k_start - flows
-                base = float(r['s_total']) / k_start + flows / 2
+                base = float(r['s_total']) / k_start + max(flows, 0)
                 pct = result / base * 100 if base > 0 else None
             out.append({'id': r['id'], 'name': r['name'], 'currency': r['currency'], 'accountType': r['account_type'] or '',
                         'owner': r['owner'] or '', 'role': r['role'], 'date': r['date'],
@@ -4429,15 +4429,17 @@ def _widget_history(snapshots, today, value_now, extra=None):
     cap_now = daily[max(daily)][1] if daily else None
 
     def gain_since(start):
-        """Zysk od dnia `start` (ostatni zapis nie później) bez wpłat; % metodą Dietza."""
+        """Zysk od dnia `start` (ostatni zapis nie później) bez wpłat; % od największej
+        kwoty, która w tym czasie pracowała (jak returnSeries w utils/historyStats.js)."""
         past = [d for d in daily if d <= start]
         if not past:
             return None
-        v0, c0 = daily[max(past)]
+        first = max(past)
+        v0, c0 = daily[first]
         if c0 is None or cap_now is None:
             return None
         gain = (value_now - cap_now) - (v0 - c0)
-        base = v0 + (cap_now - c0) / 2
+        base = v0 + max(c - c0 for d, (_, c) in daily.items() if d >= first and c is not None)
         return {'gain': round(gain, 2), 'pct': round(gain / base * 100, 2) if base > 0 else None}
 
     start30 = today - datetime.timedelta(days=30)
@@ -4447,7 +4449,8 @@ def _widget_history(snapshots, today, value_now, extra=None):
     chart = [round(daily[d][0] + more(d), 2) for d in sorted(daily) if d >= start30] + [round(value_now + more(today), 2)]
     total = None
     if cap_now is not None and cap_now > 0:
-        total = {'gain': round(value_now - cap_now, 2), 'pct': round((value_now - cap_now) / cap_now * 100, 2)}
+        paid = max(c for _, c in daily.values() if c is not None)
+        total = {'gain': round(value_now - cap_now, 2), 'pct': round((value_now - cap_now) / paid * 100, 2)}
     ch30 = gain_since(start30)
     if ch30 is None and len(chart) > 1 and chart[0] > 0:
         ch30 = {'gain': round(chart[-1] - chart[0], 2), 'pct': round((chart[-1] / chart[0] - 1) * 100, 2), 'raw': True}
@@ -4551,11 +4554,11 @@ def _widget_summary(username, wanted='', own_currency=False):
         cur.execute("""SELECT currency, SUM(amount) FROM portfolio_cash
                        WHERE portfolio_id = ANY(%s) GROUP BY currency""", (pids,))
         cash = cur.fetchall()
-        since = datetime.date(datetime.date.today().year - 1, 12, 1)
+        # Od pierwszego zapisu: procent zysku liczy się od największej kwoty, która pracowała.
         if ccy == 'PLN':
             cur.execute("""SELECT portfolio_id, date, total, capital FROM portfolio_snapshots
-                           WHERE portfolio_id = ANY(%s) AND date >= %s""", (pids, since))
-        else:                                    # wpłaty w innej walucie liczą się od pierwszego zapisu
+                           WHERE portfolio_id = ANY(%s)""", (pids,))
+        else:
             cur.execute("""SELECT portfolio_id, date, total, capital, fx_json, capital_native FROM portfolio_snapshots
                            WHERE portfolio_id = ANY(%s)""", (pids,))
         snaps = cur.fetchall()
@@ -4574,9 +4577,9 @@ def _widget_summary(username, wanted='', own_currency=False):
     if ccy != 'PLN':
         if rates.get(ccy):
             fx = rates[ccy]
-            snaps = [s for s in _widget_snapshots_in(snaps, ccy, rates) if s[1] >= since]
+            snaps = _widget_snapshots_in(snaps, ccy, rates)
         else:                                    # NBP milczy: lepiej złotówki niż nic
-            ccy, snaps = 'PLN', [s[:4] for s in snaps if s[1] >= since]
+            ccy, snaps = 'PLN', [s[:4] for s in snaps]
     out = _widget_summary_from(holdings, cash, quotes, {c: r / fx for c, r in rates.items()})
     out['currency'] = ccy
     if bonds or assets:
@@ -5573,27 +5576,30 @@ def _week_pairs(snapshots, days=7):
     return pairs
 
 
-def _weighted_flows(snapshots, start, end):
-    """Wpłaty między zapisami ważone czasem, przez jaki pracowały. Bez dziennych
-    zapisów (obligacje i inne aktywa) — jak ze środka okresu."""
-    rows = next((r for r in (snapshots or {}).values() if any(x is end for x in r)), None)
-    span = (end[0] - start[0]).days
-    if rows is None or span <= 0:
-        return (end[2] - start[2]) / 2
-    out, prev = 0.0, start[2]
-    for d, _, cap in rows:
-        if d <= start[0] or d > end[0] or cap is None:
-            continue
-        out += (cap - prev) * (1 - (d - start[0]).days / span)
-        prev = cap
-    return out
+def _peak_flows(pairs, snapshots=None):
+    """O ile najwięcej wpłaty po odjęciu wypłat podniosły w okresie kwotę pracującą na koncie
+    (≥ 0) — jak returnSeries w utils/historyStats.js. Obligacje i inne aktywa nie mają
+    dziennych zapisów: ich wpłata liczy się na końcu okresu."""
+    steps = {}
+    for start, end in pairs:
+        rows = next((r for r in (snapshots or {}).values() if any(x is end for x in r)), [end])
+        prev = start[2]
+        for row in rows:
+            if start[0] < row[0] <= end[0] and row[2] is not None:
+                steps[row[0]] = steps.get(row[0], 0.0) + row[2] - prev
+                prev = row[2]
+    total = peak = 0.0
+    for d in sorted(steps):
+        total += steps[d]
+        peak = max(peak, total)
+    return peak
 
 
 def _week_result(pairs, snapshots=None):
     """Wynik tygodnia bez wpłat i wypłat. Wpłaty to zmiana kapitału własnego
     (snapshots.capital); gdy brakuje go w którymkolwiek snapshocie, nie da się
     ich oddzielić — wtedy zwracamy samą zmianę wartości z net=False.
-    Procent metodą Dietza (wpłaty ważone czasem — _weighted_flows), bez aktywów
+    Procent od największej kwoty, która pracowała (_peak_flows), jak w aplikacji; bez aktywów
     o nieznanej historii (czwarta liczba w zapisie, zob. _outside_pair)."""
     if not pairs:
         return None
@@ -5602,7 +5608,7 @@ def _week_result(pairs, snapshots=None):
     net = all(s[2] is not None and e[2] is not None for s, e in pairs)
     flows = sum(e[2] - s[2] for s, e in pairs) if net else 0.0
     result = end - start - flows
-    base = start - sum(s[3] for s, _ in pairs if len(s) > 3) + (sum(_weighted_flows(snapshots, s, e) for s, e in pairs) if net else 0)
+    base = start - sum(s[3] for s, _ in pairs if len(s) > 3) + (_peak_flows(pairs, snapshots) if net else 0)
     return {'start': start, 'end': end, 'flows': flows, 'result': result, 'net': net,
             'pct': result / base * 100 if base > 0 else None}
 

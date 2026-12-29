@@ -1,9 +1,6 @@
-// „Ty vs indeks": stopa zwrotu ważona czasem (TWR, bez wpłat i wypłat)
-// porównana z indeksem w tych samych datach — łącznie, rocznie (CAGR) i per rok
-// kalendarzowy.
-//
-//   series: [{ date, index }]  — indeks TWR z historyStats (rosnąco)
-//   bench:  [{ date, price }]  — notowania indeksu (rosnąco)
+// „Ty vs indeks": wynik portfela obok wyniku tych samych wpłat i wypłat w indeksie,
+// w tych samych dniach. bench: [{ date, price }] — notowania indeksu (rosnąco).
+import { annualPct, returnSeries } from './historyStats.js';
 
 // Ostatnia cena z dnia ≤ date (null, gdy indeks jeszcze nie notowany).
 export function priceAt(bench, date) {
@@ -51,48 +48,45 @@ export function profitInIndex(rows, bench) {
   });
 }
 
-/** Zysk portfela od pierwszego dnia, bez wpłat i wypłat. */
-export function profitSince(rows) {
-  let sum = 0;
-  return rows.map((r, i) => (sum += i ? r.total - rows[i - 1].total - flowOf(rows, i) : 0));
-}
-
 const flowOf = (rows, i) => (i && rows[i].capital != null && rows[i - 1].capital != null ? rows[i].capital - rows[i - 1].capital : 0);
 
-const pct = (a, b) => (a != null && b != null && b > 0 ? (a / b - 1) * 100 : null);
+/** Zysk w indeksie obok returnSeries tego samego okresu: linia z tym samym zyskiem sprzed pierwszego zapisu. */
+export function indexProfit(rows, bench, series) {
+  const values = profitInIndex(rows, bench);
+  return values && values.map(v => v + series[0].profit);
+}
 
-export function compareWithBenchmark(series, bench) {
-  const pts = series.filter(p => priceAt(bench, p.date) != null);
+/** Portfel i te same wpłaty w indeksie: łącznie, rocznie i rok po roku (%, do tej samej kwoty).
+ *  rows: [{ date, total, capital }] rosnąco, w walucie notowań `bench`. */
+export function compareWithBenchmark(rows, bench, { whole = false } = {}) {
+  const pts = rows.filter(p => p.total != null && priceAt(bench, p.date) != null);
   if (pts.length < 2) return null;
-  const first = pts[0], last = pts[pts.length - 1];
-  const b0 = priceAt(bench, first.date), b1 = priceAt(bench, last.date);
-  const you = pct(last.index, first.index);
-  const idx = pct(b1, b0);
-  const days = (new Date(last.date) - new Date(first.date)) / 86400000;
-  const cagr = r => (days >= 365 && r != null && r > -100 ? (Math.pow(1 + r / 100, 365 / days) - 1) * 100 : null);
+  const compare = (list, opts) => {
+    const series = returnSeries(list, opts), last = series.at(-1), profit = indexProfit(list, bench, series).at(-1);
+    const idx = last.base > 0 ? profit / last.base * 100 : null;
+    return { you: last.pct, bench: idx, diff: last.pct != null && idx != null ? last.pct - idx : null, gap: profit - last.profit };
+  };
+  const all = compare(pts, { whole: whole && pts.length === rows.length });
 
   // Rok po roku: od ostatniego punktu poprzedniego roku (albo pierwszego
   // punktu okresu) do ostatniego punktu danego roku.
   const years = [];
-  let start = first;
+  let start = 0;
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i], nextYear = pts[i + 1]?.date.slice(0, 4);
     if (nextYear === p.date.slice(0, 4)) continue;
-    const y = Number(p.date.slice(0, 4));
-    const yYou = pct(p.index, start.index);
-    const yIdx = pct(priceAt(bench, p.date), priceAt(bench, start.date));
-    years.push({
-      year: y, from: start.date, to: p.date,
-      partial: (start === first && first.date.slice(5) > '01-07') || (i === pts.length - 1 && p.date.slice(5) < '12-24'),
-      you: yYou, bench: yIdx, diff: yYou != null && yIdx != null ? yYou - yIdx : null,
+    if (i > start) years.push({
+      year: Number(p.date.slice(0, 4)), from: pts[start].date, to: p.date,
+      partial: (start === 0 && pts[0].date.slice(5) > '01-07') || (i === pts.length - 1 && p.date.slice(5) < '12-24'),
+      ...compare(pts.slice(start, i + 1)),
     });
-    start = p;
+    start = i;
   }
   return {
-    from: first.date, to: last.date,
-    you, bench: idx, diff: you - idx,
-    youCagr: cagr(you), benchCagr: cagr(idx),
+    from: pts[0].date, to: pts.at(-1).date,
+    you: all.you, bench: all.bench, diff: all.diff,
+    // Tylko dla całej historii: przy krótszej stopa roczna obok wyniku okresu wyglądała na błąd.
+    youCagr: whole ? annualPct(pts) : null, benchCagr: whole ? annualPct(pts, pts.at(-1).total + all.gap) : null,
     years: years.reverse(),
-    chart: pts.map(p => ({ date: p.date, you: pct(p.index, first.index), bench: pct(priceAt(bench, p.date), b0) })),
   };
 }

@@ -62,13 +62,16 @@ h = server._widget_history(snaps, today, value_now=17600)
 check(h['chart'] == [16200.0, 16700.0, 17300.0, 17600.0], f"wykres: {h['chart']}")
 # kapitał teraz 15500: zysk całkowity 2100, % od kapitału
 check(h['totalGain'] == {'gain': 2100.0, 'pct': round(2100 / 15500 * 100, 2)}, f"zysk całkowity: {h['totalGain']}")
-# 30 dni (od 17.11): (17600−15500) − (16200−14500) = 400; baza 16200 + 1000/2
-check(h['change30'] == {'gain': 400.0, 'pct': round(400 / 16700 * 100, 2)}, f"30 dni: {h['change30']}")
-# od początku roku (31.12.2025): (2100) − (15000−14000) = 1100; baza 15000 + 1500/2
-check(h['ytd'] == {'gain': 1100.0, 'pct': round(1100 / 15750 * 100, 2)}, f"ytd: {h['ytd']}")
+# 30 dni (od 17.11): (17600−15500) − (16200−14500) = 400; baza 16200 + 1000
+check(h['change30'] == {'gain': 400.0, 'pct': round(400 / 17200 * 100, 2)}, f"30 dni: {h['change30']}")
+# od początku roku (31.12.2025): (2100) − (15000−14000) = 1100; baza 15000 + 1500
+check(h['ytd'] == {'gain': 1100.0, 'pct': round(1100 / 16500 * 100, 2)}, f"ytd: {h['ytd']}")
 # cały majątek: obligacje i inne aktywa dochodzą do wykresu, zyski bez zmian
 hx = server._widget_history(snaps, today, value_now=17600, extra=lambda d: 1000 if d >= D(2026, 12, 10) else 0)
 check(hx['chart'] == [16200.0, 17700.0, 18300.0, 18600.0] and hx['totalGain'] == h['totalGain'] and hx['ytd'] == h['ytd'], f"cały majątek: {hx}")
+# wypłata: procent od największej kwoty, która pracowała, a nie od tego, co zostało
+hw = server._widget_history([('A', D(2026, 1, 5), 1000, 1000), ('A', D(2026, 6, 1), 10200, 10000), ('A', D(2026, 12, 16), 1200, 1000)], today, 1200)
+check(hw['totalGain'] == {'gain': 200.0, 'pct': 2.0}, f"po wypłacie: {hw['totalGain']}")
 # bez kapitału: wykres i zmiana wartości (oznaczona raw), bez zysków
 h2 = server._widget_history([('A', D(2026, 11, 20), 1000, None), ('A', D(2026, 12, 16), 1100, None)], today, 1210)
 check(h2['totalGain'] is None and h2['ytd'] is None and h2['change30'] == {'gain': 210.0, 'pct': 21.0, 'raw': True}, f"bez kapitału: {h2}")
@@ -88,7 +91,7 @@ check([(round(v, 6), c) for _, _, v, c in conv] == [(1000, 1000), (1100, 1000), 
 hu = server._widget_history(conv, today, value_now=1650)
 # w dolarach zysk jest, choć w złotych spadek dolara zjadł go w całości (1650 × 3,5 − 5850 < 0)
 check(hu['chart'] == [1100.0, 1500.0, 1650.0] and hu['totalGain'] == {'gain': 150.0, 'pct': 10.0}, f'zysk w USD: {hu}')
-check(hu['ytd'] == {'gain': 150.0, 'pct': 12.0} and hu['change30']['gain'] == 50.0, f'okresy w USD: {hu}')
+check(hu['ytd'] == {'gain': 150.0, 'pct': 10.0} and hu['change30']['gain'] == 50.0, f'okresy w USD: {hu}')
 # gotówka w PLN na koncie w USD: sam ruch kursu nie jest wpłatą; brak kursu dnia → ostatni znany; brak kapitału → None
 mix = server._widget_snapshots_in([('U', D(2026, 1, 1), 800, 800, '{"USD": 4.0}', '{"PLN": 400, "USD": 100}'),
                                    ('U', D(2026, 1, 2), 800, 800, None, '{"PLN": 400, "USD": 100}'),

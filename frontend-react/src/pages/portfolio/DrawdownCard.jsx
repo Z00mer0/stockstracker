@@ -6,7 +6,7 @@ import { EmptyState, SegmentedControl } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { axisProps, gridProps, tooltipProps } from '../../components/charts/theme.js';
 import { useApp } from '../../context/AppContext';
-import { periodStart, CARD_PERIODS, useFlowRows } from '../../hooks/useFlowRows.js';
+import { periodStart, CARD_PERIODS } from '../../hooks/useFlowRows.js';
 import { drawdownSeries } from '../../utils/historyStats.js';
 import { currencyLabel } from '../../utils/portfolioView.js';
 import { lsSet } from '../../utils/safeStorage.js';
@@ -19,7 +19,8 @@ const UNIT_KEY = 'myfund_drawdown_unit';
 // wpłat i wypłat — ta sama seria co „Największy spadek” w Analizie → Ryzyko.
 // Szczyt liczymy z całej historii, okres tylko przycina wykres.
 // Procent i kwota mówią o tej samej stracie (utils/historyStats.js).
-export default function DrawdownCard({ headClass }) {
+// flows: wiersze z useFlowRows, z wartością na żywo.
+export default function DrawdownCard({ headClass, flows }) {
   const t = useT();
   const { locale } = useLanguage();
   const [period, setPeriod] = useState('MAX');
@@ -29,7 +30,6 @@ export default function DrawdownCard({ headClass }) {
   const amount = unit === 'amount';
   const label = currencyLabel(displayCurrency);
 
-  const flows = useFlowRows();
   const dd = useMemo(() => {
     const rate = fxRates[displayCurrency] || 1, series = drawdownSeries(flows);
     return amount ? series.map(p => ({ ...p, dd: p.loss / rate })) : series;

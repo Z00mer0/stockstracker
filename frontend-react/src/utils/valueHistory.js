@@ -6,13 +6,12 @@ const DAYS = { '1T': 7, '1M': 30, '3M': 90, '6M': 180, '1R': 365 };
 
 /** Zapisy wartości rosnąco, z dzisiejszą wartością na żywo.
  *  total: akcje i gotówka albo null, gdy nie ma jeszcze kursów.
- *  aggregate: widok kilku portfeli — zapis z dziś bywa niepełny (tylko otwarty
- *  portfel) i wygląda jak spadek, więc zastępuje go wartość na żywo. */
-export function withLiveDay(snapshots, { total, invested, holdings, cash, transactions, fxRates, today, aggregate }) {
+ *  Dzisiejszy zapis zastępuje wartość na żywo: bywa sprzed pół godziny, a w widoku kilku
+ *  portfeli niepełny, więc strony kończyły się różnymi kwotami. */
+export function withLiveDay(snapshots, { total, invested, holdings, cash, transactions, fxRates, today }) {
   let rows = [...snapshots].sort((a, b) => a.date.localeCompare(b.date));
   if (!(total > 0)) return rows;
-  if (aggregate) rows = rows.filter(s => s.date !== today);
-  if (rows.at(-1)?.date === today) return rows;
+  rows = rows.filter(s => s.date !== today);
   // fx dnia dołączony — wykres używa kursu każdego punktu osobno.
   const { capital, native } = todayCapital({ snapshots, holdings, cash, transactions, fxRates, today });
   return [...rows, { date: today, total, invested: invested ?? null, capital, capitalNative: native, fx: { ...fxRates } }];

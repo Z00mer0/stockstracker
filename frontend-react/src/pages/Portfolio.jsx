@@ -49,6 +49,8 @@ import AddFundModal from './portfolio/AddFundModal.jsx';
 import { toggleWatchlist } from './portfolio/watchlistLocal.js';
 import { exportPositions, exportTransactions, exportSnapshots } from '../utils/exporters.js';
 import { isAggregateView } from '../utils/portfolioView.js';
+import { useFlowRows } from '../hooks/useFlowRows.js';
+import { useLiveSnapshots } from '../hooks/useLiveSnapshots.js';
 import useQuickAction from '../hooks/useQuickAction.js';
 
 // Modal importu ciągnie za sobą parser xlsx — ładujemy go dopiero po otwarciu.
@@ -195,8 +197,9 @@ export default function Portfolio() {
   } = computePortfolioValue(enriched, snapshots, cashPLN);
   const history = useMemo(() => valueHistory({
     snapshots, total: staleTotal || !anyPriceLoaded ? null : totalValuePLN, invested: totalCostPLN, holdings: portfolio, cash, cashPLN,
-    transactions, fxRates, today: localDate(), aggregate: isAggregateView(activePortfolioId), base: displayCurrency,
-  }), [displayCurrency, snapshots, staleTotal, anyPriceLoaded, totalValuePLN, totalCostPLN, portfolio, cash, cashPLN, transactions, fxRates, activePortfolioId]);
+    transactions, fxRates, today: localDate(), base: displayCurrency,
+  }), [displayCurrency, snapshots, staleTotal, anyPriceLoaded, totalValuePLN, totalCostPLN, portfolio, cash, cashPLN, transactions, fxRates]);
+  const flows = useFlowRows(useLiveSnapshots(enrichPosition));
   const portFx = fxRates[displayCurrency] ?? 1;
   const portCurrLabel = displayCurrency === 'PLN' ? 'zł' : displayCurrency;
   const portToDisp = v => v / portFx;
@@ -429,6 +432,7 @@ export default function Portfolio() {
       <PortfolioOverview
         activePortfolioId={activePortfolioId}
         history={history}
+        flows={flows}
         cashPLN={cashPLN}
         displayCurrency={displayCurrency}
         fxRates={fxRates}

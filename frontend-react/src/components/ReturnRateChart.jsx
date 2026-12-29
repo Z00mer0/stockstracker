@@ -1,13 +1,12 @@
 import { axisDate, dateAxisLabels, roundTicks } from '../utils/axisLabels.js';
-import { priceAt } from '../utils/benchmarkCompare.js';
 import { formatDate, formatNumber } from '../utils/format.js';
 import { Fragment, useRef, useState, useEffect, useMemo } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
 
 const H = 220;
 
-// benches: [{ label, data: [{ date, price }] rosnąco, color?, dash? }]; legend={false},
-// gdy legendę rysuje karta. unit: zamiast stóp zwrotu gotowe kwoty w tej walucie (data[].total i benches[].values).
+// data: [{ date, value }], benches: [{ label, values (null — brak danych), color?, dash? }]: procenty albo,
+// z `unit`, kwoty w tej walucie. legend={false}, gdy legendę rysuje karta.
 export default function ReturnRateChart({ data, benches = [], legend = true, unit = null }) {
   const M = { top: 10, right: unit ? 72 : 56, bottom: 28, left: 10 };
   const { locale } = useLanguage();
@@ -24,21 +23,9 @@ export default function ReturnRateChart({ data, benches = [], legend = true, uni
     return () => obs.disconnect();
   }, []);
 
-  const baseline = data[0]?.total ?? 0;
-  const portfolioPct = useMemo(
-    () => data.map(d => unit ? d.total : baseline > 0 ? ((d.total ?? 0) / baseline - 1) * 100 : 0),
-    [data, baseline, unit]
-  );
-
-  // Linie porównawcze: [{ label, color, dash, pct: [%] }] — tylko te z danymi od początku okresu.
-  const lines = useMemo(() => {
-    if (!data.length) return [];
-    return benches.flatMap(b => {
-      if (unit) return b.values ? [{ ...b, pct: b.values }] : [];
-      const first = priceAt(b.data, data[0].date);
-      return first ? [{ ...b, pct: data.map(s => (priceAt(b.data, s.date) / first - 1) * 100) }] : [];
-    });
-  }, [benches, data, unit]);
+  const portfolioPct = useMemo(() => data.map(d => d.value ?? 0), [data]);
+  // Tylko linie z danymi od początku okresu.
+  const lines = useMemo(() => benches.filter(b => b.values).map(b => ({ ...b, pct: b.values })), [benches]);
   const show = (v, d) => `${v >= 0 ? '+' : ''}${formatNumber(v, unit ? 0 : d, locale)}${unit ? ` ${unit}` : '%'}`;
 
   if (!data || data.length < 2) return null;
@@ -50,7 +37,8 @@ export default function ReturnRateChart({ data, benches = [], legend = true, uni
   const rawMin = Math.min(...allVals);
   const rawMax = Math.max(...allVals);
   const pad = Math.max((rawMax - rawMin) * 0.08, 0.5);
-  const minVal = rawMin - pad;
+  // Więcej niż wszystkiego stracić się nie da — oś procentów nie schodzi poniżej −100%.
+  const minVal = unit ? rawMin - pad : Math.max(rawMin - pad, Math.min(rawMin, -100));
   const maxVal = rawMax + pad;
   const range  = maxVal - minVal || 1;
 

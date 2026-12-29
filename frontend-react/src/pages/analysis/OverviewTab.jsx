@@ -109,6 +109,7 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
           : attrBy === 'sources'
             ? sources.parts.map(r => ({ key: r.key, label: t(`attr_src_${r.key}`), total: r.total, hint: t(`attr_src_${r.key}_hint`) }))
             : attr.sectors.map(r => ({ key: r.sector || '-', label: r.sector === CFD_SECTOR ? t('attr_src_cfd') : r.sector ? sectorLabel(r.sector, t) : t('attr_no_sector'), total: r.total }));
+        if (attr.interest && attrBy !== 'sources') items.push({ key: 'interest', label: t('attr_src_interest'), total: attr.interest, hint: t('attr_src_interest_hint') });
         const maxAbs = Math.max(...items.map(i => Math.abs(i.total)), 1);
         return (
           <Card
@@ -127,7 +128,7 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
                     className={cx('text-right tabular-nums font-semibold', i.total >= 0 ? 'text-up' : 'text-down', blur)}
                     title={i.parts && !isPrivate ? `${t('attr_unrealized')} ${fmt(i.parts.unrealized / dispFx)} · ${t('attr_realized')} ${fmt(i.parts.realized / dispFx)} · ${t('attr_dividends')} ${fmt(i.parts.dividends / dispFx)} ${currLabel}` : undefined}
                   >
-                    {sign(i.total)}{fmt(i.total / dispFx)} {currLabel}
+                    {i.total / dispFx >= 0.5 ? '+' : ''}{fmt(Math.abs(i.total / dispFx) < 0.5 ? 0 : i.total / dispFx)} {currLabel}
                     {attr.total > 0 && <span className="ml-1.5 font-normal text-faint">{Math.abs(i.total / attr.total * 100) < 0.5 ? '<1' : fmt(i.total / attr.total * 100, 0)}%</span>}
                   </span>
                 </div>

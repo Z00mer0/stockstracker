@@ -5,9 +5,10 @@ import { useLanguage, useT } from '../../context/LanguageContext';
 import ReturnRateChart from '../../components/ReturnRateChart';
 import { EmptyState, SegmentedControl } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
-import { periodStart, CARD_PERIODS, useFlowRows } from '../../hooks/useFlowRows.js';
+import { periodStart, CARD_PERIODS } from '../../hooks/useFlowRows.js';
 import { loadMany } from '../../services/chartSeries.js';
-import { benchInBase, profitInIndex, profitSince } from '../../utils/benchmarkCompare.js';
+import { benchInBase, indexProfit } from '../../utils/benchmarkCompare.js';
+import { returnSeries, rowsSince } from '../../utils/historyStats.js';
 import { formatNumber } from '../../utils/format.js';
 import { currencyLabel } from '../../utils/portfolioView.js';
 import { lsSet } from '../../utils/safeStorage.js';
@@ -25,11 +26,10 @@ const loadHidden = () => { try { const v = JSON.parse(localStorage.getItem(HIDDE
 // Zarobek portfela obok zarobku, gdyby te same wpłaty i wypłaty szły w tych samych dniach w indeks.
 // Kwoty, bo stopa ważona czasem po dużej stracie na małym koncie zostaje przy −99%, choć później
 // pracuje wielokrotnie więcej pieniędzy. Wszystko w walucie portfela, indeksy po kursie z dnia.
-export default function IndexCard() {
+export default function IndexCard({ flows }) {
   const t = useT();
   const { locale } = useLanguage();
   const { snapshots, fxRates, displayCurrency } = useApp();
-  const flows = useFlowRows();
   const [period, setPeriod] = useState('MAX');
   const [hidden, setHidden] = useState(loadHidden);
   const [raw, setRaw] = useState(null);      // null — wczytuje się
@@ -48,11 +48,13 @@ export default function IndexCard() {
   const from = periodStart(period);
   const rows = useMemo(() => {
     const rate = fxRates[displayCurrency] || 1;
-    return flows.filter(p => p.date >= from).map(p => ({ date: p.date, total: p.total / rate, capital: p.capital == null ? null : p.capital / rate }));
+    return rowsSince(flows, from).map(p => ({ date: p.date, total: p.total / rate, capital: p.capital == null ? null : p.capital / rate }));
   }, [flows, from, fxRates, displayCurrency]);
-  const data = useMemo(() => { const profit = profitSince(rows); return rows.map((r, i) => ({ date: r.date, total: profit[i] })); }, [rows]);
-  const lines = useMemo(() => benches.map(b => ({ ...b, values: profitInIndex(rows, b.data) })), [benches, rows]);
-  const you = rows.length >= 2 ? data.at(-1).total : null;
+  // Cała historia: razem z zyskiem sprzed pierwszego zapisu, jak „Obecny zysk”.
+  const series = useMemo(() => returnSeries(rows, { whole: rows.length === flows.length }), [rows, flows]);
+  const data = useMemo(() => series.map(p => ({ date: p.date, value: p.profit })), [series]);
+  const lines = useMemo(() => benches.map(b => ({ ...b, values: indexProfit(rows, b.data, series) })), [benches, rows, series]);
+  const you = rows.length >= 2 ? data.at(-1).value : null;
   const unit = currencyLabel(displayCurrency);
   const money = v => (v == null ? '—' : `${v >= 0.5 ? '+' : ''}${formatNumber(v, 0, locale)} ${unit}`);
   const toggle = key => { const next = hidden.includes(key) ? hidden.filter(k => k !== key) : [...hidden, key]; lsSet(HIDDEN_KEY, JSON.stringify(next)); setHidden(next); };

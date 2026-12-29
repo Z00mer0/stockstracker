@@ -26,7 +26,8 @@ function RiskCard() {
   const { locale } = useLanguage();
   const { snapshots, fxRates, displayCurrency } = useApp();
   const flows = useFlowRows();
-  const series = useMemo(() => twrSeries(flows), [flows]);
+  // Bez dni z kontem na zero: dzienna stopa −100% zatrzymałaby indeks na zawsze.
+  const series = useMemo(() => twrSeries(flows.filter(r => r.total > 0)), [flows]);
   const returns = useMemo(() => dailyReturns(series), [series]);
   const daySpan = series.length >= 2
     ? Math.round((new Date(series[series.length - 1].date) - new Date(series[0].date)) / 86400000)
