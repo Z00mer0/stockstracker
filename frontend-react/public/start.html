@@ -6,7 +6,7 @@
 <title>Zyskomierz: akcje, obligacje, dywidendy i podatek w jednym miejscu</title>
 <meta name="description" content="Aplikacja do śledzenia inwestycji: akcje z GPW i zagranicy, ETF-y, obligacje skarbowe, IKE i IKZE. Liczy zysk z kursami walut, dywidendy i PIT-38. Działa na telefonie i komputerze.">
 <link rel="canonical" href="https://zyskomierz.com/start.html">
-<meta name="theme-color" content="#0f1420">
+<meta name="theme-color" content="#17164f">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="pl_PL">
 <meta property="og:url" content="https://zyskomierz.com/start.html">
@@ -18,9 +18,9 @@
 <link rel="apple-touch-icon" href="/pwa-192x192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="/start/start.css">
-<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/start/start.js"></script>
 </head>
 <body>
 
@@ -41,6 +41,7 @@
 
 <main>
 <section class="hero">
+  <div class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
   <div class="wrap">
     <h1>Zobacz, ile naprawdę zarabiasz na giełdzie</h1>
     <p class="lead">Zyskomierz zbiera w jednym miejscu akcje, ETF-y, obligacje, IKE i IKZE. Liczy zysk razem z kursami walut, prowizjami i dywidendami, a pod koniec roku pokazuje, co wpisać do <span class="nb">PIT-38</span>.</p>
@@ -48,17 +49,17 @@
       <a class="btn" href="/#register">Załóż darmowe konto</a>
       <a class="btn ghost" href="/#demo">Otwórz demo bez rejestracji</a>
     </div>
-    <p class="fine">Aplikacja nie łączy się z Twoim rachunkiem maklerskim i nie prosi o hasło do niego.</p>
+    <p class="fine">Za darmo w okresie testów. Aplikacja nie łączy się z Twoim rachunkiem maklerskim i nie prosi o hasło do niego.</p>
     <div class="stage">
       <img class="desk" src="/start/d-start.webp" width="1600" height="1000" alt="Ekran Start na komputerze: majątek łącznie, zysk, dywidendy, wolne środki i wykres wartości" fetchpriority="high">
       <img class="phone" src="/start/m-start.webp" width="720" height="1558" alt="Ten sam portfel na telefonie">
     </div>
-    <p class="caption">Zrzuty na tej stronie pochodzą z działającej aplikacji. Portfel, kursy i kwoty są przykładowe.</p>
   </div>
 </section>
 
 <section class="ask" id="pytania">
   <div class="wrap">
+    <p class="caption">Zrzuty na tej stronie pochodzą z działającej aplikacji. Portfel, kursy i kwoty są przykładowe.</p>
     <h2>Na te pytania odpowiada Zyskomierz</h2>
     <ol>
       <li><a href="#ile-warte">Ile to wszystko jest dziś warte?</a></li>
@@ -86,7 +87,7 @@
         <li>Układ strony ustawiasz po swojemu, a kwoty ukryjesz jednym dotknięciem</li>
       </ul>
     </div>
-    <picture class="shot"><source media="(max-width: 760px)" srcset="/start/m-portfel.webp" width="720" height="1558"><img src="/start/d-portfel.webp" width="1600" height="1000" loading="lazy" alt="Portfel: lista spółek z ceną, zmianą dnia, wartością, zyskiem i udziałem"></picture>
+    <div class="field"><picture class="shot"><source media="(max-width: 760px)" srcset="/start/m-portfel.webp" width="720" height="1558"><img src="/start/d-portfel.webp" width="1600" height="1000" loading="lazy" alt="Portfel: lista spółek z ceną, zmianą dnia, wartością, zyskiem i udziałem"></picture></div>
   </div>
 </section>
 
@@ -103,7 +104,7 @@
         <li>Czy każda z Twoich spółek była lepszym wyborem niż indeks</li>
       </ul>
     </div>
-    <picture class="shot"><source media="(max-width: 760px)" srcset="/start/m-historia.webp" width="720" height="1558"><img src="/start/d-historia.webp" width="1600" height="1000" loading="lazy" alt="Historia: stopa zwrotu portfela na tle S&amp;P 500 i różnica rok po roku"></picture>
+    <div class="field"><picture class="shot"><source media="(max-width: 760px)" srcset="/start/m-historia.webp" width="720" height="1558"><img src="/start/d-historia.webp" width="1600" height="1000" loading="lazy" alt="Historia: stopa zwrotu portfela na tle S&amp;P 500 i różnica rok po roku"></picture></div>
   </div>
 </section>
 
@@ -122,7 +123,7 @@
       </ul>
       <p class="note">To wyliczenie pomocnicze. Przed złożeniem zeznania porównaj je z <span class="nb">PIT-8C</span>.</p>
     </div>
-    <picture class="shot"><source media="(max-width: 760px)" srcset="/start/m-pit.webp" width="720" height="1558"><img src="/start/d-podatki.webp" width="1600" height="1000" loading="lazy" alt="Optymalizator podatku: po zaznaczeniu pozycji ze stratą podatek spada z 250 zł do zera"></picture>
+    <div class="field"><picture class="shot"><source media="(max-width: 760px)" srcset="/start/m-pit.webp" width="720" height="1558"><img src="/start/d-podatki.webp" width="1600" height="1000" loading="lazy" alt="Optymalizator podatku: po zaznaczeniu pozycji ze stratą podatek spada z 250 zł do zera"></picture></div>
   </div>
 </section>
 
@@ -139,7 +140,7 @@
         <li>W kalendarzu także wyniki spółek, odsetki od obligacji i ważne dane z gospodarki</li>
       </ul>
     </div>
-    <div class="pair">
+    <div class="field pair">
       <img src="/start/m-dywidendy.webp" width="720" height="1558" loading="lazy" alt="Prognoza dywidend na 12 miesięcy z wykresem słupkowym">
       <img src="/start/m-kalendarz.webp" width="720" height="1558" loading="lazy" alt="Kalendarz z wynikami spółek i dywidendami">
     </div>
@@ -160,7 +161,7 @@
         <li>Porównanie IKE, IKZE, OKI i zwykłego konta dla Twoich liczb</li>
       </ul>
     </div>
-    <div class="pair">
+    <div class="field pair">
       <img src="/start/m-obligacje.webp" width="720" height="1558" loading="lazy" alt="Lista obligacji EDO, COI i TOS z wartością i kwotą wykupu dziś">
       <img src="/start/m-konta.webp" width="720" height="1558" loading="lazy" alt="Porównanie, ile zostanie na rękę na IKZE, IKE i OKI">
     </div>
@@ -181,7 +182,7 @@
         <li>Podsumowanie sesji na GPW i w USA po zamknięciu</li>
       </ul>
     </div>
-    <div class="mix">
+    <div class="field mix">
       <img class="wide" src="/start/d-spolka.webp" width="1600" height="1083" loading="lazy" alt="Wykres świecowy spółki ze średnimi, wstęgą Bollingera i RSI">
       <img class="tall" src="/start/m-espi.webp" width="720" height="1558" loading="lazy" alt="Komunikat ESPI: raport roczny z przychodami, zyskiem i zmianą rok do roku">
       <img class="tall" src="/start/m-powiadomienia.webp" width="720" height="1558" loading="lazy" alt="Ustawienia powiadomień: spadek portfela, podsumowania sesji, tygodnia i rynku">
@@ -202,7 +203,7 @@
         <li>Gdzie wpłacić kolejne pieniądze, żeby wrócić do planowanych udziałów</li>
       </ul>
     </div>
-    <picture class="shot"><source media="(max-width: 760px)" srcset="/start/m-stres.webp" width="720" height="1558"><img src="/start/d-ryzyko.webp" width="1600" height="1000" loading="lazy" alt="Analiza ryzyka: zmienność, największy spadek i kwoty możliwych strat"></picture>
+    <div class="field"><picture class="shot"><source media="(max-width: 760px)" srcset="/start/m-stres.webp" width="720" height="1558"><img src="/start/d-ryzyko.webp" width="1600" height="1000" loading="lazy" alt="Analiza ryzyka: zmienność, największy spadek i kwoty możliwych strat"></picture></div>
   </div>
 </section>
 
@@ -229,9 +230,10 @@
         <li><b>Wgraj ją do Zyskomierza.</b> Plik czyta Twoja przeglądarka, a na serwer trafiają tylko odczytane transakcje.</li>
         <li><b>Sprawdź podgląd i zapisz.</b> Powtórzone transakcje aplikacja pominie.</li>
       </ol>
-      <p>Czytamy pliki z XTB, mBanku, Bossy, DEGIRO, Interactive Brokers, Trading 212 i Revoluta. Przy innym biurze wskażesz, która kolumna jest datą, ceną i liczbą akcji. Możesz też wpisać wszystko ręcznie.</p>
+      <ul class="chips" aria-label="Czytamy pliki z"><li>XTB</li><li>mBank</li><li>Bossa</li><li>DEGIRO</li><li>Interactive Brokers</li><li>Trading 212</li><li>Revolut</li></ul>
+      <p>Przy innym biurze wskażesz, która kolumna jest datą, ceną i liczbą akcji. Możesz też wpisać wszystko ręcznie.</p>
     </div>
-    <img src="/start/m-import.webp" width="720" height="1558" loading="lazy" alt="Okno importu z podglądem portfela po wczytaniu pliku">
+    <div class="field one"><img src="/start/m-import.webp" width="720" height="1558" loading="lazy" alt="Okno importu z podglądem portfela po wczytaniu pliku"></div>
   </div>
 </section>
 
@@ -240,7 +242,7 @@
     <h2>Wszystkie funkcje</h2>
     <dl>
       <div><dt>Portfel</dt><dd>Wiele portfeli i widok łączny. Grupy portfeli. Etykiety i notatki. Dziennik z tezą zakupu i oceną po sprzedaży. Splity akcji. Historia zmian. Porównanie z wyciągiem z XTB.</dd></div>
-      <div><dt>Analiza</dt><dd>Zmienność, Sharpe, Sortino, beta i korelacje. Podział na sektory i branże. Zajrzenie do środka ETF-ów. Rebalansowanie z listą zleceń. Mapa portfela.</dd></div>
+      <div><dt>Analiza</dt><dd>Zmienność, Sharpe, Sortino, beta i korelacje. Podział na sektory i branże. Karta każdego z ponad 100 ETF-ów: koszt TER, sektory, kraje i największe pozycje. Rebalansowanie z listą zleceń. Mapa portfela.</dd></div>
       <div><dt>Podatki</dt><dd>Zestawienie do <span class="nb">PIT-38</span> po kursach NBP, metoda FIFO, straty z lat ubiegłych, optymalizator, przypomnienie w grudniu, podatek od wartości na koncie OKI.</dd></div>
       <div><dt>Dywidendy</dt><dd>Prognoza, kalendarz, historia według lat i spółek, brakujące wypłaty, cel dochodu, kula śnieżna.</dd></div>
       <div><dt>Rynek</dt><dd>Podsumowanie sesji GPW i USA, duże ruchy, wiadomości o Twoich spółkach, komunikaty ESPI całego rynku, lista obserwowanych.</dd></div>
@@ -257,11 +259,11 @@
   <div class="wrap">
     <h2>Twoje dane zostają Twoje</h2>
     <ul>
-      <li><b>Bez dostępu do pieniędzy.</b> Aplikacja nie składa zleceń i nie loguje się do biura maklerskiego.</li>
-      <li><b>Mocne logowanie.</b> Face ID lub odcisk palca, kod z telefonu jako drugi krok i kody odzyskiwania.</li>
-      <li><b>Kopia co noc.</b> Baza jest kopiowana codziennie i szyfrowana przed zapisaniem.</li>
-      <li><b>Zabierasz albo usuwasz.</b> Pobierzesz wszystko jednym plikiem, a konto skasujesz w Ustawieniach.</li>
-      <li><b>Bez reklam i handlu danymi.</b> Szczegóły opisuje <a href="/polityka-prywatnosci.html">polityka prywatności</a>.</li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg><b>Bez dostępu do pieniędzy.</b> Aplikacja nie składa zleceń i nie loguje się do biura maklerskiego.</li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><b>Mocne logowanie.</b> Face ID lub odcisk palca, kod z telefonu jako drugi krok i kody odzyskiwania.</li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4 6.5 6.5 0 0 0 20 14.5z"/></svg><b>Kopia co noc.</b> Baza jest kopiowana codziennie i szyfrowana przed zapisaniem.</li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 21h16"/></svg><b>Zabierasz albo usuwasz.</b> Pobierzesz wszystko jednym plikiem, a konto skasujesz w Ustawieniach.</li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/></svg><b>Bez reklam i handlu danymi.</b> Szczegóły opisuje <a href="/polityka-prywatnosci.html">polityka prywatności</a>.</li>
     </ul>
   </div>
 </section>
@@ -273,14 +275,14 @@
     <table>
       <thead><tr><th scope="col">Planowane</th><th scope="col">Darmowy<small>0 zł</small></th><th scope="col">Pro<small>19,99 zł za miesiąc<br>albo 149 zł za rok</small></th></tr></thead>
       <tbody>
-        <tr><th scope="row">Portfele, transakcje i import</th><td>tak</td><td>tak</td></tr>
-        <tr><th scope="row">Notowania, wykresy i historia</th><td>tak</td><td>tak</td></tr>
-        <tr><th scope="row">Analiza portfela</th><td>tak</td><td>tak</td></tr>
-        <tr><th scope="row">Dywidendy i kalendarz</th><td>tak</td><td>tak</td></tr>
-        <tr><th scope="row"><span class="nb">PIT-38</span> i optymalizator podatku</th><td class="no">nie</td><td>tak</td></tr>
-        <tr><th scope="row">Raporty i PDF</th><td class="no">nie</td><td>tak</td></tr>
-        <tr><th scope="row">Analizy AI</th><td class="no">nie</td><td>tak</td></tr>
-        <tr><th scope="row">Powiadomienia o komunikatach ESPI</th><td class="no">nie</td><td>tak</td></tr>
+        <tr><th scope="row">Portfele, transakcje i import</th><td class="yes"><span>tak</span></td><td class="yes"><span>tak</span></td></tr>
+        <tr><th scope="row">Notowania, wykresy i historia</th><td class="yes"><span>tak</span></td><td class="yes"><span>tak</span></td></tr>
+        <tr><th scope="row">Analiza portfela</th><td class="yes"><span>tak</span></td><td class="yes"><span>tak</span></td></tr>
+        <tr><th scope="row">Dywidendy i kalendarz</th><td class="yes"><span>tak</span></td><td class="yes"><span>tak</span></td></tr>
+        <tr><th scope="row"><span class="nb">PIT-38</span> i optymalizator podatku</th><td class="no"><span>nie</span></td><td class="yes"><span>tak</span></td></tr>
+        <tr><th scope="row">Raporty i PDF</th><td class="no"><span>nie</span></td><td class="yes"><span>tak</span></td></tr>
+        <tr><th scope="row">Analizy AI</th><td class="no"><span>nie</span></td><td class="yes"><span>tak</span></td></tr>
+        <tr><th scope="row">Powiadomienia o komunikatach ESPI</th><td class="no"><span>nie</span></td><td class="yes"><span>tak</span></td></tr>
       </tbody>
     </table>
   </div>
@@ -299,6 +301,7 @@
 </section>
 
 <section class="end">
+  <div class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
   <div class="wrap">
     <h2>Sprawdź na swoim portfelu</h2>
     <div class="cta">
