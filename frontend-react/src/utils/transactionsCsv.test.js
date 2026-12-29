@@ -160,6 +160,21 @@ describe('import z wyciągów', () => {
     expect(rowsToTransactions(rows, guessMapping(headers, rows), id, { 'DDD XX ETF': '.DE' }).valid.at(-1)).toMatchObject({ symbol: '', missing: 'DDD XX ETF' });
   });
 
+  it('mBank: ETF z Londynu w pensach — cena i prowizja w funtach', () => {
+    for (const pence of ['GBX', 'GBp']) {
+      const { headers, rows } = readCsv(['mBank S.A.;', 'Czas transakcji;Papier;Giełda;K/S;Liczba;Kurs;Waluta;Prowizja;Waluta;Wartość;Waluta',
+        `06.11.2026 10:00:00;AAA LN ETF;GBR-LSE;K;100;950,00;${pence};15,00;PLN;5 100,00;PLN`].join('\n'));
+      // 950 funtów to 5100 zł, więc 15 zł prowizji to 2,79 funta.
+      expect(rowsToTransactions(rows, guessMapping(headers, rows), id).valid[0]).toMatchObject({ symbol: 'AAA.L', price: 9.5, currency: 'GBP', fee: 2.79, cashAmount: -5115, cashCurrency: 'PLN' });
+    }
+  });
+
+  it('mBank: prowizja w walucie kursu, a wartość w złotych — prowizja też schodzi z konta', () => {
+    const { headers, rows } = readCsv(['mBank S.A.;', 'Czas transakcji;Papier;Giełda;K/S;Liczba;Kurs;Waluta;Prowizja;Waluta;Wartość;Waluta',
+      '06.11.2026 10:00:00;AAA GR ETF;DEU-XETRA;K;10;100,00;EUR;5,00;EUR;4 400,00;PLN', '07.11.2026 10:00:00;AAA GR ETF;DEU-XETRA;S;10;100,00;EUR;5,00;EUR;4 400,00;PLN'].join('\n'));
+    expect(rowsToTransactions(rows, guessMapping(headers, rows), id).valid.map(t => [t.fee, t.cashAmount])).toEqual([[5, -4422], [5, 4378]]);
+  });
+
   it('giełda z osobnej kolumny: końcówka tickera i wybór notowania', () => {
     const { headers, rows } = readCsv('Data;Typ;Ticker;ISIN;Giełda;Ilość;Cena;Waluta\n2026-04-01;Kupno;SAP;DE0007164600;Xetra;1;200;EUR\n2026-04-01;Kupno;AAPL;US0378331005;NASDAQ;1;200;USD\n2026-04-01;Kupno;;IE00TEST0001;Euronext Amsterdam;1;90;EUR');
     const r = rowsToTransactions(rows, guessMapping(headers, rows), id);
