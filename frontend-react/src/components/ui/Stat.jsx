@@ -36,10 +36,11 @@ export default function Stat({
         {Icon && <Icon size={15} aria-hidden className="shrink-0 text-faint" />}
       </div>
       <div className="flex items-end justify-between gap-3">
-        <div className={cx('min-w-0 break-words text-[21px] font-semibold leading-tight tracking-tight sm:text-kpi', tone === 'up' ? 'text-up' : tone === 'down' ? 'text-down' : tone === 'warn' ? 'text-warn' : 'text-fg', blur && 'privacy-blur')}>
+        <div className={cx('min-w-0 max-w-full break-words text-[21px]', spark && 'shrink-0', 'font-semibold leading-tight tracking-tight sm:text-kpi', tone === 'up' ? 'text-up' : tone === 'down' ? 'text-down' : tone === 'warn' ? 'text-warn' : 'text-fg', blur && 'privacy-blur')}>
           {value}
         </div>
-        {spark && <div className="mb-1 hidden shrink-0 sm:block">{spark}</div>}
+        {/* W wąskim kafelku ustępuje wykresik, a nie kwota. */}
+        {spark && <div className="mb-1 hidden min-w-0 justify-end overflow-hidden sm:flex">{spark}</div>}
       </div>
       {(delta != null || extra || hint) && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-dim">

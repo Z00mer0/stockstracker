@@ -570,7 +570,7 @@ export default function Dashboard() {
         />
     ),
     chart: (
-      <Card>
+      <Card className="flex flex-col">
           <div className="flex flex-wrap items-start justify-between gap-3 px-5 pb-1 pt-4">
             <div className="min-w-0">
               <div className="text-label font-semibold uppercase text-faint">{t('portfolio_value_tf')} · {tf}</div>
@@ -581,9 +581,9 @@ export default function Dashboard() {
             </div>
             <SegmentedControl options={TF_OPTIONS} value={tf} onChange={setTf} />
           </div>
-          <div className="px-3 pb-4 pt-1">
+          <div className="flex flex-1 flex-col px-3 pb-4 pt-1">
             {snapshotsFiltered.length >= 2
-              ? <HistoryChart data={snapshotsFiltered} displayCurrency={displayCurrency} fxRate={fxRates[displayCurrency] ?? 1} />
+              ? <div className="relative min-h-[292px] flex-1"><HistoryChart fill data={snapshotsFiltered} displayCurrency={displayCurrency} fxRate={fxRates[displayCurrency] ?? 1} /></div>
               : <EmptyState icon={LineChart} title={t('not_enough_history')} className="py-8" />}
           </div>
         </Card>

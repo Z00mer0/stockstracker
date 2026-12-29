@@ -15,8 +15,13 @@ const SIZE = {
 // późniejsze wpłaty — różnica między liniami nie była wynikiem inwestycji.
 // Porównanie z indeksem jest na wykresie stopy zwrotu (TWR) i w karcie
 // „Ty vs indeks" na stronie Historia.
-export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1, compact = false }) {
-  const { M, H } = compact ? SIZE.compact : SIZE.full;
+// fill: wykres wypełnia kartę rozciągniętą do sąsiedniej (rodzic ma `relative` i własną wysokość),
+// zamiast zostawiać pod sobą puste miejsce.
+const LEGEND_H = 34;
+export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1, compact = false, fill = false }) {
+  const { M, H: baseH } = compact ? SIZE.compact : SIZE.full;
+  const [boxH, setBoxH] = useState(0);
+  const H = fill ? Math.max(baseH, boxH - M.top - M.bottom - LEGEND_H) : baseH;
   const { locale } = useLanguage();
   const t = useT();
   const { isPrivate } = usePrivacy();
@@ -44,7 +49,7 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
   const [tooltip, setTooltip]   = useState(null);
 
   useEffect(() => {
-    const obs = new ResizeObserver(([e]) => setSvgWidth(Math.floor(e.contentRect.width)));
+    const obs = new ResizeObserver(([e]) => { setSvgWidth(Math.floor(e.contentRect.width)); setBoxH(Math.floor(e.contentRect.height)); });
     if (containerRef.current) obs.observe(containerRef.current);
     return () => obs.disconnect();
   }, []);
@@ -119,7 +124,7 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
   };
 
   return (
-    <div ref={containerRef} className="w-full relative select-none cursor-crosshair">
+    <div ref={containerRef} className={`${fill ? 'absolute inset-0' : 'w-full relative'} select-none cursor-crosshair`}>
       <svg
         ref={svgRef}
         width={svgWidth}
