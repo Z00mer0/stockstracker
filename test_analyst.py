@@ -68,6 +68,12 @@ real, server._analyst_signal = server._analyst_signal, lambda s, stamp: signals[
 ch = server._analyst_changes(['A', 'B', 'C'])
 server._analyst_signal = real
 check([(c['symbol'], c['sentiment']) for c in ch] == [('B', 'positive'), ('A', 'negative')] and 'Y podnosi: Hold → Buy' in ch[0]['text'], 'zmiany ocen na stronę Dziś')
+server._YF_REFUSED['until'] = server.time.time() + 60
+try:
+    server._analyst_changes(['A']); check(False, 'odmowa Yahoo podana jako brak zmian')
+except RuntimeError:
+    pass
+server._YF_REFUSED['until'] = 0
 noon = __import__('datetime').datetime(2026, 12, 29, 12, 0)
 check(server._analyst_stamp(noon) != server._analyst_stamp(noon.replace(hour=15)), 'powiadomienie o 15:00 nie bierze porannych danych')
 
