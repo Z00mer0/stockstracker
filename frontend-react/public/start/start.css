@@ -18,12 +18,13 @@ h1 { font-size: clamp(38px, 5.6vw, 78px); max-width: 21ch; }
 h2 { font-size: clamp(30px, 4vw, 50px); }
 
 /* nagłówek */
-.top { position: sticky; top: 0; z-index: 5; background: rgb(23 22 79 / .86); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-bottom: 1px solid rgb(255 255 255 / .1); }
+.top { position: sticky; top: 0; z-index: 5; background: rgb(23 22 79 / .97); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-bottom: 1px solid rgb(255 255 255 / .1); }
 .top .wrap { display: flex; align-items: center; gap: 24px; min-height: 64px; }
 .brand { display: flex; align-items: center; gap: 10px; color: #fff; font-weight: 700; font-size: 18px; letter-spacing: -.01em; text-decoration: none; margin-right: auto; }
 .brand img { width: 32px; height: 32px; border-radius: 9px; }
 .top nav { display: flex; gap: 22px; }
 .top nav a, .login { color: #cdd1f5; font-size: 15px; font-weight: 500; text-decoration: none; white-space: nowrap; }
+.top nav a, .login { padding-block: 11px; }
 .top nav a:hover, .login:hover { color: #fff; }
 
 .btn { display: inline-block; background: #fff; color: #23229a; border: 1px solid #fff; border-radius: 14px; padding: 15px 26px; font-weight: 700; text-decoration: none; text-align: center; transition: background .15s, transform .15s; }
@@ -214,6 +215,7 @@ footer a + a { margin-left: 20px; }
   .all dl { grid-template-columns: minmax(0, 1fr); }
   .safe li, .safe li:nth-child(n + 4) { grid-column: 1 / -1; padding: 20px; }
   .price th, .price td { padding: 12px 6px; font-size: 15px; }
+  .price th:first-child { width: 44%; }
   .price thead th { font-size: 17px; }
   .price small { font-size: 12.5px; }
 }
