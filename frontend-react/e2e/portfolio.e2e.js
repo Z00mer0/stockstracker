@@ -130,7 +130,7 @@ test('ETF i akcja: znacznik, przełącznik listy i osobne okna z danymi', async 
   await expect(dlg).toContainText('Reinwestuje');
   await expect(dlg).toContainText(/Technologia\s*\d\d,\d%/);
   await expect(dlg).toContainText(/Stany Zjednoczone\s*100,0%/);
-  await expect(dlg).toContainText('Źródło: iShares.');
+  await expect(dlg).toContainText('Źródło: iShares, SEC.');
   await page.keyboard.press('Escape');
 
   await row('PKO.WA').getByText('PKO.WA', { exact: true }).click();
