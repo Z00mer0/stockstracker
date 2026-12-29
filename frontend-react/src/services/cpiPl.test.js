@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isFresh, parseEurostat, parseGusCpi } from '../../../api/cpi-pl.js';
+import { isFresh, parseEurostat, parseGusCpi, withFirst } from '../../../api/cpi-pl.js';
 
 const row = (kind, y, m, v) => `Wskaźnik cen towarów i usług konsumpcyjnych;Polska;${kind} = 100;${y};${m};${v};;;`;
 const YOY = 'Analogiczny miesiąc poprzedniego roku', MOM = 'Poprzedni miesiąc';
@@ -34,6 +34,11 @@ describe('inflacja', () => {
     expect(change('2025-11', '2026-11')).toBeCloseTo(3.1, 4);
     expect(change('2026-10', '2026-11')).toBeCloseTo(-0.2, 4);
     expect(change('2025-12', '2026-11')).toBeCloseTo(3.12, 1);
+  });
+
+  it('styczeń ma też pierwszą ogłoszoną liczbę, reszta bez zmian', () => {
+    const pts = [{ date: '2025-01-01', price: 1 }, { date: '2025-02-01', price: 2 }, { date: '1999-01-01', price: 3 }];
+    expect(withFirst(pts)).toEqual([{ date: '2025-01-01', price: 1, first: 5.3 }, pts[1], pts[2]]);
   });
 
   it('Eurostat i świeżość serii', () => {

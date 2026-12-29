@@ -80,6 +80,14 @@ def _():
     return f"{(at[last[:7]] / at[f'{int(last[:4]) - 1}{last[4:7]}'] - 1) * 100:.1f}% r/r", last
 
 
+@check('inflacja za styczeń do obligacji')
+def _():      # ogłaszana w połowie lutego, w marcu poprawiana
+    year = TODAY.year if TODAY >= datetime.date(TODAY.year, 2, 20) else TODAY.year - 1
+    first = next(r for r in get(f'{BASE}/api/cpi-pl') if r['date'] == f'{year}-01-01').get('first')
+    assert first is not None, f'dopisz styczeń {year} do JANUARY w api/cpi-pl.js'
+    return f'{first}% ({year})'
+
+
 @check('stopa NBP')
 def _():
     r = get(f'{BASE}/api/nbp-ref')[-1]

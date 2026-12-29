@@ -62,7 +62,7 @@ function nbpRateOn(rates, date) {
 
 let _cpiPromise = null;
 
-/** Monthly CPI index level series: [{date:'YYYY-MM-01', price}] → Map('YYYY-MM' → level) */
+/** Monthly CPI index level series: [{date:'YYYY-MM-01', price, first?}] → Map('YYYY-MM' → level); pierwsze ogłoszone r/r (%) pod 'YYYY-MM r/r' */
 function fetchCpiSeries() {
   if (!_cpiPromise) {
     const base = import.meta.env.VITE_API_URL ?? '';
@@ -70,7 +70,11 @@ function fetchCpiSeries() {
       .then(r => (r.ok ? r.json() : []))
       .then(rows => {
         const map = new Map();
-        (Array.isArray(rows) ? rows : []).forEach(r => map.set(String(r.date).slice(0, 7), r.price));
+        (Array.isArray(rows) ? rows : []).forEach(r => {
+          const ym = String(r.date).slice(0, 7);
+          map.set(ym, r.price);
+          if (r.first != null) map.set(`${ym} r/r`, r.first);
+        });
         return map;
       })
       .catch(() => new Map());
@@ -91,7 +95,7 @@ export function yoyInflation(cpiMap, ym) {
 // Inflacja r/r z najnowszego miesiąca w serii — zastępstwo, gdy miesiąca
 // odniesienia jeszcze nie opublikowano.
 function latestInflation(cpiMap) {
-  const months = [...cpiMap.keys()].sort().reverse();
+  const months = [...cpiMap.keys()].filter(k => k.length === 7).sort().reverse();
   for (const ym of months) {
     const v = yoyInflation(cpiMap, ym);
     if (v != null) return v;
@@ -125,7 +129,9 @@ function periodRate(bond, spec, k, start, { cpi, nbp }) {
   const margin = (Number(bond.margin) || 0) / 100;
   if (k === 0 || !spec.index) return { rate: (Number(bond.firstYearRate) || 0) / 100, estimated: false };
   if (spec.index === 'nbp') return { rate: margin + Math.max(nbpRateOn(nbp, start), 0) / 100, estimated: false };
-  const infl = yoyInflation(cpi, refMonthFor(start));
+  // Liczy się inflacja ogłoszona przed okresem, nawet jeśli GUS ją potem poprawił (styczeń).
+  const month = refMonthFor(start), first = cpi.get(`${month} r/r`);
+  const infl = first != null ? first / 100 : yoyInflation(cpi, month);
   return { rate: margin + Math.max(infl ?? latestInflation(cpi) ?? 0, 0), estimated: infl == null };
 }
 

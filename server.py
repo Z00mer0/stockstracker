@@ -4531,7 +4531,7 @@ def _bond_indexes():
         return _BOND_INDEXES['cpi'], _BOND_INDEXES['nbp']
     ok = True
     for key, path, parse in (
-        ('cpi', 'cpi-pl', lambda rows: {r['date'][:7]: float(r['price']) for r in rows}),
+        ('cpi', 'cpi-pl', lambda rows: {k: v for r in rows for k, v in ((r['date'][:7], float(r['price'])), (r['date'][:7] + ' r/r', r.get('first'))) if v is not None}),
         ('nbp', 'nbp-ref', lambda rows: [(r['date'], float(r['rate'])) for r in rows]),
     ):
         try:
