@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { useState, useCallback } from 'react';
 import { authHeader } from '../utils/auth.js';
+import { tStatic } from '../utils/i18n.js';
 
 // Uwierzytelnienie niesie ciasteczko HttpOnly, wysyłane przez przeglądarkę
 // automatycznie — nie ma już czego wstrzykiwać w nagłówki. withCredentials
@@ -13,6 +14,12 @@ const api = axios.create({
 api.interceptors.request.use(config => {
   for (const [k, v] of Object.entries(authHeader())) config.headers[k] ??= v;
   return config;
+});
+
+// Brak odpowiedzi serwera: okna pokazują err.message, a axios pisze „Network Error”.
+api.interceptors.response.use(r => r, err => {
+  if (err.code === 'ERR_NETWORK') err.message = tStatic('err_offline');
+  return Promise.reject(err);
 });
 
 export function useApi() {

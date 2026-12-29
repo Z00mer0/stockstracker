@@ -59,7 +59,7 @@ test('watchlista z alertem cenowym; alert widoczny na stronie Alerty', async ({ 
   await expect(row).toBeVisible();
   await row.getByRole('button', { name: /Ustaw alert — MRVL/ }).click();
   const dlg = page.getByRole('dialog');
-  await dlg.locator('input[type=number]').first().fill('120');
+  await dlg.locator('input[inputmode=decimal]').first().fill('120');
   await dlg.getByRole('button', { name: 'Dodaj' }).click();
   await expect(dlg).toBeHidden();
   await expect.poll(async () => JSON.stringify(await (await context.request.get('/api/watchlist')).json())).toContain('120');
@@ -267,7 +267,7 @@ test('optymalizator podatku: zaznaczenie, wybór zakupów, straty z lat ubiegły
 
   // FIFO 40 szt. — to samo co starszy zakup
   await page.getByRole('button', { name: 'Wróć do FIFO' }).click();
-  await page.getByRole('spinbutton', { name: 'Ilość do sprzedaży — CDR.WA' }).fill('40');
+  await page.getByRole('textbox', { name: 'Ilość do sprzedaży — CDR.WA' }).fill('40');
   await expect(tax).toHaveText('494 zł');
 
   // Strata sprzed 5 lat: ostatni rok odliczenia, jednorazowo w całości

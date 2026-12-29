@@ -9,6 +9,7 @@ import { currencyForSymbol } from '../../utils/priceOnDate.js';
 import { parseLabels } from '../../utils/labels.js';
 import { formatNumber } from '../../utils/format.js';
 import { localDate } from '../../utils/localDate.js';
+import { soldBeforeBought, symbolUnknown } from '../../utils/tradeCheck.js';
 
 const TYPES = ['BUY', 'SELL', 'DIV', 'CASH'];
 const TYPE_LABEL = { BUY: 'type_buy', SELL: 'type_sell', DIV: 'type_div', CASH: 'type_cash' };
@@ -18,7 +19,7 @@ const TYPE_LABEL = { BUY: 'type_buy', SELL: 'type_sell', DIV: 'type_div', CASH: 
 export default function AddTransactionModal({ onSave, onClose, initial = null }) {
   const t = useT();
   const { locale } = useLanguage();
-  const { portfolio = [], cash = {}, displayCurrency = 'PLN' } = useApp();
+  const { portfolio = [], transactions = [], cash = {}, displayCurrency = 'PLN' } = useApp();
   const [form, setForm] = useState({
     type: 'BUY',
     symbol: '',
@@ -39,6 +40,7 @@ export default function AddTransactionModal({ onSave, onClose, initial = null })
   const [withdrawal, setWithdrawal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [warned, setWarned] = useState('');            // ostrzeżenie pokazane: drugie „Zapisz” zapisuje
   const set = (k, v) => setForm(prev => ({ ...prev, [k]: v }));
   const isCash = form.type === 'CASH';
   const isTrade = form.type === 'BUY' || form.type === 'SELL';
@@ -67,6 +69,7 @@ export default function AddTransactionModal({ onSave, onClose, initial = null })
     const fee = isTrade ? parseFloat(form.fee) : NaN;
     const tax = isDiv ? parseFloat(form.tax) : NaN;
     if (fee < 0 || tax < 0) { setError(t('err_enter_price_short')); return; }
+    if (form.date > localDate()) { setError(t('err_future_date')); return; }
     // Wypłata ponad saldo dawała ujemną gotówkę.
     const balance = cash[currency] ?? 0;
     if (isCash && withdrawal && price > balance + 1e-9) {
@@ -75,6 +78,13 @@ export default function AddTransactionModal({ onSave, onClose, initial = null })
     }
     setSaving(true);
     setError('');
+    const sym = form.symbol.trim().toUpperCase();
+    const warnKey = `${sym}|${form.date}|${qty}`;
+    if (warned !== warnKey) {
+      const warning = form.type === 'SELL' && soldBeforeBought(transactions, held, { symbol: sym, qty, date: form.date }) ? 'warn_sold_before'
+        : form.type === 'BUY' && !held && await symbolUnknown(sym) ? 'warn_symbol_unknown' : null;
+      if (warning) { setWarned(warnKey); setError(`${t(warning)} ${t('warn_save_anyway')}`); setSaving(false); return; }
+    }
     try {
       await onSave({
         id: Math.random().toString(36).slice(2, 10),
@@ -153,7 +163,7 @@ export default function AddTransactionModal({ onSave, onClose, initial = null })
             </Select>
           </Field>
           <Field label={t('col_date')}>
-            <Input type="date" value={form.date} onChange={e => set('date', e.target.value)} />
+            <Input type="date" max={localDate()} value={form.date} onChange={e => set('date', e.target.value)} />
           </Field>
         </div>
         {isTrade && (

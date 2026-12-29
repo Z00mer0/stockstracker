@@ -6,10 +6,13 @@ import { getThesis } from '../services/journalService';
 import { Button, Field, Input, Modal, SegmentedControl } from './ui';
 import { cx } from './ui/cx.js';
 import { localDate } from '../utils/localDate.js';
+import { useApp } from '../context/AppContext';
+import { soldBeforeBought } from '../utils/tradeCheck.js';
 
 export default function SellStockModal({ holding, onSave, onClose }) {
   const t = useT();
   const { locale } = useLanguage();
+  const { transactions = [] } = useApp();
   // Waluta sprzedaży = waluta pozycji. Wcześniej dało się wybrać inną, a koszt
   // (costBasis) zostawał w walucie pozycji — wynik mieszał złotówki z dolarami.
   const currency = holding?.currency ?? 'PLN';
@@ -19,6 +22,7 @@ export default function SellStockModal({ holding, onSave, onClose }) {
   const [note, setNote]         = useState('');
   const [saving, setSaving]     = useState(false);
   const [error, setError]       = useState('');
+  const [warned, setWarned]     = useState('');      // ostrzeżenie pokazane: drugie kliknięcie zapisuje
   const [editingPL, setEditingPL] = useState(false);
   const [manualPL, setManualPL]   = useState('');
   const [thesis, setThesis]       = useState('');
@@ -59,7 +63,11 @@ export default function SellStockModal({ holding, onSave, onClose }) {
     if (isNaN(q) || q <= 0) { setError(t('err_enter_qty_short')); return; }
     if (q > (holding?.qty ?? 0)) { setError(`${t('err_too_many_shares')} ${holding.qty}`); return; }
     if (isNaN(p) || p <= 0) { setError(t('err_enter_sell_price')); return; }
+    if (date > localDate()) { setError(t('err_future_date')); return; }
     if (thesis && !verdict) { setError(t('journal_verdict_required')); return; }
+    if (warned !== `${date}|${q}` && soldBeforeBought(transactions, holding, { symbol: holding.symbol, qty: q, date })) {
+      setWarned(`${date}|${q}`); setError(`${t('warn_sold_before')} ${t('warn_save_anyway')}`); return;
+    }
     setSaving(true); setError('');
     try {
       const overridePL = (editingPL && manualPL !== '' && !isNaN(parseFloat(manualPL)))
@@ -105,7 +113,7 @@ export default function SellStockModal({ holding, onSave, onClose }) {
             <Input type="number" min="0" step="any" inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} suffix={currency} />
           </Field>
           <Field label={t('sell_date_label')}>
-            <Input type="date" value={date} onChange={e => setDate(e.target.value)} />
+            <Input type="date" max={localDate()} value={date} onChange={e => setDate(e.target.value)} />
           </Field>
           <Field label={t('fee_label')}>
             <Input type="number" min="0" step="any" inputMode="decimal" placeholder="0.00" value={fee} onChange={e => setFee(e.target.value)} suffix={currency} />

@@ -119,3 +119,44 @@ test('dywidendy zebrane według spółek: suma, rozwinięcie i lista wszystkich 
   await panel.getByRole('button', { name: 'Wszystkie wypłaty' }).click();
   await expect(page.locator('table tbody tr')).toHaveCount(3);
 });
+
+test('formularz: przecinek w cenie, ostrzeżenia przed złymi danymi, brak sieci po polsku', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { cash: { PLN: 1000 } });
+  await context.route(/\/api\/quotes\?symbols=ZZZZ9$/, route => route.fulfill({ status: 404, json: { error: 'not found' } }));
+  await openApp(page, user, { portfolioId: p.id, path: '/transactions' });
+  const count = async () => (await serverData(context.request, p.id)).transactions.length;
+  const save = page.getByRole('dialog').getByRole('button', { name: 'Zapisz' });
+
+  // Pisane z klawiatury: pole type=number w angielskim Chrome gubiło przecinek (12,50 → 1250)
+  await page.getByRole('button', { name: 'Dodaj', exact: true }).first().click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByPlaceholder(/np\./).first().fill('PKO.WA');
+  await dlg.getByLabel(/^Ilość/).pressSequentially('10');
+  await dlg.getByLabel(/^Data/).fill(day(-10));
+  await dlg.getByLabel(/^Cena/).fill('');
+  await dlg.getByLabel(/^Cena/).pressSequentially('12,50');
+  await expect(dlg.getByLabel(/^Cena/)).toHaveValue('12,50');
+  await context.setOffline(true);
+  await save.click();
+  await expect(dlg.getByText(/Brak połączenia z serwerem/)).toBeVisible();
+  await context.setOffline(false);
+  await save.click();
+  await expect(dlg).toBeHidden();
+  expect(pos(await serverData(context.request, p.id), 'PKO.WA')).toMatchObject({ qty: 10, avgPrice: 12.5 });
+
+  await addTx(page, { type: 'Kupno', symbol: 'PKO.WA', qty: 1, price: 50, date: day(3) });
+  await expect(dlg.getByText('Data nie może być z przyszłości.')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Ostrzeżenie zatrzymuje pierwszy zapis, drugi przechodzi
+  for (const [tx, text] of [[{ type: 'Sprzedaż', symbol: 'PKO.WA', qty: 5, price: 60, date: day(-40) }, /nie było jeszcze tylu akcji/],
+    [{ type: 'Kupno', symbol: 'ZZZZ9', qty: 1, price: 50, date: day(-5) }, /Nie znamy takiego symbolu/]]) {
+    const before = await count();
+    await addTx(page, tx);
+    await expect(dlg.getByText(text)).toBeVisible();
+    expect(await count()).toBe(before);
+    await save.click();
+    await expect(dlg).toBeHidden();
+    await expect.poll(count).toBe(before + 1);
+  }
+});

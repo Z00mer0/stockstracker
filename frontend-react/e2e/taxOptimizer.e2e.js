@@ -62,7 +62,7 @@ for (const [name, vp] of [['mobile', { width: 390, height: 844 }], ['desktop', {
     await expect(cdr).toContainText('−376 zł');
     // Ilość: 0 → bez zmian; ponad stan → przycięta do 65
     await page.getByRole('button', { name: 'Zakupy i ilość — CDR.WA' }).click();
-    const qty = page.getByRole('spinbutton', { name: 'Ilość do sprzedaży — CDR.WA' });
+    const qty = page.getByRole('textbox', { name: 'Ilość do sprzedaży — CDR.WA' });
     await qty.fill('0');
     await expect(tax).toHaveText('376 zł');
     await qty.fill('1000');

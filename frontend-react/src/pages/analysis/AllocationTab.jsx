@@ -5,6 +5,7 @@ import { usePrivacy } from '../../context/PrivacyContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import TickerLogo from '../../components/shared/TickerLogo';
 import { Badge, Button, Card, Fold, Input, SegmentedControl, Table } from '../../components/ui';
+import NumberInput from '../../components/ui/NumberInput.jsx';
 import { cx } from '../../components/ui/cx.js';
 import { lsSet } from '../../utils/safeStorage.js';
 import { rebalanceOrders, allocateNewMoney, REBAL_KEY, DRIFT_KEY, loadTargets, loadDriftThreshold } from '../../utils/rebalance.js';
@@ -262,8 +263,8 @@ function RebalanceCard({ positions, total, targets, setTargets }) {
               </div>
               <span className="w-12 text-right text-small text-fg">{fmt(curPct, 1)}%</span>
               {editMode ? (
-                <input
-                  type="number" min="0" max="100" step="1" placeholder="0"
+                <NumberInput
+                  placeholder="0"
                   aria-label={`${p.symbol} — ${t('set_goals')}`}
                   value={draft[p.symbol] ?? ''}
                   onChange={e => setDraft(prev => ({ ...prev, [p.symbol]: e.target.value }))}
