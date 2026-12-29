@@ -240,9 +240,21 @@ function rebooked(lists, lots) {
   return { splits, moved, lists: lists.map(sheet) };
 }
 
+/** Gotówka za ułamki akcji przy splicie („Fractional shares”) to sprzedaż: ilość i cenę zna arkusz zamkniętych, kwotę — gotówkowy.
+ *  Bez arkusza zamkniętych zostaje sam ruch gotówki. */
+function payoutSales(lists) {
+  if (!lists.some(l => l.some(t => t.payout))) return lists;
+  const key = (position, date) => `${position}|${date}`;
+  const closed = new Map(lists.flat().filter(t => t.fromClosedPosition && t.type === 'SELL' && t.position && t.kind !== 'cfd').map(t => [key(t.position, t.date), t]));
+  return lists.map(list => list.map(({ payout, ...t }) => {
+    const c = payout && closed.get(key(payout, t.date));
+    return c ? { id: t.id, type: 'SELL', symbol: c.symbol, qty: c.qty, price: c.price, currency: c.currency, date: t.date, note: t.note, brokerPositionId: t.brokerPositionId, position: payout, cashAmount: t.price, cashCurrency: t.currency } : t;
+  }));
+}
+
 /** Arkusze i pliki jednego importu → transakcje bez powtórek, razem ze splitami. lists: [[transakcje arkusza]]. */
 export function combineSheets(sheets, lots = []) {
-  const { lists, splits: booked, moved } = rebooked(sheets, lots);
+  const { lists, splits: booked, moved } = rebooked(payoutSales(sheets), lots);
   const all = dedupeBatch(lists);
   const build = (txs, picked) => {
     const old = new Map(picked.flatMap(p => [...p.old]));
@@ -385,11 +397,15 @@ export function rewriteInfo({ transactions = [], holdings = [] }, batch, lots) {
   if (!holdings.length || !lots.length || !batch.some(t => t.position && cashOps(t))) return null;
   const oldest = list => list.reduce((m, t) => (!m || t.date < m ? t.date : m), '');
   const broker = transactions.filter(t => t.brokerPositionId && cashOps(t));
+  // Sprzedaż znana dotąd tylko z arkusza zamkniętych, a plik ma jej gotówkę: starsza wersja pomijała wypłaty za ułamki akcji.
+  const sales = list => new Set(list.filter(t => t.type === 'SELL' && t.position && cashOps(t)).map(t => t.position));
+  const paid = sales(batch), had = sales(transactions);
   const ids = new Set(batch.map(t => t.brokerPositionId).filter(Boolean)), keys = new Set(batch.map(txKey)), symbols = new Set([...batch, ...lots].map(t => normalizeSymbol(t.symbol ?? '')));
   // Odsetki, opłaty i dywidendy z biura mają numer; starsza wersja zapisywała niektóre inaczej (np. cofnięte dywidendy).
   const outside = transactions.filter(t => cashOps(t) && !ids.has(t.brokerPositionId) && !keys.has(txKey(t)) && (['BUY', 'SELL'].includes(t.type) || !(t.brokerPositionId || (t.importId && t.kind))));
   return {
-    legacy: broker.some(t => ['BUY', 'SELL'].includes(t.type) && ids.has(t.brokerPositionId) && !t.position),
+    legacy: broker.some(t => ['BUY', 'SELL'].includes(t.type) && ids.has(t.brokerPositionId) && !t.position)
+      || transactions.some(t => t.fromClosedPosition && t.type === 'SELL' && t.position && paid.has(t.position) && !had.has(t.position)),
     covers: broker.length > 0 && oldest(batch.filter(cashOps)) <= oldest(broker), from: oldest(broker), outside,
     gone: holdings.filter(h => !symbols.has(normalizeSymbol(h.symbol))).map(h => h.symbol),
   };

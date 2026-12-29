@@ -141,6 +141,8 @@ export function cashKind(opType, amount = 0) {
   if (t.includes('profit/loss') || t.includes('close trade')) return 'cfd';
   // „Correction” — korekta księgowa XTB (plus albo minus na gotówce).
   if (t.includes('correction') || t.includes('adjustment')) return 'correction';
+  // „Fractional shares” — gotówka za ułamki akcji przy splicie (importApply.js: payoutSales).
+  if (t.includes('fractional')) return 'correction';
   // Eksport z platformy ustawionej na polski.
   if (/podatek (u źródła|od dywidend)/.test(t)) return 'wht';
   if (t.includes('odset')) return t.includes('podatek') ? 'tax' : 'interest';
@@ -274,6 +276,7 @@ export function parseBrokerRows(rows, accountCurrency) {
           currency: accountCurrency || brokerCurrency(ticker || instrument || ''),
           // Komentarz wpłat, wypłat i przelewów to numery kont, a bywa i nazwisko: zostaje sama nazwa operacji.
           date, note: (['interest', 'tax', 'fee'].includes(kind) && cleanNote(comment)) || label, brokerPositionId: positionId || undefined,
+          ...(position && opType.includes('fractional') ? { payout: position } : {}),
           ...(kind !== 'deposit' ? { kind } : {}),
         });
         continue;

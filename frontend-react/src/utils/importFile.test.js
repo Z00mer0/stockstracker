@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fileType, readImportFile, readSheetSources, readTableSource, readTextSources } from './importFile.js';
 import { maskFileName } from './importNote.js';
-import { combineSheets, planImport, suggestApply, undoPoint } from './importApply.js';
+import { combineSheets, planImport, rewriteInfo, suggestApply, undoPoint } from './importApply.js';
 import { dedupeAgainstExisting } from './brokerDedupe.js';
 import { toCsv, transactionHeaders, transactionRows } from './exporters.js';
 import { incompleteHistory, positionMismatches } from './ledger.js';
@@ -130,6 +130,28 @@ describe('XTB: arkusze połączone numerem pozycji', () => {
     expect(trades.map(t => t.plNative).sort()).toEqual([-40, 10]);
     expect(p.plan.since).toBe('2026-01-02');
     expect(dedupeAgainstExisting(combineSheets(p.read.map(s => s.transactions ?? []), p.read.flatMap(s => s.lots ?? [])), p.plan.transactions)).toEqual([]);
+  });
+
+  it('wypłata za ułamki akcji przy splicie to sprzedaż: gotówka i historia jak w XTB, stary import do zastąpienia', () => {
+    const src = file(
+      [closed('AAA.US', 0.1, 400, '2025-01-10', 500, '2025-06-18', 0, 301), closed('AAA.US', 0.1, 400, '2025-01-10', 500, '2025-06-18', 0, 302)],
+      [['Withdrawal', '', '2025-06-20 10:00:00', -90, 'x'], ['Fractional shares', 'AAA.US', '2025-06-18 13:26:00', 50, 'AAA.US split 4 for 1', 301], ['Fractional shares', 'AAA.US', '2025-06-18 13:26:00', 50, 'AAA.US split 4 for 1', 302],
+        ['Stock purchase', 'BBB.US', '2025-01-11 10:00:00', -20, 'OPEN BUY BBB.US 1 @ 20.00', 303], ['Stock purchase', 'AAA.US', '2025-01-10 10:00:00', -40, 'OPEN BUY AAA.US 0.1 @ 400.00', 301], ['Stock purchase', 'AAA.US', '2025-01-10 10:00:00', -40, 'OPEN BUY AAA.US 0.1 @ 400.00', 302], ['Deposit', '', '2025-01-02 10:00:00', 100, 'x']],
+      [lot(303, 'BBB.US', 1, 20, '2025-01-11')]);
+    const p = portfolio(src), sold = p.plan.transactions.filter(t => t.type === 'SELL');
+    expect(src.flatMap(s => s.skipped ?? [])).toEqual([]);
+    expect([p.cash, p.plan.deposits, p.plan.diffs, p.pos]).toEqual([{ USD: 10 }, {}, [], { BBB: [1, 20, 'USD'] }]);
+    expect(sold.map(t => [t.symbol, t.qty, t.price, t.cashAmount, t.position])).toEqual([['AAA', 0.1, 500, 50, '301'], ['AAA', 0.1, 500, 50, '302']]);
+    expect(positionMismatches(p.plan.transactions, p.plan.holdings)).toEqual([]);
+    expect(computeRealizedTrades(p.plan.transactions, { USD: 1 }).map(t => +t.plNative.toFixed(6))).toEqual([10, 10]);
+    // Bez arkusza zamkniętych nie wiadomo, ile sztuk: zostaje sama gotówka
+    expect(combineSheets([src[1].transactions]).filter(t => t.kind === 'correction').map(t => [t.type, t.price, 'payout' in t])).toEqual([['CASH', 50, false], ['CASH', 50, false]]);
+    // Starsza wersja pomijała te wiersze: ten sam plik proponuje zastąpienie historii, a po nim już nie
+    const lots = src.flatMap(s => s.lots ?? []), batch = combineSheets(src.map(s => s.transactions ?? []), lots);
+    const old = planImport({}, { incoming: combineSheets(src.map(s => (s.transactions ?? []).filter(t => !t.payout)), lots), lots });
+    expect([old.deposits.USD, rewriteInfo(old, batch, lots)]).toMatchObject([90, { legacy: true, covers: true, gone: [], outside: [] }]);
+    const fixed = planImport(old, { incoming: batch, lots, rewrite: true });
+    expect([fixed.cash, rewriteInfo(fixed, batch, lots).legacy]).toEqual([{ USD: 10 }, false]);
   });
 
   it('split 8:1 z samego pliku: gotówka w starych jednostkach, arkusze pozycji w nowych', () => {
