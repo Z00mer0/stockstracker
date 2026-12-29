@@ -21,7 +21,7 @@ import { splitAdjusted } from '../utils/splits.js';
 import { dividendsByYear } from '../utils/dividendYears.js';
 import { PageSkeleton } from '../components/RouteFallback';
 import {
-  Button, Callout, Card, EmptyState, Field, IconButton, Input, SegmentedControl, Spinner, Stat, Table, Tabs, TabPanel,
+  Button, Callout, Card, EmptyState, Field, Fold, IconButton, Input, SegmentedControl, Spinner, Stat, Table, Tabs, TabPanel,
 } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
 import { axisProps, tooltipProps } from '../components/charts/theme.js';
@@ -660,7 +660,7 @@ export default function Dividends() {
       </Card>
 
       {/* ── Wypłaty: oś czasu / według spółek / wszystkie ── */}
-      <Card title={t('div_payments_title')}>
+      <Card title={t('div_payments_title')} fullTitle={t('div_payments_title')}>
         {dividends.length === 0 ? (
           <EmptyState
             icon={Sprout}
@@ -684,8 +684,9 @@ export default function Dividends() {
             </div>
             <TabPanel tabsId="div" value={tab}>
               {tab === 'timeline' && (
+                <Fold id="div_timeline" total={timeline.length} limit={6}>{folded => (
                 <div>
-                  {timeline.map(({ ym, items, totalPLN: monthTotal }) => (
+                  {(folded ? timeline.slice(0, 6) : timeline).map(({ ym, items, totalPLN: monthTotal }) => (
                     <section key={ym} className="border-b border-line last:border-b-0">
                       <div className="flex items-center justify-between bg-bg-2 px-5 py-2">
                         <span className="text-tiny font-semibold uppercase tracking-wide text-dim">{fmtMonthYear(ym)}</span>
@@ -704,9 +705,10 @@ export default function Dividends() {
                     </section>
                   ))}
                 </div>
+                )}</Fold>
               )}
               {tab === 'companies' && (
-                <Table columns={companyColumns} rows={bySymbol} rowKey={r => r.symbol} defaultSort={{ key: 'totalPLN', dir: 'desc' }} />
+                <Table columns={companyColumns} rows={bySymbol} rowKey={r => r.symbol} defaultSort={{ key: 'totalPLN', dir: 'desc' }} foldId="div_companies" />
               )}
               {tab === 'history' && (
                 <Table columns={historyColumns} rows={dividends} rowKey={d => d.id ?? d.date + d.symbol} defaultSort={{ key: 'date', dir: 'desc' }} pageSize={50} />

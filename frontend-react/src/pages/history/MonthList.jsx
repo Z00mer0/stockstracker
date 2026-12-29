@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { useLanguage, useT } from '../../context/LanguageContext';
+import Fold from '../../components/ui/Fold.jsx';
 import { cx } from '../../components/ui/cx.js';
 import { formatDate } from '../../utils/format.js';
 
@@ -13,8 +14,9 @@ export default function MonthList({ months, money, signed, blur }) {
   const tone = v => (v == null ? 'text-faint' : v >= 0 ? 'text-up' : 'text-down');
   const pct = v => `${v >= 0.05 ? '+' : ''}${(Math.abs(v) < 0.05 ? 0 : v).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
   return (
+    <Fold id="history_months" total={months.length} limit={12}>{folded => (
     <ul className="divide-y divide-line">
-      {months.map(m => {
+      {(folded ? months.slice(0, 12) : months).map(m => {
         const expanded = open === m.month;
         const name = new Date(`${m.month}-15T12:00:00`).toLocaleDateString(locale, { month: 'long', year: 'numeric' });
         return (
@@ -57,5 +59,6 @@ export default function MonthList({ months, money, signed, blur }) {
         );
       })}
     </ul>
+    )}</Fold>
   );
 }

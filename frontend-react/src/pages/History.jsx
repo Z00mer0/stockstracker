@@ -450,6 +450,7 @@ export default function History() {
 
       <Card
         title={t('hist_list_title')}
+        fullTitle={t('hist_list_title')}
         actions={(
           <div className="flex flex-wrap items-center gap-2">
             <SegmentedControl
