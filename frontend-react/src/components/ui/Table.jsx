@@ -22,25 +22,28 @@ import Fold from './Fold.jsx';
 // mobileRow — row => własny, zwarty wiersz na telefonie zamiast siatki pól.
 // pageSize — pokazuj tyle wierszy (po sortowaniu) i przycisk „Pokaż kolejne";
 //            przy setkach transakcji cała lista na raz mieliła telefon.
-// firstPage — z pageSize: na początku (i po „Zwiń”) tylko tyle wierszy.
+// foldPages — z pageSize: na początku (i po „Zwiń”) tylko kilka wierszy.
 // foldId — długa tabela zwinięta do kilku pierwszych wierszy (patrz Fold).
 
-const FOLD_ROWS = 10;
+// Na telefonie wiersz to wysoka karta z siatką pól, więc w skrócie jest ich mniej.
+const foldRows = (isMobile, mobileRow) => (isMobile && !mobileRow ? 5 : 10);
 
 const valueOf = (col, row) => (col.value ? col.value(row) : row[col.key]);
 const cellOf = (col, row) => (col.render ? col.render(row) : valueOf(col, row));
 
 export default function Table({ foldId, ...props }) {
+  const rows = foldRows(useIsMobile(), props.mobileRow);
   if (!foldId) return <TableBody {...props} />;
-  return <Fold id={foldId} total={props.rows.length}>{folded => <TableBody {...props} limit={folded ? FOLD_ROWS : Infinity} />}</Fold>;
+  return <Fold id={foldId} total={props.rows.length} limit={rows}>{folded => <TableBody {...props} limit={folded ? rows : Infinity} />}</Fold>;
 }
 
-function TableBody({ columns, rows, rowKey, onRowClick, defaultSort = null, empty, pageSize, firstPage, limit = Infinity, mobileRow, className }) {
+function TableBody({ columns, rows, rowKey, onRowClick, defaultSort = null, empty, pageSize, foldPages, limit = Infinity, mobileRow, className }) {
   const t = useT();
   const isMobile = useIsMobile();
   const [sort, setSort] = useState(defaultSort);
   // Dla jednej czy dwóch ukrytych pozycji zwijanie nie ma sensu (jak w Fold).
-  const first = firstPage && rows.length > firstPage + 2 ? firstPage : pageSize ?? Infinity;
+  const short = foldRows(isMobile, mobileRow);
+  const first = foldPages && rows.length > short + 2 ? short : pageSize ?? Infinity;
   const [shown, setShown] = useState(first);
   // Inna lista (np. filtr) → znowu od pierwszej strony. Samo odświeżenie kursów
   // daje nową tablicę z tymi samymi wierszami i nie może zwinąć rozwiniętej listy.

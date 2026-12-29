@@ -144,7 +144,7 @@ export default function TaxTab({ enriched, accountType }) {
     <div className="space-y-4">
       <YearEndBanner />
 
-      <Card title={t('txo_title')}>
+      <Card collapsible collapseKey="txo" title={t('txo_title')}>
         <div className="space-y-4 px-4 pb-4 pt-1">
           <p className="text-small text-dim">{t('txo_intro')}</p>
           <div className="rounded-card-sm border border-line bg-panel-2 p-4">
@@ -199,7 +199,7 @@ export default function TaxTab({ enriched, accountType }) {
         </div>
       </Card>
 
-      <Card
+      <Card collapsible collapseKey="txo_positions"
         title={t('txo_positions')}
         fullTitle={t('txo_positions')}
         actions={(

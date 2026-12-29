@@ -53,6 +53,17 @@ function fmt(n, decimals = 2, locale = 'pl-PL') {
 
 const DISMISSED_KEY = 'myfund_div_missing_dismissed';
 
+// Skrót osi czasu: n najnowszych wypłat; suma przy miesiącu zostaje pełna.
+function firstPayments(timeline, n) {
+  const out = [];
+  for (const m of timeline) {
+    if (n <= 0) break;
+    out.push({ ...m, items: m.items.slice(-n) });   // w miesiącu najnowsze są na końcu
+    n -= m.items.length;
+  }
+  return out;
+}
+
 export default function Dividends() {
   const { transactions, loading, fxRates, portfolio, addTransaction, activePortfolio, displayCurrency, canWrite, viewOnly } = useApp();
   const accountType = activePortfolio?.accountType;
@@ -178,6 +189,7 @@ export default function Dividends() {
     transactions.filter(tx => normalizeType(tx.type) === 'DIV').sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '')),
     [transactions]
   );
+
 
   // Dywidendy z historii spółki bez zapisu w transakcjach (utils/missingDividends.js).
   const missing = useMemo(
@@ -325,7 +337,7 @@ export default function Dividends() {
   const monthlyPLN = incomePLN / 12;
   const goalPct = fireGoal ? (monthlyPLN / fireGoal) * 100 : 0;
   const goalCard = (
-    <Card
+    <Card collapsible collapseKey="div_goal"
       title={<span className="inline-flex items-center gap-2"><Target size={15} aria-hidden className="text-dim" />{t('div_goal_title')}</span>}
       actions={fireGoal && !editingGoal && (
         <Button size="sm" variant="ghost" onClick={() => { setGoalInput(String(Math.round(fireGoal / dispFx))); setEditingGoal(true); }}>
@@ -502,8 +514,9 @@ export default function Dividends() {
       {missing.length > 0 && (
         <Callout tone="warn" icon={SearchCheck} title={t('div_missing_title').replace('{n}', missing.length)}>
           <p>{t('div_missing_desc')}</p>
+          <Fold id="div_missing" total={missing.length} limit={3}>{folded => (
           <ul className="mt-2 divide-y divide-line">
-            {missing.map(m => {
+            {(folded ? missing.slice(0, 3) : missing).map(m => {
               const ccy = portfolio.find(p => p.symbol === m.symbol)?.currency ?? '';
               return (
                 <li key={`${m.portfolioId ?? ''}|${m.symbol}|${m.exDate}`} className="flex flex-wrap items-center justify-between gap-2 py-2">
@@ -522,6 +535,7 @@ export default function Dividends() {
               );
             })}
           </ul>
+          )}</Fold>
         </Callout>
       )}
 
@@ -558,7 +572,7 @@ export default function Dividends() {
       <DividendForecastCard forecast={forecast} isNet={isNet} dispFx={dispFx} currency={dCurr} loading={yocLoading} />
 
       {divYears.length > 0 && (
-        <Card title={`${t('div_by_year')} · ${modeLabel}`}>
+        <Card collapsible collapseKey="div_years" title={`${t('div_by_year')} · ${modeLabel}`}>
           <Table
             columns={[
               { key: 'year', header: t('col_year'), mobile: 'title', render: r => <span className="font-semibold text-fg">{r.year}{r.partial && <span className="ml-1.5 text-tiny font-normal text-faint">{t('div_ytd')}</span>}</span> },
@@ -639,7 +653,7 @@ export default function Dividends() {
       )}
 
       {/* ── Nadchodzące dywidendy ── */}
-      <Card title={t('upcoming_dividends')} actions={divLoading && <Spinner size="sm" label={t('loading')} />}>
+      <Card collapsible collapseKey="div_upcoming" title={t('upcoming_dividends')} actions={divLoading && <Spinner size="sm" label={t('loading')} />}>
         {divLoading && !upcoming.length ? (
           <div className="flex justify-center py-8"><Spinner label={t('loading')} /></div>
         ) : (
@@ -661,7 +675,7 @@ export default function Dividends() {
       </Card>
 
       {/* ── Wypłaty: oś czasu / według spółek / wszystkie ── */}
-      <Card title={t('div_payments_title')} fullTitle={t('div_payments_title')}>
+      <Card collapsible collapseKey="div_payments" title={t('div_payments_title')} fullTitle={t('div_payments_title')}>
         {dividends.length === 0 ? (
           <EmptyState
             icon={Sprout}
@@ -685,9 +699,9 @@ export default function Dividends() {
             </div>
             <TabPanel tabsId="div" value={tab}>
               {tab === 'timeline' && (
-                <Fold id="div_timeline" total={timeline.length} limit={6}>{folded => (
+                <Fold id="div_timeline" total={dividends.length}>{folded => (
                 <div>
-                  {(folded ? timeline.slice(0, 6) : timeline).map(({ ym, items, totalPLN: monthTotal }) => (
+                  {(folded ? firstPayments(timeline, 10) : timeline).map(({ ym, items, totalPLN: monthTotal }) => (
                     <section key={ym} className="border-b border-line last:border-b-0">
                       <div className="flex items-center justify-between bg-bg-2 px-5 py-2">
                         <span className="text-tiny font-semibold uppercase tracking-wide text-dim">{fmtMonthYear(ym)}</span>
@@ -712,7 +726,7 @@ export default function Dividends() {
                 <Table columns={companyColumns} rows={bySymbol} rowKey={r => r.symbol} defaultSort={{ key: 'totalPLN', dir: 'desc' }} foldId="div_companies" />
               )}
               {tab === 'history' && (
-                <Table columns={historyColumns} rows={dividends} rowKey={d => d.id ?? d.date + d.symbol} defaultSort={{ key: 'date', dir: 'desc' }} pageSize={50} firstPage={10} />
+                <Table columns={historyColumns} rows={dividends} rowKey={d => d.id ?? d.date + d.symbol} defaultSort={{ key: 'date', dir: 'desc' }} pageSize={50} foldPages />
               )}
             </TabPanel>
           </>

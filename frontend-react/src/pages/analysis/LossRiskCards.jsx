@@ -85,7 +85,7 @@ export function LossRiskCard({ positions, charts }) {
   );
   const max = Math.max(...shares.flatMap(s => [s.risk, s.weight]), 0.01);
   return (
-    <Card title={t('loss_title')}>
+    <Card collapsible collapseKey="loss" title={t('loss_title')}>
       <div className="grid gap-4 p-4">
         <p className="text-small text-dim">{t('loss_desc')}</p>
         {!sim ? <p className="text-small text-faint">{t('loading')}</p> : !tail ? <p className="text-small text-faint">{t('loss_no_data')}</p> : (
@@ -174,7 +174,7 @@ export function StressCard({ positions }) {
   const signedPct = v => (v == null ? '—' : `${v > 0 ? '+' : ''}${pct(v)}`);
 
   return (
-    <Card title={t('stress_title')}>
+    <Card collapsible collapseKey="stress" title={t('stress_title')}>
       <div className="grid gap-4 p-4">
         <p className="text-small text-dim">{t('stress_desc')}</p>
         {!Array.isArray(state) && (

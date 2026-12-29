@@ -405,7 +405,7 @@ export default function OtherAssetsSection() {
   if (canWrite) columns.push({ key: 'actions', header: '', align: 'right', render: actions });
 
   return (
-    <Card
+    <Card collapsible collapseKey="other_assets"
       title={
         <span>
           {t('other_assets')}

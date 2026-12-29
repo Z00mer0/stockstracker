@@ -41,7 +41,7 @@ export default function PriorLossesCard({ year, stored, loading, historyLosses, 
   const invalid = draft?.some(l => !(l.amount > 0) || l.deducted < 0 || l.deducted > l.amount);
 
   return (
-    <Card
+    <Card collapsible collapseKey="prior_losses"
       title={t('txo_losses_title')}
       actions={!draft && !loading && <Button size="sm" variant="secondary" icon={Pencil} onClick={edit}>{t('txo_losses_edit')}</Button>}
     >

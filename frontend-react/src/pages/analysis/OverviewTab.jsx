@@ -91,15 +91,15 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
           w odwrotnej kolejności — wtedy jedna posortowana lista. */}
       {byReturn.length > 10 ? (
         <div className="grid gap-4 md:grid-cols-2">
-          <Card title={t('best_positions')}>
+          <Card collapsible collapseKey="best" title={t('best_positions')}>
             <Table columns={perfColumns} rows={best5} rowKey={p => p.id ?? p.symbol} />
           </Card>
-          <Card title={t('worst_positions')}>
+          <Card collapsible collapseKey="worst" title={t('worst_positions')}>
             <Table columns={perfColumns} rows={worst5} rowKey={p => p.id ?? p.symbol} />
           </Card>
         </div>
       ) : (
-        <Card title={t('positions_by_return')}>
+        <Card collapsible collapseKey="by_return" title={t('positions_by_return')}>
           <Table columns={perfColumns} rows={byReturn} rowKey={p => p.id ?? p.symbol} defaultSort={{ key: 'returnPct', dir: 'desc' }} />
         </Card>
       )}
@@ -113,7 +113,7 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
         if (attr.interest && attrBy !== 'sources') items.push({ key: 'interest', label: t('attr_src_interest'), total: attr.interest, hint: t('attr_src_interest_hint') });
         const maxAbs = Math.max(...items.map(i => Math.abs(i.total)), 1);
         return (
-          <Card
+          <Card collapsible collapseKey="attribution"
             title={t('attr_title')}
             fullTitle={t('attr_title')}
             actions={<SegmentedControl aria-label={t('attr_title')} options={[{ value: 'positions', label: t('attr_by_positions') }, { value: 'sectors', label: t('attr_by_sectors') }, { value: 'sources', label: t('attr_by_sources') }]} value={attrBy} onChange={setAttrBy} />}
@@ -152,7 +152,7 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
       <PicksVsIndexCard positions={enriched} histFx={histFx} />
 
       {insights.length > 0 && (
-        <Card title={<span className="inline-flex items-center gap-2"><Sparkles size={15} aria-hidden className="text-accent-text" />{t('smart_insights')}</span>}>
+        <Card collapsible collapseKey="insights" title={<span className="inline-flex items-center gap-2"><Sparkles size={15} aria-hidden className="text-accent-text" />{t('smart_insights')}</span>}>
           <div className="grid gap-3 p-4">
             <p className="text-small text-faint">{t('smart_insights_sub')}</p>
             {insights.map((ins, i) => {

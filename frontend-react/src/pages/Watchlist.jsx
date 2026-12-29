@@ -334,7 +334,7 @@ export default function Watchlist() {
       </Card>
 
       {portfolio.length > 0 && (
-        <Card title={t('owned_companies')} fullTitle={t('owned_companies')}>
+        <Card collapsible collapseKey="owned" title={t('owned_companies')} fullTitle={t('owned_companies')}>
           <Table
             columns={[
               { key: 'symbol', header: t('col_symbol'), mobile: 'title', render: p => <span className="flex items-center gap-2"><TickerLogo symbol={p.symbol} /><span className="font-semibold text-fg">{p.symbol}</span><EtfBadge symbol={p.symbol} name={p.name} /></span> },

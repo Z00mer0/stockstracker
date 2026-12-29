@@ -40,7 +40,7 @@ export function AssetClassesCard({ positions, min = 2 }) {
   if (rows.length < min) return null;
   const blur = isPrivate ? 'privacy-blur' : undefined;
   return (
-    <Card title={t('ac_title')} actions={<span className={cx('text-ui font-semibold tabular-nums text-fg', blur)}>{money(total)}</span>}>
+    <Card collapsible collapseKey="ac" title={t('ac_title')} actions={<span className={cx('text-ui font-semibold tabular-nums text-fg', blur)}>{money(total)}</span>}>
       <div className="grid gap-2.5 px-4 pb-4 pt-3">
         {rows.map((r, i) => (
           <div key={r.key}>
@@ -103,7 +103,7 @@ function SectorCard({ positions: raw, total, etfs }) {
   ];
 
   return (
-    <Card
+    <Card collapsible collapseKey="sectors"
       title={t('sector_analysis')}
       actions={(
         <SegmentedControl
@@ -143,7 +143,7 @@ function CurrencyCard({ enriched, total }) {
     .sort((a, b) => b.valuePLN - a.valuePLN);
   const blur = isPrivate ? 'privacy-blur' : undefined;
   return (
-    <Card title={t('currency_alloc')}>
+    <Card collapsible collapseKey="currencies" title={t('currency_alloc')}>
       <Table
         columns={[
           { key: 'currency', header: t('col_currency'), mobile: 'title', render: r => <span className="font-semibold text-fg">{r.currency}</span> },
@@ -170,7 +170,7 @@ function ConcentrationCard({ enriched, total }) {
     .map(p => ({ ...p, pct: total > 0 ? (p.valuePLN / total) * 100 : null }))
     .sort((a, b) => b.valuePLN - a.valuePLN);
   return (
-    <Card title={t('position_concentration')} fullTitle={t('position_concentration')}>
+    <Card collapsible collapseKey="concentration" title={t('position_concentration')} fullTitle={t('position_concentration')}>
       <Table
         columns={[
           { key: 'symbol', header: t('col_symbol'), mobile: 'title', render: p => <span className="flex items-center gap-2"><TickerLogo symbol={p.symbol} /><span className="font-semibold text-fg">{p.symbol}</span></span> },
@@ -220,7 +220,7 @@ function RebalanceCard({ positions, total, targets, setTargets }) {
   }
 
   return (
-    <Card
+    <Card collapsible collapseKey="rebalance"
       title={t('rebalance_section')}
       fullTitle={t('rebalance_section')}
       actions={(
@@ -322,7 +322,7 @@ function NewMoneyCard({ positions, total, targets }) {
   const { orders, leftover } = allocateNewMoney(positions, targets, total, value * dispFx);
 
   return (
-    <Card title={t('newmoney_title')}>
+    <Card collapsible collapseKey="newmoney" title={t('newmoney_title')}>
       <div className="grid gap-3 p-4">
         <p className="text-small text-dim">{t('newmoney_desc')}</p>
         <label className="flex items-center gap-3 text-small text-dim">
@@ -370,7 +370,7 @@ function LookThroughCard({ positions, etfs }) {
   const rows = lt.rows.slice(0, 15);
 
   return (
-    <Card title={t('lt_title')}>
+    <Card collapsible collapseKey="lookthrough" title={t('lt_title')}>
       <p className="px-4 pt-3 text-small text-dim">
         {t('lt_summary')
           .replace('{etf}', fmt(lt.etfPct, 0))

@@ -1926,6 +1926,8 @@ export default {
   fold_all:             'Pokaż wszystkie ({n})',
   fold_less:            'Zwiń',
   card_fullscreen:      'Pełny ekran',
+  card_fold:            'Zwiń kartę',
+  card_unfold:          'Rozwiń kartę',
   attr_between:         '… {n} pozycji pomiędzy',
   show_more:            'Pokaż kolejne {n} (zostało {left})',
   add_btn:              '+ Dodaj',

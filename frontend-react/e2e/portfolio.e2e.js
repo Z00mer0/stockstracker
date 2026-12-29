@@ -139,6 +139,35 @@ test('zamknięte pozycje: spółki, transakcje i PIT-38 zwinięte do 10, z rozwi
   await expect(rows(closed)).toHaveCount(10);
 
   await expect(rows(pit)).toHaveCount(10);
+
+  // Cała karta: strzałka w nagłówku, wybór zostaje po odświeżeniu.
+  await closed.getByRole('button', { name: 'Zwiń kartę' }).click();
+  await expect(rows(closed)).toHaveCount(0);
+  await page.reload();
+  await expect(rows(pit)).toHaveCount(10);
+  await expect(rows(closed)).toHaveCount(0);
+  await closed.getByRole('button', { name: 'Rozwiń kartę' }).click();
+  await expect(rows(closed)).toHaveCount(10);
+
+  // Telefon: wiersz to wysoka karta, więc w skrócie jest ich 5.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(closed.getByRole('listitem').filter({ hasText: /CLS\d\d/ })).toHaveCount(5);
+});
+
+test('dywidendy: oś czasu zaczyna się od 10 najnowszych wypłat', async ({ page, context, user }) => {
+  const transactions = [
+    { id: 'b', type: 'BUY', symbol: 'PKO.WA', qty: 10, price: 40, currency: 'PLN', date: '2026-01-05' },
+    ...Array.from({ length: 20 }, (_, i) => ({ id: `d${i}`, type: 'DIV', symbol: 'PKO.WA', qty: 1, price: 1, currency: 'PLN', date: `2026-06-${String(i + 1).padStart(2, '0')}` })),
+  ];
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 40, currency: 'PLN' }], transactions });
+  await openApp(page, user, { portfolioId: p.id, path: '/dividends' });
+  const card = page.locator('main .card').filter({ has: page.getByText('Wypłaty', { exact: true }) });
+  const dates = card.getByText(/^\d\d\.06\.2026$/);
+  await expect(dates).toHaveCount(10);
+  await expect(dates.filter({ hasText: '20.06.2026' })).toHaveCount(1);
+  await expect(card).toContainText(/20,00 zł brutto/);          // suma miesiąca z wszystkich wypłat
+  await card.getByRole('button', { name: 'Pokaż wszystkie (20)' }).click();
+  await expect(dates).toHaveCount(20);
 });
 
 test('ETF i akcja: znacznik, przełącznik listy i osobne okna z danymi', async ({ page, context, user }) => {

@@ -139,7 +139,7 @@ export default function ClosedPositions() {
       )}
 
       {trades.length > 0 && (
-        <Card
+        <Card collapsible collapseKey="closed_positions"
           title={t('closed_positions_title')}
           actions={(
             <div className="flex flex-wrap items-center gap-2">
@@ -158,7 +158,7 @@ export default function ClosedPositions() {
             rows={rows}
             rowKey={r => (view === 'symbol' ? r.key : r.id)}
             defaultSort={{ key: 'plPLN', dir: 'desc' }}
-            {...(view === 'symbol' ? { foldId: 'closed' } : { pageSize: 50, firstPage: 10 })}
+            {...(view === 'symbol' ? { foldId: 'closed' } : { pageSize: 50, foldPages: true })}
           />
           <p className="px-4 pb-3 pt-2 text-tiny text-faint">{t('closed_method_note')}</p>
         </Card>

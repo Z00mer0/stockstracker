@@ -241,7 +241,7 @@ export default function BondsSection() {
   if (canWrite) columns.push({ key: 'actions', header: '', align: 'right', render: actions });
 
   return (
-    <Card
+    <Card collapsible collapseKey="bonds"
       title={
         <span>
           {t('bonds_title')}
