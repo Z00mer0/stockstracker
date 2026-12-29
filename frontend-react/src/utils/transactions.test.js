@@ -1,9 +1,28 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeType, last30Totals } from './transactions.js';
+import { groupDividends, normalizeType, last30Totals } from './transactions.js';
 import { parseTransactionsCsv } from './transactionsCsv.js';
 import { toCsv, transactionHeaders, transactionRows } from './exporters.js';
 import pl from '../translations/pl.js';
 import en from '../translations/en.js';
+
+describe('groupDividends', () => {
+  const D = (symbol, date, price, extra) => ({ type: 'DIV', symbol, date, qty: null, price, currency: 'USD', ...extra });
+  const fx = { PLN: 1, USD: 4, EUR: 5 };
+
+  it('suma, podatek i liczba wypłat na spółkę, od największej; wypłaty od najnowszej', () => {
+    const g = groupDividends([D('NVDA', '2026-03-01', 1.5, { tax: 0.225 }), D('ORCL', '2026-10-23', 8.05), D('NVDA', '2026-12-23', 1.65)], fx, 'PLN');
+    expect(g.map(x => [x.symbol, x.rows.length, x.currency])).toEqual([['ORCL', 1, 'USD'], ['NVDA', 2, 'USD']]);
+    expect(g[1].gross).toBeCloseTo(3.15, 6);
+    expect(g[1].net).toBeCloseTo(2.925, 6);
+    expect(g[1].value).toBeCloseTo(12.6, 6);
+    expect(g[1].rows[0].date).toBe('2026-12-23');
+  });
+
+  it('wypłaty jednej spółki w różnych walutach: suma w walucie wyświetlania', () => {
+    const [g] = groupDividends([D('X', '2026-01-01', 10), D('X', '2026-02-01', 2, { qty: 4, currency: 'EUR' })], fx, 'PLN');
+    expect([g.currency, g.gross, g.value]).toEqual([null, 80, 80]);
+  });
+});
 
 describe('normalizeType', () => {
   it('DIVIDEND i małe litery sprowadza do jednej postaci', () => {

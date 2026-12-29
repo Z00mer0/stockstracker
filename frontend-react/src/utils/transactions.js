@@ -44,6 +44,29 @@ export function last30Totals(transactions, fxRates, displayCurrency, now = new D
   return { buy: totals.BUY, sell: totals.SELL, div: totals.DIV, cash: totals.CASH };
 }
 
+// Dywidendy zebrane według spółek, od największej sumy: [{ symbol, name, rows (od najnowszej), gross, net, currency, value }].
+// Kwoty w walucie wypłat; przy różnych walutach (currency: null) w walucie wyświetlania po dzisiejszym kursie. value — zawsze w niej.
+export function groupDividends(dividends, fxRates, displayCurrency) {
+  const groups = new Map(), rate = tx => (fxRates[tx.currency] ?? 1) / (fxRates[displayCurrency] ?? 1);
+  for (const tx of dividends) {
+    const key = tx.symbol || '—';
+    if (!groups.has(key)) groups.set(key, { symbol: key, rows: [] });
+    groups.get(key).rows.push(tx);
+  }
+  return [...groups.values()].map(g => {
+    const same = g.rows.every(tx => tx.currency === g.rows[0].currency), sum = f => g.rows.reduce((s, tx) => s + f(tx), 0);
+    return {
+      ...g,
+      name: g.rows.find(tx => tx.name && tx.name !== g.symbol)?.name ?? '',
+      rows: [...g.rows].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '')),
+      currency: same ? g.rows[0].currency : null,
+      gross: sum(tx => txAmount(tx) * (same ? 1 : rate(tx))),
+      net: sum(tx => divNet(tx) * (same ? 1 : rate(tx))),
+      value: sum(tx => txAmount(tx) * rate(tx)),
+    };
+  }).sort((a, b) => b.value - a.value);
+}
+
 // Ruch gotówki, który jest wynikiem, a nie wpłatą albo wypłatą: odsetki, opłaty, podatek, korekta biura.
 // Bez 'cfd': wynik CFD niosą już zamknięte pozycje (`overridePL`), razem ze swapem.
 const RESULT_KINDS = new Set(['interest', 'fee', 'tax', 'correction']);
