@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { investedByCurrencyAt, investedInDisplayAt } from './investedAtDate.js';
+import { investedByCurrencyAt, investedInDisplayAt, investedPlnAt, investedPlnByDay } from './investedAtDate.js';
 
 const buy  = (symbol, date, qty, price, currency = 'PLN', extra = {}) =>
   ({ type: 'BUY', symbol, date, qty, price, currency, ...extra });
@@ -97,5 +97,18 @@ describe('investedInDisplayAt', () => {
 
   it('brak kursu traktuje jak 1, zamiast dawać NaN', () => {
     expect(investedInDisplayAt(txs, '2026-12-31', 'PLN', {})).toBe(900);
+  });
+});
+
+describe('investedPlnByDay', () => {
+  it('dzień po dniu daje to samo, co odtwarzanie od początku', () => {
+    const day = n => new Date(Date.UTC(2026, 0, 1 + n)).toISOString().slice(0, 10);
+    const txs = Array.from({ length: 120 }, (_, i) => ({
+      type: i % 4 === 3 ? 'SELL' : 'BUY', symbol: `S${i % 5}`, date: day((i * 37) % 60), qty: 1 + (i * 7) % 6,
+      price: 10 + i % 9, currency: i % 5 < 2 ? 'USD' : 'PLN', ...(i % 29 === 0 ? { fromSnapshot: true } : {}),
+    }));
+    txs.push({ type: 'SPLIT', symbol: 'S1', date: day(30), ratio: 4 }, buy('S2', undefined, 3, 20));
+    const at = investedPlnByDay(txs), fx = { USD: 4 };
+    for (let n = -2; n < 65; n++) expect(at(day(n), fx)).toBe(investedPlnAt(txs, day(n), fx));
   });
 });
