@@ -4,6 +4,7 @@ import { ChartCandlestick, ChartLine, Maximize2, Minimize2, StickyNote, X } from
 import FinancialsTab from './FinancialsTab';
 import KeyStatsTab from './KeyStatsTab';
 import SummaryTab from './SummaryTab';
+import EtfTab from './EtfTab.jsx';
 import ProGate from './ProGate.jsx';
 import ErrorBoundary from './ErrorBoundary';
 import { ExtendedPct } from './ExtendedHours';
@@ -15,11 +16,14 @@ import { useChart } from '../context/ChartContext';
 import { getThesis, setThesis } from '../services/journalService';
 import { alignBenchmark } from '../utils/benchmark.js';
 import { useHistoricalFx } from '../hooks/useHistoricalFx.js';
+import { useFundInfo } from '../hooks/useFundInfo.js';
+import { useEtfHoldings } from '../hooks/useSymbolProfiles.js';
+import { etfInfo } from '../utils/etf.js';
 import { positionStats } from '../utils/positionStats.js';
-import { yahooSymbol } from '../utils/crypto.js';
+import { isCryptoSymbol, yahooSymbol } from '../utils/crypto.js';
 import { fromQuote } from '../utils/quoteCurrency.js';
 import { sessionDate } from '../utils/sessionDate.js';
-import { Button, IconButton, Modal, SegmentedControl, Spinner, Tabs, TabPanel } from './ui';
+import { Badge, Button, IconButton, Modal, SegmentedControl, Spinner, Tabs, TabPanel } from './ui';
 import { cx } from './ui/cx.js';
 
 const PERIODS_BASE = [
@@ -285,6 +289,12 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
   const dispFx = fxRates?.[displayCurrency] ?? 1;
   const dispCurrLabel = displayCurrency === 'PLN' ? 'zł' : displayCurrency;
   const PERIODS = PERIODS_BASE.map(p => ({ ...p, label: locale === 'pl-PL' ? p.pl : p.en }));
+  // ETF: karta funduszu zamiast wskaźników i sprawozdań spółki. Fundusze spoza
+  // naszej listy (USA) poznajemy po nazwie (utils/etf.js) albo po składzie z Yahoo.
+  const maybeFund = !item.index && !isCryptoSymbol(item.symbol);
+  const etf = useFundInfo(maybeFund ? [item.symbol] : [])[item.symbol];
+  const etfHoldings = useEtfHoldings(maybeFund ? [item] : []);
+  const isEtf = !!etf || !!etfHoldings?.[item.symbol] || (maybeFund && !!etfInfo(item.symbol, item.name));
   const [chartData, setChartData] = useState([]);
   const [chartLoading, setChartLoading] = useState(true);
   const [chartPeriod, setChartPeriod] = useState(initialPeriod);
@@ -481,7 +491,14 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
         : <TickerLogo symbol={item.symbol} size={40} />}
       <span className="min-w-0 flex-1">
         <span className="block text-[16px] font-bold text-fg">{item.index ? item.name : item.symbol}</span>
-        {item.name && !item.index && <span className="block truncate text-small font-normal text-faint">{item.name}</span>}
+        {(item.name || etf?.name) && !item.index && <span className="block truncate text-small font-normal text-faint">{item.name || etf.name}</span>}
+        {isEtf && (
+          <span className="mt-1 flex flex-wrap gap-1">
+            <Badge>{etf?.etc ? 'ETC' : 'ETF'}</Badge>
+            {etf?.policy && <Badge tone="info">{t(etf.policy === 'A' ? 'etf_acc' : 'etf_dist')}</Badge>}
+            {etf?.ter != null && <Badge>TER {formatNumber(etf.ter, 2, locale)}%</Badge>}
+          </span>
+        )}
       </span>
       {currentPrice != null && (
         <span className="shrink-0 text-right">
@@ -574,8 +591,10 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
           onChange={switchTab}
           tabs={[
             { value: 'wykres', label: t('tab_chart') },
-            { value: 'wskazniki', label: t('tab_indicators') },
-            { value: 'finanse', label: t('tab_financials') },
+            ...(isEtf ? [{ value: 'etf', label: t('tab_etf') }] : [
+              { value: 'wskazniki', label: t('tab_indicators') },
+              { value: 'finanse', label: t('tab_financials') },
+            ]),
             { value: 'ai', label: 'AI' },
             { value: 'notatki', label: t('tab_notes'), icon: note ? StickyNote : undefined },
           ]}
@@ -629,13 +648,20 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
             ) : <p className="py-3 text-small text-faint">{t('no_chart_data')}</p>}</ErrorBoundary>
           )}
 
+          {activeTab === 'etf' && isEtf && (
+            <ErrorBoundary name="stock-etf">
+              <EtfTab item={item} info={etf} holdings={etfHoldings ? etfHoldings[item.symbol] : null} livePrice={currentPrice} currency={currency}
+                money={v => `${fmt2(v / dispFx)} ${dispCurrLabel}`} />
+            </ErrorBoundary>
+          )}
+
           {/* Zakładki z danymi montowane przy pierwszym otwarciu i trzymane */}
-          {wskaznikMounted && (
+          {!isEtf && wskaznikMounted && (
             <div hidden={activeTab !== 'wskazniki'}>
               <ErrorBoundary name="stock-keystats"><KeyStatsTab symbol={item.symbol} livePrice={currentPrice} currency={currency} yearChangePct={yearChangePct} /></ErrorBoundary>
             </div>
           )}
-          {financialsMounted && (
+          {!isEtf && financialsMounted && (
             <div hidden={activeTab !== 'finanse'}>
               <ErrorBoundary name="stock-financials"><FinancialsTab symbol={item.symbol} livePrice={currentPrice} companyName={item.name} /></ErrorBoundary>
             </div>

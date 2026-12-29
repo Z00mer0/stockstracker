@@ -30,6 +30,27 @@ def test_etf():
     assert r['sectors'] == {'Technology': 0.31, 'Real Estate': 0.02, 'Inne': 0.01}
 
 
+def test_koszt():
+    fund = {'family': 'State Street', 'categoryName': 'Large Blend', 'feesExpensesInvestment': {'annualReportExpenseRatio': {'raw': 0.000945}}}
+    r = server._parse_etf_holdings({**SPY, 'fundProfile': fund})
+    assert (r['ter'], r['family'], r['category']) == (0.0945, 'State Street', 'Large Blend')
+    assert server._parse_etf_holdings(SPY)['ter'] is None
+
+
+def test_yahoo_nie_odpowiada():
+    # Yahoo odmawia: oddajemy ostatni zapisany skład i niczego nie zapamiętujemy.
+    keep = server._yf_quotesummary, server._stored_etf_holdings
+
+    def refuse(*_):
+        raise RuntimeError('Yahoo odmawia sesji')
+    try:
+        server._yf_quotesummary, server._stored_etf_holdings = refuse, lambda s: {'name': s, 'asOf': '2026-12-01'}
+        assert server._fetch_etf_holdings('TEST.DE') == {'name': 'TEST.DE', 'asOf': '2026-12-01'}
+        assert 'TEST.DE' not in server._ETF_CACHE
+    finally:
+        server._yf_quotesummary, server._stored_etf_holdings = keep
+
+
 def test_nie_etf():
     assert server._parse_etf_holdings({'quoteType': {'quoteType': 'EQUITY'}, 'topHoldings': SPY['topHoldings']}) is None
     assert server._parse_etf_holdings({'quoteType': {'quoteType': 'ETF'}, 'topHoldings': {'holdings': []}}) is None
@@ -40,5 +61,7 @@ def test_nie_etf():
 
 if __name__ == '__main__':
     test_etf()
+    test_koszt()
+    test_yahoo_nie_odpowiada()
     test_nie_etf()
     print('WSZYSTKO OK')

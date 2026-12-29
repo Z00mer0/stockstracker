@@ -33,6 +33,7 @@ import market_summary as _ms
 import billing
 import mailer
 import company_profile
+import etf_data
 import company_text
 import fundamentals
 import gpw_calendar
@@ -1748,6 +1749,14 @@ if DATABASE_URL:
                     sector     TEXT,
                     industry   TEXT,
                     checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )""")
+            # Ostatni znany skład ETF-u: Yahoo bywa niedostępne godzinami, a skład
+            # zmienia się powoli — starszy jest lepszy niż pusta karta.
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS etf_holdings (
+                    symbol     TEXT PRIMARY KEY,
+                    data       JSONB NOT NULL,
+                    fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 )""")
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS financials (
@@ -8557,6 +8566,14 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 self.send_server_error(e)
 
+        elif path == '/api/etf-info':
+            # Koszt, kraj, Acc/Dist… z etf_data.json; symbole spoza listy pomijamy.
+            if not get_username(self):
+                self.send_json(401, {'error': 'unauthorized'}); return
+            qs = dict(urllib.parse.parse_qsl(self.path.split('?', 1)[1] if '?' in self.path else ''))
+            symbols = [s.strip().upper() for s in qs.get('symbols', '').split(',')][:300]
+            self.send_json(200, {s: card for s in symbols if (card := etf_data.lookup(s))})
+
         elif path == '/api/etf-holdings':
             # Skład ETF-ów w portfelu (look-through): największe składniki z Yahoo.
             if not get_username(self):
@@ -10559,7 +10576,36 @@ def _parse_etf_holdings(summary):
                 sectors[name] = sectors.get(name, 0.0) + float(v)
     if not holdings and not sectors:
         return None
-    return {'name': qt.get('longName') or qt.get('shortName') or '', 'holdings': holdings, 'sectors': sectors}
+    # Koszt i rodzina funduszu — dla ETF-ów z USA, których nie ma w etf_data.json.
+    fund = summary.get('fundProfile') or {}
+    ter = (fund.get('feesExpensesInvestment') or {}).get('annualReportExpenseRatio')
+    ter = ter.get('raw') if isinstance(ter, dict) else ter
+    return {'name': qt.get('longName') or qt.get('shortName') or '', 'holdings': holdings, 'sectors': sectors,
+            'ter': round(ter * 100, 4) if ter else None, 'family': fund.get('family') or None, 'category': fund.get('categoryName') or None}
+
+
+def _stored_etf_holdings(symbol):
+    if not DATABASE_URL:
+        return None
+    try:
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("SELECT data, fetched_at FROM etf_holdings WHERE symbol=%s", (symbol,))
+            row = cur.fetchone()
+        return {**row[0], 'asOf': row[1].date().isoformat()} if row else None
+    except Exception as e:
+        log.warning(f'[etf/db] {symbol}: {e}')
+        return None
+
+
+def _store_etf_holdings(symbol, data):
+    if not DATABASE_URL:
+        return
+    try:
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("""INSERT INTO etf_holdings (symbol, data, fetched_at) VALUES (%s, %s, NOW())
+                           ON CONFLICT (symbol) DO UPDATE SET data = EXCLUDED.data, fetched_at = NOW()""", (symbol, json.dumps(data)))
+    except Exception as e:
+        log.warning(f'[etf/db] {symbol}: {e}')
 
 
 def _fetch_etf_holdings(symbol):
@@ -10567,10 +10613,12 @@ def _fetch_etf_holdings(symbol):
     if hit and time.time() - hit[0] < 24 * 3600:
         return hit[1]
     try:
-        data = _parse_etf_holdings(_yf_quotesummary(symbol, 'topHoldings,quoteType'))
+        data = _parse_etf_holdings(_yf_quotesummary(symbol, 'topHoldings,quoteType,fundProfile'))
     except Exception as e:
         log.warning(f'[etf] {symbol}: {e}')
-        return None  # bez cache — spróbujemy przy następnym wejściu
+        return _stored_etf_holdings(symbol)  # bez cache — spróbujemy przy następnym wejściu
+    if data:
+        _store_etf_holdings(symbol, data)
     _ETF_CACHE[symbol] = (time.time(), data)  # także „nie ETF" — raz na dobę
     return data
 
