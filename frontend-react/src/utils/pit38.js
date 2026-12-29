@@ -18,6 +18,10 @@
 // przychodem przechodzi na następny rok, a wyniku nie łączy się z akcjami —
 // strata na krypto nie obniża podatku od akcji i odwrotnie.
 //
+// CFD i opcje (instrumenty pochodne) rozlicza ta sama część PIT-38 co akcje,
+// więc strata na nich obniża podatek od akcji. Liczy się wynik zamknięcia
+// z biura: zysk to przychód, strata to koszt, w dniu zamknięcia pozycji.
+//
 // Dywidendy zagraniczne (art. 30a ust. 1 pkt 4 i ust. 9): 19% od kwoty
 // brutto minus podatek pobrany za granicą (najwyżej do 19%), kurs NBP
 // z dnia przed wypłatą. Dywidendy z Polski rozlicza płatnik — ich tu nie ma.
@@ -27,7 +31,7 @@
 // spółki (GPW / NYSE, utils/marketCalendar.js); inne rynki — bez weekendów.
 // Kurs NBP serwer i tak bierze z ostatniej tabeli przed tą datą.
 // Do wyboru też data zawarcia (tak transakcje zapisuje aplikacja).
-import { normalizeType, txFee, txAmount } from './transactions.js';
+import { isCfd, normalizeType, txFee, txAmount } from './transactions.js';
 import { splitAdjusted } from './splits.js';
 import { isCryptoSymbol } from './crypto.js';
 import { isFundSymbol } from './funds.js';
@@ -87,8 +91,8 @@ export function pit38RateDates(transactions = [], excluded = new Set(), basis = 
     const div = type === 'DIV' && isForeignDiv(t);
     if ((type !== 'BUY' && type !== 'SELL' && !div) || !t.date || !inScope(t, excluded) || isFund(t)) continue;
     const ccy = t.currency || 'PLN';
-    if (ccy === 'PLN') continue;
-    (out[ccy] ??= new Set()).add(dayBefore(div ? t.date.slice(0, 10) : taxDate(t, basis, crypto)));
+    if (ccy === 'PLN' || (isCfd(t) && type === 'BUY')) continue;
+    (out[ccy] ??= new Set()).add(dayBefore(div || isCfd(t) ? t.date.slice(0, 10) : taxDate(t, basis, crypto)));
   }
   return out;
 }
@@ -104,10 +108,11 @@ export function computePit38(transactions = [], { year, rates = {}, excluded = n
   const rateAt = (ccy, date) => ((ccy || 'PLN') === 'PLN' ? 1 : rates[ccy]?.[dayBefore(date)] ?? null);
 
   const groups = new Map();
-  const cryptoTxs = [];
+  const cryptoTxs = [], cfds = [];
   for (const t of splitAdjusted(transactions)) {
     const type = normalizeType(t.type);
     if ((type !== 'BUY' && type !== 'SELL') || !(t.qty > 0) || !t.date || !inScope(t, excluded) || isFund(t)) continue;
+    if (isCfd(t)) { if (type === 'SELL' && t.overridePL != null) cfds.push(t); continue; }
     if (isCrypto(t, crypto)) { cryptoTxs.push({ ...t, type }); continue; }
     const key = `${t._portfolioId ?? ''}|${t.symbol}`;
     if (!groups.has(key)) groups.set(key, []);
@@ -179,6 +184,18 @@ export function computePit38(transactions = [], { year, rates = {}, excluded = n
       });
     }
   }
+  for (const t of cfds) {
+    const date = t.date.slice(0, 10), y = Number(date.slice(0, 4));
+    years.add(y);
+    if (y !== year) continue;
+    const rate = rateAt(t.currency, date);
+    const gain = rate == null ? null : t.overridePL * rate;
+    rows.push({
+      id: t.id, symbol: t.symbol, portfolio: t._portfolioName ?? '', date: t.date, taxDate: date, qty: t.qty, price: t.price ?? 0,
+      currency: t.currency || 'PLN', rate, lots: [], uncoveredQty: 0, missingRate: rate == null, cfd: true,
+      revenuePLN: gain == null ? null : Math.max(0, gain), costPLN: gain == null ? null : Math.max(0, -gain), feesPLN: 0, gainPLN: gain,
+    });
+  }
   rows.sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol));
 
   const ok = rows.filter(r => r.gainPLN != null);
@@ -199,6 +216,8 @@ export function computePit38(transactions = [], { year, rates = {}, excluded = n
     totals: {
       revenue, cost, income, base,
       tax: Math.round(base * PIT_RATE),
+      // W tym CFD i opcje — do porównania z PIT-8C, gdzie są w osobnej pozycji.
+      cfd: ok.some(r => r.cfd) ? ok.reduce((s, r) => s + (r.cfd ? r.gainPLN : 0), 0) : null,
       missingRates: rows.length - ok.length,
       uncovered: rows.filter(r => r.uncoveredQty > 0).length,
     },
@@ -290,7 +309,7 @@ export function pit38CSV({ year, rows, totals, crypto, dividends }) {
   ].join(sep)];
   for (const r of rows) {
     lines.push([
-      r.date, r.taxDate, r.symbol, r.portfolio, String(r.qty).replace('.', ','), num(r.price), r.currency, rate4(r.rate),
+      r.date, r.taxDate, r.cfd ? `${r.symbol} (CFD)` : r.symbol, r.portfolio, String(r.qty).replace('.', ','), num(r.price), r.currency, rate4(r.rate),
       num(r.revenuePLN), num(r.costPLN), num(r.feesPLN), num(r.gainPLN),
       r.lots.map(l => `${l.date} × ${String(+l.qty.toFixed(6)).replace('.', ',')} @ ${num(l.price)} ${l.currency}, ${rate4(l.rate)}`).join(' | ')
         + (r.uncoveredQty > 0 ? ` | BRAK ZAKUPU dla ${String(r.uncoveredQty).replace('.', ',')} szt.` : ''),

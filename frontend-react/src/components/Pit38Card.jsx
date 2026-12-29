@@ -9,7 +9,7 @@ import { pit38CSV, lossCarryForward } from '../utils/pit38.js';
 import { lossesFromHistory, taxFor } from '../utils/taxOptimizer.js';
 import { usePriorLosses } from '../hooks/usePriorLosses.js';
 import YearEndBanner from './YearEndBanner.jsx';
-import { Button, Callout, Card, EmptyState, Select, Stat, Table } from './ui';
+import { Badge, Button, Callout, Card, EmptyState, Select, Stat, Table } from './ui';
 import { cx } from './ui/cx.js';
 
 // Domyślny rok: do końca kwietnia poprzedni (sezon rozliczeń), potem bieżący.
@@ -94,6 +94,9 @@ export default function Pit38Card() {
             hint={carry.deduction > 0 ? t('pit38_tax_before_loss').replace('{v}', fmt(totals.tax, 0)) : undefined}
           />
         </div>
+        {totals.cfd != null && (
+          <p className="text-small text-dim">{t('pit38_cfd')} <span className={cx('font-semibold', totals.cfd >= 0 ? 'text-up' : 'text-down', blur)}>{totals.cfd >= 0 ? '+' : '−'}{fmt(Math.abs(totals.cfd))} zł</span></p>
+        )}
         {loading && <p className="text-small text-faint">{t('pit38_loading_rates')}</p>}
         {(carry.deduction > 0 || carry.losses.length > 0) && (
           <Callout tone="info" icon={Info}>
@@ -162,7 +165,7 @@ export default function Pit38Card() {
         <Table
           columns={[
             { key: 'date', header: t('col_date'), render: r => <span className="text-small text-dim">{formatDate(r.date, locale)}</span> },
-            { key: 'symbol', header: t('col_symbol'), mobile: 'title', render: r => <span className="font-semibold text-fg">{r.symbol}</span> },
+            { key: 'symbol', header: t('col_symbol'), mobile: 'title', render: r => <span className="font-semibold text-fg">{r.symbol}{r.cfd && <Badge className="ml-1.5">CFD</Badge>}</span> },
             { key: 'qty', header: t('qty_short'), align: 'right', render: r => <span className={blur}>{fmt(r.qty, r.qty % 1 ? 4 : 0)}</span> },
             { key: 'rate', header: t('pit38_rate'), align: 'right', render: r => <span className="text-dim">{r.currency === 'PLN' ? '—' : `${fmt(r.rate, 4)}`}</span> },
             { key: 'revenue', header: t('pit38_revenue'), align: 'right', render: r => <span className={blur}>{fmt(r.revenuePLN)}</span> },

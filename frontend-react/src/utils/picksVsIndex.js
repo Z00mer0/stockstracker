@@ -6,7 +6,7 @@ import { baseSymbol } from './ledger.js';
 import { cashflowPLN, rateOn } from './fxHistory.js';
 import { priceAt } from './benchmarkCompare.js';
 import { splitAdjusted } from './splits.js';
-import { normalizeType } from './transactions.js';
+import { isCfd, normalizeType } from './transactions.js';
 
 const ORDER = { BUY: 0, DIV: 1, SELL: 2 };
 
@@ -28,7 +28,7 @@ export function picksVsIndex({ positions = [], transactions = [], hist = null, f
   const held = new Map(positions.map(p => [baseSymbol(p.symbol), p]));
   const groups = new Map();
   for (const tx of splitAdjusted(transactions)) {
-    if (!tx.symbol || !tx.date || !(normalizeType(tx.type) in ORDER)) continue;
+    if (!tx.symbol || !tx.date || isCfd(tx) || !(normalizeType(tx.type) in ORDER)) continue;
     const k = baseSymbol(tx.symbol);
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(tx);

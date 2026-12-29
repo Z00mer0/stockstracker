@@ -49,6 +49,14 @@ def test_niepelna_historia():
     assert server._incomplete_history(txs, [{'symbol': 'A', 'qty': 15}, {'symbol': 'C', 'qty': 4}, {'symbol': 'D', 'qty': 1}]) == {'B', 'C', 'D'}
 
 
+def test_cfd_poza_przeplywami():
+    # CFD: kurs razy ilość kontraktów to nie zapłacona kwota, a pozycji w akcjach nie zmienia.
+    cfd = lambda typ, price, date: {'type': typ, 'kind': 'cfd', 'symbol': 'ABC.WA', 'qty': 5, 'price': price, 'currency': 'PLN', 'date': date}
+    txs = [cfd('BUY', 50, '2025-01-02'), {'type': 'BUY', 'symbol': 'ABC.WA', 'qty': 10, 'price': 100, 'currency': 'PLN', 'date': '2025-02-03'}]
+    assert server._share_cashflows(txs + [cfd('SELL', 40, '2025-06-10')], FX) == [(-1000.0, '2025-02-03')]
+    assert server._incomplete_history(txs, [{'symbol': 'ABC.WA', 'qty': 10}]) == set()
+
+
 def test_kursy_z_dni():
     # Dolar po 3 zł przy zakupie, dziś po 4: w złotych +33% z samej waluty, w portfelu dolarowym 0%.
     class Cur:
@@ -76,5 +84,6 @@ if __name__ == '__main__':
     test_kursy_z_dni()
     test_typy_i_waluty()
     test_niepelna_historia()
+    test_cfd_poza_przeplywami()
     test_xirr_dokladnie_10_procent()
     print('WSZYSTKO OK')

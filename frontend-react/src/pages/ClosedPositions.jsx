@@ -7,7 +7,7 @@ import { useLanguage, useT } from '../context/LanguageContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import TickerLogo from '../components/shared/TickerLogo';
 import { PageSkeleton } from '../components/RouteFallback';
-import { Card, EmptyState, Input, SegmentedControl, Stat, Table } from '../components/ui';
+import { Badge, Card, EmptyState, Input, SegmentedControl, Stat, Table } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
 import { computeRealizedTrades, groupBySymbol } from '../utils/realizedPL';
 import { useHistoricalFx } from '../hooks/useHistoricalFx.js';
@@ -48,6 +48,7 @@ export default function ClosedPositions() {
       const y = tr.date?.slice(0, 4) || '—';
       if (!byYear[y]) byYear[y] = { year: y, thesis: { n: 0, pctSum: 0 }, impulse: { n: 0, pctSum: 0 } };
       const g = retros[tr.id]?.hadThesis ? byYear[y].thesis : byYear[y].impulse;
+      if (tr.pct == null) continue;      // CFD nie ma procentu
       g.n++; g.pctSum += tr.pct;
     }
     const years = Object.values(byYear).sort((a, b) => b.year.localeCompare(a.year));
@@ -75,25 +76,25 @@ export default function ClosedPositions() {
 
   const symbolCol = {
     key: 'symbol', header: t('col_symbol'), sortable: true, mobile: 'title',
-    render: r => <span className="flex items-center gap-2"><TickerLogo symbol={r.symbol} size={24} /><span className="font-semibold text-accent-text">{r.symbol}</span></span>,
+    render: r => <span className="flex items-center gap-2"><TickerLogo symbol={r.symbol} size={24} /><span className="font-semibold text-accent-text">{r.symbol}</span>{r.cfd && <Badge>CFD</Badge>}</span>,
   };
   const plCol = { key: 'plPLN', header: `${t('col_pl')} (${currSym})`, align: 'right', sortable: true, firstDir: 'desc', mobile: 'aside', render: r => <span className={blur}>{signed(toDisp(r.plPLN))}</span> };
-  const pctCol = { key: 'pct', header: t('col_pl_pct_short'), align: 'right', sortable: true, firstDir: 'desc', render: r => <span className={blur}>{signed(r.pct, '%')}</span> };
+  const pctCol = { key: 'pct', header: t('col_pl_pct_short'), align: 'right', sortable: true, firstDir: 'desc', render: r => (r.pct == null ? <span className="text-faint">—</span> : <span className={blur}>{signed(r.pct, '%')}</span>) };
   const columns = view === 'symbol'
     ? [
       symbolCol,
       { key: 'n', header: t('trades_count'), align: 'right', sortable: true, firstDir: 'desc', render: r => <span className="text-dim">{r.n}</span> },
       { key: 'totalQty', header: t('total_qty'), align: 'right', sortable: true, firstDir: 'desc', render: r => <span className={blur}>{qty(r.totalQty)}</span> },
-      { key: 'avgCost', header: t('avg_cost'), align: 'right', sortable: true, firstDir: 'desc', render: r => <span className={cx('text-dim', blur)}>{fmt(r.avgCost)}{cur(r.currency)}</span> },
-      { key: 'avgSell', header: t('avg_sell'), align: 'right', sortable: true, firstDir: 'desc', render: r => <span className={blur}>{fmt(r.avgSell)}{cur(r.currency)}</span> },
+      { key: 'avgCost', header: t('avg_cost'), align: 'right', sortable: true, firstDir: 'desc', render: r => <span className={cx('text-dim', blur)}>{fmt(r.avgCost)}{r.cfd ? '' : cur(r.currency)}</span> },
+      { key: 'avgSell', header: t('avg_sell'), align: 'right', sortable: true, firstDir: 'desc', render: r => <span className={blur}>{fmt(r.avgSell)}{r.cfd ? '' : cur(r.currency)}</span> },
       plCol, pctCol,
     ]
     : [
       symbolCol,
       { key: 'date', header: t('col_date'), sortable: true, firstDir: 'desc', render: r => <span className="text-small text-dim">{formatDate(r.date, locale)}</span> },
       { key: 'qty', header: t('qty_short'), align: 'right', sortable: true, firstDir: 'desc', render: r => <span className={blur}>{qty(r.qty)}</span> },
-      { key: 'costBasis', header: t('avg_cost'), align: 'right', sortable: true, firstDir: 'desc', render: r => <span className={cx('text-dim', blur)}>{fmt(r.costBasis)}{cur(r.currency)}</span> },
-      { key: 'sellPrice', header: t('col_price'), align: 'right', sortable: true, firstDir: 'desc', render: r => <span className={blur}>{fmt(r.sellPrice)}{cur(r.currency)}</span> },
+      { key: 'costBasis', header: t('avg_cost'), align: 'right', sortable: true, firstDir: 'desc', render: r => <span className={cx('text-dim', blur)}>{fmt(r.costBasis)}{r.cfd ? '' : cur(r.currency)}</span> },
+      { key: 'sellPrice', header: t('col_price'), align: 'right', sortable: true, firstDir: 'desc', render: r => <span className={blur}>{fmt(r.sellPrice)}{r.cfd ? '' : cur(r.currency)}</span> },
       plCol, pctCol,
     ];
 
@@ -154,7 +155,7 @@ export default function ClosedPositions() {
             key={view}
             columns={columns}
             rows={rows}
-            rowKey={r => (view === 'symbol' ? r.symbol : r.id)}
+            rowKey={r => (view === 'symbol' ? r.key : r.id)}
             defaultSort={{ key: 'plPLN', dir: 'desc' }}
             pageSize={50}
           />

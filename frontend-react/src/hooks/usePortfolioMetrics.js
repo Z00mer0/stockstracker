@@ -10,7 +10,7 @@ import { fromQuote, currencyMismatch } from '../utils/quoteCurrency.js';
 import { useHistoricalFx } from './useHistoricalFx.js';
 import { replayFx, cashflowPLN } from '../utils/fxHistory.js';
 import { splitAdjusted } from '../utils/splits.js';
-import { normalizeType } from '../utils/transactions.js';
+import { isCfd, normalizeType } from '../utils/transactions.js';
 import { positionStats } from '../utils/positionStats.js';
 import { cryptoQuoteCurrency, isCryptoSymbol } from '../utils/crypto.js';
 import { comparePrice } from '../utils/priceCheck.js';
@@ -463,7 +463,7 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
       : null;
 
     const txs = transactions.filter(
-      t => t.symbol === pos.symbol && (normalizeType(t.type) === 'BUY' || normalizeType(t.type) === 'SELL')
+      t => t.symbol === pos.symbol && !isCfd(t) && (normalizeType(t.type) === 'BUY' || normalizeType(t.type) === 'SELL')
     );
     // „Trzymasz od”: od ostatniego otwarcia pozycji, nie od partii dawno sprzedanej.
     const firstDate = positionStats(transactions, pos.symbol).since ?? pos.date;
@@ -475,7 +475,7 @@ export function usePortfolioMetrics(portfolio, transactions, fxRates) {
     // wynik pozycji pokazuje kolumna zwrotu. Tylko gdy historia zgadza się
     // z pozycją: przy brakujących zakupach (pozycja z importu stanu, ręczna
     // korekta) wartość na dziś dzieliła się przez ułamek kosztu.
-    const historyQty = splitAdjusted(transactions.filter(t => t.symbol === pos.symbol))
+    const historyQty = splitAdjusted(transactions.filter(t => t.symbol === pos.symbol && !isCfd(t)))
       .reduce((s, t) => s + ({ BUY: 1, SELL: -1 }[normalizeType(t.type)] ?? 0) * (t.qty || 0), 0);
     let irr = null;
     if (Math.abs(historyQty - pos.qty) <= pos.qty * 0.01 && txs.length > 0 && valuePLN != null && periodDays != null && periodDays >= 365) {

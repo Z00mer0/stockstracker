@@ -2,7 +2,7 @@
 // akcję), których nie ma w transakcjach, choć w dniu odcięcia akcje były
 // w portfelu. Zapomniana dywidenda zaniża dochód i stopę zwrotu bez żadnego
 // ostrzeżenia.
-import { normalizeType } from './transactions.js';
+import { isCfd, normalizeType } from './transactions.js';
 import { splitAdjusted } from './splits.js';
 import { localDate } from './localDate.js';
 
@@ -22,7 +22,7 @@ const shift = (iso, days) => {
 export function sharesHeldBefore(transactions, symbol, date) {
   let qty = 0;
   const list = transactions
-    .filter(t => t.symbol === symbol && t.date && t.date.slice(0, 10) < date)
+    .filter(t => t.symbol === symbol && !isCfd(t) && t.date && t.date.slice(0, 10) < date)
     .sort((a, b) => a.date.localeCompare(b.date));
   for (const t of list) {
     const type = normalizeType(t.type);

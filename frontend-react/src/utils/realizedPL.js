@@ -6,13 +6,13 @@
 // zakupu w historii nadal jest pomijana (nie znamy kosztu).
 import { avgAfterSell, weightedAvg } from './weightedAvg.js';
 import { splitAdjusted } from './splits.js';
-import { buyUnitCost, txFee } from './transactions.js';
+import { buyUnitCost, isCfd, txFee } from './transactions.js';
 import { replayFx, rateOn } from './fxHistory.js';
 
 function backfillCostBasis(transactions) {
   const bySym = new Map();
   for (const tx of transactions) {
-    if ((tx.type !== 'BUY' && tx.type !== 'SELL') || !tx.qty || tx.qty <= 0) continue;
+    if ((tx.type !== 'BUY' && tx.type !== 'SELL') || !tx.qty || tx.qty <= 0 || isCfd(tx)) continue;
     // W widoku „Wszystkie” ta sama spółka w dwóch portfelach ma osobne średnie.
     const key = `${tx._portfolioId ?? ''}|${tx.symbol}`;
     if (!bySym.has(key)) bySym.set(key, []);
@@ -54,14 +54,23 @@ export function computeRealizedTrades(rawTransactions = [], fxRates = {}, hist =
   const transactions = splitAdjusted(rawTransactions);
   const filled = backfillCostBasis(transactions);
   const costFx = hist ? replayFx(transactions, hist).atSell : null;
-  const sells = transactions.filter(tx => tx.type === 'SELL' && (tx.costBasis != null || filled.has(tx)));
+  const sells = transactions.filter(tx => tx.type === 'SELL' && (isCfd(tx) ? tx.overridePL != null : tx.costBasis != null || filled.has(tx)));
   return sells.map(txRaw => {
+    if (isCfd(txRaw)) return cfdTrade(txRaw, rateOn(hist, txRaw.currency, txRaw.date) ?? fxRates[txRaw.currency] ?? 1);
     const tx = txRaw.costBasis != null ? txRaw : { ...txRaw, costBasis: filled.get(txRaw) };
     const sellRate = hist ? rateOn(hist, tx.currency, tx.date) : null;
     const buyRate = costFx?.get(txRaw) ?? null;
     return mapTrade(tx, fxRates, sellRate != null && buyRate != null ? { sellRate, buyRate } : null);
   }).sort((a, b) => b.date.localeCompare(a.date));
 }
+
+// CFD i opcje: sam wynik zamknięcia. Kosztu ani procentu nie ma — kurs indeksu
+// razy ułamek kontraktu to nie pieniądze, które ktoś zapłacił.
+const cfdTrade = (tx, rate) => ({
+  id: tx.id, symbol: tx.symbol, date: tx.date, qty: tx.qty ?? 0, sellPrice: tx.price ?? 0,
+  costBasis: null, fee: 0, currency: tx.currency ?? 'PLN',
+  plNative: tx.overridePL, plPLN: tx.overridePL * rate, costPLN: 0, pct: null, note: tx.note ?? '', cfd: true,
+});
 
 function mapTrade(tx, fxRates, histRates) {
     const qty        = tx.qty   ?? 0;
@@ -99,10 +108,12 @@ function mapTrade(tx, fxRates, histRates) {
 export function groupBySymbol(trades) {
   const map = {};
   for (const t of trades) {
-    if (!map[t.symbol]) {
-      map[t.symbol] = { symbol: t.symbol, currency: t.currency, trades: [], plPLN: 0, plNative: 0, totalQty: 0 };
+    // CFD na akcje (np. NVDA) osobno od samych akcji.
+    const key = t.cfd ? `${t.symbol}|cfd` : t.symbol;
+    if (!map[key]) {
+      map[key] = { key, symbol: t.symbol, currency: t.currency, trades: [], plPLN: 0, plNative: 0, totalQty: 0, ...(t.cfd ? { cfd: true } : {}) };
     }
-    const g = map[t.symbol];
+    const g = map[key];
     g.trades.push(t);
     g.plPLN   += t.plPLN;
     g.plNative += t.plNative;
@@ -112,6 +123,7 @@ export function groupBySymbol(trades) {
   // Zamknięte pozycje brały zwykłą średnią z % transakcji, więc 10 akcji
   // na −50% i 1000 na +10% dawało −20% zamiast ok. +9%.
   return Object.values(map).map(g => {
+    if (g.cfd) return { ...g, avgCost: null, avgSell: null, pct: null };
     const cost = g.trades.reduce((s, t) => s + t.costBasis * t.qty, 0);
     const sell = g.trades.reduce((s, t) => s + t.sellPrice * t.qty, 0);
     // % od kosztu w PLN — ten sam wynik co kolumna zł (z walutą, gdy są kursy).

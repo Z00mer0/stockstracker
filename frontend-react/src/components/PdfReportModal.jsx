@@ -14,7 +14,7 @@ import { maxDrawdown, twrSeries } from '../utils/historyStats.js';
 import { dailyReturns, sharpe, volatility } from '../utils/riskMetrics.js';
 import { sectorLabel } from '../utils/sectors.js';
 import { periodBounds } from '../utils/monthlyReport.js';
-import { normalizeType, txAmount } from '../utils/transactions.js';
+import { isCfd, normalizeType, txShown } from '../utils/transactions.js';
 import { formatDate, formatNumber } from '../utils/format.js';
 import { localDate } from '../utils/localDate.js';
 import { lsSet } from '../utils/safeStorage.js';
@@ -94,7 +94,7 @@ export default function PdfReportModal({ report, bench, period, periodLabel, ran
       transactions: form.withTransactions
         ? transactions.filter(x => x.date?.slice(0, 10) >= start && x.date.slice(0, 10) <= end)
           .sort((a, b) => a.date.localeCompare(b.date))
-          .map(x => ({ date: x.date, type: t(TYPE_KEY[normalizeType(x.type)] ?? 'type_cash'), trade: ['BUY', 'SELL'].includes(normalizeType(x.type)), symbol: x.symbol, qty: x.qty, price: x.price, currency: x.currency, amount: txAmount(x) }))
+          .map(x => ({ date: x.date, type: t(TYPE_KEY[normalizeType(x.type)] ?? 'type_cash'), trade: ['BUY', 'SELL'].includes(normalizeType(x.type)), symbol: isCfd(x) && x.symbol ? `${x.symbol} (CFD)` : x.symbol, qty: x.qty, price: x.price, currency: x.currency, amount: txShown(x) }))
         : [],
       f: {
         money: (v, sign) => `${sign && v > 0 ? '+' : ''}${formatNumber(v / dispFx, 0, locale)} ${displayCurrency === 'PLN' ? 'zł' : displayCurrency}`,

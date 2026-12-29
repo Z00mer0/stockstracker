@@ -4677,7 +4677,7 @@ def _incomplete_history(transactions, holdings):
             splits.setdefault(t.get('symbol'), []).append((t.get('date') or '', float(t['ratio'])))
     qty, bad = {}, set()
     order = {'BUY': 0, 'SELL': 1}
-    trades = [t for t in transactions if str(t.get('type') or '').upper() in order and float(t.get('qty') or 0) > 0]
+    trades = [t for t in transactions if str(t.get('type') or '').upper() in order and float(t.get('qty') or 0) > 0 and t.get('kind') != 'cfd']
     for t in sorted(trades, key=lambda t: (t.get('date') or '', order[str(t['type']).upper()])):
         sym, q = t.get('symbol'), float(t['qty'])
         for day, ratio in splits.get(sym, []):
@@ -4761,7 +4761,8 @@ def _share_cashflows(transactions, fx, rate_of=None):
         qty = float(tx.get('qty') or (1 if typ == 'DIV' else 0))
         prc = float(tx.get('price') or 0)
         dt  = tx.get('date')
-        if not dt or qty <= 0 or prc <= 0:
+        # CFD: kurs razy ilość kontraktów to nie zapłacona kwota.
+        if not dt or qty <= 0 or prc <= 0 or tx.get('kind') == 'cfd':
             continue
         rate = rate_of(tx.get('currency'), dt) if rate_of else fx.get(tx.get('currency') or 'PLN', 1.0)
         amt = qty * prc * rate

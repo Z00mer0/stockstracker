@@ -10,7 +10,7 @@ import { Badge, Button, Callout, Card, EmptyState, IconButton, Stat, Table, Tabs
 import { cx } from '../components/ui/cx.js';
 import ConfirmModal from '../components/ConfirmModal';
 import { useToast } from '../context/ToastContext';
-import { normalizeType, txAmount, last30Totals } from '../utils/transactions.js';
+import { isCfd, normalizeType, txShown, last30Totals } from '../utils/transactions.js';
 import { exportTransactions } from '../utils/exporters.js';
 import { positionMismatches } from '../utils/ledger.js';
 import AddTransactionModal from './transactions/AddTransactionModal.jsx';
@@ -85,6 +85,12 @@ export default function Transactions() {
   ];
 
   const blur = isPrivate ? 'privacy-blur' : undefined;
+  // CFD: kurs to punkty, nie kwota; przy zamknięciu liczy się jego wynik.
+  const cfdQuote = tx => isCfd(tx) && normalizeType(tx.type) !== 'CASH';
+  const shown = tx => {
+    const v = txShown(tx);
+    return v == null ? '—' : `${cfdQuote(tx) && v > 0 ? '+' : ''}${fmt(v, 2, locale)} ${CUR_SYMBOLS[tx.currency] ?? tx.currency ?? ''}`;
+  };
   const columns = [
     {
       key: 'date', header: t('col_date'), sortable: true, firstDir: 'desc',
@@ -105,6 +111,7 @@ export default function Transactions() {
             ? <TickerLogo symbol={tx.symbol} />
             : <span className="ticker-logo" aria-hidden><Wallet size={14} /></span>}
           <span className="text-ui font-semibold text-fg">{tx.symbol || (normalizeType(tx.type) === 'CASH' ? t('type_cash') : '—')}</span>
+          {isCfd(tx) && <Badge>CFD</Badge>}
           {tx.name && tx.name !== tx.symbol && <span className="truncate text-tiny font-normal text-faint">{tx.name}</span>}
           {isAggregateView(activePortfolioId) && tx._portfolioName && <Badge>{tx._portfolioName}</Badge>}
         </span>
@@ -116,14 +123,14 @@ export default function Transactions() {
     },
     {
       key: 'price', header: t('price_label'), align: 'right',
-      render: tx => <span className={`text-dim ${blur ?? ''}`}>{tx.price != null ? `${fmt(tx.price, 2, locale)} ${CUR_SYMBOLS[tx.currency] ?? tx.currency ?? ''}` : '—'}</span>,
+      render: tx => <span className={`text-dim ${blur ?? ''}`}>{tx.price != null ? `${fmt(tx.price, 2, locale)} ${cfdQuote(tx) ? '' : CUR_SYMBOLS[tx.currency] ?? tx.currency ?? ''}` : '—'}</span>,
     },
     {
       // Kwota w walucie transakcji, ale sortowanie po wartości w PLN —
       // inaczej 100 $ stało obok 100 zł jak równa kwota.
       key: 'value', header: t('col_value'), align: 'right', sortable: true, firstDir: 'desc', mobile: 'aside',
-      value: tx => txAmount(tx) * (fxRates[tx.currency] ?? 1),
-      render: tx => <span className={`font-semibold ${blur ?? ''}`}>{fmt(txAmount(tx), 2, locale)} {CUR_SYMBOLS[tx.currency] ?? tx.currency ?? ''}</span>,
+      value: tx => (txShown(tx) ?? 0) * (fxRates[tx.currency] ?? 1),
+      render: tx => <span className={`font-semibold ${blur ?? ''}`}>{shown(tx)}</span>,
     },
     {
       key: 'note', header: t('col_note'),
@@ -149,7 +156,7 @@ export default function Transactions() {
   const mobileRow = tx => {
     const k = normalizeType(tx.type);
     const cur = CUR_SYMBOLS[tx.currency] ?? tx.currency ?? '';
-    const detail = tx.ratio > 0 ? `×${fmtQty(tx.ratio)}` : tx.symbol && tx.qty != null && tx.price != null ? `${fmtQty(tx.qty)} × ${fmt(tx.price, 2, locale)} ${cur}` : null;
+    const detail = tx.ratio > 0 ? `×${fmtQty(tx.ratio)}` : tx.symbol && tx.qty != null && tx.price != null ? `${fmtQty(tx.qty)} × ${fmt(tx.price, 2, locale)}${cfdQuote(tx) ? '' : ` ${cur}`}` : null;
     return (
       <div className="flex items-center gap-3">
         {tx.symbol ? <TickerLogo symbol={tx.symbol} size={36} /> : <span className="ticker-logo" aria-hidden><Wallet size={15} /></span>}
@@ -168,7 +175,7 @@ export default function Transactions() {
           )}
         </div>
         <span className={cx('shrink-0 text-right tabular-nums', blur)}>
-          <span className="block text-[15px] font-semibold text-fg">{fmt(txAmount(tx), 2, locale)} {cur}</span>
+          <span className="block text-[15px] font-semibold text-fg">{shown(tx)}</span>
           {detail && <span className="block text-small text-dim">{detail}</span>}
         </span>
         {canWrite && tx.id && (

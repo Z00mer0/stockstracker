@@ -1,6 +1,6 @@
 // Historia jednej pozycji do okna spółki: transakcje na wykres, od kiedy
 // trzymana i ile wypłaciła dywidend.
-import { normalizeType, divNet } from './transactions.js';
+import { isCfd, normalizeType, divNet } from './transactions.js';
 import { splitAdjusted } from './splits.js';
 import { baseSymbol } from './ledger.js';
 import { rateOfTx } from './fxHistory.js';
@@ -11,7 +11,7 @@ import { rateOfTx } from './fxHistory.js';
 // sprzedanej pierwszej partii). dividendsPLN — netto, po kursach z dni wypłat.
 export function positionStats(transactions = [], symbol, fxRates = {}, hist = null) {
   const key = baseSymbol(symbol);
-  const mine = transactions.filter(tx => tx.symbol && baseSymbol(tx.symbol) === key);
+  const mine = transactions.filter(tx => tx.symbol && !isCfd(tx) && baseSymbol(tx.symbol) === key);
   const trades = splitAdjusted(mine)
     .filter(tx => ['BUY', 'SELL'].includes(normalizeType(tx.type)) && tx.qty > 0 && tx.date)
     .map(tx => ({ date: tx.date, type: normalizeType(tx.type), qty: tx.qty, price: tx.price }))

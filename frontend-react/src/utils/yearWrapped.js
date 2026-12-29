@@ -5,7 +5,7 @@
 import { monthlyReport } from './monthlyReport.js';
 import { computeRealizedTrades } from './realizedPL.js';
 import { splitAdjusted } from './splits.js';
-import { buyUnitCost, divNet, normalizeType, txAmount, txFee } from './transactions.js';
+import { buyUnitCost, divNet, isCfd, normalizeType, txAmount, txFee } from './transactions.js';
 
 const inYear = (date, year) => String(date ?? '').slice(0, 4) === String(year);
 
@@ -83,7 +83,7 @@ export function yearWrapped({ snapshots = [], transactions = [], holdings = [], 
   const firstBuy = new Map();
   for (const t of [...transactions].sort((a, b) => String(a.date).localeCompare(String(b.date)))) {
     const type = normalizeType(t.type);
-    if (type === 'BUY' && t.symbol && !firstBuy.has(t.symbol)) firstBuy.set(t.symbol, t.date);
+    if (type === 'BUY' && t.symbol && !isCfd(t) && !firstBuy.has(t.symbol)) firstBuy.set(t.symbol, t.date);
   }
   for (const t of txs) {
     const type = normalizeType(t.type);
