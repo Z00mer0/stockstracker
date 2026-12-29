@@ -151,3 +151,15 @@ test('ETF spoza listy: dane z serwera, a bez nich krótka informacja', async ({ 
   await dlg.getByRole('tab', { name: 'O funduszu' }).click();
   await expect(dlg).toContainText('Nie mamy jeszcze danych tego funduszu');
 });
+
+test('ETF spoza listy wystawców: Acc/Dist i siedziba z rejestru, gdy Yahoo milczy', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'OM3L.DE', name: 'iShares MSCI USA ESG Enhanced CTB UCITS ETF USD (Dist)', qty: 1, avgPrice: 10, currency: 'EUR' }] });
+  await context.route(/\/api\/etf-holdings/, r => r.fulfill({ json: {} }));
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const dlg = page.getByRole('dialog');
+  await page.locator('table tbody tr').filter({ hasText: 'OM3L.DE' }).getByText('OM3L.DE', { exact: true }).click();
+  await dlg.getByRole('tab', { name: 'O funduszu' }).click();
+  await expect(dlg).toContainText('Wypłaca');
+  await expect(dlg).toContainText(/Siedziba funduszu\s*Irlandia/);
+  await expect(dlg.getByRole('link', { name: 'zobacz w atlasETF' })).toHaveAttribute('href', 'https://atlasetf.pl/etf-details/IE00BHZPJ890');
+});

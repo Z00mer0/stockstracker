@@ -3,6 +3,7 @@ import { yahooSymbol } from '../utils/crypto.js';
 import { lsSet } from '../utils/safeStorage.js';
 import { fromQuote } from '../utils/quoteCurrency.js';
 import { sessionDate } from '../utils/sessionDate.js';
+import { fundInfo } from './fundInfo.js';
 const CACHE_PREFIX = 'st_div_cache2_';
 const CACHE_TTL = 24 * 60 * 60 * 1000;
 
@@ -35,7 +36,13 @@ const WHT_BY_SUFFIX = {
   T: 0.15315,                       // Japonia
 };
 
+// ETF: liczy się kraj funduszu, nie giełda. Irlandia i Luksemburg nie pobierają
+// podatku od wypłat dla inwestorów z zagranicy, więc fundusz irlandzki kupiony
+// w Niemczech to 0%, a nie niemieckie 26,375% (PIT-38 pokazywał 0 zł dopłaty zamiast 19%).
+const NO_WHT_FUND = new Set(['IE', 'LU']);
+
 export function withholdingRate(symbol, currency) {
+  if (NO_WHT_FUND.has(fundInfo(symbol)?.country)) return 0;
   const m = String(symbol ?? '').toUpperCase().match(/\.([A-Z]+)$/);
   if (!m) return currency && currency !== 'USD' ? 0.15 : getUsTaxRate();
   return WHT_BY_SUFFIX[m[1]] ?? 0.15;

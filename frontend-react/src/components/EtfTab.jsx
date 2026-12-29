@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { useT, useLanguage } from '../context/LanguageContext';
 import { authHeader } from '../utils/auth.js';
 import { etfInfo } from '../utils/etf.js';
-import { countryName, factsOf, fromHoldings, loadEtfFacts } from '../utils/etfFacts.js';
+import { fundInfo, loadFundInfo } from '../services/fundInfo.js';
+import { countryName, factsOf, fromCard, fromHoldings, loadEtfFacts } from '../utils/etfFacts.js';
 import { formatDate, formatLarge, formatNumber } from '../utils/format.js';
 import { currencyLabel } from '../utils/portfolioView.js';
 import { sectorLabel } from '../utils/sectors.js';
@@ -45,11 +46,16 @@ export default function EtfTab({ symbol, name, type, valueDisp = null, currency 
   useEffect(() => {
     let cancelled = false;
     setFacts(undefined);
-    loadEtfFacts().catch(() => null)
-      .then(all => factsOf(all, symbol) ?? fetch(`/api/etf-holdings?symbols=${encodeURIComponent(symbol)}`, { headers: authHeader(), signal: AbortSignal.timeout(25000) })
-        .then(r => (r.ok ? r.json() : {})).then(d => fromHoldings(d?.[symbol])))
-      .catch(() => null)
-      .then(f => { if (!cancelled) setFacts(f ?? null); });
+    (async () => {
+      const [all] = await Promise.all([loadEtfFacts().catch(() => null), loadFundInfo([symbol]).catch(() => {})]);
+      const own = factsOf(all, symbol), card = fromCard(fundInfo(symbol));
+      if (own) return { country: card?.country, ...own };
+      // Skład z Yahoo potrafi iść długo albo wcale — rejestr pokazujemy od razu.
+      if (card && !cancelled) setFacts({ ...card, more: true });
+      const yahoo = await fetch(`/api/etf-holdings?symbols=${encodeURIComponent(symbol)}`, { headers: authHeader(), signal: AbortSignal.timeout(25000) })
+        .then(r => (r.ok ? r.json() : {})).then(d => fromHoldings(d?.[symbol])).catch(() => null);
+      return card ? { ...yahoo, ...card, more: true, src: yahoo ? `${card.src}, ${yahoo.src}` : card.src } : yahoo;
+    })().then(f => { if (!cancelled) setFacts(f ?? null); });
     return () => { cancelled = true; };
   }, [symbol]);
 
@@ -70,6 +76,7 @@ export default function EtfTab({ symbol, name, type, valueDisp = null, currency 
     facts.count && [t('etf_count'), facts.count.toLocaleString(locale)],
     facts.aum && [t('etf_aum'), `${formatLarge(facts.aum[0], 1, locale)} ${currencyLabel(facts.aum[1])}`],
     facts.start && [t('etf_start'), formatDate(facts.start, locale)],
+    facts.country && [t('etf_country'), countryName(facts.country, locale)],
     facts.isin && ['ISIN', facts.isin],
   ].filter(Boolean);
   const assets = Object.entries(facts.assets ?? {});
@@ -119,7 +126,9 @@ export default function EtfTab({ symbol, name, type, valueDisp = null, currency 
           </dl>
         </Section>
       )}
-      <p className="text-tiny leading-relaxed text-faint">{t('etf_source').replace('{src}', facts.src)}{facts.asOf ? ` ${t('etf_as_of').replace('{date}', formatDate(facts.asOf, locale))}` : ''}</p>
+      <p className="text-tiny leading-relaxed text-faint">{t('etf_source').replace('{src}', facts.src)}{facts.asOf ? ` ${t('etf_as_of').replace('{date}', formatDate(facts.asOf, locale))}` : ''}
+        {facts.more && <> {t('etf_partial')} <a href={`https://atlasetf.pl/etf-details/${facts.isin}`} target="_blank" rel="noopener noreferrer" className="underline">{t('etf_atlas')}</a></>}
+      </p>
     </div>
   );
 }

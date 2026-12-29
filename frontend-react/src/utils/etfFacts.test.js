@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import facts from '../data/etfFacts.json';
 import { etfInfo, etfKey } from './etf.js';
-import { countryName, factsOf, fromHoldings, toHoldings } from './etfFacts.js';
+import { countryName, factsOf, fromCard, fromHoldings, toHoldings } from './etfFacts.js';
 import { sectorLabel } from './sectors.js';
 
 const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
@@ -37,5 +37,12 @@ describe('dane funduszy (etfFacts.json)', () => {
     expect(fromHoldings({ ter: 0.000945, assets: { stock: 0.995, cash: 0.005 }, sectors: { Energy: 0.1, Technology: 0.3, Inne: 0.01 }, holdings: [{ symbol: null, name: 'X', weight: 0.071 }] }))
       .toEqual({ ter: 0.09, assets: { stock: 99.5, cash: 0.5 }, sectors: { Technology: 30, Energy: 10, Other: 1 }, top: [{ n: 'X', w: 7.1 }], src: 'Yahoo Finance' });
     expect(fromHoldings(undefined)).toBeNull();
+  });
+
+  it('karta z rejestru w tym samym kształcie; czego nie ma, tego nie zgaduje', () => {
+    expect(fromCard({ isin: 'LU1', country: 'LU', policy: 'D', replication: 'swap', aum: 1200, aumCurrency: 'EUR', asOf: '2026-10-31' }))
+      .toEqual({ isin: 'LU1', country: 'LU', acc: false, rep: 'synthetic', aum: [1.2e9, 'EUR'], asOf: '2026-10-31', src: 'Deutsche Börse, ESMA' });
+    expect(fromCard({ isin: 'IE1', country: 'IE' })).not.toHaveProperty('acc');
+    expect(fromCard(null)).toBeNull();
   });
 });
