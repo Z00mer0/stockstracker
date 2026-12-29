@@ -39,7 +39,8 @@ const DASH_DEFAULT_LAYOUT = [
   // minH 4 (132 px karty → ~84 px na treść) było gwarantem suwaka — nie zmieści
   // się nawet nagłówek + pasek + jeden wiersz legendy. 7 sektorów potrzebuje
   // ~250 px na treść, czyli 8 wierszy siatki (300 px).
-  { i: 'alloc',   x: 6, y: 18, w: 6,  h: 8,  minW: 3, minH: 8, maxH: 20 },
+  // Obok pierścienia, więc tej samej wysokości.
+  { i: 'alloc',   x: 6, y: 18, w: 6,  h: 10, minW: 3, minH: 8, maxH: 20 },
   { i: 'realytd', x: 0, y: 28, w: 12, h: 8,  minW: 4, minH: 5, maxH: 20 },
 ];
 // Poniżej tej szerokości grid zwija się do jednej kolumny (karty na całą
@@ -201,7 +202,7 @@ export default function PortfolioOverview({
           >
             {/* Wartość portfela + wykres */}
             {on('chart') && (<div key="chart" data-grid={place('chart')}>
-              <div className="card h-full">
+              <div className="card flex h-full flex-col">
                 <div className={head('items-start !px-5 !pb-1 !pt-3.5')}>
                   <div className="min-w-0">
                     <div className="mb-1 text-label font-semibold uppercase text-faint">{t('portfolio_value_rail')}</div>
@@ -226,9 +227,9 @@ export default function PortfolioOverview({
                   </div>
                   <SegmentedControl options={TF_OPTIONS} value={tf} onChange={setTf} />
                 </div>
-                <div className="px-3 pb-3.5 pt-1">
+                <div className="flex flex-1 flex-col px-3 pb-3.5 pt-1">
                   {snapshotsInRange.length >= 2
-                    ? <HistoryChart data={snapshotsInRange} displayCurrency={displayCurrency} fxRate={fxRates[displayCurrency] ?? 1} />
+                    ? <div className="relative min-h-[292px] flex-1"><HistoryChart fill data={snapshotsInRange} displayCurrency={displayCurrency} fxRate={fxRates[displayCurrency] ?? 1} /></div>
                     : <EmptyState icon={LineChart} title={t('not_enough_history')} className="py-8" />}
                 </div>
               </div>
@@ -256,8 +257,8 @@ export default function PortfolioOverview({
                       <span className="rs-lbl">{t('stats_unrealized')}</span>
                       {unrealized == null
                         ? <span className="rs-val text-faint">—</span>
-                        : <span className={cx('rs-val', unrealized >= 0 ? 'text-up' : 'text-down')}>
-                            {unrealized >= 0 ? '+' : ''}{fmt(portToDisp(unrealized), 2, locale)} {portCurrLabel}
+                        : <span className={cx('rs-val !whitespace-normal text-right', unrealized >= 0 ? 'text-up' : 'text-down')}>
+                            <span className="whitespace-nowrap">{unrealized >= 0 ? '+' : ''}{fmt(portToDisp(unrealized), 2, locale)} {portCurrLabel}</span>
                             {totalCostPLN > 0 && <span className="font-normal opacity-80"> ({unrealized >= 0 ? '+' : ''}{fmt(unrealized / totalCostPLN * 100, 1, locale)}%)</span>}
                           </span>}
                     </div>
@@ -276,8 +277,8 @@ export default function PortfolioOverview({
                       </div>
                       <div className="rail-stat" title={t('stats_total_gain_hint')}>
                         <span className="rs-lbl">{t('stats_total_gain')}</span>
-                        <span className={cx('rs-val', totalValuePLN >= paidIn ? 'text-up' : 'text-down')}>
-                          {totalValuePLN >= paidIn ? '+' : ''}{fmt(portToDisp(totalValuePLN - paidIn), 2, locale)} {portCurrLabel}
+                        <span className={cx('rs-val !whitespace-normal text-right', totalValuePLN >= paidIn ? 'text-up' : 'text-down')}>
+                          <span className="whitespace-nowrap">{totalValuePLN >= paidIn ? '+' : ''}{fmt(portToDisp(totalValuePLN - paidIn), 2, locale)} {portCurrLabel}</span>
                           {gainPct != null && <span className="font-normal opacity-80"> ({gainPct >= 0 ? '+' : ''}{fmt(gainPct, 1, locale)}%)</span>}
                         </span>
                       </div>
@@ -390,7 +391,7 @@ export default function PortfolioOverview({
                             <stop offset="95%" stopColor="var(--down)" stopOpacity={0.02} />
                           </linearGradient>
                         </defs>
-                        <XAxis dataKey="date" {...axisProps}
+                        <XAxis dataKey="date" {...axisProps} minTickGap={48}
                           tickFormatter={d => { if (!d) return ''; const [, m, day] = d.split('-'); return `${day}.${m}`; }} />
                         <YAxis {...axisProps} width={60}
                           tickFormatter={v => Number(v).toLocaleString(locale, { maximumFractionDigits: 0 })} />

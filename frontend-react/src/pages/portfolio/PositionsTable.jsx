@@ -39,9 +39,9 @@ const SECTOR_COLORS = {
   Healthcare: '#f472b6', Health: '#f472b6',
   'Basic Materials': '#fb923c', Construction: '#fb923c',
   Food: '#facc15', 'Consumer Staples': '#facc15',
-  Communication: '#60a5fa', 'Communication Services': '#60a5fa',
+  Communication: '#a855f7', 'Communication Services': '#a855f7',
   Utilities: '#a3e635', 'Real Estate': '#f87171',
-  Industrials: '#fbbf24', [SECTOR_OTHER]: '#8a929d',
+  Industrials: '#c8956c', [SECTOR_OTHER]: '#8a929d',
 };
 
 function NoteEditor({ symbol, initial, onSave, onCancel }) {
