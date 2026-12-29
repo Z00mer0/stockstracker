@@ -246,7 +246,7 @@ function ValuationCard({ label, value, sub }) {
 
 export default function FinancialsTab({ symbol, livePrice, companyName }) {
   const isMobile = useIsMobile();
-  const { locale } = useLanguage();
+  const { locale, language } = useLanguage();
   const t = useT();
   const fmtL = (val) => fmtLarge(val, locale);
   const [period, setPeriod]         = useState('quarterly');
@@ -357,7 +357,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
       setUploadOpen(false);
     } catch (e) {
       if (e.message === 'parse_failed') setUploadError(t('fin_ocr_failed'));
-      else if (e.message === 'api_key_missing') setUploadError('Brak klucza API na serwerze');
+      else if (e.message === 'api_key_missing') setUploadError(t('review_err_no_key'));
       else setUploadError(`${t('error')}: ${e.message}`);
     } finally {
       setUploading(false);
@@ -382,7 +382,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
       const resp = await fetch('/api/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ symbol, period, companyName: companyName || '', force }),
+        body: JSON.stringify({ symbol, period, companyName: companyName || '', force, lang: language }),
       });
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({}));

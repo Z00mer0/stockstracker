@@ -104,7 +104,7 @@ export default function AiInsights() {
   const { isPro } = useBilling();
   const { portfolio, activePortfolio, loading: appLoading } = useApp();
   const t = useT();
-  const { locale } = useLanguage();
+  const { locale, language } = useLanguage();
   const [data, setData]           = useState(null);
   const [loading, setLoading]     = useState(false);
   const [error, setError]         = useState(null);
@@ -145,12 +145,12 @@ export default function AiInsights() {
 
       const [espiResult, ...usSummaries] = await Promise.all([
         waSymbols.length
-          ? fetch(`${base}/api/espi-digest?symbols=${encodeURIComponent(waSymbols.join(','))}`, {
+          ? fetch(`${base}/api/espi-digest?symbols=${encodeURIComponent(waSymbols.join(','))}&lang=${language}`, {
               headers: authHeader(), signal: AbortSignal.timeout(90000),
             }).then(r => r.ok ? r.json() : null).catch(() => null)
           : Promise.resolve(null),
         ...usSymbols.map(sym =>
-          fetch(`${base}/api/financials/summary?symbol=${encodeURIComponent(sym)}`, {
+          fetch(`${base}/api/financials/summary?symbol=${encodeURIComponent(sym)}&lang=${language}`, {
             headers: authHeader(), signal: AbortSignal.timeout(30000),
           }).then(r => r.ok ? r.json() : null).catch(() => null).then(j => ({
             symbol: sym,
@@ -170,7 +170,7 @@ export default function AiInsights() {
       setError(e.message || t('error'));
     } finally { setLoading(false); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allSymbols.join(','), isPro]);
+  }, [allSymbols.join(','), isPro, language]);
 
   useEffect(() => { load(); }, [load]);
 
