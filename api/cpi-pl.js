@@ -12,29 +12,31 @@ const GUS_PAGE = 'https://stat.gov.pl/obszary-tematyczne/ceny-handel/wskazniki-c
 const EUROSTAT_URL = 'https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_hicp_minr?geo=PL&unit=I25&coicop18=TOTAL&format=JSON';
 const FROM_YEAR = 1996;
 
-// CSV GUS: „…;Polska;Analogiczny miesiąc poprzedniego roku = 100;2026;7;103,0;;;”
+// CSV GUS: „…;Polska;Analogiczny miesiąc poprzedniego roku = 100;2026;7;103,0;;;”. Jest tam też wskaźnik
+// narastający (średnia od początku roku) — również „Analogiczny…”, więc liczy się cały początek nazwy.
 export function parseGusCpi(csv) {
   const yoy = new Map(), mom = new Map();
   for (const line of csv.split(/\r?\n/)) {
     const [, , kind = '', year, month, value] = line.split(';');
     const v = parseFloat(String(value ?? '').replace(',', '.'));
     if (!/^\d{4}$/.test(year ?? '') || !(v > 0)) continue;
-    const key = `${year}-${String(month).padStart(2, '0')}`;
-    if (kind.startsWith('Analogiczny')) yoy.set(key, v / 100);
+    const key = ym(year, month);
+    if (kind.startsWith('Analogiczny miesi')) yoy.set(key, v / 100);
     else if (kind.startsWith('Poprzedni miesi')) mom.set(key, v / 100);
   }
+  const months = [];
+  for (let y = FROM_YEAR, m = 1; yoy.has(ym(y, m)); m === 12 ? (y++, m = 1) : m++) months.push([y, m]);
+  // Ostatni rok z m/m, wcześniejsze miesiące wstecz z r/r: obie ogłoszone liczby się zgadzają.
   const level = new Map();
-  let base = 100;
-  for (let y = FROM_YEAR - 1; ; y++) {
-    for (let m = 1; m <= 12; m++) {
-      const mm = String(m).padStart(2, '0'), key = `${y}-${mm}`;
-      if (y < FROM_YEAR) { base *= mom.get(key) ?? 1; level.set(key, base); continue; }
-      const before = level.get(`${y - 1}-${mm}`);
-      if (!yoy.has(key) || before == null) return [...level].filter(([k]) => k >= `${FROM_YEAR}`).map(([k, price]) => ({ date: `${k}-01`, price: Math.round(price * 1e6) / 1e6 }));
-      level.set(key, before * yoy.get(key));
-    }
+  let next = 100;
+  for (const [i, [y, m]] of [...months].reverse().entries()) {
+    const later = ym(y + 1, m);
+    level.set(ym(y, m), i < 12 ? next : level.get(later) / yoy.get(later));
+    next /= mom.get(ym(y, m)) ?? 1;
   }
+  return months.map(([y, m]) => ({ date: `${ym(y, m)}-01`, price: Math.round(level.get(ym(y, m)) * 1e6) / 1e6 }));
 }
+const ym = (y, m) => `${y}-${String(m).padStart(2, '0')}`;
 
 export function parseEurostat(body) {
   const index = body?.dimension?.time?.category?.index ?? {}, values = body?.value ?? {};
