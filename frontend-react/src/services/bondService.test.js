@@ -20,6 +20,14 @@ describe('defaultEarlyFee', () => {
 });
 
 describe('valueBond', () => {
+  it('okres od marca: styczniowa inflacja z pierwszego ogłoszenia — odsetki jak w tabeli odsetkowej MF', () => {
+    // Styczeń 2025: ogłoszone 5,3%, poprawione na 4,9%; styczeń 2026: 2,2% i 2,1%.
+    const map = new Map([['2024-01', 100], ['2025-01', 104.9], ['2025-01 r/r', 5.3], ['2026-01', 104.9 * 1.021], ['2026-01 r/r', 2.2]]);
+    const interest = (purchaseDate, firstYearRate, margin, day) => valueBond({ type: 'EDO', purchaseDate, count: 1, firstYearRate, margin }, { cpi: map, nbp: [] }, new Date(`${day}T00:00:00`)).valuePerBond - 100;
+    expect(interest('2025-03-01', 6.55, 2, '2026-12-29')).toBeCloseTo(10.26, 2);     // EDO0335
+    expect(interest('2024-03-01', 6.8, 1.5, '2026-01-15')).toBeCloseTo(13.17, 2);    // EDO0334
+  });
+
   const edo = { type: 'EDO', purchaseDate: '2024-01-15', count: 10, firstYearRate: 6.9, margin: 2 };
 
   it('drugi rok EDO: marża + inflacja, kapitalizacja po pierwszym roku', () => {

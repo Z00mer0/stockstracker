@@ -47,9 +47,11 @@ def _yoy(cpi, ym):
 
 def _inflation(cpi, start):
     """Inflacja r/r sprzed dwóch miesięcy, a gdy jej jeszcze nie ma — ostatnia znana."""
-    v = _yoy(cpi, add_months(start.replace(day=1), -2).isoformat()[:7])
+    ref = add_months(start.replace(day=1), -2).isoformat()[:7]
+    first = cpi.get(f'{ref} r/r')      # pierwsza ogłoszona liczba, zanim GUS ją poprawił (styczeń)
+    v = first / 100 if first is not None else _yoy(cpi, ref)
     if v is None:
-        v = next((x for x in (_yoy(cpi, ym) for ym in sorted(cpi, reverse=True)) if x is not None), 0)
+        v = next((x for x in (_yoy(cpi, ym) for ym in sorted(cpi, reverse=True) if len(ym) == 7) if x is not None), 0)
     return max(v, 0)
 
 
