@@ -1918,6 +1918,7 @@ export default {
   show_more:            'Pokaż kolejne {n} (zostało {left})',
   add_btn:              '+ Dodaj',
   loading:              'Ładowanie…',
+  switching_portfolio:  'Ładujemy dane portfela…',
   error:                'Błąd',
 
   // ── StockDetailModal ─────────────────────────────────────────
