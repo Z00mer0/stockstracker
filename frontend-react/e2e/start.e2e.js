@@ -41,5 +41,9 @@ for (const [name, viewport] of [['telefon', { width: 390, height: 844 }], ['komp
     await expect.poll(() => page.evaluate(() => [...document.images].filter(i => !i.complete || !i.naturalWidth).map(i => i.src))).toEqual([]);
     expect(await page.evaluate(() => [...document.querySelectorAll('a[href^="#"]')].map(a => a.getAttribute('href')).filter(h => !document.querySelector(h)))).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    // Nagłówek: małe logo, a nazwa, logowanie i przycisk obok siebie
+    expect((await page.locator('.brand img').boundingBox()).width).toBe(32);
+    expect((await page.locator('header.top').boundingBox()).height).toBeLessThan(80);
+    await expect(page.locator('header').getByRole('link', { name: 'Zaloguj się' })).toBeVisible();
   });
 }
