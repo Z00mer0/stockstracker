@@ -54,6 +54,8 @@ def test_oplaty():
     rows = 'A IE00B5BMR087 0.07%\nB IE00B4L5Y983 0,20 %\nC IE00BKM4GZ66 0.18% 0.05%\nD LU0290358497 0.10%\nD LU0290358497 0.05%\nE 0.30%'
     assert kid.parse_list(rows, 'only') == {'IE00B5BMR087': 0.07, 'IE00B4L5Y983': 0.2}   # niejednoznaczne odpadają
     assert kid.parse_list(rows, 'first')['IE00BKM4GZ66'] == 0.18
+    promo = 'A IE00BF59RX87 0.04%***\n*** The TER includes a waiver of 0.15% p.a. until 31 May 2026. From 1 June 2026, the TER will revert to up to 0.19% p.a.'
+    assert kid.parse_list(promo, 'only') == {'IE00BF59RX87': 0.19} and kid.parse_list(promo[:23], 'only') == {}
 
 
 def test_sklad():
@@ -66,20 +68,21 @@ def test_sklad():
             continue
         raise AssertionError(zle)
     assert comp.sector('Consumer…', ['Consumer…', 'Consumer Staples']) == 'consumer discretionary'
-    assert comp.ROW.search('ASML HOLDING NV        7.72     Austria      0.20').groups() == ('ASML HOLDING NV', '7.72')
+    assert comp.BANNED.search('any of its contents disclosed to third parties')
 
     funds = json.loads((ROOT / 'etf_data.json').read_text(encoding='utf-8'))['funds']
     data = json.loads((ROOT / 'etf_composition.json').read_text(encoding='utf-8'))
-    assert len(data) > 200
+    assert len(data) > 40
+    assert {funds[i]['f'] for i in data} == {'WisdomTree'}      # State Street i HSBC zabraniają powielania kart
     for isin, c in data.items():
         assert isin in funds and c['asOf'] and set(c) - {'asOf', 'assets'}, isin
         for k in ('sectors', 'countries', 'maturity'):
             assert k not in c or 85 < sum(c[k].values()) < 102, (isin, k)
         assert sum(h['w'] for h in c.get('top', [])) <= 100.5, isin
-    sp = etf_data.lookup('SPYL.DE')['composition']
-    assert sp['countries']['US'] > 95 and sp['top'][0]['w'] > 3
-    look = etf_data.holdings('SPYL.DE')
-    assert 0.03 < look['holdings'][0]['weight'] < 0.2 and 0.9 < sum(look['sectors'].values()) < 1.02
+    symbol = 'WDAF.DE'
+    assert etf_data.lookup(symbol)['composition']['top'][0]['w'] > 1
+    look = etf_data.holdings(symbol)
+    assert 0.01 < look['holdings'][0]['weight'] < 0.3 and 0.9 < sum(look['sectors'].values()) < 1.02
     assert etf_data.holdings('AAPL') is None and 'composition' not in etf_data.lookup('ETFBW20TR.WA')
 
 
