@@ -4334,6 +4334,9 @@ def _portfolio_market_value(username, price_cache, rates):
 # ── Sektor i branża spółek (analiza alokacji) ────────────────────────────────
 _PROFILE_MEM = _BoundedCache(2048)     # tryb bez bazy: symbol → (ts, sektor, branża)
 _PROFILE_FETCH_MAX = 12                # nowych spółek na jedno zapytanie (czas odpowiedzi)
+_PROFILE_PAUSE = {'until': 0}
+# Wcześniejsze zapisy pochodzą z ogólnych branż Finnhuba albo są puste po odmowie Yahoo — do sprawdzenia od nowa.
+_PROFILE_SINCE = datetime.datetime(2026, 12, 29, 19, 0, tzinfo=datetime.timezone.utc)
 
 
 # Branża według Finnhuba → sektor (nazwy jak w Yahoo): zapas, gdy Yahoo nie zna spółki.
@@ -4354,16 +4357,24 @@ _FH_SECTORS = {
 _SECTOR_OF_INDUSTRY = {i: s for s, names in _FH_SECTORS.items() for i in names}
 
 
+def _symbol_search(symbol):
+    """Wyniki wyszukiwarki spółek (api/search.js) — podaje sektor także tam, gdzie Yahoo odmawia pełnego profilu."""
+    req = urllib.request.Request(f'{QUOTES_BASE}/api/search?q={urllib.parse.quote(symbol)}', headers={'User-Agent': _APP_UA, 'Accept': 'application/json'})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read()).get('results') or []
+
+
 def _fetch_symbol_profile(symbol):
-    """(sektor, branża) z Yahoo assetProfile; dla USA bez wyniku — branża
-    z Finnhub profile2. (None, None), gdy nic nie wiadomo."""
+    """(sektor, branża) z wyszukiwarki spółek; dla USA bez wyniku — branża
+    z Finnhub profile2. (None, None) — źródło nie zna; None — nie odpowiedziało."""
     sector = industry = None
+    answered = False
     try:
-        ap = (_yf_quotesummary(symbol, 'assetProfile') or {}).get('assetProfile') or {}
-        sector = (ap.get('sector') or '').strip() or None
-        industry = (ap.get('industry') or '').strip() or None
+        q = next((q for q in _symbol_search(symbol) if q['symbol'] == symbol), {'sector': '', 'industry': ''})
+        sector, industry = q['sector'] or None, q['industry'].replace('—', ' - ') or None      # zapis jak w profilu Yahoo
+        answered = True
     except Exception as e:
-        log.info(f'[profile/yahoo] {symbol}: {type(e).__name__}')
+        log.info(f'[profile/search] {symbol}: {type(e).__name__}')
     token = os.environ.get('FINNHUB_TOKEN', '')
     if not industry and token and '.' not in symbol and '-' not in symbol and _fh_reserve(1):
         try:
@@ -4372,12 +4383,13 @@ def _fetch_symbol_profile(symbol):
                 industry = (json.loads(r.read()).get('finnhubIndustry') or '').strip() or None
         except Exception as e:
             log.info(f'[profile/finnhub] {symbol}: {type(e).__name__}')
-    return sector, industry
+    return (sector, industry) if answered or industry else None
 
 
 def _symbol_profiles(symbols):
     """{symbol: {'sector', 'industry'}} — z bazy; brakujące i nieaktualne
-    (90 dni, bez wyniku — 7 dni) pobierane, najwyżej _PROFILE_FETCH_MAX naraz."""
+    (90 dni, bez sektora — 7 dni) pobierane, najwyżej _PROFILE_FETCH_MAX naraz.
+    Gdy źródło nie odpowiada, nic nie zapisujemy i przez 10 minut nie pytamy."""
     now = datetime.datetime.now(datetime.timezone.utc)
     known, stale = {}, []
     if DATABASE_URL:
@@ -4394,15 +4406,18 @@ def _symbol_profiles(symbols):
             if sector or industry:
                 known[sym] = {'sector': sector, 'industry': industry}
             age = (now - checked).days
-            if age >= 90 or (not (sector or industry) and age >= 7):
+            if age >= 90 or (not sector and age >= 7) or checked < _PROFILE_SINCE:
                 stale.append(sym)
         else:
             stale.append(sym)
-    todo = stale[:_PROFILE_FETCH_MAX]
+    todo = stale[:_PROFILE_FETCH_MAX] if time.time() > _PROFILE_PAUSE['until'] else []
     if todo:
         import concurrent.futures as _cf
         with _cf.ThreadPoolExecutor(max_workers=4) as ex:
             fetched = dict(zip(todo, ex.map(_fetch_symbol_profile, todo)))
+        if not any(fetched.values()):
+            _PROFILE_PAUSE['until'] = time.time() + 600
+        fetched = {sym: p for sym, p in fetched.items() if p}
         for sym, (sector, industry) in fetched.items():
             if sector or industry:
                 known[sym] = {'sector': sector, 'industry': industry}

@@ -333,7 +333,7 @@ export default function PortfolioOverview({
                     ogon legendy, a nie pasek u góry. */}
                 <div className="flex flex-1 flex-col overflow-hidden px-5 pb-4 pt-2 [justify-content:safe_center]">
                   {positions.length > 0
-                    ? <StackedAllocation positions={positions} totalValue={positionsValuePLN} currency={displayCurrency} fxRate={portFx} />
+                    ? <StackedAllocation onOpenStock={onOpen} positions={positions} totalValue={positionsValuePLN} currency={displayCurrency} fxRate={portFx} />
                     : <span className="text-ui text-faint">{t('no_data')}</span>}
                 </div>
               </div>

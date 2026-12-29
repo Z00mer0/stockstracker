@@ -666,7 +666,7 @@ export default function Dashboard() {
     alloc: allPositions.length > 0 && (
       <Card title={t('sector_alloc')}>
             <div className="px-5 py-4">
-              <StackedAllocation positions={allPositions} totalValue={kpi.positionsValue} currency={displayCurrency} fxRate={dispFx} />
+              <StackedAllocation onOpenStock={setSelectedStock} positions={allPositions} totalValue={kpi.positionsValue} currency={displayCurrency} fxRate={dispFx} />
             </div>
           </Card>
     ),

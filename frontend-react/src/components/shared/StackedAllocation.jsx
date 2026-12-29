@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import { useT, useLanguage } from '../../context/LanguageContext';
 import { useEtfHoldings } from '../../hooks/useSymbolProfiles.js';
 import { sectorLookThrough } from '../../utils/lookThrough.js';
 import { sectorLabel } from '../../utils/sectors.js';
+import { Modal } from '../ui';
+import SectorPositions from './SectorPositions.jsx';
 
 const SECTOR_COLORS = {
   Technology: '#7c9eff', Tech: '#7c9eff',
@@ -27,10 +30,11 @@ function getColor(sector) {
   return SECTOR_COLORS[sector] || '#8a929d';
 }
 
-export default function StackedAllocation({ positions = [], totalValue, currency = 'PLN', fxRate = 1, compact = false }) {
+export default function StackedAllocation({ positions = [], totalValue, currency = 'PLN', fxRate = 1, compact = false, onOpenStock }) {
   const t = useT();
   const { locale } = useLanguage();
   const etfs = useEtfHoldings(positions);
+  const [openKey, setOpenKey] = useState(null);
 
   const currencySymbol = currency === 'PLN' ? ' zł' : ` ${currency}`;
 
@@ -47,7 +51,8 @@ export default function StackedAllocation({ positions = [], totalValue, currency
 
   // ETF-y rozłożone na sektory, tak samo jak w Analizie → Alokacja.
   const bySector = {};
-  sectorLookThrough(positions, etfs ?? {}).forEach(p => {
+  const parts = sectorLookThrough(positions, etfs ?? {});
+  parts.forEach(p => {
     const sec = p.sector || 'Inne';
     bySector[sec] = (bySector[sec] || 0) + (p.valuePLN ?? 0);
   });
@@ -55,6 +60,7 @@ export default function StackedAllocation({ positions = [], totalValue, currency
   const total = totalValue || Object.values(bySector).reduce((a, b) => a + b, 0) || 1;
   const slices = Object.entries(bySector)
     .map(([key, value]) => ({
+      key,
       label: sectorLabel(key, t),
       value,
       color: getColor(key),
@@ -63,6 +69,7 @@ export default function StackedAllocation({ positions = [], totalValue, currency
     .sort((a, b) => b.value - a.value);
 
   if (!slices.length) return null;
+  const open = slices.find(s => s.key === openKey);
 
   return (
     <div className="stack-alloc">
@@ -75,6 +82,7 @@ export default function StackedAllocation({ positions = [], totalValue, currency
               className="stack-seg"
               style={{ flex: s.value, background: s.color }}
               title={`${s.label}: ${pctStr}`}
+              onClick={() => setOpenKey(s.key)}
             >
               {s.ratio > 0.09 ? pctStr : ''}
             </div>
@@ -82,25 +90,36 @@ export default function StackedAllocation({ positions = [], totalValue, currency
         })}
       </div>
       {compact ? (
-        <ul className="grid grid-cols-2 gap-x-5 gap-y-2.5 text-[14px] leading-tight">
+        <ul className="grid grid-cols-2 gap-x-5 gap-y-1 text-[14px] leading-tight">
           {slices.map(s => (
-            <li key={s.label} className="flex min-w-0 items-center gap-2 text-dim">
-              <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: s.color }} />
-              <span className="min-w-0 flex-1">{s.label}</span>
-              <span className="lg-pct font-semibold tabular-nums text-fg">{pctFmt.format(s.ratio)}</span>
+            <li key={s.key}>
+              <button type="button" onClick={() => setOpenKey(s.key)} className="flex min-h-[32px] w-full min-w-0 items-center gap-2 text-left text-dim">
+                <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: s.color }} />
+                <span className="min-w-0 flex-1">{s.label}</span>
+                <span className="lg-pct font-semibold tabular-nums text-fg">{pctFmt.format(s.ratio)}</span>
+              </button>
             </li>
           ))}
         </ul>
       ) : <div className="stack-legend">
         {slices.map((s, i) => (
-          <div className="lg" key={i}>
+          <button type="button" className="lg" key={i} onClick={() => setOpenKey(s.key)}>
             <span className="sw" style={{ background: s.color }} />
             <span className="lg-name">{s.label}</span>
             <span className="lg-val">{fmtK(s.value)}</span>
             <span className="lg-pct">{pctFmt.format(s.ratio)}</span>
-          </div>
+          </button>
         ))}
       </div>}
+      {open && (
+        <Modal title={open.label} description={t('sector_share').replace('{pct}', pctFmt.format(open.ratio))} onClose={() => setOpenKey(null)}>
+          <SectorPositions
+            parts={parts.filter(p => (p.sector || 'Inne') === open.key)}
+            total={total} fxRate={fxRate} currencySymbol={currencySymbol}
+            onOpen={onOpenStock && (symbol => { setOpenKey(null); onOpenStock(positions.find(p => p.symbol === symbol)); })}
+          />
+        </Modal>
+      )}
     </div>
   );
 }

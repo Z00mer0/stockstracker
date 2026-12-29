@@ -31,6 +31,19 @@ test('sektory: Dashboard i Analiza biorą te same dane (profil spółki i skład
   await expect(legend).toContainText('53,7%');
   await expect(legend).toContainText('Energia');
   await expect(legend).toContainText('23,1%');
+  // Sektor otwiera listę swoich spółek (przy funduszu — jego część), a spółka z listy swoje okno.
+  await legend.getByRole('button', { name: /Energia/ }).click();
+  const sector = page.getByRole('dialog', { name: 'Energia' });
+  await expect(sector).toContainText('PKO');
+  await expect(sector).toContainText('część funduszu w tym sektorze');
+  await expect(sector).toContainText(/3\s100\szł/);
+  await expect(sector).not.toContainText('AAPL');
+  await page.keyboard.press('Escape');
+  await expect(sector).toHaveCount(0);
+  await legend.getByRole('button', { name: /Ochrona zdrowia/ }).click();
+  await page.getByRole('dialog', { name: 'Ochrona zdrowia' }).getByRole('button', { name: /AAPL/ }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect(page.getByRole('dialog')).toContainText('AAPL');
   await page.goto('/analysis?tab=allocation');
   const row = page.locator('tr', { hasText: 'Ochrona zdrowia' }).first();
   await expect(row).toContainText('53,7%');

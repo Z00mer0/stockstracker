@@ -359,6 +359,8 @@ export default {
   account_label:        'konto',
   top_movers_today:     'Top ruchy dzisiaj',
   sector_alloc:         'Alokacja sektorowa',
+  sector_share:         '{pct} portfela',
+  sector_etf_part:      'część funduszu w tym sektorze',
   winners_losers:       'Wygrani i przegrani',
   unreal_pl_title:      'Zysk niezrealizowany',
   unreal_pl_sub:        'Papierowy wynik na otwartych pozycjach',
