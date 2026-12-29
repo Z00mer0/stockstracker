@@ -55,5 +55,18 @@ test('gdy źródła nie odpowiadają, wynik dnia zostaje, a strona mówi, czego 
   const p = await seedPortfolio(context.request, { name: 'Główny', holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }] });
   await openApp(page, user, { portfolioId: p.id, path: '/today' });
   await expect(page.locator('main')).toContainText('1 w górę · 0 w dół');
-  await expect(page.locator('main')).toContainText('Części wiadomości nie udało się pobrać');
+  await expect(page.locator('main')).toContainText('Nie udało się teraz pobrać wiadomości');
+});
+
+test('gdy brakuje tylko ocen analityków, lista jest bez komunikatu o błędzie', async ({ page, context, user }) => {
+  await mockToday(context);
+  await context.route(/\/api\/analyst-changes\?/, r => r.fulfill({ status: 500, json: {} }));
+  const p = await seedPortfolio(context.request, { name: 'Główny', holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }, { symbol: 'AAPL', qty: 1, avgPrice: 100, currency: 'USD' }] });
+  const answered = page.waitForResponse(/analyst-changes/);
+  await openApp(page, user, { portfolioId: p.id, path: '/today' });
+  await answered;
+  const main = page.locator('main');
+  await expect(main).toContainText('raport spółki');
+  await expect(main).not.toContainText('Szukamy najnowszych');
+  await expect(main).not.toContainText('Nie udało się');
 });

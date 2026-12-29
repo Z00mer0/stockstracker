@@ -431,7 +431,7 @@ def _news_reports(symbols, days=30):
 def _pl_units(text):
     """Angielski zapis kwot → polski, do porównania liczb: „$1,250.5 billion” → „$1250.5 mld”."""
     text = re.sub(r'(?<=\d),(?=\d{3}(?!\d))', '', text)
-    for rx, unit in ((r'trillion|tn|T', 'bln'), (r'billion|bn|B', 'mld'), (r'million|mn|M', 'mln'), (r'thousand|K', 'tys')):
+    for rx, unit in ((r'(?i:trillion|tn)|T', 'bln'), (r'(?i:billion|bn)|B', 'mld'), (r'(?i:million|mn)|M', 'mln'), (r'(?i:thousand)|K', 'tys')):
         text = re.sub(rf'(?<=\d)[\s-]*(?:{rx})\b', f' {unit}', text)
     return text
 
@@ -447,7 +447,9 @@ def _news_apply_ai(items, parsed, per_sym=3):
             if e.get('relevance') == 0:
                 continue
             # Streszczenie z liczbą, której nie ma w nagłówku ani akapicie, jest zmyślone — zostaje sam nagłówek.
-            ok = gpw_reports.numbers_ok(str(e.get('summary') or ''), _pl_units(f"{n['title']} {n.get('lead') or ''}"))
+            # „3,7 miliona” to to samo co „3,7 mln”.
+            said = re.sub(r'\bmiliard\w*', 'mld', re.sub(r'\bmilion\w*', 'mln', str(e.get('summary') or '')))
+            ok = gpw_reports.numbers_ok(said, _pl_units(f"{n['title']} {n.get('lead') or ''}"))
             n = {**n, 'summary': e.get('summary') if ok else None, 'sentiment': e.get('sentiment') if ok else None}
         if count.get(n['symbol'], 0) >= per_sym:
             continue
@@ -6012,6 +6014,29 @@ def _analyst_events_from_yahoo(res, since_ts):
     return sorted(out, key=lambda e: -e['ts'])
 
 
+_HEADLINE_PT = re.compile(r'^(.+?) (?:Maintains|Reiterates) .+? on .+?, (Raises|Lowers) Price Target to \$([\d,]+(?:\.\d+)?)$')
+_HEADLINE_GRADE = re.compile(r'^(.+?) (Upgrades|Downgrades) .+? to (.+?)(?:, (?:(?:Raises|Lowers) Price Target to|Announces) \$([\d,]+(?:\.\d+)?)(?: Price Target)?)?$')
+
+
+def _analyst_events_from_headlines(news, since_ts):
+    """To samo co z Yahoo, z nagłówków Benzingi (Finnhub company-news), które mają stały układ.
+    Poprzedniej oceny i ceny docelowej w nich nie ma: 'from' jest puste, a 'pt' to (None, nowa)."""
+    out = {}
+    for n in news or []:
+        ts, title = n.get('datetime') or 0, str(n.get('headline') or '').strip()
+        if n.get('source') != 'Benzinga' or ts < since_ts:
+            continue
+        pt, grade = _HEADLINE_PT.match(title), _HEADLINE_GRADE.match(title)
+        m = pt or grade
+        if not m:
+            continue
+        target = m[3] if pt else m[4]
+        out[title] = {'ts': int(ts), 'firm': m[1][:60], 'action': 'pt' if pt else 'up' if m[2] == 'Upgrades' else 'down',
+                      'from': '', 'to': '' if pt else m[3][:40], 'raised': m[2] in ('Raises', 'Upgrades'),
+                      'pt': (None, float(target.replace(',', ''))) if target else None}
+    return sorted(out.values(), key=lambda e: -e['ts'])
+
+
 def _consensus_bucket(row):
     """Średnia ocena 1-5 z liczby rekomendacji → indeks w _CONSENSUS_* albo None."""
     w = [('strongSell', 1), ('sell', 2), ('hold', 3), ('buy', 4), ('strongBuy', 5)]
@@ -6040,7 +6065,7 @@ def _analyst_push_text(symbol, events=None, change=None, lang='pl'):
     en = lang == 'en'
     if events:
         def up(e):
-            return e['action'] == 'up' or (e['action'] == 'pt' and e['pt'][1] > e['pt'][0])
+            return e['action'] == 'up' or (e['action'] == 'pt' and (e['pt'][1] > e['pt'][0] if e['pt'][0] else e['raised']))
         ups = sum(up(e) for e in events)
         downs = len(events) - ups
         d = 0 if ups and not downs else 1 if downs and not ups else 2
@@ -6062,10 +6087,11 @@ def _analyst_push_text(symbol, events=None, change=None, lang='pl'):
             return t if en else t.replace(',', ' ').replace('.', ',')
         lines = []
         for e in events[:3]:
-            pt = f"{num(e['pt'][0])} → {num(e['pt'][1])}" if e.get('pt') else ''
+            old = e['pt'][0] if e.get('pt') else None
+            pt = (f"{num(old)} → " if old else '') + num(e['pt'][1]) if e.get('pt') else ''
             if e['action'] == 'pt':
                 verb = ('raises target' if up(e) else 'cuts target') if en else ('podnosi cenę docelową' if up(e) else 'obniża cenę docelową')
-                lines.append(f"{e['firm']} {verb}: {pt}")
+                lines.append(f"{e['firm']} {verb}{':' if old else ' to' if en else ' do'} {pt}")
                 continue
             verb = ('upgrades' if e['action'] == 'up' else 'downgrades') if en else ('podnosi' if e['action'] == 'up' else 'obniża')
             grades = f"{e['from']} → {e['to']}" if e['from'] and e['to'] else (e['to'] or '')
@@ -6092,13 +6118,11 @@ def _analyst_stamp(now):
 def _analyst_changes(symbols, lang='pl'):
     """Zmiany ocen i cen docelowych z ostatnich 3 dni na stronę Dziś, od najnowszych."""
     import concurrent.futures as _cf
-    stamp, refused = _analyst_stamp(datetime.datetime.now(_WARSAW)), lambda: time.time() < _YF_REFUSED['until']
-    found = []
-    if not refused():
-        with _cf.ThreadPoolExecutor(max_workers=4) as ex:
-            found = list(ex.map(lambda s: _analyst_signal(s, stamp), symbols))
-    if refused():                       # strona ma napisać, że nie wiemy, a nie że zmian nie było
-        raise RuntimeError('Yahoo odmawia sesji')
+    stamp = _analyst_stamp(datetime.datetime.now(_WARSAW))
+    with _cf.ThreadPoolExecutor(max_workers=4) as ex:
+        found = list(ex.map(lambda s: _analyst_signal(s, stamp), symbols))
+    if symbols and not any(found) and not any((_ANALYST_CACHE.get(s) or (None,))[0] == stamp for s in symbols):
+        raise RuntimeError('żadne źródło ocen nie odpowiada')      # nie wiemy — to nie to samo co brak zmian
     out = []
     for sym, sig in zip(symbols, found):
         events = (sig or {}).get('events')
@@ -6121,8 +6145,18 @@ def _analyst_signal(symbol, today):
         sig = {'events': ev} if ev else None
     except Exception as e:
         log.warning(f'[analyst/yahoo] {symbol}: {type(e).__name__}')
-        token = os.environ.get('FINNHUB_TOKEN', '')
+        token, answered = os.environ.get('FINNHUB_TOKEN', ''), False
         if token and '.' not in symbol and _fh_reserve(1):
+            try:
+                day = datetime.datetime.now(datetime.timezone.utc).date()
+                url = (f'https://finnhub.io/api/v1/company-news?symbol={urllib.parse.quote(symbol)}'
+                       f'&from={day - datetime.timedelta(days=3)}&to={day}&token={token}')
+                with urllib.request.urlopen(urllib.request.Request(url, headers={'Accept': 'application/json'}), timeout=8) as r:
+                    ev = _analyst_events_from_headlines(json.loads(r.read()), time.time() - 3 * 86400)
+                sig, answered = {'events': ev} if ev else None, True
+            except Exception as e2:
+                log.warning(f'[analyst/headlines] {symbol}: {type(e2).__name__}')
+        if not sig and token and '.' not in symbol and _fh_reserve(1):
             try:
                 url = f'https://finnhub.io/api/v1/stock/recommendation?symbol={urllib.parse.quote(symbol)}&token={token}'
                 with urllib.request.urlopen(urllib.request.Request(url, headers={'Accept': 'application/json'}), timeout=8) as r:
@@ -6130,7 +6164,7 @@ def _analyst_signal(symbol, today):
                 sig = {'change': ch} if ch else None
             except Exception as e2:
                 log.warning(f'[analyst/finnhub] {symbol}: {type(e2).__name__}')
-        if not sig:
+        if not sig and not answered:
             return None                     # bez cache — następne sprawdzenie spróbuje znowu
     _ANALYST_CACHE[symbol] = (today, sig)
     return sig
@@ -6768,7 +6802,8 @@ def _run_push_checks():
                         if not sig:
                             continue
                         if sig.get('events'):
-                            key = f"analyst:{sym}:{sig['events'][0]['ts']}"
+                            # Dzień, nie sekunda: ta sama zmiana ma w Yahoo i w nagłówku inną godzinę.
+                            key = f"analyst:{sym}:{_iso_utc(sig['events'][0]['ts'])}"
                         else:
                             key = f"analyst-c:{sym}:{sig['change'][0]}"
                         if _already_sent(username, key):

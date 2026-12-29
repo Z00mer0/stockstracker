@@ -19,7 +19,7 @@ export default {
   today_new: 'nowe',
   today_show_all: 'Pokaż wszystkie ({n})',
   today_loading: 'Szukamy najnowszych wiadomości…',
-  today_failed: 'Części wiadomości nie udało się pobrać. Spróbujemy ponownie za kilka minut.',
+  today_failed: 'Nie udało się teraz pobrać wiadomości. Spróbujemy ponownie za kilka minut.',
   today_feed_empty: 'W ostatnim tygodniu nic o Twoich spółkach',
   today_kind_report: 'raport spółki',
   today_kind_news: 'wiadomość',
