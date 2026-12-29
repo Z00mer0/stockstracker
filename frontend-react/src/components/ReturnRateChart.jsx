@@ -3,11 +3,13 @@ import { formatDate, formatNumber } from '../utils/format.js';
 import { Fragment, useRef, useState, useEffect, useMemo } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
 
-const H = 220;
+const BASE_H = 220;
+const LEGEND_H = 34;
 
 // data: [{ date, value }], benches: [{ label, values (null — brak danych), color?, dash? }]: procenty albo,
 // z `unit`, kwoty w tej walucie. legend={false}, gdy legendę rysuje karta.
-export default function ReturnRateChart({ data, benches = [], legend = true, unit = null }) {
+// fill — jak w HistoryChart: wysokość z rodzica.
+export default function ReturnRateChart({ data, benches = [], legend = true, unit = null, fill = false }) {
   const M = { top: 10, right: unit ? 72 : 56, bottom: 28, left: 10 };
   const { locale } = useLanguage();
   const t = useT();
@@ -16,9 +18,11 @@ export default function ReturnRateChart({ data, benches = [], legend = true, uni
   const svgRef       = useRef(null);
   const [svgWidth, setSvgWidth] = useState(800);
   const [tooltip, setTooltip]   = useState(null);
+  const [boxH, setBoxH] = useState(0);
+  const H = fill ? Math.max(BASE_H, boxH - M.top - M.bottom - LEGEND_H) : BASE_H;
 
   useEffect(() => {
-    const obs = new ResizeObserver(([e]) => setSvgWidth(Math.floor(e.contentRect.width)));
+    const obs = new ResizeObserver(([e]) => { setSvgWidth(Math.floor(e.contentRect.width)); setBoxH(Math.floor(e.contentRect.height)); });
     if (containerRef.current) obs.observe(containerRef.current);
     return () => obs.disconnect();
   }, []);
@@ -86,7 +90,7 @@ export default function ReturnRateChart({ data, benches = [], legend = true, uni
   }
 
   return (
-    <div ref={containerRef} className="w-full relative select-none cursor-crosshair">
+    <div ref={containerRef} className={`${fill ? 'absolute inset-0' : 'w-full relative'} select-none cursor-crosshair`}>
       <svg
         ref={svgRef}
         width={svgWidth}

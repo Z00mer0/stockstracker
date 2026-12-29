@@ -55,7 +55,7 @@ import { driftAlerts, loadTargets, loadDriftThreshold } from '../utils/rebalance
 import { lsSet } from '../utils/safeStorage.js';
 import { PageSkeleton } from '../components/RouteFallback';
 import {
-  Badge, Button, Callout, Card, EmptyState, Field, Input, Modal, PageHeader, SegmentedControl, Stat,
+  Badge, Button, Callout, Card, EmptyState, FullscreenButton, Field, Input, Modal, PageHeader, SegmentedControl, Stat,
 } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
 import { isAggregateView } from '../utils/portfolioView.js';
@@ -570,7 +570,7 @@ export default function Dashboard() {
         />
     ),
     chart: (
-      <Card className="flex flex-col">
+      <Card className="flex flex-col" fullTitle={t('portfolio_value_tf')}>
           <div className="flex flex-wrap items-start justify-between gap-3 px-5 pb-1 pt-4">
             <div className="min-w-0">
               <div className="text-label font-semibold uppercase text-faint">{t('portfolio_value_tf')} · {tf}</div>
@@ -579,7 +579,10 @@ export default function Dashboard() {
                 {kpi.staleTotal && <span className="ml-2 text-tiny font-medium text-faint">~ {t('last_session')}</span>}
               </div>
             </div>
-            <SegmentedControl options={TF_OPTIONS} value={tf} onChange={setTf} />
+            <div className="flex items-center gap-2">
+              <SegmentedControl options={TF_OPTIONS} value={tf} onChange={setTf} />
+              <FullscreenButton />
+            </div>
           </div>
           <div className="flex flex-1 flex-col px-3 pb-4 pt-1">
             {snapshotsFiltered.length >= 2
