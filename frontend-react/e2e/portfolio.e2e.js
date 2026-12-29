@@ -164,3 +164,14 @@ test('ETF spoza listy wystawców: Acc/Dist i siedziba z rejestru, gdy Yahoo milc
   await expect(dlg).toContainText(/Siedziba funduszu\s*Irlandia/);
   await expect(dlg.getByRole('link', { name: 'zobacz w atlasETF' })).toHaveAttribute('href', 'https://atlasetf.pl/etf-details/IE00BHZPJ890');
 });
+
+test('ETF spoza listy: skład, sektory i kraje z karty wystawcy, bez pytania Yahoo', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'H41G.DE', name: 'HSBC MSCI World Small Cap Screened UCITS ETF USD (Acc)', qty: 1, avgPrice: 10, currency: 'EUR' }] });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const dlg = page.getByRole('dialog');
+  await page.locator('table tbody tr').filter({ hasText: 'H41G.DE' }).getByText('H41G.DE', { exact: true }).click();
+  await dlg.getByRole('tab', { name: 'O funduszu' }).click();
+  await expect(dlg).toContainText('US Foods Holding Corp');
+  await expect(dlg).toContainText(/Stany Zjednoczone\s*62,5%/);
+  await expect(dlg).toContainText('HSBC ETF');
+});
