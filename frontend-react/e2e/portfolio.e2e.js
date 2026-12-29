@@ -100,4 +100,9 @@ test('zamknięte pozycje i dywidendy pokazują wyniki z historii', async ({ page
   await page.goto('/dividends');
   await expect(page.locator('main')).toContainText('PKO.WA');
   await expect(page.locator('main')).toContainText(/100/);       // 50 × 2 zł brutto
+  // Jeden roczny dochód na stronie: prognoza 100 zł, a stopa i kula śnieżna liczą się od niej (100 z 3100 zł).
+  await expect(page.locator('main')).toContainText(/Razem brutto\s*100\szł/);
+  await expect(page.locator('main')).toContainText('3,23%');
+  await expect(page.locator('main')).toContainText(/Dziś: 8 zł\/mies\./);
+  await expect(page.getByText('dopisujesz ręcznie')).toHaveCount(0);
 });

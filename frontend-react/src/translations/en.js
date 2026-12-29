@@ -797,7 +797,7 @@ export default {
 
   // ── Dividends page ───────────────────────────────────────────
   last_12m_sub:         'last 12 months',
-  yield_sub:            'annual dividends / portfolio value',
+  yield_sub:            'gross 12-month forecast / value of holdings',
   upcoming_30d:         'Upcoming (30 days)',
   set_monthly_goal:     'Set monthly dividend goal ({curr}/mo.)',
   change_goal:          'Change goal',
@@ -832,7 +832,7 @@ export default {
   drip_without:         'without reinvestment',
   drip_goal_hit:        '🎯 With reinvestment you reach the {goal} {curr}/mo goal around {year}.',
   drip_goal_miss:       'With reinvestment the {goal} {curr}/mo goal stays beyond the projection horizon.',
-  drip_assumptions:     'Assumptions: payouts reinvested at the current {yield}% yield ({mode}), dividends growing {growth}% per year, flat share prices. Illustrative projection — not investment advice.',
+  drip_assumptions:     'Start: the forecast for the next 12 months. Assumptions: payouts reinvested at a {yield}% yield ({mode}), dividends growing {growth}% per year, flat share prices. Illustrative projection — not investment advice.',
   months: ['January','February','March','April','May','June','July','August','September','October','November','December'],
 
   // ── Analysis page ────────────────────────────────────────────

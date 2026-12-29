@@ -797,7 +797,7 @@ export default {
 
   // ── Dividends page ───────────────────────────────────────────
   last_12m_sub:         'ostatnie 12 miesięcy',
-  yield_sub:            'roczne dywidendy / wartość portfela',
+  yield_sub:            'prognoza na 12 mies. brutto / wartość akcji',
   upcoming_30d:         'Nadchodzące (30 dni)',
   set_monthly_goal:     'Ustaw miesięczny cel dywidendowy ({curr}/mies.)',
   change_goal:          'Zmień cel',
@@ -832,7 +832,7 @@ export default {
   drip_without:         'bez reinwestycji',
   drip_goal_hit:        '🎯 Przy reinwestycji cel {goal} {curr}/mies. osiągniesz ok. {year} r.',
   drip_goal_miss:       'Przy reinwestycji cel {goal} {curr}/mies. pozostaje poza horyzontem projekcji.',
-  drip_assumptions:     'Założenia: reinwestycja wypłat przy obecnym yieldzie {yield}% ({mode}), wzrost dywidend {growth}% rocznie, stałe ceny akcji. Projekcja poglądowa — to nie jest porada inwestycyjna.',
+  drip_assumptions:     'Start: prognoza na najbliższe 12 miesięcy. Założenia: reinwestycja wypłat przy stopie dywidendy {yield}% ({mode}), wzrost dywidend {growth}% rocznie, stałe ceny akcji. Projekcja poglądowa — to nie jest porada inwestycyjna.',
   months: ['Styczeń','Luty','Marzec','Kwiecień','Maj','Czerwiec','Lipiec','Sierpień','Wrzesień','Październik','Listopad','Grudzień'],
 
   // ── Analysis page ────────────────────────────────────────────

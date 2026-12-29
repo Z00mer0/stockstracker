@@ -92,7 +92,7 @@ export default function MobileDashboard({
           {irrLabel && <span className={cx('truncate', hide)}>{irrLabel}</span>}
         </Fact>
         <Fact label={t('dash_div_year')} value={<span className={hide || undefined}>{money(kpi.annualDivPLN)}</span>} onClick={() => navigate('/dividends')}>
-          <span className="truncate">{t('last_12m')}</span>
+          <span className="truncate">{t('net')}, {t('last_12m')}</span>
         </Fact>
         <Fact label={t('dash_cash')} value={<span className={hide || undefined}>{money(kpi.cashValue)}</span>} onClick={onEditCash}>
           {kpi.totalValue > 0 && <span className="truncate">{t('dash_of_total').replace('{n}', formatNumber(kpi.cashValue / kpi.totalValue * 100, 0, locale))}</span>}

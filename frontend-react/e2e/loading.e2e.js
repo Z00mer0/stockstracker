@@ -66,6 +66,29 @@ test('serwer się budzi: od razu dane z ostatniej wizyty, potem świeże', async
   await expect(page.getByRole('status').filter({ hasText: 'dane z ostatniej wizyty' })).toHaveCount(0);
 });
 
+test('zapis wysyła same zmiany, a kolejne wczytanie nie pobiera transakcji drugi raz', async ({ page, context, user }) => {
+  const transactions = [1, 2, 3].map(i => ({ id: `d${Date.now()}${i}`, type: 'BUY', symbol: 'PKO.WA', qty: 10, price: 50, currency: 'PLN', date: `2026-0${i}-05`, note: '' }));
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 30, avgPrice: 50, currency: 'PLN' }], transactions, cash: { PLN: 100 } });
+  const sent = [], statuses = [];
+  page.on('request', r => { if (r.method() === 'POST' && r.url().endsWith(`/${p.id}/data`)) sent.push(r.postDataJSON()); });
+  page.on('response', r => { if (r.request().method() === 'GET' && r.url().endsWith(`/${p.id}/data`)) statuses.push(r.status()); });
+  await openApp(page, user, { portfolioId: p.id, path: '/transactions' });
+  const row = page.locator('main tbody tr').first();
+  await row.getByRole('button', { name: 'Usuń' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Usuń' }).click();
+  await expect(page.locator('main tbody tr')).toHaveCount(2);
+  await expect.poll(() => sent.some(b => b.txDel?.length === 1)).toBe(true);
+  for (const b of sent) expect(b, 'cały portfel zamiast zmian').not.toHaveProperty('transactions');
+  await expect.poll(async () => (await (await context.request.get(`/api/portfolios/${p.id}/data`)).json()).transactions.length).toBe(2);
+  // to, co w wydaniu zapisuje service worker
+  await page.evaluate(async id => { const c = await caches.open('api-last-known'); for (const u of ['/api/portfolios', `/api/portfolios/${id}/data`]) await c.put(u, await fetch(u)); }, p.id);
+  statuses.length = 0;
+  await page.reload();
+  await expect(page.locator('main tbody tr')).toHaveCount(2);
+  await expect.poll(() => statuses.length).toBeGreaterThan(0);
+  expect(new Set(statuses)).toEqual(new Set([203]));
+});
+
 test('chwilowe 503 przy pierwszym wczytaniu: samoczynne ponowienie', async ({ page, context, user }) => {
   const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 100, avgPrice: 50, currency: 'PLN' }] });
   let n = 0;

@@ -235,30 +235,21 @@ export default function Dividends() {
     [allCalendarEvents, today, in30cutoff]
   );
 
-  const portfolioYield = useMemo(() => {
-    let totalAnnualDiv = 0, totalValue = 0;
-    positions.forEach(pos => {
-      // Mianownik to cały portfel, także spółki bez dywidendy — inaczej
-      // stopa wychodziła zawyżona (liczona tylko od spółek, które płacą).
-      totalValue += valueOf(pos);
-      const data = yocMap[pos.symbol];
-      if (!data?.annual) return;
-      totalAnnualDiv += pos.qty * data.annual * (fxRates[pos.currency] ?? 1);
-    });
-    if (!totalAnnualDiv) return null;
-    return totalValue > 0 ? (totalAnnualDiv / totalValue) * 100 : null;
-  }, [positions, yocMap, fxRates]);
+  // Jeden roczny dochód na całej stronie: prognoza z dzisiejszych pozycji. Wypłaty z ostatnich 12 miesięcy
+  // mówią o dawnej liczbie akcji — po dużych zakupach DRIP zaczynał od 16 zł, a prognoza mówiła o 174 zł.
+  const valuePLN = positions.reduce((s, p) => s + valueOf(p), 0);
+  const portfolioYield = forecast.gross > 0 && valuePLN > 0 ? forecast.gross / valuePLN * 100 : null;
+  const incomePLN = (isNet ? forecast.net : forecast.gross) || annualDivPLN;
 
   // ── Kula śnieżna (DRIP): dochód roczny rośnie o (1+wzrost)·(1+yield) przy
-  //    reinwestycji, o (1+wzrost) bez niej; yield efektywny = wypłaty 12m / wartość portfela
+  //    reinwestycji, o (1+wzrost) bez niej; yield efektywny = roczny dochód / wartość portfela
   const drip = useMemo(() => {
-    const valuePLN = positions.reduce((s, p) => s + valueOf(p), 0);
-    if (annualDivPLN <= 0 || valuePLN <= 0) return null;
-    const y = annualDivPLN / valuePLN;
+    if (incomePLN <= 0 || valuePLN <= 0) return null;
+    const y = incomePLN / valuePLN;
     const g = dripGrowth / 100;
     const startYear = new Date().getFullYear();
     const rows = [];
-    let withDrip = annualDivPLN, without = annualDivPLN;
+    let withDrip = incomePLN, without = incomePLN;
     for (let i = 0; i <= dripYears; i++) {
       rows.push({ year: startYear + i, drip: withDrip / 12 / dispFx, noDrip: without / 12 / dispFx });
       withDrip *= (1 + g) * (1 + y);
@@ -266,7 +257,7 @@ export default function Dividends() {
     }
     const goalYear = fireGoal ? rows.find(r => r.drip >= fireGoal / dispFx)?.year ?? null : null;
     return { rows, yieldPct: y * 100, last: rows[rows.length - 1], goalYear };
-  }, [positions, annualDivPLN, dripGrowth, dripYears, dispFx, fireGoal]);
+  }, [valuePLN, incomePLN, dripGrowth, dripYears, dispFx, fireGoal]);
 
   const bySymbol = useMemo(() => {
     const map = {};
@@ -323,10 +314,11 @@ export default function Dividends() {
   if (loading && !transactions.length) return <PageSkeleton />;
 
   const modeLabel = isNet ? t('net') : t('gross');
-  const hasGpw = symbols.some(s => s.endsWith('.WA'));
+  // Kto ma już zapisane wypłaty z GPW (np. z importu), tej podpowiedzi nie potrzebuje.
+  const hasGpw = symbols.some(s => s.endsWith('.WA')) && !dividends.some(d => /\.WA$/i.test(d.symbol ?? ''));
 
   // ── Cel miesięcznego dochodu ──
-  const monthlyPLN = annualDivPLN / 12;
+  const monthlyPLN = incomePLN / 12;
   const goalPct = fireGoal ? (monthlyPLN / fireGoal) * 100 : 0;
   const goalCard = (
     <Card
@@ -602,7 +594,7 @@ export default function Dividends() {
             </div>
 
             <p className="mb-3 text-ui text-dim">
-              {t('drip_now')}: <span className={cx('font-bold text-warn', blur)}>{perMonth(annualDivPLN / 12 / dispFx)}</span>
+              {t('drip_now')}: <span className={cx('font-bold text-warn', blur)}>{perMonth(incomePLN / 12 / dispFx)}</span>
               {' '}→ {drip.last.year}: <span className={cx('font-bold text-warn', blur)}>{perMonth(drip.last.drip)}</span>
               {' '}{t('drip_with')} (<span className={blur}>{fmt(drip.last.noDrip, 0, locale)} {dCurr}</span> {t('drip_without')})
             </p>
