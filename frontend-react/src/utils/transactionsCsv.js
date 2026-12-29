@@ -6,7 +6,7 @@
 // pozwala każde dopasowanie poprawić ręcznie. Liczby „1 234,56", „$12.30",
 // „USD 12.30" i daty „17.10.2026", „2026-10-17 14:30" są rozpoznawane.
 
-import { COMMON_HEADERS, degiroRows, gpwTicker, ibkrRows, isPence, mbankRows, venueSuffix } from './csvBrokers.js';
+import { bossaRows, COMMON_HEADERS, degiroRows, gpwTicker, ibkrRows, ING_HEADERS, isIngHistory, isPence, mbankRows, tradeRepublicRows, venueSuffix } from './csvBrokers.js';
 import { localDate } from './localDate.js';
 import { excelSerialToISO } from './spreadsheet.js';
 import { brokerCurrency, normalizeSymbol } from './brokerImport.js';
@@ -69,10 +69,11 @@ function table(lines) {
   const top = lines.slice(0, 40).map(cells => new Set(cells.map(fieldOf).filter(Boolean)).size), best = Math.max(...top);
   const first = lines[0];
   if (best < 2 && first.length >= 3 && parseNumber(first[1]) > 0 && parseNumber(first[2]) > 0) return { headers: LIST_HEADERS, rows: lines };
+  if (isIngHistory(lines)) return { headers: ING_HEADERS, rows: lines };
   const at = best >= 3 ? top.indexOf(best) : 0;
   const headers = lines[at], rows = lines.slice(at + 1);
-  const degiro = degiroRows(headers, rows);
-  return degiro ? { headers: COMMON_HEADERS, rows: degiro } : mbankRows(headers, rows) ?? { headers, rows };
+  const common = degiroRows(headers, rows) ?? tradeRepublicRows(headers, rows);
+  return common ? { headers: COMMON_HEADERS, rows: common } : mbankRows(headers, rows) ?? bossaRows(headers, rows) ?? { headers, rows };
 }
 
 // Arkusz Excela (tablica wierszy) → { headers, rows } jak z CSV. Daty w Excelu bywają liczbą dni.
