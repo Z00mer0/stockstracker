@@ -11,6 +11,7 @@ import { localDate } from './localDate.js';
 import { excelSerialToISO } from './spreadsheet.js';
 import { brokerCurrency, normalizeSymbol } from './brokerImport.js';
 import { cleanNote } from './importNote.js';
+import { etfListing } from './etf.js';
 
 export const CSV_FIELDS = ['date', 'type', 'symbol', 'name', 'isin', 'qty', 'price', 'total', 'currency', 'totalCurrency', 'fee', 'tax', 'note', 'exchange'];
 
@@ -150,6 +151,7 @@ export function mapType(raw) {
   if (!s) return 'BUY';
   if (/withdraw|wypłat|wyplat|cash out/.test(s)) return 'CASH_OUT';
   if (/deposit|top-?up|wpłat|wplat|cash in/.test(s)) return 'CASH_IN';
+  if (/^stock split/.test(s)) return 'SPLIT';
   if (/divid|dywid|^div$/.test(s)) return 'DIV';
   if (/sell|sprzeda|^s$/.test(s)) return 'SELL';
   if (/buy|kupn|zakup|purchase|^k$|^b$/.test(s)) return 'BUY';
@@ -207,6 +209,8 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
     // Ticker bez końcówki, a giełda w osobnej kolumnie: SAP + Xetra → SAP.DE.
     const suffix = venueSuffix(cell(row, 'exchange'));
     if (/^[A-Z0-9]{1,6}$/.test(symbol) && suffix) symbol += suffix;
+    // ETF z samym tickerem (Revolut, Trading 212): VUSA w euro → VUSA.DE.
+    symbol = etfListing(symbol, (cell(row, 'currency') || cell(row, 'totalCurrency')).toUpperCase()) ?? symbol;
     // Zapis z kodem kraju (XTB): PKO.PL, AAPL.US, CSPX.UK.
     if (/\.(PL|US|UK|FR|NL|ES|IT)$/.test(symbol)) symbol = normalizeSymbol(symbol);
     let currency = (cell(row, 'currency') || cell(row, 'totalCurrency') || (isin.startsWith('PL') || !symbol ? 'PLN' : brokerCurrency(symbol))).toUpperCase();
@@ -223,10 +227,11 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
       price = Math.abs(total) / qty;
     }
     const key = isin || name.toUpperCase() || symbol;
-    if (isNaN(price) || (!isCash && !key)) { skippedCount++; continue; }
+    if (type === 'SPLIT') { price = null; if (!(qty > 0)) { skippedCount++; continue; } }
+    if (Number.isNaN(price) || (!isCash && !key)) { skippedCount++; continue; }
     // Sama nazwa albo ticker bez giełdy przy walucie spoza USA (VUAA w euro bywa
     // na pięciu giełdach) — bez notowań, dopóki nie wiadomo, o który chodzi.
-    if (!isCash && (!symbol || (isin && !symbol.includes('.') && !['USD', 'PLN'].includes(currency)))) {
+    if (!isCash && (!symbol || (!symbol.includes('.') && !['USD', 'PLN'].includes(currency)))) {
       if (!unresolved.has(key)) unresolved.set(key, { key, name, isin, currency, symbol, ...(suffix != null ? { suffix } : {}) });
       // Sama końcówka giełdy („.DE”) to nie ticker: wszystkie ETF-y z niej zlałyby się w jedną pozycję.
       symbol = /^\./.test(symbols[key] ?? '') ? '' : symbols[key] ?? '';
@@ -235,14 +240,19 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
     if (type === 'CASH_IN') price = Math.abs(price);
     else if (type === 'CASH_OUT') price = -Math.abs(price);
     else if (type === 'FEE') price = signedFees ? price : -Math.abs(price);
-    else if (type !== 'CASH' && type !== 'INTEREST') price = Math.abs(price);
+    else if (type !== 'CASH' && type !== 'INTEREST' && type !== 'SPLIT') price = Math.abs(price);
 
     const date = mapping.date == null ? localDate() : parseDate(cell(row, 'date'), monthFirst);
     if (!date) { skippedCount++; continue; }      // np. wiersz „Razem”
     // Trading 212: wartość w walucie rachunku — tyle naprawdę zeszło z konta albo na nie wpłynęło.
     const totalCur = cell(row, 'totalCurrency').toUpperCase(), ownTotal = totalCur && totalCur !== currency && !isNaN(total) && (type === 'BUY' || type === 'SELL');
     const fee = Math.abs(parseNumber(cell(row, 'fee')));
-    const tax = Math.abs(parseNumber(cell(row, 'tax')));
+    let tax = Math.abs(parseNumber(cell(row, 'tax')));
+    // Dywidenda wypłacona w walucie rachunku: na konto wpłynęło „Total”, a nie dolary z kolumny kursu.
+    if (type === 'DIV' && totalCur && totalCur !== currency && total > 0) {
+      const net = (qty || 1) * price - (tax > 0 ? tax : 0), k = net > 0 ? total / net : NaN;
+      if (k > 0) { price *= k; tax *= k; currency = totalCur; }
+    }
     valid.push({
       id: makeId(),
       date,
@@ -253,13 +263,45 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
       currency,
       note: (type === 'CASH_IN' || type === 'CASH_OUT' ? '' : cleanNote(cell(row, 'note'))) || (kind ? String(cell(row, 'type')).trim() : ''),
       ...(kind ? { kind } : {}),
+      ...(type === 'SPLIT' ? splitOf(cell(row, 'type')) : {}),
       ...(!isCash && !symbol ? { missing: name || isin } : {}),
-      ...(!isCash && type !== 'DIV' && fee > 0 ? { fee } : {}),
+      ...(!isCash && type !== 'DIV' && type !== 'SPLIT' && fee > 0 ? { fee } : {}),
       ...(type === 'DIV' && tax > 0 ? { tax } : {}),
       ...(ownTotal ? { cashAmount: type === 'BUY' ? -Math.abs(total) : Math.abs(total), cashCurrency: totalCur } : {}),
     });
   }
+  for (const [type, n] of splitRatios(valid)) { skippedTypes.set(type, n); skippedCount += n; }
   return { valid, skippedCount, skippedTypes: [...skippedTypes].map(([type, n]) => ({ type, n })), unresolved: [...unresolved.values()] };
+}
+
+const splitOf = text => { const m = /(\d+):(\d+)/.exec(text); return m ? { ratio: m[1] / m[2], qty: null } : {}; };
+
+// Podział akcji z Revoluta: plik podaje ilość, a nie stosunek — raz łączną po podziale, raz dodane akcje.
+// Rozstrzyga cena przed podziałem i po nim, a bez późniejszej transakcji liczymy ją jako łączną.
+// Dopisuje `ratio`; podział spółki, której w pliku nie kupiono, usuwa z listy. → [[operacja, ile usunięto]]
+function splitRatios(valid) {
+  const splits = valid.filter(t => t.type === 'SPLIT' && !t.ratio);
+  if (!splits.length) return [];
+  const order = { SPLIT: 0, BUY: 1, SELL: 2 }, trades = valid.filter(t => t.type in order && t.symbol)
+    .map((t, i) => [t, i]).sort(([a, i], [b, j]) => a.date.localeCompare(b.date) || order[a.type] - order[b.type] || i - j).map(([t]) => t);
+  let lost = 0;
+  for (const s of splits) {
+    const mine = trades.filter(t => t.symbol === s.symbol), at = mine.indexOf(s);
+    let held = 0, before = null;
+    for (const t of mine.slice(0, at)) {
+      if (t.type === 'SPLIT') { held *= t.ratio ?? 1; before = before && t.ratio ? before / t.ratio : before; continue; }
+      held += t.type === 'BUY' ? t.qty : -t.qty; before = t.price;
+    }
+    const after = mine.slice(at + 1).find(t => t.type !== 'SPLIT')?.price;
+    if (!(held > 1e-9)) { valid.splice(valid.indexOf(s), 1); lost++; continue; }
+    const total = s.qty / held, added = 1 + total, off = r => Math.abs(Math.log(before / after / r));
+    s.ratio = after > 0 && off(added) < off(total) ? added : total;
+    // Ułamki akcji zaokrąglone w pliku: 3,0002 to podział 3:1.
+    const whole = s.ratio >= 1 ? Math.round(s.ratio) : 1 / Math.round(1 / s.ratio);
+    if (Math.abs(s.ratio / whole - 1) < 0.01) s.ratio = whole;
+    s.qty = null;
+  }
+  return lost ? [['STOCK SPLIT', lost]] : [];
 }
 
 export function parseTransactionsCsv(text, makeId) {
