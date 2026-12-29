@@ -150,7 +150,7 @@ export function buildReportDoc(d, { t, f, hideAmounts = false }) {
         f.date(x.date), x.type, { text: x.symbol || '—', bold: true },
         ...(hideAmounts ? [] : [right(x.trade ? qty(x.qty) : '—')]),
         right(x.trade ? `${f.num(x.price, 2)} ${x.currency}` : '—'),
-        ...(hideAmounts ? [] : [right(`${f.num(x.amount, 2)} ${x.currency}`)]),
+        ...(hideAmounts ? [] : [right(x.amount == null ? '—' : `${f.num(x.amount, 2)} ${x.currency}`)]),
       ]),
       [70, 70, '*', ...(hideAmounts ? [] : [60]), 80, ...(hideAmounts ? [] : [95])],
       3,

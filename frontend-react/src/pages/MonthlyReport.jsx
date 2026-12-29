@@ -16,7 +16,7 @@ import { useLiveSnapshots } from '../hooks/useLiveSnapshots.js';
 import { snapshotRows, rebaseRows } from '../utils/capital.js';
 import { fetchPriceOnDate } from '../utils/priceOnDate.js';
 import { marketChange } from '../utils/marketChange.js';
-import { normalizeType } from '../utils/transactions.js';
+import { isCfd, normalizeType } from '../utils/transactions.js';
 import TickerLogo from '../components/shared/TickerLogo';
 import { Button, Card, EmptyState, IconButton, PageHeader, Stat } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
@@ -71,7 +71,7 @@ function Report() {
   const today = localDate();
   const until = end < today ? end : today;
   const symbols = useMemo(() => {
-    const sold = transactions.filter(x => normalizeType(x.type) === 'SELL' && x.date >= start && x.date <= end).map(x => x.symbol);
+    const sold = transactions.filter(x => normalizeType(x.type) === 'SELL' && !isCfd(x) && x.date >= start && x.date <= end).map(x => x.symbol);
     return [...new Set([...portfolio.filter(p => p.qty > 0).map(p => p.symbol), ...sold])].filter(Boolean).slice(0, 30);
   }, [portfolio, transactions, start, end]);
   const [movers, setMovers] = useState(null);

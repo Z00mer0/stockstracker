@@ -1978,7 +1978,8 @@ export default {
   pit38_divs_note: '19% od kwoty brutto minus podatek pobrany za granicą (wliczany najwyżej do 19%), kursy NBP z dnia przed wypłatą. Dywidendy ze spółek z GPW rozlicza biuro maklerskie — ich tu nie ma.',
   pit38_divs_estimated: 'Dywidendy bez wpisanego podatku pobranego za granicą: {n} — przyjęto typową stawkę u źródła dla kraju spółki (USA — wg W-8BEN). Wpisz faktyczny podatek przy dywidendzie, żeby wynik był dokładny.',
   pit38_total_due: 'Łącznie do zapłaty w PIT-38',
-  pit38_method_note:         'Koszt metodą FIFO (najpierw najstarsze zakupy, osobno dla każdego portfela), kursy średnie NBP z ostatniego dnia roboczego przed datą podatkową — domyślnie dniem rozliczenia (T+2, w USA T+1 od 28.05.2024; z pominięciem świąt GPW i NYSE), do wyboru data zawarcia. Podstawa i podatek zaokrąglone do pełnych złotych. Konta IKE/IKZE pominięte. Prowizje wpisane przy transakcjach są wliczone w koszt, straty z lat poprzednich odliczane. Sprawdź z PIT-8C od biura maklerskiego.',
+  pit38_cfd:                 'W tym CFD i opcje (wynik zamkniętych pozycji):',
+  pit38_method_note:         'Koszt metodą FIFO (najpierw najstarsze zakupy, osobno dla każdego portfela), kursy średnie NBP z ostatniego dnia roboczego przed datą podatkową — domyślnie dniem rozliczenia (T+2, w USA T+1 od 28.05.2024; z pominięciem świąt GPW i NYSE), do wyboru data zawarcia. Podstawa i podatek zaokrąglone do pełnych złotych. Konta IKE/IKZE pominięte. Prowizje wpisane przy transakcjach są wliczone w koszt, straty z lat poprzednich odliczane. CFD i opcje liczone są z wyniku zamknięcia pozycji: zysk to przychód, strata to koszt. Sprawdź z PIT-8C od biura maklerskiego.',
 
   // ── Newsfeed ──────────────────────────────────────────────────
   news_title:                'Wiadomości',
@@ -2293,6 +2294,8 @@ export default {
   attr_src_desc: 'Ten sam wynik rozłożony na źródła: zmiana cen akcji (po kursie waluty z dnia zakupu), kursy walut, dywidendy, podatek pobrany u źródła i prowizje.',
   attr_src_price: 'Zmiana cen',
   attr_src_price_hint: 'Zysk ze wzrostu i spadku cen akcji, liczony po kursie waluty z dnia zakupu, przed prowizjami',
+  attr_src_cfd: 'CFD i opcje',
+  attr_src_cfd_hint: 'Wynik zamkniętych pozycji CFD i opcji, razem ze swapem',
   attr_src_fx: 'Kursy walut',
   attr_src_fx_hint: 'Ile zarobiłeś albo straciłeś na zmianie kursu dolara, euro, funta między zakupem a dziś (lub sprzedażą)',
   attr_src_dividends: 'Dywidendy',

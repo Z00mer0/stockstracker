@@ -4,7 +4,7 @@
 // jak podsumowanie tygodnia na serwerze.
 import { rateOfTx } from './fxHistory.js';
 import { computeRealizedTrades } from './realizedPL.js';
-import { normalizeType, divNet, txFee } from './transactions.js';
+import { isCfd, normalizeType, divNet, txFee } from './transactions.js';
 
 export function monthBounds(month) {
   const [y, m] = month.split('-').map(Number);
@@ -87,7 +87,7 @@ export function monthlyReport({ snapshots = [], transactions = [], fxRates = {},
   const inMonth = t => t.date && t.date.slice(0, 10) >= start && t.date.slice(0, 10) <= end;
   const rate = tx => rateOfTx(tx, hist, fxRates);
   let dividends = 0, fees = 0, buys = 0, sells = 0;
-  for (const t of transactions.filter(inMonth)) {
+  for (const t of transactions.filter(t => inMonth(t) && !isCfd(t))) {
     const type = normalizeType(t.type);
     if (type === 'DIV') dividends += divNet({ ...t, qty: t.qty || 1, price: t.price || 0 }) * rate(t);
     if (type === 'BUY') { buys++; fees += txFee(t) * rate(t); }

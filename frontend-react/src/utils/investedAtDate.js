@@ -4,7 +4,7 @@
 // Zaleta: dla USD-only portfela wyświetlanego w USD, invested nie "oddycha" z NBP.
 import { avgAfterSell, weightedAvg } from './weightedAvg.js';
 import { splitAdjusted } from './splits.js';
-import { buyUnitCost } from './transactions.js';
+import { buyUnitCost, isCfd } from './transactions.js';
 
 // Pozycje odtworzone z historii: Map symbol → { qty, avg, currency } po
 // transakcjach <= date. Kolejność w obrębie dnia: BUY przed SELL (żeby
@@ -14,7 +14,7 @@ export function holdingsAt(transactions, date = '9999-12-31') {
   const relevant = splitAdjusted(transactions || [])
     // fromClosedPosition BUY-e są fabrykowane pod SELL z importu — nie ruszają holdings.
     .filter(tx => (tx.type === 'BUY' || tx.type === 'SELL') && tx.qty > 0
-              && (tx.date || '') <= date && !tx.fromClosedPosition)
+              && (tx.date || '') <= date && !tx.fromClosedPosition && !isCfd(tx))
     .sort((a, b) => {
       const d = (a.date || '').localeCompare(b.date || '');
       if (d !== 0) return d;

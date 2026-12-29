@@ -43,7 +43,7 @@ import UnrealizedPnlBar from '../components/shared/UnrealizedPnlBar';
 import { computePortfolioValue, dailyChangePLN } from '../utils/portfolioValue.js';
 import { todayCapital } from '../utils/capital.js';
 import { valueHistory, rowsInRange } from '../utils/valueHistory.js';
-import { normalizeType, divNet } from '../utils/transactions.js';
+import { isCfd, normalizeType, divNet } from '../utils/transactions.js';
 import { computeRealizedTrades } from '../utils/realizedPL.js';
 import { cashflowPLN, rateOfTx } from '../utils/fxHistory.js';
 import { baseSymbol, incompleteHistory } from '../utils/ledger.js';
@@ -61,10 +61,6 @@ import { useIsMobile } from '../hooks/useIsMobile.js';
 import StartActions from '../components/StartActions';
 import ExampleBanner from '../components/ExampleBanner';
 import MobileDashboard from './dashboard/MobileDashboard.jsx';
-
-function toPlnRate(currency, fx) {
-  return fx[currency] ?? 1;
-}
 
 function fmt(n, decimals = 2, locale = 'pl-PL') {
   if (n == null || isNaN(n)) return '—';
@@ -240,17 +236,6 @@ export default function Dashboard() {
       .filter(t => normalizeType(t.type) === 'DIV' && t.date >= yearCutStr)
       .reduce((sum, d) => sum + divNet({ ...d, qty: d.qty || 1, price: d.price || 0 }) * rateOfTx(d, histFx, fxRates), 0);
 
-    const jan1 = `${new Date().getFullYear()}-01-01`;
-    const ytdRealizedPLN = transactions
-      .filter(t => t.type === 'SELL' && t.date >= jan1)
-      .reduce((sum, tx) => {
-        const rate = toPlnRate(tx.currency, fxRates);
-        const pl   = tx.overridePL != null
-          ? tx.overridePL
-          : (tx.price - (tx.costBasis ?? tx.avgPrice ?? tx.price)) * tx.qty;
-        return sum + pl * rate;
-      }, 0);
-
     const sorted      = [...snapshots].sort((a, b) => a.date.localeCompare(b.date));
     const sparkValues = sorted.slice(-60).map(s => s.total ?? 0);
 
@@ -274,7 +259,6 @@ export default function Dashboard() {
       totalValue, positionsValue, cashValue, costBasis,
       unrealPLN, unrealPct, totalROI,
       realizedPLN, dividendsPLN, annualDivPLN,
-      ytdRealizedPLN,
       sparkValues, pricesLoaded, staleTotal, partialPrices,
     };
   }, [allPositions, snapshots, transactions, fxRates, cash, outside.value, histFx]);
@@ -287,7 +271,7 @@ export default function Dashboard() {
     // normalizeType: dywidendy z importu brokera mają typ „DIVIDEND".
     const cashflows = transactions
       .map(t => ({ ...t, type: normalizeType(t.type) }))
-      .filter(t => (t.type === 'BUY' || t.type === 'SELL' || t.type === 'DIV') && t.symbol && known(t.symbol))
+      .filter(t => (t.type === 'BUY' || t.type === 'SELL' || t.type === 'DIV') && t.symbol && !isCfd(t) && known(t.symbol))
       .map(t => ({
         // Prowizje i podatek od dywidendy — przepływ to to, co faktycznie
         // wyszło z rachunku i na niego wpłynęło; w PLN po kursie z jego dnia.

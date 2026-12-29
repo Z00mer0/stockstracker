@@ -9,7 +9,7 @@
 //   kwota „PLN” podzielona na ekranie przez dzisiejszy kurs daje dokładnie tyle
 //   dolarów, ile było w dniu transakcji. Bez tego akcje kupione za 1000 $ miały
 //   w portfelu dolarowym koszt 905 $, bo dolar w międzyczasie podrożał.
-import { normalizeType, txAmount, txFee, buyUnitCost, divNet } from './transactions.js';
+import { normalizeType, txAmount, txFee, buyUnitCost, divNet, isCfd } from './transactions.js';
 
 // Daty do pobrania: { USD: Set(dat) } — kupno, sprzedaż i dywidendy w walucie.
 export function fxDatesNeeded(transactions = [], base = 'PLN') {
@@ -44,7 +44,7 @@ export function replayFx(transactions, hist) {
   const bySym = new Map();
   for (const t of transactions) {
     const type = normalizeType(t.type);
-    if ((type !== 'BUY' && type !== 'SELL') || !(t.qty > 0) || t.fromClosedPosition) continue;
+    if ((type !== 'BUY' && type !== 'SELL') || !(t.qty > 0) || t.fromClosedPosition || isCfd(t)) continue;
     // Portfele osobno: sprzedaż w jednym nie zmienia kosztu w drugim.
     const key = `${t._portfolioId ?? ''}|${t.symbol}|${t.currency || 'PLN'}`;
     if (!bySym.has(key)) bySym.set(key, []);
@@ -91,6 +91,7 @@ export const rateOfTx = (tx, hist, fxRates = {}) => rateOn(hist, tx.currency, tx
 // Przepływ transakcji w PLN po kursie z jej dnia (bez kursu — dzisiejszym):
 // zakup ujemny z prowizją, sprzedaż po prowizji, dywidenda po podatku.
 export function cashflowPLN(t, hist, fxRates = {}) {
+  if (isCfd(t)) return 0;      // nominał kontraktu to nie przepływ
   const type = normalizeType(t.type);
   const rate = rateOn(hist, t.currency, t.date) ?? fxRates[t.currency] ?? 1;
   if (type === 'BUY') return -(txAmount(t) + txFee(t)) * rate;

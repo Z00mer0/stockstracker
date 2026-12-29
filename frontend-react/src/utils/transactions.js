@@ -8,8 +8,15 @@ export function normalizeType(type) {
   return up === 'DIVIDEND' ? 'DIV' : up;
 }
 
+// CFD i opcje z importu: kurs razy ilość kontraktów to nie zapłacona kwota,
+// a jedyny pieniądz w takiej parze to wynik zamknięcia (`overridePL` przy SELL).
+export const isCfd = tx => tx?.kind === 'cfd';
+
 // Kwota transakcji w jej własnej walucie (CASH nie ma ilości).
 export const txAmount = tx => (tx.qty ?? 1) * (tx.price ?? 0);
+
+// Kwota do pokazania na liście: przy CFD wynik zamknięcia, a otwarcie bez kwoty (null).
+export const txShown = tx => (isCfd(tx) && normalizeType(tx.type) !== 'CASH' ? tx.overridePL ?? null : txAmount(tx));
 
 // Prowizja kupna/sprzedaży (tx.fee) — łącznie, w walucie transakcji.
 export const txFee = tx => Number(tx.fee) || 0;
@@ -31,7 +38,7 @@ export function last30Totals(transactions, fxRates, displayCurrency, now = new D
   for (const tx of transactions) {
     if (!(new Date(tx.date) >= cutoff)) continue;
     const type = normalizeType(tx.type);
-    if (!(type in totals)) continue;
+    if (!(type in totals) || (isCfd(tx) && type !== 'CASH')) continue;
     totals[type] += txAmount(tx) * (fxRates[tx.currency] ?? 1) / toDisp;
   }
   return { buy: totals.BUY, sell: totals.SELL, div: totals.DIV, cash: totals.CASH };
