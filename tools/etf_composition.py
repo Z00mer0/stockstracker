@@ -16,7 +16,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-from etf_facts import COUNTRY, SECTORS, bare, group, tidy, top
+from etf_facts import COUNTRY, SECTORS, bare, group, sec, sec_report, tidy, top
 from etf_kid_ter import CACHE, MAX_AGE, ROOT, parse
 
 OUT = ROOT / 'etf_composition.json'
@@ -30,23 +30,28 @@ SECTORS = {**SECTORS, 'reit': 'Real Estate', 'reoc': 'Real Estate', 'real estate
 COUNTRY = {**COUNTRY, 'mainland china': 'CN', 'hong kong (sar)': 'HK', 'macao (sar)': 'MO', 'united arab…': 'AE', 'jersey channel islands': 'JE', 'bahrain': 'BH', 'oman': 'OM', 'nigeria': 'NG'}
 
 
-# Indeks → (wpis w etfFacts.json ze składem z raportu SEC, fundusz z USA, z którego jest ten raport).
+# Indeks → (nazwa w karcie, fundusz z USA na ten indeks, część indeksu dla etf_facts.sec).
 SAME = {
-    's&p 500': ('SXR8.DE', 'IVV'), 'nasdaq 100': ('XNAS.DE', 'QQQ'), 'msci world': ('XDWD.DE', 'URTH'), 'msci acwi': ('SPYY.DE', 'ACWI'), 'msci acwi imi': ('SPYI.DE', 'SPGM'),
-    'msci world ex usa': ('EXUS.L', 'URTH'), 'msci europe': ('IMAE.AS', 'URTH'), 'dow jones industrial average': ('DIA', 'DIA'), 'russell 2000': ('IWM', 'IWM'),
+    's&p 500': ('S&P 500', 'IVV'), 's&p 500 equal weight': ('S&P 500 Equal Weight', 'RSP'), 's&p 500 low volatility': ('S&P 500 Low Volatility', 'SPLV'),
+    's&p 500 high dividend low volatility': ('S&P 500 Low Volatility High Dividend', 'SPHD'), 's&p us dividend aristocrats': ('S&P High Yield Dividend Aristocrats', 'SDY'), 's&p 400 us mid cap': ('S&P MidCap 400', 'IJH'),
+    'nasdaq 100': ('Nasdaq-100', 'QQQ'), 'dow jones industrial average': ('Dow Jones Industrial Average', 'DIA'), 'russell 2000': ('Russell 2000', 'IWM'), 'russell 1000 us growth': ('Russell 1000 Growth', 'IWF'), 'russell 1000 us value': ('Russell 1000 Value', 'IWD'),
+    'msci world': ('MSCI World', 'URTH'), 'msci world ex usa': ('MSCI World ex USA', 'URTH', '-US'), 'msci acwi': ('MSCI ACWI', 'ACWI'), 'msci acwi imi': ('MSCI ACWI IMI', 'SPGM'), 'msci usa': ('MSCI USA', 'PBUS'), 'msci canada': ('MSCI Canada', 'URTH', 'CA'),
+    'msci europe': ('MSCI Europe', 'URTH', 'EUROPE'), 'msci emu': ('MSCI EMU', 'EZU'), 'euro stoxx 50': ('EURO STOXX 50', 'FEZ'), 'dax': ('DAX', 'DAX'), 'msci united kingdom': ('MSCI United Kingdom', 'EWU'),
+    'msci japan': ('MSCI Japan', 'EWJ'), 'msci australia': ('MSCI Australia', 'EWA'), 'msci pacific ex japan': ('MSCI Pacific ex Japan', 'EPP'), 'msci ac asia ex japan': ('MSCI AC Asia ex Japan', 'AAXJ'),
+    'msci em': ('MSCI Emerging Markets', 'EEM'), 'msci em imi': ('MSCI Emerging Markets IMI', 'IEMG'), 'msci em ex china': ('MSCI Emerging Markets ex China', 'EMXC'), 'msci em asia': ('MSCI EM Asia', 'EEMA'),
+    'msci china': ('MSCI China', 'MCHI'), 'msci india': ('MSCI India', 'INDA'),
 }
-INDEX_NAME = {'s&p 500': 'S&P 500', 'nasdaq 100': 'Nasdaq-100', 'msci world': 'MSCI World', 'msci acwi': 'MSCI ACWI', 'msci acwi imi': 'MSCI ACWI IMI', 'msci world ex usa': 'MSCI World ex USA',
-              'msci europe': 'MSCI Europe', 'dow jones industrial average': 'Dow Jones Industrial Average', 'russell 2000': 'Russell 2000'}
 # Słowa bez wpływu na skład: wystawca, waluta, zabezpieczenie kursu, klasa jednostek, sposób odwzorowania.
-NEUTRAL = re.compile(r"""\b(amundi|pea|core|ishares|xtrackers|invesco|eqqq|ubs|etf|ucits|hsbc|state\ street|spdr|bnp\ paribas|easy|deka|dz\ bank|finanzen\.net|vanguard|ossiam|
-    swap|ii|2|acc|dist|dis|cap|capitali[sz]ation|distribution|accumulating|distributing|usd|eur|gbp|chf|heur|hedged|hdg|h|a-acc|[1-5][cd]|c|d|u\.s\.\ small[\ -]cap)\b|\(de\)|[()–]|(?<=\s)-(?=\s)""", re.X)
+NEUTRAL = re.compile(r"""\b(amundi|pea|core|ishares|xtrackers|invesco|eqqq|ubs|etf|ucits|hsbc|state\ street|spdr|bnp\ paribas|easy|deka|dz\ bank|finanzen\.net|vanguard|ossiam|dr|
+    swap|sf|ii|2|acc|dist|dis|cap|capitali[sz]ation|distribution|accumulating|distributing|usd|eur|gbp|jpy|cad|chf|heur|hedged|hdg|h|a-acc|[1-5][cd]|c|d|us\ small[\ -]cap)\b|\((de|ausschuettend)\)|[()–]|(?<=\s)-(?=\s)""", re.X)
 
 
 def index_of(name):
     """Nazwa funduszu → indeks z SAME, tylko gdy poza nim zostają same słowa obojętne („ESG”, „Equal Weight”, „2x”… wykluczają)."""
     s = ' '.join(name.lower().split())
     s = re.sub(r's ?& ?p ?500', 's&p 500', s)
-    s = re.sub(r'nasdaq[ -]+100', 'nasdaq 100', s).replace('all country world investable market', 'acwi imi').replace('all country world', 'acwi').replace('ex-usa', 'ex usa')
+    s = re.sub(r'nasdaq[ -]+100', 'nasdaq 100', s).replace('all country world investable market', 'acwi imi').replace('all country world', 'acwi').replace('ex-', 'ex ')
+    s = re.sub(r'msci emerging( markets)?\b', 'msci em', s).replace('u.s.', 'us').replace('russell 1000 growth', 'russell 1000 us growth')
     for index in sorted(SAME, key=len, reverse=True):
         if index in s:
             rest = NEUTRAL.sub(' ', s.replace(index, ' ', 1))
@@ -182,11 +187,13 @@ def main():
     with ThreadPoolExecutor(4) as pool:
         done = list(pool.map(one, todo))
     out = {i: c for i, c, _ in done if c}
-    for isin, f in funds.items():
-        index = isin not in out and index_of(f['n'])
-        if index:
-            key, us = SAME[index]
-            out[isin] = {k: facts[key][k] for k in ('sectors', 'countries', 'assets', 'top', 'asOf') if k in facts[key]} | {'idx': INDEX_NAME[index], 'of': us}
+    same = {isin: index for isin, f in funds.items() if isin not in out and (index := index_of(f['n']))}
+    with ThreadPoolExecutor(3) as pool:      # SEC pozwala na 10 pytań na sekundę
+        list(pool.map(sec_report, {SAME[i][1] for i in same.values()}))
+    parts = {index: tidy(sec(*SAME[index][1:])) for index in set(same.values())}
+    for isin, index in same.items():
+        name, *us = SAME[index]
+        out[isin] = {k: parts[index][k] for k in ('sectors', 'countries', 'assets', 'top', 'asOf') if k in parts[index]} | {'idx': name, 'of': us[0]}
     print('z raportów SEC', dict(collections.Counter(c['idx'] for c in out.values() if 'of' in c)), file=sys.stderr)
     OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
     for i, c, bad in done:
