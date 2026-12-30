@@ -346,3 +346,23 @@ test('widok „Wszystkie”: trzeba wskazać portfel; cofnięcie z Ustawień ost
   d = await serverData(context.request, b.id);
   expect([d.portfolio.holdings, d.snapshotsRebuilt, d.historyMeta]).toEqual([[], [], null]);
 });
+
+test('PKO BP i ING: transakcje razem z historią finansową; historia bez rozpoznanej daty nie wchodzi jako stan portfela', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {});
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const dlg = await open(page);
+  await upload(dlg, csv('daty.csv', 'Kiedy;Walor;Rodzaj;Ilość;Cena;Waluta', '01.03.2026;PKO;Kupno;10;60;PLN', '02.03.2026;PKO;Sprzedaż;10;61;PLN'));
+  await expect(dlg.getByRole('alert')).toContainText('w której kolumnie jest data');
+  await expect(dlg.getByRole('button', { name: /^Importuj|^Aktualizuj/ })).toHaveCount(0);
+  await dlg.getByLabel('Data', { exact: true }).selectOption({ label: 'Kiedy' });
+  await expect(dlg.getByRole('button', { name: 'Importuj (2)' })).toBeVisible();
+  await dlg.getByRole('button', { name: 'Inny plik' }).click();
+  await upload(dlg,
+    csv('pko.csv', 'Czas zawarcia;Walor;Giełda;Waluta notowania;Oferta;Ilość;Kurs;Waluta Kurs;Wartość;Waluta Wartość;Prowizja;Waluta Prowizja;Numer transakcji;Status zlecenia', '19-05-2026 16:07:40;KGHM;WWA;PLN;Sprzedaż;40;160,00;PLN;6400,00;PLN;10,00;PLN;Z2;Zrealizowane', '14-01-2026 16:23:06;KGHM;WWA;PLN;Kupno;100;150,00;PLN;15000,00;PLN;30,00;PLN;Z1;Zrealizowane'),
+    csv('ing-transakcje.csv', '15-01-2026 14:25:33;123456789;ETFSP500;Kupno;35;200,00;7\u00a0000,00;20.00;7\u00a0020,00'),
+    csv('ing-finanse.csv', '1;15-01-2026;Blokady;Blokada pod zlecenie kupna 3, PLETFSP00013, 35 x 200;-7020.00;0.00;PLN', '2;10-01-2026;Wpłaty/wypłaty;WPL/1/Zasilenie rachunku;30000.00;30000.00;PLN'));
+  await finish(page, dlg, 'Importuj (4)');
+  const d = await serverData(context.request, p.id);
+  expect(d.portfolio.holdings.map(h => [h.symbol, h.qty]).sort()).toEqual([['ETFSP500.WA', 35], ['KGH.WA', 60]]);
+  expect(d.cash).toEqual({ PLN: 14340 });
+});

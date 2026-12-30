@@ -7,6 +7,7 @@
 // „USD 12.30" i daty „17.10.2026", „2026-10-17 14:30" są rozpoznawane.
 
 import { bossaRows, COMMON_HEADERS, degiroRows, gpwTicker, ibkrRows, ING_HEADERS, isIngHistory, isPence, mbankRows, tradeRepublicRows, venueSuffix } from './csvBrokers.js';
+import { flexRows, ingCashRows, isCashHeader, isFlexHeader, isIngCash, moreBrokerRows } from './csvMoreBrokers.js';
 import { localDate } from './localDate.js';
 import { excelSerialToISO } from './spreadsheet.js';
 import { brokerCurrency, normalizeSymbol } from './brokerImport.js';
@@ -19,16 +20,16 @@ const OWN_FIELDS = [...CSV_FIELDS, 'extra'];      // „extra” ma tylko ekspor
 
 // Nagłówek (małe litery, bez cudzysłowów i podwójnych spacji) → pole.
 const SYNONYMS = {
-  date: ['data', 'date', 'time', 'czas', 'data transakcji', 'data operacji', 'trade date', 'date/time', 'datetime', 'czas transakcji', 'data zawarcia'],
-  type: ['typ', 'type', 'action', 'rodzaj', 'operacja', 'transaction type', 'k/s', 'kierunek'],
+  date: ['data', 'date', 'time', 'czas', 'data transakcji', 'data operacji', 'trade date', 'date/time', 'datetime', 'czas transakcji', 'data zawarcia', 'czas zawarcia', 'data realizacji', 'data zlecenia'],
+  type: ['typ', 'type', 'action', 'rodzaj', 'operacja', 'transaction type', 'k/s', 'kierunek', 'oferta', 'strona', 'side', 'buy/sell', 'typ transakcji', 'typ operacji', 'rodzaj transakcji', 'rodzaj operacji', 'kupno/sprzedaż'],
   symbol: ['symbol', 'ticker'],
-  name: ['papier', 'walor', 'instrument', 'product', 'produkt', 'nazwa', 'name', 'papier wartościowy'],
-  isin: ['isin'],
+  name: ['papier', 'walor', 'instrument', 'product', 'produkt', 'nazwa', 'name', 'papier wartościowy', 'instrument finansowy', 'nazwa instrumentu', 'nazwa papieru'],
+  isin: ['isin', 'kod isin'],
   exchange: ['giełda', 'gielda', 'exchange', 'stock exchange', 'rynek', 'market'],
-  qty: ['ilość', 'ilosc', 'qty', 'quantity', 'no. of shares', 'shares', 'liczba', 'liczba akcji', 'wolumen'],
-  price: ['cena', 'price', 'price / share', 'price per share', 'kurs', 'cena jednostkowa'],
+  qty: ['ilość', 'ilosc', 'qty', 'quantity', 'no. of shares', 'shares', 'liczba', 'liczba akcji', 'wolumen', 'liczba sztuk'],
+  price: ['cena', 'price', 'price / share', 'price per share', 'kurs', 'cena jednostkowa', 'kurs wykonania', 'cena wykonania', 'kurs transakcji', 'cena transakcji'],
   total: ['total', 'total amount', 'wartość', 'wartosc', 'amount', 'kwota', 'value'],
-  currency: ['waluta', 'currency', 'currency (price / share)', 'waluta transakcji'],
+  currency: ['waluta', 'currency', 'currency (price / share)', 'waluta transakcji', 'waluta notowania'],
   totalCurrency: ['currency (total)'],
   fee: ['prowizja', 'fee', 'fees', 'commission', 'charge amount', 'opłata', 'oplata'],
   tax: ['withholding tax', 'podatek', 'tax', 'podatek u źródła', 'podatek pobrany', 'tax withheld'],
@@ -62,18 +63,26 @@ function splitLine(line, delimiter) {
 // Średnia cena zakupu — kolumna z listy pozycji. Ma pierwszeństwo przed bieżącym kursem.
 const AVG_PRICE = /^(śr\.?|średnia|średni|avg\.?|average)( |$)|(nabycia|zakupu)$|^cost basis/;
 
+// Rozpoznane kolumny w wierszu; historia pieniężna („Data;Opis;Kwota”) ma ich mało, a jest nagłówkiem.
+const known = cells => Math.max(new Set(cells.map(fieldOf).filter(Boolean)).size, isCashHeader(cells) ? 3 : 0);
+// Zlecenia odrzucone i transakcje unieważnione zostają w pliku ze swoim stanem (PKO BP).
+const CANCELLED = /^(unieważn|anulow|odrzuc|cancel|reject)/i;
+
 // Wiersz nagłówka: ten z największą liczbą znanych kolumn. mBank i Bossa mają nad tabelą
 // dane rachunku. Plik bez nagłówka („PKO.WA;10;50,20;PLN;2024-01-15”): symbol, ilość, cena, waluta, data.
 const LIST_HEADERS = ['symbol', 'qty', 'price', 'currency', 'date'];
 function table(lines) {
-  const top = lines.slice(0, 40).map(cells => new Set(cells.map(fieldOf).filter(Boolean)).size), best = Math.max(...top);
+  const top = lines.slice(0, 40).map(known), best = Math.max(...top);
   const first = lines[0];
-  if (best < 2 && first.length >= 3 && parseNumber(first[1]) > 0 && parseNumber(first[2]) > 0) return { headers: LIST_HEADERS, rows: lines };
+  if (lines.some(isFlexHeader)) return flexRows(lines);
   if (isIngHistory(lines)) return { headers: ING_HEADERS, rows: lines };
+  if (isIngCash(lines)) return ingCashRows(lines);
+  if (best < 2 && first.length >= 3 && parseNumber(first[1]) > 0 && parseNumber(first[2]) > 0) return { headers: LIST_HEADERS, rows: lines };
   const at = best >= 3 ? top.indexOf(best) : 0;
-  const headers = lines[at], rows = lines.slice(at + 1);
+  const headers = lines[at], state = headers.findIndex(h => /^(status|stan)( |$)/i.test(h));
+  const rows = lines.slice(at + 1).filter(r => state < 0 || !CANCELLED.test(r[state] ?? ''));
   const common = degiroRows(headers, rows) ?? tradeRepublicRows(headers, rows);
-  return common ? { headers: COMMON_HEADERS, rows: common } : mbankRows(headers, rows) ?? bossaRows(headers, rows) ?? { headers, rows };
+  return common ? { headers: COMMON_HEADERS, rows: common } : mbankRows(headers, rows) ?? bossaRows(headers, rows) ?? moreBrokerRows(headers, rows) ?? { headers, rows };
 }
 
 // Arkusz Excela (tablica wierszy) → { headers, rows } jak z CSV. Daty w Excelu bywają liczbą dni.
@@ -92,8 +101,7 @@ export function readCsv(text) {
     const rows = ibkrRows(lines.map(l => splitLine(l, ',')));
     if (rows) return { headers: COMMON_HEADERS, rows };
   }
-  const known = l => Math.max(...[';', '\t', ','].map(d => new Set(splitLine(l, d).map(fieldOf).filter(Boolean)).size));
-  const top = lines.slice(0, 40).map(known);
+  const top = lines.slice(0, 40).map(l => Math.max(...[';', '\t', ','].map(d => known(splitLine(l, d)))));
   const at = Math.max(...top) >= 3 ? top.indexOf(Math.max(...top)) : 0;
   const count = d => splitLine(lines[at], d).length;
   const delimiter = [';', '\t', ','].reduce((best, d) => (count(d) > count(best) ? d : best), ',');
@@ -134,10 +142,15 @@ export function parseNumber(raw) {
 // Data → YYYY-MM-DD. Zapis z kropkami/ukośnikami czytamy jako dzień-miesiąc
 // (jak w polskich wyciągach), chyba że druga liczba nie może być miesiącem
 // albo cały plik jest amerykański (monthFirst).
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 export function parseDate(raw, monthFirst = false) {
   const s = String(raw ?? '').trim();
   let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
   if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  m = s.match(/^(20\d{2})(\d{2})(\d{2})(?!\d)/);       // „20260305” z raportu Flex
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  m = s.match(/^(\d{1,2})[- ]([a-z]{3})[a-z]*[- ](\d{4})/i);       // „02-Apr-2025” z Saxo
+  if (m && MONTHS.includes(m[2].toLowerCase())) return `${m[3]}-${String(MONTHS.indexOf(m[2].toLowerCase()) + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
   m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
   if (m) {
     let [d, mo] = [+m[1], +m[2]];
@@ -238,9 +251,10 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
     if (type === 'SPLIT') { price = null; if (!(qty > 0) && !extra.ratio) { skippedCount++; continue; } }
     if (Number.isNaN(price) || (!isCash && !key)) { skippedCount++; continue; }
     // Sama nazwa albo ticker bez giełdy przy walucie spoza USA (VUAA w euro bywa
-    // na pięciu giełdach) — bez notowań, dopóki nie wiadomo, o który chodzi.
-    if (!isCash && (!symbol || (!own && !symbol.includes('.') && !['USD', 'PLN'].includes(currency)))) {
-      if (!unresolved.has(key)) unresolved.set(key, { key, name, isin, currency, symbol, ...(suffix != null ? { suffix } : {}) });
+    // na pięciu giełdach) — bez notowań, dopóki nie wiadomo, o który chodzi. Giełda z USA w pliku
+    // (pusta końcówka) wystarcza: dywidenda od NVDA wypłacona w euro to dalej NVDA.
+    if (!isCash && (!symbol || (!own && suffix !== '' && !symbol.includes('.') && !['USD', 'PLN'].includes(currency)))) {
+      if (!unresolved.has(key)) unresolved.set(key, { key, name, isin, currency: type === 'DIV' && isin.startsWith('US') ? 'USD' : currency, symbol, ...(suffix != null ? { suffix } : {}) });
       // Sama końcówka giełdy („.DE”) to nie ticker: wszystkie ETF-y z niej zlałyby się w jedną pozycję.
       symbol = /^\./.test(symbols[key] ?? '') ? '' : symbols[key] ?? '';
     }
