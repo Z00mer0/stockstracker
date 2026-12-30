@@ -9,6 +9,7 @@
 import { brokerCsvRows, parseBrokerRows } from './brokerImport.js';
 import { decodeCsv } from './csvBrokers.js';
 import { xtbOpenPositions } from './holdingsImport.js';
+import { isMarkup, markupSheets, readXls } from './oldExcel.js';
 import { readSheets } from './spreadsheet.js';
 import { CSV_FIELDS, guessMapping, readCsv, readRows, rowsToTransactions } from './transactionsCsv.js';
 
@@ -43,6 +44,9 @@ export function readSheetSources(fileName, sheets, accountCurrency) {
   }
   if (out.length) return out;
   const tables = sheets.map(({ name, rows }) => tableSource(label(name), readRows(rows))).filter(s => s && CSV_FIELDS.filter(f => s.mapping[f] != null).length >= 2);
+  // Obok historii bywają arkusze z podsumowaniem: bez ilości, kwoty i daty nic z nich nie wynika.
+  const useful = tables.filter(s => s.mapping.qty != null || (s.mapping.date != null && s.mapping.total != null));
+  if (useful.length) return useful;
   return tables.length ? tables : [{ name: fileName, kind: 'error', error: 'imp_no_data' }];
 }
 
@@ -62,9 +66,16 @@ export function readTextSources(name, text, accountCurrency) {
 export async function readImportFile(file, accountCurrency, onStatus = () => {}) {
   try {
     const buffer = await file.arrayBuffer(), type = fileType(new Uint8Array(buffer));
-    if (type === 'xls') return [{ name: file.name, kind: 'error', error: 'bi_xls_unsupported' }];
+    if (type === 'xls') {
+      let sheets = null;
+      try { sheets = readXls(new Uint8Array(buffer)); } catch { /* uszkodzony albo na hasło: komunikat niżej */ }
+      return sheets ? readSheetSources(file.name, sheets, accountCurrency) : [{ name: file.name, kind: 'error', error: 'bi_xls_unsupported' }];
+    }
     if (type === 'xlsx') return readSheetSources(file.name, await readSheets(file), accountCurrency);
-    if (type === 'text') return readTextSources(file.name, decodeCsv(buffer), accountCurrency);
+    if (type === 'text') {
+      const text = decodeCsv(buffer);
+      return isMarkup(text) ? readSheetSources(file.name, markupSheets(text), accountCurrency) : readTextSources(file.name, text, accountCurrency);
+    }
     const { parsePdf, parseImage } = await import('./snapshotImport.js');
     if (type === 'image') onStatus('si_ocr_loading');
     const r = type === 'pdf' ? await parsePdf(buffer) : await parseImage(file);

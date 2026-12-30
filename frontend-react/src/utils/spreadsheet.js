@@ -6,8 +6,8 @@
 // producenta. Ponieważ parsujemy pliki wgrywane z zewnątrz, to jest dokładnie
 // ta ścieżka, którą obie podatności atakują.
 //
-// `read-excel-file` czyta wyłącznie .xlsx — starego, binarnego .xls już nie.
-// Import przyjmuje więc .xlsx i .csv (CSV i tak zawsze miał własny parser).
+// `read-excel-file` czyta wyłącznie .xlsx. Stary, binarny .xls (oraz HTML i XML
+// zapisane z tą końcówką) czyta oldExcel.js, a CSV ma własny parser.
 
 // Excel liczy dni od 1899-12-30. Dziwne przesunięcie bierze się stąd, że
 // Excel uznaje rok 1900 za przestępny — data bazowa jest cofnięta o ten

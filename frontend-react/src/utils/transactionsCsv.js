@@ -38,7 +38,28 @@ const SYNONYMS = {
 };
 const HEADER_FIELD = Object.fromEntries(Object.entries(SYNONYMS).flatMap(([f, names]) => names.map(n => [n, f])));
 const normHeader = h => String(h ?? '').replace(/['"]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
-const fieldOf = h => HEADER_FIELD[normHeader(h)];
+const exactField = h => HEADER_FIELD[normHeader(h)];
+// Nagłówki spoza listy: „Ilość [szt.]”, „Data_transakcji”, „TradeDate”, „Kurs wykonania (PLN)”. Rozpoznajemy je po
+// pierwszych słowach, bez polskich znaków; drugi wzorzec odrzuca podobne kolumny o innym znaczeniu.
+const PATTERNS = [
+  ['isin', /\bisin\b/],
+  ['type', /^(typ|rodzaj|strona|kierunek|operacja|transakcja|action|side|transaction type|direction)\b|kupno ?\/ ?sprzedaz|^[ksb] ?\/ ?[ksb]$|buy ?\/ ?sell/, /zlecen|order type|papier|instrument|aktyw|asset|rachun|kont/],
+  ['date', /^(data|czas|dzien|date|time)\b.*(transakc|zawarc|operacj|realiz|wykon|sesj|godzin|czas|zlecen)|\b(transaction|trade|execution|executed|order|deal)\b.*\b(date|time|at|on)$/, /rozlicz|settle|waznosc/],
+  ['exchange', /^(gielda|rynek|exchange|market|venue|system obrotu)\b/, /rate|price|value|kurs|cena|wartosc/],
+  ['fee', /^(prowizja|oplat|koszt|commission|fees?)|\b(commission|fees?|prowizja)$/, /walut|currency|%|stawka/],
+  ['tax', /^(podatek|tax|wht)\b|\b(tax|podatek)$/, /walut|currency|id$|%|stawka/],
+  ['qty', /^(ilosc|liczba|wolumen|volume|quantity|qty|units|shares|szt|sztuk|filled)\b|\b(quantity|qty|shares|wolumen)$/, /transakcji|zlecen|walut|currency|pozostal|remaining|open/],
+  ['price', /^(cena|kurs|price)\b|\b(price|cena|kurs)$/, /walut|currency|przewalut|przelicz|zamkn|biezac|aktualn|limit|stop|close|market|current|wymiany|\bfx\b/],
+  ['total', /^(wartosc|kwota|suma|total|amount|value|obrot|gross|net)\b|\b(amount|value|total|wartosc|kwota)$/, /walut|currency|prowiz|podat|fee|commission|tax|rynkow|market|biezac|nominal|przewalut/],
+  ['currency', /^(waluta|currency|ccy)\b|\b(currency|waluta)$/, /prowiz|rozlicz|rachunk|fee|commission|settle|account|kwota|wartosc|podat|tax/],
+  ['symbol', /^(ticker|symbol|kod papieru|kod instrumentu|skrot)\b|\b(ticker|symbol)$/, /isin/],
+  ['name', /^(papier|walor|instrument|nazwa|spolka|akcja|aktywo|emitent|security|asset|stock|company)\b/, /typ|type|class|rachun|account|klas|walut/],
+];
+const PLAIN = { ł: 'l', Ł: 'l' };
+const plainHeader = h => normHeader(String(h ?? '').replace(/([a-z])([A-Z])/g, '$1 $2')).replace(/ł/g, c => PLAIN[c]).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[[(][^\])]*[\])]/g, ' ').replace(/[_.:*-]+/g, ' ').replace(/\s+/g, ' ').trim();
+const looseField = h => { const p = plainHeader(h); return p && p.length <= 40 ? PATTERNS.find(([, yes, no]) => yes.test(p) && !no?.test(p))?.[0] : undefined; };
+const fieldOf = h => exactField(h) ?? looseField(h);
 
 function splitLine(line, delimiter) {
   const result = [];
@@ -65,8 +86,8 @@ const AVG_PRICE = /^(śr\.?|średnia|średni|avg\.?|average)( |$)|(nabycia|zakup
 
 // Rozpoznane kolumny w wierszu; historia pieniężna („Data;Opis;Kwota”) ma ich mało, a jest nagłówkiem.
 const known = cells => Math.max(new Set(cells.map(fieldOf).filter(Boolean)).size, isCashHeader(cells) ? 3 : 0);
-// Zlecenia odrzucone i transakcje unieważnione zostają w pliku ze swoim stanem (PKO BP).
-const CANCELLED = /^(unieważn|anulow|odrzuc|cancel|reject)/i;
+// Zlecenia odrzucone, wygasłe i transakcje unieważnione zostają w pliku ze swoim stanem (PKO BP).
+const CANCELLED = /^(unieważn|anulow|odrzuc|wygas|niezrealiz|oczekuj|cancel|reject|expired|pending)/i;
 
 // Wiersz nagłówka: ten z największą liczbą znanych kolumn. mBank i Bossa mają nad tabelą
 // dane rachunku. Plik bez nagłówka („PKO.WA;10;50,20;PLN;2024-01-15”): symbol, ilość, cena, waluta, data.
@@ -82,7 +103,23 @@ function table(lines) {
   const headers = lines[at], state = headers.findIndex(h => /^(status|stan)( |$)/i.test(h));
   const rows = lines.slice(at + 1).filter(r => state < 0 || !CANCELLED.test(r[state] ?? ''));
   const common = degiroRows(headers, rows) ?? tradeRepublicRows(headers, rows);
-  return common ? { headers: COMMON_HEADERS, rows: common } : mbankRows(headers, rows) ?? bossaRows(headers, rows) ?? moreBrokerRows(headers, rows) ?? { headers, rows };
+  return common ? { headers: COMMON_HEADERS, rows: common } : mbankRows(headers, rows) ?? bossaRows(headers, rows) ?? moreBrokerRows(headers, rows) ?? withColumns(headers, rows);
+}
+
+// Waluta w nagłówku („Cena [PLN]”, „Kwota (EUR)”) i osobne kolumny wpływów i wydatków
+// dostają własną kolumnę, żeby dalej szły tą samą drogą co reszta plików.
+const HEADER_CURRENCY = /[[( ](PLN|USD|EUR|GBP|CHF|CZK|SEK|NOK|DKK|HUF|CAD|JPY)[\])]?$/;
+function withColumns(headers, rows) {
+  const fields = headers.map(fieldOf), plainNames = headers.map(plainHeader);
+  const add = [];
+  if (!fields.includes('currency')) {
+    const code = ['price', 'total'].map(f => HEADER_CURRENCY.exec(String(headers[fields.indexOf(f)] ?? '').trim())?.[1]).find(Boolean);
+    if (code) add.push(['Waluta', () => code]);
+  }
+  const plus = plainNames.findIndex(n => /^(uznania?|wplywy?|credit|przychod)$/.test(n)), minus = plainNames.findIndex(n => /^(obciazeni[ae]|wydatk?i?|wyplywy?|debit|rozchod)$/.test(n));
+  if (plus >= 0 && minus >= 0 && !fields.includes('total')) add.push(['Kwota', r => { const [a, b] = [r[plus], r[minus]].map(x => Math.abs(parseNumber(x)) || 0); return a || b ? String(a - b) : ''; }]);
+  if (!add.length) return { headers, rows };
+  return { headers: [...headers, ...add.map(([h]) => h)], rows: rows.map(r => [...headers.map((_, i) => r[i] ?? ''), ...add.map(([, f]) => f(r))]) };
 }
 
 // Arkusz Excela (tablica wierszy) → { headers, rows } jak z CSV. Daty w Excelu bywają liczbą dni.
@@ -93,18 +130,33 @@ export function readRows(sheet) {
   return { ...out, rows: out.rows.map(r => r.map((c, i) => (dates.includes(i) && /^\d{5}(\.\d+)?$/.test(c) ? excelSerialToISO(Math.floor(c)) : c))) };
 }
 
-// { headers, rows } — separator ; , albo tabulator.
+const DELIMITERS = [';', '\t', ',', '|'];
+// Wiersze pliku. Opis w cudzysłowie bywa złamany na kilka linii, Excel dopisuje „sep=;”,
+// a plik zapisany ponownie w Excelu ma czasem całe wiersze w cudzysłowach.
+function csvLines(text) {
+  const raw = String(text ?? '').replace(/^\uFEFF/, '').split(/\r\n|\n|\r/), out = [], odd = l => (l.match(/"/g)?.length ?? 0) % 2 === 1;
+  for (let i = 0; i < raw.length; i++) {
+    const end = odd(raw[i]) ? raw.slice(i + 1, i + 8).findIndex(odd) : -1;
+    if (end >= 0 && /(^|[;,\t|])\s*"[^"]*$/.test(raw[i])) { out.push(raw.slice(i, i + end + 2).join(' ')); i += end + 1; } else out.push(raw[i]);
+  }
+  const lines = out.filter(l => l.trim() !== '');
+  if (/^"?sep=.?"?$/i.test(lines[0]?.trim())) lines.shift();
+  const whole = lines.length > 1 && lines.every(l => /^".*"$/.test(l.trim()) && DELIMITERS.every(d => splitLine(l.trim(), d).length === 1));
+  return whole ? lines.map(l => l.trim().slice(1, -1).replace(/""/g, '"')) : lines;
+}
+
+// { headers, rows } — separator ; , | albo tabulator.
 export function readCsv(text) {
-  const lines = String(text ?? '').replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim() !== '');
+  const lines = csvLines(text);
   if (!lines.length) return { headers: [], rows: [] };
   if (lines.some(l => /^(Trades|Dividends),Header,/.test(l))) {
     const rows = ibkrRows(lines.map(l => splitLine(l, ',')));
     if (rows) return { headers: COMMON_HEADERS, rows };
   }
-  const top = lines.slice(0, 40).map(l => Math.max(...[';', '\t', ','].map(d => known(splitLine(l, d)))));
+  const top = lines.slice(0, 40).map(l => Math.max(...DELIMITERS.map(d => known(splitLine(l, d)))));
   const at = Math.max(...top) >= 3 ? top.indexOf(Math.max(...top)) : 0;
   const count = d => splitLine(lines[at], d).length;
-  const delimiter = [';', '\t', ','].reduce((best, d) => (count(d) > count(best) ? d : best), ',');
+  const delimiter = DELIMITERS.reduce((best, d) => (count(d) > count(best) ? d : best), ',');
   return table(lines.map(l => splitLine(l, delimiter)));
 }
 
@@ -112,10 +164,32 @@ export function readCsv(text) {
 // bez nazwy rozpoznajemy po zawartości: Bossa ma tak kupno/sprzedaż (K/S).
 export function guessMapping(headers, rows = []) {
   const mapping = Object.fromEntries(OWN_FIELDS.map(f => [f, null]));
-  headers.forEach((h, i) => {
-    const f = fieldOf(h);
-    if (f && mapping[f] == null) mapping[f] = i;
+  const values = i => rows.map(r => r[i]).filter(Boolean);
+  // Najpierw dokładne nazwy z listy, potem podobne — tylko dla pól, których jeszcze brakuje.
+  for (const find of [exactField, looseField]) headers.forEach((h, i) => {
+    const f = find(h);
+    if (f && mapping[f] == null && !Object.values(mapping).includes(i)) mapping[f] = i;
   });
+  // „Czas” obok „Data” ma samą godzinę: data to ta kolumna, w której są daty.
+  const dated = i => { const v = values(i); return v.length > 0 && v.filter(x => parseDate(x)).length >= v.length / 2; };
+  if (mapping.date != null && rows.length && !dated(mapping.date)) {
+    const i = headers.findIndex((h, k) => fieldOf(h) === 'date' && dated(k));
+    if (i >= 0) mapping.date = i;
+  }
+  // „Typ” bywa typem papieru albo zlecenia (akcja, limit): kupno i sprzedaż są wtedy w innej kolumnie.
+  const traded = i => { const v = values(i); return v.some(x => ['BUY', 'SELL'].includes(mapType(x))) && v.filter(x => mapType(x)).length >= v.length / 2; };
+  if (rows.length && (mapping.type == null || !values(mapping.type).some(x => mapType(x)))) {
+    const i = headers.findIndex((h, k) => !Object.entries(mapping).some(([f, at]) => at === k && f !== 'type') && traded(k));
+    if (i >= 0) mapping.type = i;
+  }
+  // Historia zleceń: liczy się to, co wykonano, a nie to, co zlecono.
+  const done = headers.findIndex((h, i) => /^(ilosc|liczba|wolumen|quantity|qty|filled|executed)\b/.test(plainHeader(h)) && /wykon|zrealiz|filled|executed/.test(plainHeader(h)) && values(i).some(x => parseNumber(x) > 0));
+  if (done >= 0) mapping.qty = done;
+  // Historia z kolumną kupno/sprzedaż ma też datę, choćby pod nietypową nazwą.
+  if (mapping.date == null && mapping.type != null && values(mapping.type).some(x => mapType(x) === 'SELL')) {
+    const i = headers.findIndex((h, k) => !Object.values(mapping).includes(k) && dated(k));
+    if (i >= 0) mapping.date = i;
+  }
   const avg = headers.findIndex(h => AVG_PRICE.test(normHeader(h)));
   if (avg >= 0 && mapping.date == null) mapping.price = avg;
   if (mapping.type == null) {
@@ -139,18 +213,27 @@ export function parseNumber(raw) {
   return parseFloat(s);
 }
 
+// Waluta wpisana razem z kwotą.
+const CURRENCY_SIGNS = { zł: 'PLN', '€': 'EUR', $: 'USD', '£': 'GBP' };
+const currencyIn = text => { const m = /(?:^|[\s\d])(PLN|USD|EUR|GBP|GBX|CHF|CZK|SEK|NOK|DKK|HUF|CAD|JPY)(?![A-Z])|(zł|[€$£])/i.exec(String(text)); return m ? m[1] ?? CURRENCY_SIGNS[m[2].toLowerCase()] : ''; };
+
 // Data → YYYY-MM-DD. Zapis z kropkami/ukośnikami czytamy jako dzień-miesiąc
 // (jak w polskich wyciągach), chyba że druga liczba nie może być miesiącem
 // albo cały plik jest amerykański (monthFirst).
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const MONTHS = [['jan', 'sty'], ['feb', 'lut'], ['mar'], ['apr', 'kwi'], ['may', 'maj'], ['jun', 'cze'], ['jul', 'lip'], ['aug', 'sie'], ['sep', 'wrz'], ['oct', 'paź'], ['nov', 'lis'], ['dec', 'gru']];
 export function parseDate(raw, monthFirst = false) {
   const s = String(raw ?? '').trim();
   let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
   if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
   m = s.match(/^(20\d{2})(\d{2})(\d{2})(?!\d)/);       // „20260305” z raportu Flex
   if (m) return `${m[1]}-${m[2]}-${m[3]}`;
-  m = s.match(/^(\d{1,2})[- ]([a-z]{3})[a-z]*[- ](\d{4})/i);       // „02-Apr-2025” z Saxo
-  if (m && MONTHS.includes(m[2].toLowerCase())) return `${m[3]}-${String(MONTHS.indexOf(m[2].toLowerCase()) + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  m = s.match(/^(\d{1,2})[-. ]+([a-ząćęłńóśźż]{3})[a-ząćęłńóśźż]*[-., ]+(\d{4})/i);       // „02-Apr-2025”, „2 kwietnia 2025”
+  if (!m && (m = s.match(/^([a-z]{3})[a-z]*\.? (\d{1,2}),? (\d{4})/i))) m = [m[0], m[2], m[1], m[3]];       // „Apr 2, 2025”
+  const month = m ? MONTHS.map(list => list.includes(m[2].toLowerCase())).indexOf(true) + 1 : 0;
+  if (month) return `${m[3]}-${String(month).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  if (/^[34]\d{4}([.,]\d+)?$/.test(s) || /^5[0-4]\d{3}([.,]\d+)?$/.test(s)) return excelSerialToISO(Math.floor(parseFloat(s)));       // data z Excela jako liczba dni
+  m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2})(?!\d)/);       // „14.01.26”
+  if (m) return parseDate(`${m[1]}.${m[2]}.20${m[3]}`, monthFirst);
   m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
   if (m) {
     let [d, mo] = [+m[1], +m[2]];
@@ -170,8 +253,8 @@ export function mapType(raw) {
   if (/deposit|top-?up|wpłat|wplat|cash in/.test(s)) return 'CASH_IN';
   if (/^stock split|^split$/.test(s)) return 'SPLIT';
   if (/divid|dywid|^div$/.test(s)) return 'DIV';
-  if (/sell|sprzeda|^s$/.test(s)) return 'SELL';
-  if (/buy|kupn|zakup|purchase|^k$|^b$/.test(s)) return 'BUY';
+  if (/sell|sprzeda|\bsold\b|^zbyci|^s$/.test(s)) return 'SELL';
+  if (/buy|kupn|zakup|purchase|\bbought\b|^kup$|^nabyci|^k$|^b$/.test(s)) return 'BUY';
   if (s === 'cash' || s === 'gotówka' || s === 'gotowka') return 'CASH';
   if (/interest|odset/.test(s)) return 'INTEREST';
   if (/\bfees?\b|opłat|oplat|prowizj/.test(s)) return 'FEE';
@@ -183,7 +266,12 @@ export function mapType(raw) {
 // Wiersze → transakcje. Zwraca { valid, skippedCount, skippedTypes, unresolved }; pominięte to wiersze
 // bez symbolu (poza gotówką), bez ceny/kwoty albo z operacją spoza listy.
 export function rowsToTransactions(rows, mapping, makeId = () => Math.random().toString(36).slice(2, 10), symbols = {}) {
-  const cell = (row, f) => (mapping[f] == null ? '' : row[mapping[f]] ?? '');
+  const raw = (row, f) => { const v = mapping[f] == null ? '' : row[mapping[f]] ?? ''; return (/urrency/.test(f) && CURRENCY_SIGNS[v.toLowerCase()]) || v; };      // „zł” i „€” w kolumnie waluty
+  // Bez kolumny z walutą zostaje ta wpisana przy kwocie: „35,20 zł”, „$12.30”.
+  const cell = mapping.currency != null || mapping.totalCurrency != null ? raw : (row, f) => (f === 'currency' ? currencyIn(raw(row, 'price')) || currencyIn(raw(row, 'total')) : raw(row, f));
+  // Bez kolumny kupno/sprzedaż mówi o tym znak kwoty: minus to zakup, plus sprzedaż.
+  const totals = mapping.type == null ? rows.filter(r => parseNumber(raw(r, 'qty')) > 0).map(r => parseNumber(raw(r, 'total'))) : [];
+  const signedTotals = totals.some(v => v < 0) && !rows.some(r => parseNumber(raw(r, 'qty')) < 0);
   const own = mapping.extra != null;
   const valid = [];
   let skippedCount = 0;
@@ -206,7 +294,7 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
     const total = parseNumber(cell(row, 'total'));
     let price = parseNumber(cell(row, 'price'));
     // Bez kolumny typu ujemna ilość to sprzedaż.
-    if (mapping.type == null && qty < 0) type = 'SELL';
+    if (mapping.type == null && (qty < 0 || (signedTotals && total > 0))) type = 'SELL';
     if (!type) {
       const raw = String(cell(row, 'type')).trim();
       skippedTypes.set(raw, (skippedTypes.get(raw) ?? 0) + 1);
@@ -224,6 +312,7 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
     if (!own) {
       // Biura podają skróconą nazwę z GPW; do trzech znaków to zarazem ticker.
       if (!symbol && polish) symbol = gpwTicker(name) ?? (/^\w{1,3}(\.\w+)?$/.test(name) ? name.toUpperCase() : '');
+      if (symbol && !cell(row, 'symbol') && !symbol.includes('.') && suffix == null) symbol += '.WA';      // „PZU” bez kolumny z giełdą
       if (!symbol && /^[\w-]+\.[A-Z]{1,2}$/i.test(name)) symbol = name.toUpperCase();
       // Spółki z GPW bywają w wyciągach bez sufiksu giełdy (rozpoznajemy po ISIN).
       if (symbol && !symbol.includes('.') && (isin.startsWith('PL') || (/^[A-Z0-9]{1,5}$/.test(symbol) && inPln.get(symbol)))) symbol += '.WA';
@@ -246,6 +335,7 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
     } else if (isNaN(price) && !isNaN(total) && qty > 0) {
       price = Math.abs(total) / qty;
     }
+    if ((type === 'BUY' || type === 'SELL') && qty === 0) { skippedCount++; continue; }      // zlecenie bez wykonania
     const key = isin || name.toUpperCase() || symbol;
     const extra = readExtra(cell(row, 'extra'));
     if (type === 'SPLIT') { price = null; if (!(qty > 0) && !extra.ratio) { skippedCount++; continue; } }
@@ -259,6 +349,7 @@ export function rowsToTransactions(rows, mapping, makeId = () => Math.random().t
       symbol = /^\./.test(symbols[key] ?? '') ? '' : symbols[key] ?? '';
     }
 
+    if (isCash && !/^[A-Z]{3}$/.test(currency)) { skippedCount++; continue; }      // np. „DOT (Polkadot)” z giełdy kryptowalut
     if (type === 'CASH_IN') price = Math.abs(price);
     else if (type === 'CASH_OUT') price = -Math.abs(price);
     else if (type === 'FEE') price = signedFees ? price : -Math.abs(price);

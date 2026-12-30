@@ -1,5 +1,6 @@
 // Import z pliku (components/ImportModal.jsx) na prawdziwym serwerze: każdy rodzaj pliku,
 // pusty i pełny portfel, cofnięcie. Kursy i wyszukiwarka podstawione.
+import { readFileSync } from 'node:fs';
 import writeXlsxFile from 'write-excel-file/node';
 import { test, expect, openApp, seedPortfolio, serverData, closeOverlays, day, USD_PLN } from './fixtures.js';
 
@@ -351,11 +352,9 @@ test('PKO BP i ING: transakcje razem z historią finansową; historia bez rozpoz
   const p = await seedPortfolio(context.request, {});
   await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
   const dlg = await open(page);
-  await upload(dlg, csv('daty.csv', 'Kiedy;Walor;Rodzaj;Ilość;Cena;Waluta', '01.03.2026;PKO;Kupno;10;60;PLN', '02.03.2026;PKO;Sprzedaż;10;61;PLN'));
+  await upload(dlg, csv('daty.csv', 'Kiedy;Walor;Rodzaj;Ilość;Cena;Waluta', 'I kwartał;PKO;Kupno;10;60;PLN', 'II kwartał;PKO;Sprzedaż;10;61;PLN'));
   await expect(dlg.getByRole('alert')).toContainText('w której kolumnie jest data');
   await expect(dlg.getByRole('button', { name: /^Importuj|^Aktualizuj/ })).toHaveCount(0);
-  await dlg.getByLabel('Data', { exact: true }).selectOption({ label: 'Kiedy' });
-  await expect(dlg.getByRole('button', { name: 'Importuj (2)' })).toBeVisible();
   await dlg.getByRole('button', { name: 'Inny plik' }).click();
   await upload(dlg,
     csv('pko.csv', 'Czas zawarcia;Walor;Giełda;Waluta notowania;Oferta;Ilość;Kurs;Waluta Kurs;Wartość;Waluta Wartość;Prowizja;Waluta Prowizja;Numer transakcji;Status zlecenia', '19-05-2026 16:07:40;KGHM;WWA;PLN;Sprzedaż;40;160,00;PLN;6400,00;PLN;10,00;PLN;Z2;Zrealizowane', '14-01-2026 16:23:06;KGHM;WWA;PLN;Kupno;100;150,00;PLN;15000,00;PLN;30,00;PLN;Z1;Zrealizowane'),
@@ -365,4 +364,17 @@ test('PKO BP i ING: transakcje razem z historią finansową; historia bez rozpoz
   const d = await serverData(context.request, p.id);
   expect(d.portfolio.holdings.map(h => [h.symbol, h.qty]).sort()).toEqual([['ETFSP500.WA', 35], ['KGH.WA', 60]]);
   expect(d.cash).toEqual({ PLN: 14340 });
+});
+
+test('nieznane biuro: stary Excel i tabela HTML z końcówką .xls wchodzą bez wskazywania kolumn', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, {});
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const dlg = await open(page);
+  const type = 'application/vnd.ms-excel', buffer = readFileSync(new URL('../src/utils/testdata/stary-excel.xls', import.meta.url));
+  const html = '<html><meta charset="utf-8"><table><tr><td colspan="6">Historia</td></tr><tr><th>Data transakcji</th><th>Rodzaj</th><th>Walor</th><th>Liczba [szt.]</th><th>Kurs [PLN]</th><th>Prowizja maklerska</th></tr><tr><td>02.02.2026</td><td>Kupno</td><td>PZU</td><td>20</td><td>50,00</td><td>3,00</td></tr></table></html>';
+  await upload(dlg, { name: 'historia.xls', mimeType: type, buffer }, { name: 'raport.xls', mimeType: type, buffer: Buffer.from(html) });
+  await finish(page, dlg, 'Importuj (46)');
+  const d = await serverData(context.request, p.id);
+  expect(d.transactions.filter(t => t.symbol === 'KGH.WA')).toHaveLength(45);
+  expect(pos(d, 'PZU.WA')).toMatchObject({ qty: 20, avgPrice: 50.15, currency: 'PLN' });
 });
