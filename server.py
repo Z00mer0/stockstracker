@@ -1077,14 +1077,16 @@ def _dcf_valuation(fcf, net_income, growth_rate, shares, financial=False,
     (fundamentals._normal_year). Sam FCF nie widzi czynszów z leasingu i rekordowo dobrych
     rozliczeń z klientami, sam zysk — inwestycji. 23.12.2026 na 108 spółkach: wycena w granicach
     0,5–2 kursów u 82% zamiast 52% (na 93 innych: 63%), gdy liczyła się wolna gotówka z jednego roku.
-    - Instytucje finansowe (banki, brokerzy, ubezpieczyciele) —
-      zysk netto, bo FCF banku nie mówi nic o jego wartości.
+    - Instytucje finansowe (banki, brokerzy, ubezpieczyciele) — brak wyceny: FCF miesza się z pieniędzmi klientów,
+      a zysku nie da się w całości wypłacić, bo część musi zostać w kapitale.
     - Ujemny FCF albo zysk zwykłej spółki → brak wyceny zamiast liczby z kosmosu.
     - Wzrost: 0-15%, liniowo wygasa do 3% przez 10 lat.
     - Warianty: pesymistyczny (dyskonto 11%, połowa wzrostu), bazowy (10%),
       optymistyczny (9%, wzrost ×1,25).
     """
-    if financial or fcf is None:
+    if financial:
+        return None
+    if fcf is None:
         base_cf, basis = net_income, 'ni'
     elif fcf <= 0 or (net_income or 0) <= 0:
         return None

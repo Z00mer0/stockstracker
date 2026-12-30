@@ -673,22 +673,42 @@ def _growth(stored):
     return None, False
 
 
+def _own_part(year, field, quarters, end):
+    """(wartość roku bez kwartałów, które są już w 12 miesiącach do `end`, jaka to część roku).
+    None, gdy któregoś z tych kwartałów nie znamy."""
+    n = max(4 - round(_gap(end, year['date']) / 91.3), 0)
+    shared = [next((q.get(field) for q in quarters if abs((_day(year['date']) - _day(q['date'])).days - 91.3 * i) <= 20), None) for i in range(n)]
+    if None in shared:
+        return None
+    return year[field] - sum(shared), (4 - n) / 4
+
+
 def _normal_year(stored, out):
-    """Przeciętny rok do wyceny DCF: zysk i wolna gotówka z ostatnich 12 miesięcy uśrednione z trzema pełnymi
-    latami oraz tempo przychodów z kilku lat. Pojedynczy rekordowy rok zawyżał wyceny (Azoty 60× kurs)."""
-    years = next((sorted(f['periods'], key=lambda p: p['date'], reverse=True) for f in stored
-                  if f.get('period') == 'annual' and f.get('periods') and f.get('currency') == out['currency']), [])
-    years = [y for y in years if y['date'] != out['asOf'] and _gap(out['asOf'], y['date']) < 5 * 366]
-    # Ostatni rok nakłada się na 12 miesięcy (po trzech kwartałach: jeden wspólny) — liczy się tylko reszta.
-    weight = lambda y: min(round(_gap(out['asOf'], y['date']) / 91.3), 4) / 4
-    def mean(now, field):
-        values = [(now, 1)] + [(y[field], weight(y)) for y in years[:3] if y.get(field) is not None]
-        return sum(v * w for v, w in values) / sum(w for _, w in values) if now is not None else None
+    """Przeciętny rok do wyceny DCF: zysk i wolna gotówka z ostatnich 12 miesięcy i trzech pełnych lat oraz tempo
+    przychodów z kilku lat. Pojedynczy rekordowy rok zawyżał wyceny (Azoty 60× kurs). Kwartały wspólne dla
+    12 miesięcy i ostatniego roku odejmujemy od roku; gdy któregoś brakuje — średnia z samych pełnych lat."""
+    def periods(kind):
+        return next((sorted(f['periods'], key=lambda p: p['date'], reverse=True) for f in stored
+                     if f.get('period') == kind and f.get('periods') and f.get('currency') == out['currency']), [])
+    quarters = periods('quarterly')
+    years = [y for y in periods('annual') if y['date'] != out['asOf'] and _gap(out['asOf'], y['date']) < 5 * 366]
+    other = [y for y in years if _gap(out['asOf'], y['date']) > 45][:3]         # bez roku, który pokrywa się z 12 miesiącami
+    now = {f: v for f, v in (('netIncome', out.get('ttmNetIncome')), ('fcf', out.get('ttmFcf'))) if v is not None}
+    # Raport ESPI nie podaje nakładów — wolna gotówka kończy się wtedy kwartał wcześniej (last12).
+    end = {f: quarters[1]['date'] if len(quarters) > 4 and quarters[0].get(f) is None and ttm(quarters[1:], f) == now[f] else out['asOf'] for f in now}
+    full = {f: [(y[f], 1) for y in other if y.get(f) is not None] for f in now}
+    parts = {f: [_own_part(y, f, quarters, end[f]) for y in other if y.get(f) is not None] for f in now}
+    whole = any(None in p for p in parts.values()) and all(full.values())      # zysk i gotówka zawsze z tych samych okresów
+    def mean(field):
+        if field not in now:
+            return None
+        rows = full[field] if whole else [(now[field], 1)] + [p for p in parts[field] if p]
+        return sum(v for v, _ in rows) / sum(w for _, w in rows)
     revenue = [y['revenue'] for y in years[:4] if (y.get('revenue') or 0) > 0]
     cagr = (revenue[0] / revenue[-1]) ** (1 / (len(revenue) - 1)) - 1 if len(revenue) >= 3 else None
     last = out.get('revenueGrowthYoY')
     growth = [g for g in (last if last is not None else years[0].get('revenueGrowthYoY') if years else None, cagr) if g is not None]
-    return {'avgNetIncome': mean(out.get('ttmNetIncome'), 'netIncome'), 'avgFcf': mean(out.get('ttmFcf'), 'fcf'), 'steadyGrowth': min(growth) if growth else None}
+    return {'avgNetIncome': mean('netIncome'), 'avgFcf': mean('fcf'), 'avgFullYears': whole, 'steadyGrowth': min(growth) if growth else None}
 
 
 _MONEY = ('ttmRevenue', 'ttmNetIncome', 'ttmEbitda', 'ttmFcf', 'equity', 'totalAssets', 'totalDebt', 'cashAndEquivalents', 'avgNetIncome', 'avgFcf')

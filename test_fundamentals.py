@@ -191,10 +191,21 @@ assert [round(p['revenue'], 1) for p in f.restated_sales(cdr, [reps[0], half, re
 assert f.restated_sales(cdr, reps[:1]) is cdr and f.restated_sales(cdr, []) is cdr and f.quarter_with_final(cdr, cdr_year) is cdr
 assert f.restated_sales(cdr, [R('2026-01-01', '2026-06-30', 435.3, 355.0, 249.1, 120)]) is cdr    # rok temu inny zysk — inne dane
 assert f.restated_sales(cdr, [R('2026-01-01', '2026-06-30', 500, 355.0, 249.1, 180.7)]) is cdr    # inna miara przychodów
-# przeciętny rok do DCF: 12 miesięcy i trzy pełne lata; IV kwartał 2025 jest w obu, więc rok 2025 waży 3/4
+# przeciętny rok do DCF: 12 miesięcy i trzy pełne lata; IV kwartał 2025 (−5195) jest w obu, więc z roku 2025 zostają trzy kwartały
 avg = f.snapshot([fit, rok])
-assert round(avg['avgNetIncome'] / 1e6) == round((16145 + 2531 * .75 + 2826 + 20922) / 3.75) and avg['avgFcf'] is None and avg['steadyGrowth'] < 0
+assert round(avg['avgNetIncome'] / 1e6) == round((16145 + (2531 + 5195) + 2826 + 20922) / 3.75) == 12698 and avg['avgFcf'] is None and not avg['avgFullYears'] and avg['steadyGrowth'] < 0
 assert 'avgNetIncome' in f.convert(avg, 'EUR', {'PLN': 1, 'EUR': 4}) and round(f.convert(avg, 'EUR', {'PLN': 1, 'EUR': 4})['avgNetIncome'] / avg['avgNetIncome'], 2) == .25
+years3 = round((2531 + 2826 + 20922) / 3)
+no_q4 = {**fit, 'ttm': {'date': '2026-09-30', 'netIncome': 16145e6}, 'periods': [p for p in fit['periods'] if p['date'] != '2025-12-31']}
+gap = f.snapshot([no_q4, rok])                                                                                         # brak wspólnego kwartału → same pełne lata
+assert round(gap['avgNetIncome'] / 1e6) == years3 and gap['avgFullYears'] and round(gap['ttmNetIncome'] / 1e6) == 16145
+cash = lambda fin, v: {**fin, 'periods': [{**p, 'fcf': x} for p, x in zip(fin['periods'], v)]}
+both = f.snapshot([cash(fit, [6e9, 5e9, 4e9, 3e9, 2e9, 2e9, 10e9]), cash(rok, [17e9, 6e9, 5e9])])
+assert both['ttmFcf'] == 18e9 and both['avgFcf'] == (18e9 + 14e9 + 6e9 + 5e9) / 3.75 and round(both['avgNetIncome'] / 1e6) == 12698
+half = f.snapshot([cash({**fit, 'ttm': {'date': '2026-09-30', 'fcf': 18e9}}, [6e9, 5e9, 4e9, None, 2e9, 2e9, 10e9]), cash(rok, [17e9, 6e9, 5e9])])
+assert round(half['avgFcf'] / 1e6) == 9333 and round(half['avgNetIncome'] / 1e6) == years3                             # zysk i gotówka z tych samych lat
+espi = f.snapshot([cash({**fit, 'periods': [{**fit['periods'][0], 'espi': True}, *fit['periods'][1:]]}, [None, 5e9, 4e9, 3e9, 2e9, 2e9, 10e9]), cash(rok, [17e9, 6e9, 5e9])])
+assert espi['ttmFcf'] == 14e9 and espi['avgFcf'] == (14e9 + 12e9 + 6e9 + 5e9) / 3.5                                     # gotówka do II kwartału: wspólne dwa kwartały
 # liczba akcji kontra GPW
 W = f.with_listed
 assert W({'sharesOutstanding': 550e6}, 639e6)['sharesOutstanding'] == 550e6                                           # akcje własne Polsatu

@@ -137,11 +137,12 @@ function cashFlowScore(m) {
 // ─── DuPont Analysis ─────────────────────────────────────────────────────────
 function DuPontAnalysis({ netMargin, assetTurnover, leverage, roe }) {
   const t = useT();
+  const { locale } = useLanguage();
   const id = useId();
   const [picked, setPicked] = useState(null);
   if (netMargin == null && roe == null) return null;
-  const fmtM = v => v != null ? `${formatNumber((v * 100), 1)}%` : '—';
-  const fmtX = v => v != null ? `${formatNumber(v, 1)}x` : '—';
+  const fmtM = v => v != null ? `${formatNumber((v * 100), 2, locale)}%` : '—';
+  const fmtX = v => v != null ? `${formatNumber(v, 2, locale)}x` : '—';
   const boxes = [
     {
       label: t('ks_net_margin'),
@@ -183,7 +184,7 @@ function DuPontAnalysis({ netMargin, assetTurnover, leverage, roe }) {
         }}>
           <div style={{ fontSize: 11.5, color: 'var(--text-faint)', marginBottom: 3 }}>ROE</div>
           <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--up)', fontFamily: 'var(--font-mono)' }}>
-            {roe != null ? `${formatNumber(roe, 1)}%` : '—'}
+            {roe != null ? `${formatNumber(roe, 2, locale)}%` : '—'}
           </div>
         </div>
       </div>
@@ -194,7 +195,7 @@ function DuPontAnalysis({ netMargin, assetTurnover, leverage, roe }) {
 }
 
 // Podpis pod wyceną: sam zysk liczy się też zwykłej spółce, której źródło nie podaje wolnej gotówki.
-export const dcfNoteKey = raw => (raw?.dcfBasis !== 'ni' ? 'ks_dcf_note' : raw.financial ? 'ks_dcf_note_ni' : 'ks_dcf_note_nofcf');
+export const dcfNoteKey = raw => (raw?.dcfBasis !== 'ni' ? 'ks_dcf_note' : 'ks_dcf_note_nofcf');
 
 // Kurs w przedziale wyceny: model nie mówi, czy akcja jest tania, czy droga — bez koloru.
 export const dcfColor = (price, raw) => (price < (raw.dcfLow ?? raw.dcfFairValue) ? 'var(--up)' : price > (raw.dcfHigh ?? raw.dcfFairValue) ? 'var(--down)' : 'var(--text)');
@@ -211,9 +212,9 @@ function DcfExplained({ raw }) {
   const fill = (key, values) => Object.entries(values).reduce((s, [k, v]) => s.replaceAll(`{${k}}`, v), t(key));
   const steps = [
     t('ks_dcf_what'),
-    ni != null && shares > 0 && fill(both ? 'ks_dcf_step_base' : raw.financial ? 'ks_dcf_step_base_fin' : 'ks_dcf_step_base_ni', {
+    ni != null && shares > 0 && fill(both ? 'ks_dcf_step_base' : 'ks_dcf_step_base_ni', {
       ni: fmtLarge(ni, locale), fcf: fmtLarge(fcf, locale), base: fmtLarge(both ? (ni + fcf) / 2 : ni, locale),
-      share: fmt((both ? (ni + fcf) / 2 : ni) / shares, { locale }), ccy: raw.currency ?? '',
+      share: fmt((both ? (ni + fcf) / 2 : ni) / shares, { locale }), ccy: raw.currency ?? '', period: t(raw.avgFullYears ? 'ks_dcf_avg_years' : 'ks_dcf_avg_mixed'),
     }),
     g != null && fill('ks_dcf_step_growth', { g: formatNumber(g * 100, 1, locale) }),
     t('ks_dcf_step_rate'), t('ks_dcf_step_after'), t('ks_dcf_step_range'), t('ks_dcf_step_limits'), t('ks_dcf_step_source'),
@@ -628,7 +629,7 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct, market =
   const dcfUpside = livePrice && raw?.dcfFairValue
     ? ((livePrice - raw.dcfFairValue) / raw.dcfFairValue) * 100 : null;
 
-  const hasFundamentalValuation = analystUpside != null || dcfUpside != null;
+  const hasFundamentalValuation = analystUpside != null || dcfUpside != null || raw?.financial;
   const hasValuation    = peRatio || r.loss || psRatio || evEbitda || pfcf || raw?.forwardPE;
   const hasProfit       = epsTtm || raw?.forwardEps;
   const dividend        = market.dividend ?? raw?.dividendRate;
@@ -806,6 +807,7 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct, market =
             />
           )}
           {dcfUpside != null && <DcfExplained raw={raw} />}
+          {raw?.financial && <p className="mt-2 text-tiny text-faint">{t('ks_dcf_financial')}</p>}
         </Section>
       )}
 

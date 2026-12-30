@@ -89,7 +89,7 @@ export default function SummaryTab({ symbol, livePrice, name }) {
   return (
     <div style={{ padding: '12px 20px 20px' }}>
 
-      {(dcfUpside != null || analystUpside != null) && (
+      {(dcfUpside != null || analystUpside != null || raw?.financial) && (
         <div style={{ marginBottom: 16 }}>
           <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-faint)', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: 8 }}>
             {t('ks_valuation')}
@@ -107,6 +107,7 @@ export default function SummaryTab({ symbol, livePrice, name }) {
             value={raw?.targetMeanPrice}
             upside={analystUpside}
           />
+          {raw?.financial && <p className="mt-2 text-tiny text-faint">{t('ks_dcf_financial')}</p>}
         </div>
       )}
 
