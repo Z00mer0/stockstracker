@@ -6,6 +6,7 @@ import 'react-resizable/css/styles.css';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { LayoutGrid, Check, RotateCcw, LineChart, SlidersHorizontal } from 'lucide-react';
 import { useLanguage, useT } from '../../context/LanguageContext';
+import { usePrivacy, HIDDEN_AMOUNT } from '../../context/PrivacyContext';
 import { lsSet } from '../../utils/safeStorage.js';
 import HistoryChart from '../../components/HistoryChart';
 import { ExtendedTotal } from '../../components/ExtendedHours';
@@ -95,6 +96,7 @@ export default function PortfolioOverview({
   const on = id => sections.visible.includes(id);
   const t = useT();
   const { locale } = useLanguage();
+  const { isPrivate } = usePrivacy();
   const year = new Date().getFullYear();
   // Tylko pozycje z kursem: koszt spółki bez notowania wyglądał jak strata.
   const unrealized = positionsValuePLN > 0 ? positions.reduce((s, p) => s + (p.plPLN ?? 0), 0) : null;
@@ -216,15 +218,15 @@ export default function PortfolioOverview({
                         {t('portfolio_value_parts').replace('{stocks}', `${fmt(portToDisp(totalValuePLN - cashPLN), 0, locale)} ${portCurrLabel}`).replace('{cash}', `${fmt(portToDisp(cashPLN), 0, locale)} ${portCurrLabel}`)}
                       </div>
                     )}
-                    {metricsLoading && !anyPriceLoaded && !staleTotal && <div className="pv-daily mt-1 text-tiny text-faint">{t('loading_prices')}</div>}
-                    {partialPrices && <div className="pv-daily mt-1 text-tiny text-warn">{t('prices_partial')}</div>}
-                    {fxStale && <div className="pv-daily mt-1 text-tiny text-warn">{fxStale === 'fallback' ? t('fx_fallback') : t('fx_stale')}</div>}
+                    {metricsLoading && !anyPriceLoaded && !staleTotal && <div className="mt-1 text-tiny text-faint">{t('loading_prices')}</div>}
+                    {partialPrices && <div className="mt-1 text-tiny text-warn">{t('prices_partial')}</div>}
+                    {fxStale && <div className="mt-1 text-tiny text-warn">{fxStale === 'fallback' ? t('fx_fallback') : t('fx_stale')}</div>}
                     {dailyChangePLN != null && dailyChangePLN !== 0 && (
                       <div className={cx('pv-daily mt-1 text-small', dailyChangePLN >= 0 ? 'text-up' : 'text-down')}>
                         {dailyChangePLN >= 0 ? '+' : ''}{fmt(portToDisp(dailyChangePLN), 2, locale)} {portCurrLabel} {t('today')}
                       </div>
                     )}
-                    {!staleTotal && <ExtendedTotal positions={positions} totalPLN={totalValuePLN} fx={fxRates[displayCurrency] ?? 1} label={portCurrLabel} className="pv-total mt-0.5 !text-small" />}
+                    {!staleTotal && <ExtendedTotal positions={positions} totalPLN={totalValuePLN} fx={fxRates[displayCurrency] ?? 1} label={portCurrLabel} blur={isPrivate} className="mt-0.5 !text-small" />}
                   </div>
                   <div className="flex items-center gap-2">
                     <SegmentedControl options={TF_OPTIONS} value={tf} onChange={setTf} />
@@ -261,8 +263,8 @@ export default function PortfolioOverview({
                       <span className="rs-lbl">{t('stats_unrealized')}</span>
                       {unrealized == null
                         ? <span className="rs-val text-faint">—</span>
-                        : <span className={cx('rs-val !whitespace-normal text-right', unrealized >= 0 ? 'text-up' : 'text-down')}>
-                            <span className="whitespace-nowrap">{unrealized >= 0 ? '+' : ''}{fmt(portToDisp(unrealized), 2, locale)} {portCurrLabel}</span>
+                        : <span className={cx('rs-val !filter-none !whitespace-normal text-right', unrealized >= 0 ? 'text-up' : 'text-down')}>
+                            <span className="privacy-blur whitespace-nowrap">{unrealized >= 0 ? '+' : ''}{fmt(portToDisp(unrealized), 2, locale)} {portCurrLabel}</span>
                             {totalCostPLN > 0 && <span className="font-normal opacity-80"> ({unrealized >= 0 ? '+' : ''}{fmt(unrealized / totalCostPLN * 100, 1, locale)}%)</span>}
                           </span>}
                     </div>
@@ -281,8 +283,8 @@ export default function PortfolioOverview({
                       </div>
                       <div className="rail-stat" title={t('stats_total_gain_hint')}>
                         <span className="rs-lbl">{t('stats_total_gain')}</span>
-                        <span className={cx('rs-val !whitespace-normal text-right', totalValuePLN >= paidIn ? 'text-up' : 'text-down')}>
-                          <span className="whitespace-nowrap">{totalValuePLN >= paidIn ? '+' : ''}{fmt(portToDisp(totalValuePLN - paidIn), 2, locale)} {portCurrLabel}</span>
+                        <span className={cx('rs-val !filter-none !whitespace-normal text-right', totalValuePLN >= paidIn ? 'text-up' : 'text-down')}>
+                          <span className="privacy-blur whitespace-nowrap">{totalValuePLN >= paidIn ? '+' : ''}{fmt(portToDisp(totalValuePLN - paidIn), 2, locale)} {portCurrLabel}</span>
                           {gainPct != null && <span className="font-normal opacity-80"> ({gainPct >= 0 ? '+' : ''}{fmt(gainPct, 1, locale)}%)</span>}
                         </span>
                       </div>
@@ -290,7 +292,7 @@ export default function PortfolioOverview({
                     <div className="rail-stat">
                       <span className="rs-lbl">{t('stats_largest')}</span>
                       {largest
-                        ? <span className="rs-val">{largest.symbol} · {fmt(largest.valuePLN / positionsValuePLN * 100, 1, locale)}%</span>
+                        ? <span className="rs-val !filter-none">{largest.symbol} · {fmt(largest.valuePLN / positionsValuePLN * 100, 1, locale)}%</span>
                         : <span className="rs-val text-faint">—</span>}
                     </div>
                     <div className="rail-stat">
@@ -357,8 +359,8 @@ export default function PortfolioOverview({
                       </div>
                     )}
                     {plView === 'unrealized' && unrealizedData.chartRows.length > 0 && (
-                      <div className={cx('pv-total whitespace-nowrap text-right', unrealizedData.total >= 0 ? 'text-up' : 'text-down')}>
-                        <div className="text-lg font-bold">{unrealizedData.total >= 0 ? '+' : ''}{fmt(unrealizedData.total, 2, locale)} {portCurrLabel}</div>
+                      <div className={cx('whitespace-nowrap text-right', unrealizedData.total >= 0 ? 'text-up' : 'text-down')}>
+                        <div className="pv-total text-lg font-bold">{unrealizedData.total >= 0 ? '+' : ''}{fmt(unrealizedData.total, 2, locale)} {portCurrLabel}</div>
                         {unrealizedData.pct != null && <div className="text-tiny">{unrealizedData.pct >= 0 ? '+' : ''}{fmt(unrealizedData.pct, 1, locale)}%</div>}
                       </div>
                     )}
@@ -400,10 +402,10 @@ export default function PortfolioOverview({
                         <XAxis dataKey="date" {...axisProps} minTickGap={48}
                           tickFormatter={d => { if (!d) return ''; const [, m, day] = d.split('-'); return `${day}.${m}`; }} />
                         <YAxis {...axisProps} width={60}
-                          tickFormatter={v => Number(v).toLocaleString(locale, { maximumFractionDigits: 0 })} />
+                          tickFormatter={v => (isPrivate ? HIDDEN_AMOUNT : Number(v).toLocaleString(locale, { maximumFractionDigits: 0 }))} />
                         <Tooltip
                           {...tooltipProps}
-                          formatter={v => [`${v >= 0 ? '+' : ''}${fmt(v, 2, locale)} ${portCurrLabel}`, t('pf_pl_cum')]}
+                          formatter={v => [isPrivate ? HIDDEN_AMOUNT : `${v >= 0 ? '+' : ''}${fmt(v, 2, locale)} ${portCurrLabel}`, t('pf_pl_cum')]}
                           labelFormatter={d => { if (!d) return ''; const [y, m, day] = d.split('-'); return `${day}.${m}.${y}`; }}
                         />
                         <Area

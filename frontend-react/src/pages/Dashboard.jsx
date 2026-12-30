@@ -378,14 +378,10 @@ export default function Dashboard() {
   const isWeekend = !isTradingDay(dayIn('Europe/Warsaw'), 'GPW') && !isTradingDay(dayIn('America/New_York'), 'NYSE');
   const live = anySessionOpen(portfolio.map(p => p.symbol));
 
-  // Niezrealizowany P&L per pozycja (waluta wyświetlania) — top 5 + worst 5
-  const unrealRows = (() => {
-    const rows = allPositions
-      .filter(p => p.plPLN != null)
-      .map(p => ({ symbol: p.symbol, pl: parseFloat((p.plPLN / dispFx).toFixed(2)) }))
-      .sort((a, b) => b.pl - a.pl);
-    return rows.length > 10 ? [...rows.slice(0, 5), ...rows.slice(-5)] : rows;
-  })();
+  // Niezrealizowany P&L per pozycja (waluta wyświetlania)
+  const unrealRows = allPositions
+    .filter(p => p.plPLN != null)
+    .map(p => ({ symbol: p.symbol, pl: parseFloat((p.plPLN / dispFx).toFixed(2)), pct: p.costPLN > 0 ? p.plPLN / p.costPLN * 100 : null }));
 
   const dayChipVal = dailyChange.pct != null
     ? (dailyChange.pct >= 0 ? '+' : '') + fmtVal(dailyChange.pct, 2) + '%'
@@ -527,7 +523,7 @@ export default function Dashboard() {
           value={currentGainPLN == null ? '—' : `${sign(currentGainPLN)}${fmtDisp(currentGainPLN)} ${currLabel}`}
           delta={currentGainPct != null ? `${sign(currentGainPct)}${fmtVal(currentGainPct, 2)}%` : null}
           deltaTone={gainUp ? 'up' : 'down'}
-          extra={irrChipVal && <Badge tone={gain.irr >= 0 ? 'up' : 'down'} className={blur ? 'privacy-blur' : undefined}>{irrChipVal}</Badge>}
+          extra={irrChipVal && <Badge tone={gain.irr >= 0 ? 'up' : 'down'}>{irrChipVal}</Badge>}
           hint={
             <span className={cx('grid w-full grid-cols-[auto_1fr] gap-x-3', blur && 'privacy-blur')}>
               <span>{t('realized_short')}</span>
@@ -649,12 +645,12 @@ export default function Dashboard() {
               <div className="card-title">{t('unreal_pl_title')}</div>
               <div className="mt-0.5 text-tiny text-faint">{t('unreal_pl_sub')}</div>
             </div>
-            <div className={cx('whitespace-nowrap text-right', blur && 'privacy-blur', kpi.unrealPLN >= 0 ? 'text-up' : 'text-down')}>
-              <div className="text-base font-bold">{sign(kpi.unrealPLN)}{fmtDisp(kpi.unrealPLN, 2)} {currLabel}</div>
+            <div className={cx('whitespace-nowrap text-right', kpi.unrealPLN >= 0 ? 'text-up' : 'text-down')}>
+              <div className={cx('text-base font-bold', blur && 'privacy-blur')}>{sign(kpi.unrealPLN)}{fmtDisp(kpi.unrealPLN, 2)} {currLabel}</div>
               {unrealChipVal && <div className="text-tiny">{unrealChipVal}</div>}
             </div>
           </div>
-          <div className="px-2 pb-3 pt-1" style={{ height: unrealRows.length * 30 + 40 }}>
+          <div className="px-2 pb-3 pt-1" style={{ height: Math.min(unrealRows.length, 10) * 30 + 40 }}>
             <UnrealizedPnlBar
               rows={unrealRows}
               locale={locale}

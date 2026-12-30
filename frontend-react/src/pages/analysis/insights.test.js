@@ -21,6 +21,13 @@ describe('buildInsights — tax loss harvesting', () => {
     expect(tlh(buildInsights(book, { t, locale: 'pl-PL', realizedYtdPLN: 0 }))).toBeUndefined();
   });
 
+  it('tryb prywatności: bez kwot, procenty zostają', () => {
+    const text = buildInsights([pos('WIN', 30000, 10000), ...book], { t, locale: 'pl-PL', realizedYtdPLN: 50000, hideAmounts: true }).flatMap(i => [i.title, ...i.lines]).join('\n');
+    expect(text).toContain('XYZ: ••• zł');
+    expect(text).not.toMatch(/\d\s*zł/);
+    expect(text).toMatch(/\d%/);
+  });
+
   it('IKE/IKZE — bez porad podatkowych', () => {
     const win = [pos('WIN', 30000, 10000), ...book];
     const list = buildInsights(win, { t, locale: 'pl-PL', realizedYtdPLN: 50000, taxable: false });

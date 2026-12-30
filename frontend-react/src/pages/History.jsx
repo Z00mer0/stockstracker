@@ -312,8 +312,8 @@ export default function History() {
     {
       key: 'pl', header: t('col_pl'), align: 'right', sortable: true, firstDir: 'desc',
       render: r => (r.pl == null ? <span className="text-faint">—</span> : (
-        <span className={cx('font-medium', upDown(r.pl), blur)}>
-          {signed(r.pl)}
+        <span className={cx('font-medium', upDown(r.pl))}>
+          <span className={blur}>{signed(r.pl)}</span>
           {r.pct != null && <span className="ml-1 text-tiny opacity-70">({r.pct >= 0 ? '+' : ''}{fmt(r.pct, 1, locale)}%)</span>}
         </span>
       )),
