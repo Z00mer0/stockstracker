@@ -191,9 +191,9 @@ assert [round(p['revenue'], 1) for p in f.restated_sales(cdr, [reps[0], half, re
 assert f.restated_sales(cdr, reps[:1]) is cdr and f.restated_sales(cdr, []) is cdr and f.quarter_with_final(cdr, cdr_year) is cdr
 assert f.restated_sales(cdr, [R('2026-01-01', '2026-06-30', 435.3, 355.0, 249.1, 120)]) is cdr    # rok temu inny zysk — inne dane
 assert f.restated_sales(cdr, [R('2026-01-01', '2026-06-30', 500, 355.0, 249.1, 180.7)]) is cdr    # inna miara przychodów
-# przeciętny rok do DCF: 12 miesięcy i trzy pełne lata
+# przeciętny rok do DCF: 12 miesięcy i trzy pełne lata; IV kwartał 2025 jest w obu, więc rok 2025 waży 3/4
 avg = f.snapshot([fit, rok])
-assert round(avg['avgNetIncome'] / 1e6) == round((16145 + 2531 + 2826 + 20922) / 4) and avg['avgFcf'] is None and avg['steadyGrowth'] < 0
+assert round(avg['avgNetIncome'] / 1e6) == round((16145 + 2531 * .75 + 2826 + 20922) / 3.75) and avg['avgFcf'] is None and avg['steadyGrowth'] < 0
 assert 'avgNetIncome' in f.convert(avg, 'EUR', {'PLN': 1, 'EUR': 4}) and round(f.convert(avg, 'EUR', {'PLN': 1, 'EUR': 4})['avgNetIncome'] / avg['avgNetIncome'], 2) == .25
 # liczba akcji kontra GPW
 W = f.with_listed

@@ -679,9 +679,11 @@ def _normal_year(stored, out):
     years = next((sorted(f['periods'], key=lambda p: p['date'], reverse=True) for f in stored
                   if f.get('period') == 'annual' and f.get('periods') and f.get('currency') == out['currency']), [])
     years = [y for y in years if y['date'] != out['asOf'] and _gap(out['asOf'], y['date']) < 5 * 366]
+    # Ostatni rok nakłada się na 12 miesięcy (po trzech kwartałach: jeden wspólny) — liczy się tylko reszta.
+    weight = lambda y: min(round(_gap(out['asOf'], y['date']) / 91.3), 4) / 4
     def mean(now, field):
-        values = [v for v in [now] + [y.get(field) for y in years[:3]] if v is not None]
-        return sum(values) / len(values) if now is not None else None
+        values = [(now, 1)] + [(y[field], weight(y)) for y in years[:3] if y.get(field) is not None]
+        return sum(v * w for v, w in values) / sum(w for _, w in values) if now is not None else None
     revenue = [y['revenue'] for y in years[:4] if (y.get('revenue') or 0) > 0]
     cagr = (revenue[0] / revenue[-1]) ** (1 / (len(revenue) - 1)) - 1 if len(revenue) >= 3 else None
     last = out.get('revenueGrowthYoY')

@@ -196,6 +196,9 @@ function DuPontAnalysis({ netMargin, assetTurnover, leverage, roe }) {
 // Podpis pod wyceną: sam zysk liczy się też zwykłej spółce, której źródło nie podaje wolnej gotówki.
 export const dcfNoteKey = raw => (raw?.dcfBasis !== 'ni' ? 'ks_dcf_note' : raw.financial ? 'ks_dcf_note_ni' : 'ks_dcf_note_nofcf');
 
+// Kurs w przedziale wyceny: model nie mówi, czy akcja jest tania, czy droga — bez koloru.
+export const dcfColor = (price, raw) => (price < (raw.dcfLow ?? raw.dcfFairValue) ? 'var(--up)' : price > (raw.dcfHigh ?? raw.dcfFairValue) ? 'var(--down)' : 'var(--text)');
+
 // ─── Valuation Gauge ─────────────────────────────────────────────────────────
 // Założenia wyceny z liczbami tej spółki. Wzór i stałe: server.py, _dcf_valuation.
 function DcfExplained({ raw }) {
@@ -244,7 +247,7 @@ function ValuationGauge({ currentPrice, dcfValue, dcfLow, dcfHigh, dcfNote, anal
   const near = dcfX != null && targetX != null && Math.abs(dcfX - targetX) < 24;
   const dcfShift = near ? (dcfX <= targetX ? 'translateX(-100%)' : 'translateX(0)') : 'translateX(-50%)';
   const tpShift = near ? (dcfX <= targetX ? 'translateX(0)' : 'translateX(-100%)') : 'translateX(-50%)';
-  const isUndervalued = dcfPremium != null && dcfPremium < 0;
+  const tone = dcfColor(currentPrice, { dcfFairValue: dcfValue, dcfLow, dcfHigh });
 
   return (
     <div>
@@ -263,7 +266,7 @@ function ValuationGauge({ currentPrice, dcfValue, dcfLow, dcfHigh, dcfNote, anal
             position: 'absolute', top: 0, height: '100%',
             left: `${Math.min(dcfX, priceX)}%`,
             width: `${Math.abs(priceX - dcfX)}%`,
-            background: isUndervalued ? 'color-mix(in srgb, var(--up) 25%, transparent)' : 'var(--down-soft)',
+            background: `color-mix(in srgb, ${tone} 25%, transparent)`,
             borderRadius: 2,
           }} />
         )}
@@ -293,7 +296,7 @@ function ValuationGauge({ currentPrice, dcfValue, dcfLow, dcfHigh, dcfNote, anal
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, marginTop: -6 }}>
         <span style={{ color: 'var(--text-faint)' }}>{dcfValue != null && t(dcfNote)}</span>
         {dcfPremium != null && (
-          <span style={{ color: isUndervalued ? 'var(--up)' : 'var(--down)', fontWeight: 600 }}>
+          <span style={{ color: tone, fontWeight: 600 }}>
             {dcfPremium < 0
               ? t('ks_discount').replace('{n}', formatNumber(dcfPremium, 1, locale))
               : t('ks_premium').replace('{n}', formatNumber(dcfPremium, 1, locale))}
@@ -795,7 +798,7 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
               value={raw.dcfLow != null
                 ? `${fmtL(raw.dcfFairValue, { decimals: 2 })} (${fmtL(raw.dcfLow, { decimals: 0 })}–${fmtL(raw.dcfHigh, { decimals: 0 })})`
                 : fmtL(raw.dcfFairValue, { decimals: 2 })}
-              color={dcfUpside <= 0 ? 'var(--up)' : 'var(--down)'}
+              color={dcfColor(livePrice, raw)}
             />
           )}
           {dcfUpside != null && <DcfExplained raw={raw} />}

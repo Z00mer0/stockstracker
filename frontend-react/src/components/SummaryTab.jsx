@@ -1,5 +1,5 @@
 import { formatNumber } from '../utils/format.js';
-import { dcfNoteKey } from './KeyStatsTab';
+import { dcfColor, dcfNoteKey } from './KeyStatsTab';
 import { useState, useEffect } from 'react';
 import { useBilling } from '../context/BillingContext';
 import { useLanguage, useT } from '../context/LanguageContext';
@@ -11,10 +11,9 @@ function fmt(val, decimals = 2, locale = 'pl-PL') {
   return val.toLocaleString(locale, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
-function UpsideCard({ label, value, upside, note, range }) {
+function UpsideCard({ label, value, upside, note, range, color = upside >= 0 ? 'var(--up)' : 'var(--down)' }) {
   const { locale } = useLanguage();
   if (upside == null) return null;
-  const color = upside >= 0 ? 'var(--up)' : 'var(--down)';
   return (
     <div style={{
       background: 'var(--panel-2)',
@@ -99,6 +98,7 @@ export default function SummaryTab({ symbol, livePrice, name }) {
             label={t('ks_dcf_value')}
             value={raw?.dcfFairValue}
             upside={dcfUpside}
+            color={dcfUpside != null ? dcfColor(livePrice, raw) : undefined}
             note={t(dcfNoteKey(raw))}
             range={raw?.dcfLow != null ? `${t('ks_dcf_range')}: ${fmt(raw.dcfLow, 2, locale)} – ${fmt(raw.dcfHigh, 2, locale)}` : null}
           />
