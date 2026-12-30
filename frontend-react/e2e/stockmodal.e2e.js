@@ -96,3 +96,25 @@ test('waluta bez kursu nie wchodzi do sum', async ({ page, context, user }) => {
   await expect(page.locator('main')).toContainText(/620/);
   await expect(page.locator('main')).not.toContainText(/NaN|Infinity|∞/);
 });
+
+test('wskaźniki: wyjaśnienia i założenia wyceny rozwijają się po dotknięciu', async ({ page, context, user }) => {
+  await context.route(/\/api\/financials\/keystats/, r => r.fulfill({ json: {
+    currency: 'PLN', asOf: '2026-09-30', sharesOutstanding: 1160942049, ttmRevenue: 304.51e9, ttmNetIncome: 16.145e9, equity: 148.09e9, totalAssets: 296e9,
+    revenueGrowthYoY: 0.125, financial: false, avgNetIncome: 10.23e9, avgFcf: 12.15e9, bookPerShare: 127.56,
+    dcfFairValue: 60, dcfLow: 53, dcfHigh: 70, dcfBasis: 'fcf', dcfGrowth: 0 } }));
+  await seedPortfolio(context.request, { holdings });
+  await openApp(page, user);
+  const d = await openAapl(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await d.getByRole('tab', { name: 'Wskaźniki' }).click();
+  const eps = d.getByRole('button', { name: 'EPS (TTM)' });
+  await eps.click();
+  await expect(d).toContainText('Dla tej spółki: zysk netto 16,15 mld ÷ liczba akcji 1,16 mld.');
+  await eps.click();
+  await expect(d).not.toContainText('Dla tej spółki:');
+  await d.getByRole('button', { name: /Skąd ta wycena/ }).click();
+  await expect(d).toContainText('Bierzemy środek: 11,19 mld, czyli 9,64 PLN na akcję');
+  await expect(d).toContainText('w pierwszym roku 0,0%');
+  await expect(d).not.toContainText(/\{[a-z]+\}|ks_/);
+  if (process.env.SHOT) await d.getByRole('button', { name: /Skąd ta wycena/ }).evaluate(e => e.scrollIntoView({ block: 'center' })).then(() => page.screenshot({ path: process.env.SHOT }));
+});
