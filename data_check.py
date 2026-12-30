@@ -9,7 +9,10 @@ najnowszego kwartału LPP. Rozjazd = nieudany przebieg i e-mail z GitHuba.
 import datetime
 import functools
 import json
+import pathlib
+import re
 import sys
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
 import fundamentals
@@ -149,8 +152,53 @@ def check_fx(_):
             if far(rates['PLN'] / rates.get(c, 1), nbp.get(c), 0.03)]
 
 
+def listed_symbols(root=pathlib.Path(__file__).parent / 'frontend-react/src'):
+    """Spółki wpisane w aplikacji na stałe → {symbol: nazwa z listy porównań albo None}."""
+    def block(path, name):
+        return (root / path).read_text(encoding='utf-8').split(f'const {name} = {{')[1].split('\n};')[0]
+    sectors = ''.join(block('hooks/usePortfolioMetrics.js', n) for n in ('WA_SECTOR_MAP', 'US_SECTOR_MAP'))
+    out = dict.fromkeys(re.findall(r"'([A-Z0-9.-]+)'\s*:", sectors))
+    out.update((sym, name) for name, sym in re.findall(r"name: '([^']+)',\s*ticker: '([^']+)'", block('components/KeyStatsTab.jsx', 'PEERS_BY_SYMBOL')))
+    return out
+
+
+# Nazwy skrócone na liście porównań: symbol → nazwa, pod którą spółka jest notowana.
+FULL_NAMES = {'ITX.MC': 'Industria', 'LSEG.L': 'London'}
+
+
+def symbol_problems(names, quotes):
+    """Symbol bez notowań (Santander → Erste, Block: SQ → XYZ) albo należący już do innej firmy (ATG.WA nie było Artifeksem)."""
+    def plain(text):
+        text = unicodedata.normalize('NFKD', text.lower().replace('ł', 'l'))
+        return re.sub(r'[^a-z0-9]', '', text.encode('ascii', 'ignore').decode())
+    out = []
+    for sym, name in names.items():
+        q = quotes.get(sym) or {}
+        full = ' '.join(filter(None, ((q.get('quote') or {}).get(k) for k in ('longName', 'shortName'))))
+        if q.get('notFound'):
+            out.append(f'{sym}: brak notowań')
+        elif name and full and plain(FULL_NAMES.get(sym, name.split()[0])) not in plain(full):
+            out.append(f'{sym}: w aplikacji „{name}”, na giełdzie „{full}”')
+    return out
+
+
+def check_symbols(_):
+    names, quotes = listed_symbols(), {}
+    symbols = sorted(names)
+    for i in range(0, len(symbols), 20):
+        url = f"{server.QUOTES_BASE}/api/quotes?format=map&symbols={','.join(symbols[i:i + 20])}"
+        req = server.urllib.request.Request(url, headers={'User-Agent': 'Zyskomierz/1.0 (+https://zyskomierz.com)'})
+        with server.urllib.request.urlopen(req, timeout=40) as r:
+            quotes.update(json.loads(r.read())['quotes'])
+    priced = sum(bool((quotes.get(s) or {}).get('quote')) for s in symbols)
+    problems = symbol_problems(names, quotes)
+    if not problems and priced < len(symbols) * 0.9:
+        raise RuntimeError(f'kursy tylko {priced} z {len(symbols)} spółek')
+    return problems
+
+
 def main():
-    jobs = [(s, check_stock) for s in STOCKS] + [(c, check_crypto) for c in CRYPTO] + [('waluty', check_fx), ('spółki z GPW', check_gpw)]
+    jobs = [(s, check_stock) for s in STOCKS] + [(c, check_crypto) for c in CRYPTO] + [('waluty', check_fx), ('spółki z GPW', check_gpw), ('symbole spółek', check_symbols)]
 
     def run(job):
         name, check = job
