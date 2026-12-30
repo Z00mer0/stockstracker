@@ -4,11 +4,13 @@
 // Polskie biura zapisują CSV w Windows-1250 — czytany jako UTF-8 dawał krzaki
 // w nagłówkach („Giełda”, „Wartość”), więc kolumn nie dało się dopasować.
 export function decodeCsv(buffer) {
-  // Exante zapisuje CSV w UTF-16.
-  const [a, b] = new Uint8Array(buffer, 0, Math.min(2, buffer.byteLength));
-  if (a === 0xff && b === 0xfe) return new TextDecoder('utf-16le').decode(buffer);
+  // UTF-16 (Exante, „Tekst Unicode” z Excela): znacznik na początku albo zera co drugi bajt.
+  const bytes = new Uint8Array(buffer), [a, b, , d] = bytes;
+  if ((a === 0xff && b === 0xfe) || (b === 0 && d === 0)) return new TextDecoder('utf-16le').decode(buffer);
+  if (a === 0xfe && b === 0xff) return new TextDecoder('utf-16be').decode(buffer);
   try { return new TextDecoder('utf-8', { fatal: true }).decode(buffer); }
-  catch { return new TextDecoder('windows-1250').decode(buffer); }
+  // Polskie znaki spoza UTF-8: ą, ś, ź mają w ISO-8859-2 inne kody niż w Windows-1250.
+  catch { return new TextDecoder(bytes.some(x => x === 0xb1 || x === 0xb6 || x === 0xbc || x === 0xa6 || x === 0xac) && !bytes.some(x => x === 0xb9 || x === 0x9c || x === 0x9f || x === 0x8c || x === 0x8f) ? 'iso-8859-2' : 'windows-1250').decode(buffer); }
 }
 
 // Giełda notowania w IBKR → sufiks Yahoo; giełdy z USA nie mają sufiksu.

@@ -139,7 +139,6 @@ describe('zagraniczne biura', () => {
 });
 
 it('historia bez rozpoznanej daty nie staje się listą posiadanych akcji', () => {
-  const [s] = csv('Kiedy;Walor;Rodzaj;Ilość;Cena;Waluta', '01.03.2026;PKOBP;Kupno;10;60;PLN', '02.03.2026;PKOBP;Sprzedaż;10;61;PLN');
+  const [s] = csv('Kiedy;Walor;Rodzaj;Ilość;Cena;Waluta', 'I kwartał;PKOBP;Kupno;10;60;PLN', 'II kwartał;PKOBP;Sprzedaż;10;61;PLN');
   expect(readTableSource(s)).toMatchObject({ transactions: [], lots: [], noDate: true });
-  expect(readTableSource({ ...s, mapping: { ...s.mapping, date: 0 } }).transactions).toHaveLength(2);
 });

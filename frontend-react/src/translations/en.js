@@ -2334,7 +2334,7 @@ export default {
   imp_click_to_pick:            'click to choose',
   imp_importing:                'Importing…',
   bi_too_few_rows:              'Too few rows.',
-  bi_xls_unsupported:           'The .xls format is not supported. Save the file as .xlsx or .csv and upload it again.',
+  bi_xls_unsupported:           'We could not read this .xls file. If it has a password or is damaged, open it in Excel, save it as .xlsx and upload it again.',
   bi_loading_portfolio:         'Loading portfolio…',
   ci_mode_replace:              'Replace portfolio',
   ci_mode_merge:                'Add / update',

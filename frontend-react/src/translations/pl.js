@@ -2334,7 +2334,7 @@ export default {
   imp_click_to_pick:            'kliknij aby wybrać',
   imp_importing:                'Importowanie…',
   bi_too_few_rows:              'Za mało wierszy.',
-  bi_xls_unsupported:           'Format .xls nie jest obsługiwany. Zapisz plik jako .xlsx lub .csv i wgraj ponownie.',
+  bi_xls_unsupported:           'Nie udało się odczytać tego pliku .xls. Jeśli ma hasło albo jest uszkodzony, otwórz go w Excelu, zapisz jako .xlsx i wgraj ponownie.',
   bi_loading_portfolio:         'Ładowanie portfela…',
   ci_mode_replace:              'Zastąp portfel',
   ci_mode_merge:                'Dodaj / aktualizuj',
