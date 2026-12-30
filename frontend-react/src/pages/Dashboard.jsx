@@ -9,6 +9,7 @@ import StockDetailModal from '../components/StockDetailModal';
 import EtfBadge from '../components/shared/EtfBadge.jsx';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useLanguage, useT } from '../context/LanguageContext';
+import { periodOptions } from '../utils/periodOptions.js';
 import Sparkline from '../components/shared/Sparkline';
 import TickerLogo from '../components/shared/TickerLogo';
 import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
@@ -417,7 +418,7 @@ export default function Dashboard() {
   const drift = kpi.pricesLoaded
     ? driftAlerts(priced, loadTargets(), priced.reduce((s, p) => s + p.valuePLN, 0), loadDriftThreshold())
     : [];
-  const TF_OPTIONS = ['1T', '1M', '3M', '6M', '1R', 'MAX'];
+  const TF_OPTIONS = periodOptions(['1T', '1M', '3M', '6M', '1R', 'MAX'], locale);
 
   const alerts = (
     <>
