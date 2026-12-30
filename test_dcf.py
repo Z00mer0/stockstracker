@@ -27,11 +27,6 @@ check(f and f['basis'] == 'ni', f'finansowa: {f}')
 check(V(-5.0, 2.0, 0.1, 1.0) is None and V(5.0, -2.0, 0.1, 1.0) is None, 'ujemny FCF albo zysk zwykłej spółki → brak wyceny')
 check(V(None, 2.0, 0.1, 1.0)['basis'] == 'ni', 'bez FCF → zysk netto')
 check(V(5.0, 2.0, 0.1, 0) is None and V(0, 0, 0.1, 1.0) is None, 'brak akcji / zerowa podstawa')
-# Bank: wzrost zatrzymuje część zysku; wysokie ROE prawie nic nie zmienia, zwykłej spółki to nie dotyczy
-B = lambda g, roe: V(None, 1.0, g, 1.0, financial=True, roe=roe)
-check(B(0.066, 0.19)['base'] < 0.85 * B(0.066, None)['base'], 'bank: część zysku zostaje na wzrost')
-check(all(b['low'] < b['base'] < b['high'] for b in (B(g / 100, r / 100) for g in range(0, 16) for r in range(2, 61))), 'bank: kolejność wariantów')
-check(V(1.0, 1.0, 0.1, 1.0, roe=0.1) == V(1.0, 1.0, 0.1, 1.0), 'ROE liczy się tylko w instytucji finansowej')
 S = lambda price: server._snapshot_dcf({'avgFcf': 1.0, 'avgNetIncome': 1.0, 'steadyGrowth': 0.0, 'sharesOutstanding': 1.0}, price)
 check(S(None) and S(flat) and S(flat / 2.9) and not S(flat / 3.1) and not S(flat * 3.1), 'wycena dalej niż 3× od kursu znika')
 

@@ -1070,7 +1070,7 @@ def _fetch_calendar(week):
         return stale if stale is not None else []
 
 def _dcf_valuation(fcf, net_income, growth_rate, shares, financial=False,
-                   terminal_growth=0.03, years=10, roe=None):
+                   terminal_growth=0.03, years=10):
     """Uproszczony DCF w trzech wariantach → {'low','base','high','basis','growth'} albo None.
 
     Podstawa: średnia wolnych przepływów (FCF) i zysku netto z przeciętnego roku
@@ -1078,8 +1078,7 @@ def _dcf_valuation(fcf, net_income, growth_rate, shares, financial=False,
     rozliczeń z klientami, sam zysk — inwestycji. 23.12.2026 na 108 spółkach: wycena w granicach
     0,5–2 kursów u 82% zamiast 52% (na 93 innych: 63%), gdy liczyła się wolna gotówka z jednego roku.
     - Instytucje finansowe (banki, brokerzy, ubezpieczyciele) —
-      zysk netto, bo FCF banku nie mówi nic o jego wartości. Wzrost wymaga kapitału, więc co roku
-      wypłacalna jest tylko część zysku: 1 − wzrost / ROE.
+      zysk netto, bo FCF banku nie mówi nic o jego wartości.
     - Ujemny FCF albo zysk zwykłej spółki → brak wyceny zamiast liczby z kosmosu.
     - Wzrost: 0-15%, liniowo wygasa do 3% przez 10 lat.
     - Warianty: pesymistyczny (dyskonto 11%, połowa wzrostu), bazowy (10%),
@@ -1094,18 +1093,14 @@ def _dcf_valuation(fcf, net_income, growth_rate, shares, financial=False,
     if not base_cf or base_cf <= 0 or not shares or shares <= 0:
         return None
     g0 = min(max(growth_rate or 0.0, 0.0), 0.15)
-    roe = roe if financial and roe and roe > 0 else None
-    paid = lambda g: max(0.0, 1 - g / roe) if roe else 1.0
-    if roe and roe <= 0.10:
-        g0 = 0.0             # zarabia mniej niż dyskonto: szybszy wzrost nie dodaje wartości
 
     def run(g_start, rate):
         pv, cf = 0.0, float(base_cf)
         for t in range(1, years + 1):
             g = g_start + (terminal_growth - g_start) * (t - 1) / (years - 1)
             cf *= 1 + g
-            pv += cf * paid(g) / (1 + rate) ** t
-        pv += cf * (1 + terminal_growth) * paid(terminal_growth) / (rate - terminal_growth) / (1 + rate) ** years
+            pv += cf / (1 + rate) ** t
+        pv += cf * (1 + terminal_growth) / (rate - terminal_growth) / (1 + rate) ** years
         return pv / shares
 
     return {'low': run(g0 * 0.5, 0.11), 'base': run(g0, 0.10), 'high': run(g0 * 1.25, 0.09),
@@ -1114,9 +1109,7 @@ def _dcf_valuation(fcf, net_income, growth_rate, shares, financial=False,
 
 def _snapshot_dcf(snap, price=None):
     """Wycena DCF. Dalej niż trzykrotność od kursu model po prostu nie pasuje do spółki — wtedy None."""
-    income, equity = snap.get('ttmNetIncome'), snap.get('equity')
-    dcf = _dcf_valuation(snap.get('avgFcf'), snap.get('avgNetIncome'), snap.get('steadyGrowth'), snap.get('sharesOutstanding'), snap.get('financial'),
-                         roe=income / equity if income and equity and equity > 0 else None)
+    dcf = _dcf_valuation(snap.get('avgFcf'), snap.get('avgNetIncome'), snap.get('steadyGrowth'), snap.get('sharesOutstanding'), snap.get('financial'))
     return None if dcf and price and not 1 / 3 <= dcf['base'] / price <= 3 else dcf
 
 
