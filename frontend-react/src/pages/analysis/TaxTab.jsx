@@ -1,18 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, Hourglass, Info, Lightbulb, PartyPopper, Sprout, TriangleAlert } from 'lucide-react';
+import { useBilling } from '../../context/BillingContext';
 import { usePrivacy } from '../../context/PrivacyContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { useApp } from '../../context/AppContext';
-import { Badge, Button, Callout, Card, EmptyState, Fold, Input, SegmentedControl } from '../../components/ui';
+import { Badge, Button, Callout, Card, EmptyState, Fold, Input, SegmentedControl, Stat } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import TickerLogo from '../../components/shared/TickerLogo.jsx';
+import { ProHint } from '../../components/ProGate.jsx';
 import YearEndBanner from '../../components/YearEndBanner.jsx';
 import { usePit38, loadPit38Basis } from '../../hooks/usePit38.js';
 import { usePriorLosses } from '../../hooks/usePriorLosses.js';
 import { fetchFxRates } from '../../hooks/useFxBreakdown.js';
 import { lastSellDate } from '../../utils/taxHarvest.js';
-import { lossesFromHistory, optimizerPlan, withLots } from '../../utils/taxOptimizer.js';
+import { lossSaving, lossesFromHistory, optimizerPlan, withLots } from '../../utils/taxOptimizer.js';
 import { isCryptoSymbol } from '../../utils/crypto.js';
 import { isFundSymbol } from '../../utils/funds.js';
 import { localDate } from '../../utils/localDate.js';
@@ -27,6 +29,7 @@ import OkiAccountCard from '../../components/OkiAccountCard.jsx';
 // przychód po ostatnim kursie NBP (utils/taxOptimizer.js).
 
 export default function TaxTab({ enriched, accountType }) {
+  const { isPro } = useBilling();
   const t = useT();
   const { locale } = useLanguage();
   const { isPrivate } = usePrivacy();
@@ -111,6 +114,38 @@ export default function TaxTab({ enriched, accountType }) {
       <div className="space-y-4">
         <OkiAccountCard positions={enriched} />
         <EmptyState icon={PartyPopper} title={t('tax_opt_title')} description={t('tax_opt_ike_note').replace('{type}', accountType)} />
+      </div>
+    );
+  }
+
+  const priorLosses = (
+    <PriorLossesCard
+      year={year} stored={stored} loading={lossesLoading} historyLosses={historyLosses}
+      items={plan.after.items} onSave={saveLosses}
+    />
+  );
+  const disclaimer = <p className="rounded-card-sm border border-line bg-panel-2 px-4 py-3 text-tiny leading-relaxed text-faint">{t('txo_disclaimer')}</p>;
+
+  // Plan Darmowy: ile da się zaoszczędzić; które pozycje i ile sprzedać — w Pro.
+  if (!isPro) {
+    const saving = lossSaving({ realized: pit.totals.income, year, losses, positions, today });
+    const unpriced = positions.some(p => p.price == null || p.rate == null);
+    const amount = v => (lossesLoading || pitLoading ? '…' : `${exact ? '' : '≈ '}${fmt(v, 0)} zł`);
+    return (
+      <div className="space-y-4">
+        <YearEndBanner />
+        <Card collapsible collapseKey="txo" title={t('txo_title')}>
+          <div className="grid gap-3 px-4 pb-4 pt-1">
+            <div className="grid grid-cols-2 gap-3">
+              <Stat blur={isPrivate} label={t('txo_tax_year').replace('{year}', year)} value={amount(plan.now.tax)} />
+              <Stat blur={isPrivate} label={t('txo_free_saving')} value={amount(saving)} tone={saving > 0 ? 'up' : undefined} />
+            </div>
+            <p className="text-small text-dim">{t(saving > 0 ? 'txo_free_how' : 'txo_free_zero')}{unpriced && ` ${t('txo_free_unpriced')}`}</p>
+            <ProHint>{t('pro_f_tax_hint')}</ProHint>
+          </div>
+        </Card>
+        {priorLosses}
+        {disclaimer}
       </div>
     );
   }
@@ -253,12 +288,8 @@ export default function TaxTab({ enriched, accountType }) {
         )}
       </Card>
 
-      <PriorLossesCard
-        year={year} stored={stored} loading={lossesLoading} historyLosses={historyLosses}
-        items={plan.after.items} onSave={saveLosses}
-      />
-
-      <p className="rounded-card-sm border border-line bg-panel-2 px-4 py-3 text-tiny leading-relaxed text-faint">{t('txo_disclaimer')}</p>
+      {priorLosses}
+      {disclaimer}
     </div>
   );
 }

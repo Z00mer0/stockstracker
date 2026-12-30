@@ -1,5 +1,6 @@
 import { formatNumber } from '../utils/format.js';
 import { useState, useEffect } from 'react';
+import { useBilling } from '../context/BillingContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import AiText from './shared/AiText';
 import ProfileSource from './shared/ProfileSource';
@@ -41,6 +42,7 @@ function UpsideCard({ label, value, upside, note, range }) {
 }
 
 export default function SummaryTab({ symbol, livePrice, name }) {
+  const { isPro, aiDone } = useBilling();
   const t = useT();
   const { locale, language } = useLanguage();
   const [raw, setRaw] = useState(null);
@@ -76,7 +78,7 @@ export default function SummaryTab({ symbol, livePrice, name }) {
         else setSummaryError(json.error === 'err_ai_limit' ? t('err_ai_limit') : json.error || t('fin_summary_missing'));
       })
       .catch(() => setSummaryError(t('connection_error')))
-      .finally(() => setSummaryLoading(false));
+      .finally(() => { setSummaryLoading(false); aiDone(); });
   }
 
   const dcfUpside = livePrice && raw?.dcfFairValue
@@ -115,12 +117,12 @@ export default function SummaryTab({ symbol, livePrice, name }) {
         <div>
           <AiText text={summary} />
           <ProfileSource profile={profile} />
-          <span
+          {isPro && <span
             style={{ display: 'inline-block', marginLeft: 8, fontSize: 12, color: 'var(--text-faint)', cursor: 'pointer', textDecoration: 'underline' }}
             onClick={() => fetchSummary(true)}
           >
             {t('ai_refresh')}
-          </span>
+          </span>}
         </div>
       ) : (
         <div>

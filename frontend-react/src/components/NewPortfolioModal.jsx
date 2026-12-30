@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { useBilling } from '../context/BillingContext';
 import { useT } from '../context/LanguageContext';
+import { ProLock } from './ProGate.jsx';
 import { Button, Field, Input, Modal, SegmentedControl } from './ui';
 import { ACCOUNT_TYPES } from '../utils/accounts.js';
 
@@ -9,6 +11,7 @@ const CURRENCIES = ['PLN', 'USD', 'EUR', 'GBP'];
 // forImport — portfel powstaje pod plik z biura: liczy się waluta tego rachunku.
 export default function NewPortfolioModal({ onClose, onCreated, forImport = false }) {
   const { createPortfolio, portfolios } = useApp();
+  const { isPro, free } = useBilling();
   const t = useT();
   const [name, setName]         = useState(portfolios.length ? '' : t('np_first_name'));
   const [currency, setCurrency] = useState('PLN');
@@ -29,6 +32,14 @@ export default function NewPortfolioModal({ onClose, onCreated, forImport = fals
     } finally {
       setSaving(false);
     }
+  }
+
+  if (!isPro && portfolios.length >= free.portfolios) {
+    return (
+      <Modal size="sm" title={t('new_portfolio_title')} onClose={onClose}>
+        <ProLock title={t('pro_portfolios').replace('{n}', free.portfolios)} description={t('pro_portfolios_hint')} onLeave={onClose} />
+      </Modal>
+    );
   }
 
   return (

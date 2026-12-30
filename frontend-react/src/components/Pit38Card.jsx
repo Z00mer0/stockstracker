@@ -1,6 +1,7 @@
 import { formatDate } from '../utils/format.js';
 import { useMemo, useState } from 'react';
 import { Download, Info, TriangleAlert } from 'lucide-react';
+import { useBilling } from '../context/BillingContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import { usePit38, loadPit38Basis, PIT38_BASIS_KEY } from '../hooks/usePit38.js';
@@ -8,6 +9,7 @@ import { lsSet } from '../utils/safeStorage.js';
 import { pit38CSV, lossCarryForward } from '../utils/pit38.js';
 import { lossesFromHistory, taxFor } from '../utils/taxOptimizer.js';
 import { usePriorLosses } from '../hooks/usePriorLosses.js';
+import { ProHint } from './ProGate.jsx';
 import YearEndBanner from './YearEndBanner.jsx';
 import { Badge, Button, Callout, Card, EmptyState, Select, Stat, Table } from './ui';
 import { cx } from './ui/cx.js';
@@ -20,6 +22,7 @@ function defaultYear(years, now = new Date()) {
 }
 
 export default function Pit38Card() {
+  const { isPro } = useBilling();
   const t = useT();
   const { locale } = useLanguage();
   const { isPrivate } = usePrivacy();
@@ -62,18 +65,40 @@ export default function Pit38Card() {
     URL.revokeObjectURL(a.href);
   }
 
+  const pickers = (
+    <>
+      <Select aria-label={t('pit38_basis')} value={basis} onChange={e => { setBasis(e.target.value); lsSet(PIT38_BASIS_KEY, e.target.value); }} className="w-full sm:w-40">
+        <option value="settlement">{t('pit38_basis_settlement')}</option>
+        <option value="trade">{t('pit38_basis_trade')}</option>
+      </Select>
+      <Select aria-label={t('pit38_year')} value={year} onChange={e => setPicked(Number(e.target.value))} className="w-24">
+        {years.map(y => <option key={y} value={y}>{y}</option>)}
+      </Select>
+    </>
+  );
+
+  // Plan Darmowy: sama kwota podatku (z ostrzeżeniami, gdy może być niepełna).
+  if (!isPro) {
+    const missing = totals.missingRates + (hasCrypto ? crypto.missingRates : 0) + (hasDivs ? dividends.missingRates : 0);
+    return (
+      <Card collapsible collapseKey="pit38" title={t('pit38_title')} actions={<div className="flex flex-wrap items-center gap-2">{pickers}</div>}>
+        <div className="grid gap-3 px-4 pb-4 pt-3">
+          {year === currentYear && <YearEndBanner link />}
+          <Stat blur={isPrivate} label={t('pit38_total_due')} value={pending || loading ? '…' : `${fmt(taxAll, 0)} zł`} tone={taxAll > 0 ? 'warn' : undefined} />
+          {!loading && missing > 0 && <Callout tone="warn" icon={TriangleAlert}>{t('pit38_missing_rates_any').replace('{n}', missing)}</Callout>}
+          {totals.uncovered > 0 && <Callout tone="warn" icon={TriangleAlert}>{t('pit38_uncovered').replace('{n}', totals.uncovered)}</Callout>}
+          <ProHint>{t('pro_f_pit_hint')}</ProHint>
+        </div>
+      </Card>
+    );
+  }
+
   return (
     <Card collapsible collapseKey="pit38"
       title={t('pit38_title')}
       actions={(
         <div className="flex flex-wrap items-center gap-2">
-          <Select aria-label={t('pit38_basis')} value={basis} onChange={e => { setBasis(e.target.value); lsSet(PIT38_BASIS_KEY, e.target.value); }} className="w-full sm:w-40">
-            <option value="settlement">{t('pit38_basis_settlement')}</option>
-            <option value="trade">{t('pit38_basis_trade')}</option>
-          </Select>
-          <Select aria-label={t('pit38_year')} value={year} onChange={e => setPicked(Number(e.target.value))} className="w-24">
-            {years.map(y => <option key={y} value={y}>{y}</option>)}
-          </Select>
+          {pickers}
           <Button size="sm" variant="primary" icon={Download} disabled={(!rows.length && !hasCrypto && !hasDivs) || loading} onClick={download}>CSV</Button>
         </div>
       )}

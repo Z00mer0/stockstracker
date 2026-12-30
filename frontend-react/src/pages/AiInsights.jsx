@@ -4,7 +4,8 @@ import { useApp } from '../context/AppContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { PageSkeleton } from '../components/RouteFallback';
 import PortfolioReview from '../components/PortfolioReview';
-import ProGate from '../components/ProGate.jsx';
+import ProGate, { AiGate } from '../components/ProGate.jsx';
+import { reviewKey } from '../utils/reviewContext.js';
 import { useBilling } from '../context/BillingContext';
 import ConfirmModal from '../components/ConfirmModal';
 import AiText from '../components/shared/AiText';
@@ -101,15 +102,16 @@ function wordCount(text) {
 }
 
 export default function AiInsights() {
-  const { isPro } = useBilling();
-  const { portfolio, activePortfolio, loading: appLoading } = useApp();
+  const { isPro, loading: planLoading } = useBilling();
+  const { portfolio, activePortfolio, activePortfolioId, displayCurrency, loading: appLoading } = useApp();
   const t = useT();
   const { locale, language } = useLanguage();
   const [data, setData]           = useState(null);
   const [loading, setLoading]     = useState(false);
   const [error, setError]         = useState(null);
   const [manual, setManual]       = useState(loadManual);
-  const [activeTab, setActiveTab] = useState('ai');
+  const [picked, setActiveTab]    = useState(null);
+  const activeTab = picked ?? (isPro ? 'ai' : 'review');
   const [editingNew, setEditingNew] = useState(null);
 
   const allSymbols = [...new Set(portfolio.map(p => p.symbol).filter(Boolean))];
@@ -137,7 +139,7 @@ export default function AiInsights() {
   }, []);
 
   const load = useCallback(async () => {
-    if (!allSymbols.length || !isPro) return;
+    if (!allSymbols.length || !isPro || planLoading) return;
     setLoading(true); setError(null);
     try {
       const base = import.meta.env.VITE_API_URL ?? '';
@@ -173,7 +175,7 @@ export default function AiInsights() {
       setError(e.message || t('error'));
     } finally { setLoading(false); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allSymbols.join(','), isPro, language]);
+  }, [allSymbols.join(','), isPro, planLoading, language]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -236,8 +238,8 @@ export default function AiInsights() {
       />
 
       <TabPanel tabsId="ai" value={activeTab}>
-        {activeTab === 'review' && <ProGate name="pro_f_ai"><PortfolioReview /></ProGate>}
-        {activeTab === 'ai' && !isPro && <ProGate name="pro_f_ai" />}
+        {activeTab === 'review' && <AiGate item={`review:${reviewKey(activePortfolioId, displayCurrency)}`}><PortfolioReview /></AiGate>}
+        {activeTab === 'ai' && !isPro && <ProGate name="pro_f_ai_all" />}
 
         {activeTab === 'ai' && isPro && (
           <div className="space-y-3">

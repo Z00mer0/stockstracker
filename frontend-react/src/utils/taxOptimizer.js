@@ -149,6 +149,15 @@ export function optimizerPlan({ realized, year, losses, positions, selection = {
   };
 }
 
+// O ile spadłby podatek roku po sprzedaży wszystkich pozycji na minusie, które rozliczą się jeszcze w tym roku.
+export function lossSaving({ realized, year, losses, positions, today }) {
+  const selection = {};
+  for (const p of positions) {
+    if (saleResult(p, { qty: p.qty }).result < 0 && !(p.sellBy && p.sellBy < today)) selection[p.key] = { qty: p.qty };
+  }
+  return Math.max(0, -optimizerPlan({ realized, year, losses, positions, selection }).taxDelta);
+}
+
 // Ile dni zostało na sprzedaż do dnia `last` włącznie (dziś = 1); 0 — po terminie.
 export function daysLeft(today, last) {
   if (!last) return 0;

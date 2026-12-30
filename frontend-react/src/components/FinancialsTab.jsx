@@ -1,6 +1,7 @@
 import { formatNumber, formatLarge } from '../utils/format.js';
 import AiText from './shared/AiText';
-import ProGate from './ProGate.jsx';
+import { AiGate } from './ProGate.jsx';
+import { useBilling } from '../context/BillingContext';
 import { useState, useEffect, useRef } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { useIsMobile } from '../hooks/useIsMobile.js';
@@ -243,6 +244,7 @@ function ValuationCard({ label, value, sub }) {
 
 export default function FinancialsTab({ symbol, livePrice, companyName }) {
   const isMobile = useIsMobile();
+  const { isPro, aiDone } = useBilling();
   const { locale, language } = useLanguage();
   const t = useT();
   const fmtL = (val) => fmtLarge(val, locale);
@@ -412,6 +414,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
       setAnalysisError(e.message || 'err_groq_failed');
     } finally {
       setAnalysisLoading(false);
+      aiDone();
     }
   }
 
@@ -685,13 +688,13 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
       )}
 
       {/* ── AI Fundamental Analysis ─────────────────────────────────────── */}
-      <ProGate name="pro_f_ai">
+      <AiGate item={`analyze:${symbol}`}>
       <div style={{ marginTop: 32, borderTop: '1px solid var(--border)', paddingTop: 20 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
           <h3 style={{ margin: 0, fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>
             🧠 {t('ai_analysis_title')}
           </h3>
-          {(analysisLoaded || analysisError) && !analysisLoading && (
+          {(isPro ? analysisLoaded || analysisError : analysisError) && !analysisLoading && (
             <button
               onClick={() => generateAnalysis(true)}
               style={{ fontSize: 12, padding: '3px 10px', border: '1px solid var(--border)', borderRadius: 4, background: 'var(--card)', color: 'var(--text)', cursor: 'pointer' }}
@@ -727,7 +730,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
           </>
         )}
       </div>
-      </ProGate>
+      </AiGate>
     </div>
   );
 }

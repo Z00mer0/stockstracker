@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Compass, RefreshCw, Sparkles, TriangleAlert } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useBilling } from '../context/BillingContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { valueBond, fetchBondIndexes } from '../services/bondService';
-import { AI_REVIEW_KEY, buildReviewContext, contextIn } from '../utils/reviewContext.js';
+import { AI_REVIEW_KEY, buildReviewContext, contextIn, reviewKey } from '../utils/reviewContext.js';
 import { Button, Callout, Card, Spinner } from './ui';
 import AiText from './shared/AiText';
 import ConfirmModal from './ConfirmModal';
@@ -15,6 +16,7 @@ export default function PortfolioReview() {
     portfolio, bonds, otherAssets, cash, fxRates, transactions,
     activePortfolio, activePortfolioId, displayCurrency,
   } = useApp();
+  const { isPro, aiDone } = useBilling();
   const t = useT();
   const { locale, language } = useLanguage();
 
@@ -57,7 +59,7 @@ export default function PortfolioReview() {
       const resp = await fetch('/api/portfolio-review', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', },
-        body: JSON.stringify({ context: ctx, portfolioKey: `${activePortfolioId || 'all'}${displayCurrency === 'PLN' ? '' : `:${displayCurrency}`}`, force, lang: language }),
+        body: JSON.stringify({ context: ctx, portfolioKey: reviewKey(activePortfolioId, displayCurrency), force, lang: language }),
       });
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({}));
@@ -88,6 +90,7 @@ export default function PortfolioReview() {
       setError(e.message || 'err_groq_failed');
     } finally {
       setLoading(false);
+      aiDone();
     }
   }
 
@@ -102,7 +105,7 @@ export default function PortfolioReview() {
     <Card
       title={<span className="inline-flex items-center gap-2"><Compass size={15} aria-hidden className="text-accent-text" />{t('review_title')}</span>}
       actions={started && !loading && text
-        ? <Button size="sm" icon={RefreshCw} onClick={() => generate(true)}>{t('review_regenerate')}</Button>
+        ? isPro && <Button size="sm" icon={RefreshCw} onClick={() => generate(true)}>{t('review_regenerate')}</Button>
         : (!started || (!loading && !text)) && <Button size="sm" variant="primary" icon={Sparkles} onClick={() => (consented() ? generate(false) : setAsking(true))}>{t('review_generate')}</Button>}
     >
       <div className="grid gap-3 p-4">

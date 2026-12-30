@@ -147,7 +147,6 @@ h2 { font-size: clamp(30px, 4vw, 50px); }
 .price tr > :last-child small { color: #cdd1f5; }
 .price td span { display: inline-block; width: 22px; height: 22px; overflow: hidden; text-indent: 40px; white-space: nowrap; background: center / contain no-repeat; vertical-align: middle; }
 .price .yes span { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233ddba0' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 13 4 4L19 7'/%3E%3C/svg%3E"); }
-.price .no span { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='%23727d99' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M7 12h10'/%3E%3C/svg%3E"); }
 
 .faq { padding-bottom: clamp(84px, 10vw, 130px); }
 .faq h2 { margin-bottom: 28px; }
@@ -214,8 +213,10 @@ footer a + a { margin-left: 20px; }
   .mix .tall:last-child { height: 235px; }
   .all dl { grid-template-columns: minmax(0, 1fr); }
   .safe li, .safe li:nth-child(n + 4) { grid-column: 1 / -1; padding: 20px; }
-  .price th, .price td { padding: 12px 6px; font-size: 15px; }
-  .price th:first-child { width: 44%; }
+  .price th, .price td { padding: 12px 4px; font-size: 15px; }
+  .price th:first-child { width: 34%; }
+  .price tbody th { font-size: 14px; line-height: 1.4; }
+  .price td { font-size: 13px; line-height: 1.4; }
   .price thead th { font-size: 17px; }
   .price small { font-size: 12.5px; }
 }

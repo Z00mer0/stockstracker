@@ -1987,6 +1987,14 @@ if DATABASE_URL:
                     accepted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                     PRIMARY KEY (username, kind, version)
                 )""")
+            # Analizy AI obejrzane w planie Darmowym (billing.FREE_AI na miesiąc).
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS ai_free (
+                    username TEXT NOT NULL,
+                    month    TEXT NOT NULL,
+                    item     TEXT NOT NULL,
+                    PRIMARY KEY (username, month, item)
+                )""")
             # Oświadczenia o odstąpieniu zostają po usunięciu konta (zwrot, dowód rozliczenia),
             # dlatego bez nazwy użytkownika: tylko losowy numer klienta (billing.ref).
             cur.execute("""
@@ -3356,7 +3364,7 @@ _DUMMY_HASH = hash_password(secrets.token_hex(16))
 _DEMO_TTL = 24 * 3600
 
 # Tabele z danymi jednej osoby (test_account_delete.py pilnuje, żeby żadnej nie brakowało).
-_USER_TABLES = ('billing', 'consents', 'email_codes', 'portfolios', 'user_watchlist', 'user_goals', 'user_settings', 'user_portfolio_groups', 'user_insights', 'user_journal', 'user_tax_losses',
+_USER_TABLES = ('billing', 'ai_free', 'consents', 'email_codes', 'portfolios', 'user_watchlist', 'user_goals', 'user_settings', 'user_portfolio_groups', 'user_insights', 'user_journal', 'user_tax_losses',
                 'financials_own', 'share_links', 'portfolio_alerts', 'portfolio_reviews', 'push_subscriptions', 'push_sent', 'portfolio_access',
                 'sessions', 'passkeys', 'widget_tokens', 'users')
 
@@ -3446,7 +3454,7 @@ def _mail_later(to, message):
 
 
 # ── Plany Darmowy i Pro (billing.py) ─────────────────────────────────────────
-_PRO_PATHS = {'/api/portfolio-review', '/api/analyze', '/api/financials/summary', '/api/espi-digest'}      # analizy AI
+_PRO_PATHS = {'/api/espi-digest'}      # opisy wszystkich spółek naraz; pojedyncze analizy AI: _ai_plan_used_up
 _APP_URL = os.environ.get('APP_URL', 'https://zyskomierz.com').rstrip('/')
 
 
@@ -3620,6 +3628,13 @@ def _is_pro(username):
     except Exception as e:
         log.warning(f'[billing] {type(e).__name__}')
         return True
+
+
+def _ai_free_used(username):
+    """Analizy AI obejrzane w tym miesiącu w planie Darmowym, np. ['summary:AAPL', 'review:all']."""
+    with _conn() as c, c.cursor() as cur:
+        cur.execute('SELECT item FROM ai_free WHERE username=%s AND month=%s', (username, f'{datetime.datetime.now(_WARSAW):%Y-%m}'))
+        return [r[0] for r in cur.fetchall()]
 
 
 def _purge_old_demo_users():
@@ -6759,7 +6774,7 @@ def _run_push_checks():
                                 (username,))
                     mrow_m = cur.fetchone()
                 for kind, period_start, key, period_param in (_report_periods(month_end) if mrow_m and mrow_m[0] else []):
-                    if _already_sent(username, key):
+                    if _already_sent(username, key) or (kind != 'month' and not _is_pro(username)):
                         continue
                     ccy = 'PLN' if mrow_m[2] else _account_currency(username)
                     if not fx_rates.get(ccy):
@@ -7278,8 +7293,36 @@ class Handler(SimpleHTTPRequestHandler):
             raise ValueError('Expected JSON object')
         return body
 
+    def _ai_plan_used_up(self, username, item):
+        """Plan Darmowy: billing.FREE_AI różnych analiz w miesiącu, powrót do już obejrzanej się nie liczy.
+        402, gdy nic nie zostało. Analizę dolicza dopiero _ai_done, więc nieudana nic nie kosztuje."""
+        self._ai_item = None
+        if _is_pro(username):
+            return False
+        try:
+            used = _ai_free_used(username)
+        except Exception as e:
+            log.warning(f'[ai_free] {type(e).__name__}')
+            return False
+        if item not in used and len(used) >= billing.FREE_AI:
+            self.send_json(402, {'error': 'ai_free_used'})
+            return True
+        self._ai_item = (username, item)
+        return False
+
+    def _ai_done(self):
+        if not self._ai_item:
+            return
+        username, item = self._ai_item
+        try:
+            with _conn() as c, c.cursor() as cur:
+                cur.execute('INSERT INTO ai_free (username, month, item) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING',
+                            (username, f'{datetime.datetime.now(_WARSAW):%Y-%m}', item))
+        except Exception as e:
+            log.warning(f'[ai_free] {type(e).__name__}')
+
     def _pro_required(self, path):
-        """Analizy AI są w planie Pro: 402, gdy konto go nie ma."""
+        """Funkcje tylko z planu Pro: 402, gdy konto go nie ma."""
         if path not in _PRO_PATHS:
             return False
         username = get_username(self)
@@ -7460,6 +7503,7 @@ class Handler(SimpleHTTPRequestHandler):
         else:
             self.send_json(404, {'error': 'not found'}); return
         self.send_json(200, {'enabled': True, 'test': True, 'ready': billing.ready(), 'prices': billing.PRICES, 'termsVersion': TERMS_VERSION,
+                             'free': {'portfolios': billing.FREE_PORTFOLIOS, 'ai': billing.FREE_AI}, 'aiUsed': _ai_free_used(username),
                              'withdrawal': _receipt(_withdrawal(row['ref'])), **billing.state(row)})
 
     def _try_billing(self, path):
@@ -8343,8 +8387,10 @@ class Handler(SimpleHTTPRequestHandler):
                 app_price = float(qs.get('price', '') or 0) or None
             except ValueError:
                 app_price = None
-            force = qs.get('force') == '1'
             lang = _lang(qs.get('lang'))
+            if self._ai_plan_used_up(username, f'summary:{symbol}'):
+                return
+            force = qs.get('force') == '1' and not self._ai_item      # odświeżanie analiz jest w Pro
             no_data = (f'Not enough data on {symbol}. Load its financials in the Analysis tab.' if lang == 'en' else
                        f'Brak wystarczających danych o spółce {symbol} — wczytaj dane finansowe w zakładce Analiza.')
 
@@ -8366,6 +8412,7 @@ class Handler(SimpleHTTPRequestHandler):
                         (_cache_key(symbol, lang), symbol, symbol))
                     row = cur.fetchone()
                 if row:
+                    self._ai_done()
                     self.send_json(200, {'summary': row[0], 'cached': True, 'profile': _stored_profile(symbol)[0]}); return
             except LookupError:
                 pass
@@ -8499,6 +8546,7 @@ class Handler(SimpleHTTPRequestHandler):
                         text = company_text.with_profile(about, text, results, valuation, lang=lang)
                     else:
                         text = company_text.with_facts(text, results, valuation)
+                self._ai_done()
                 if resp.choices[0].finish_reason == 'length':
                     self.send_json(200, {'summary': text + _AI_TRUNCATED_NOTE[lang], 'profile': profile}); return
                 if private or not whole:      # nieudane tłumaczenie: następnym razem spróbujemy znowu
@@ -9732,6 +9780,8 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(400, {'error': 'unsupported account type'}); return
             pid = secrets.token_hex(12)
             try:
+                if not _is_pro(username) and len(list_portfolios(username)) >= billing.FREE_PORTFOLIOS:
+                    self.send_json(402, {'error': 'portfolio_limit'}); return
                 create_portfolio(username, pid, name, currency, account_type)
                 if body.get('example') is True:
                     save_portfolio_data(pid, _demo_seed_data())
@@ -10135,6 +10185,9 @@ class Handler(SimpleHTTPRequestHandler):
             import re as _re
             if not _re.match(r'^[A-Z0-9.\-]{1,15}$', symbol) or period not in ('annual', 'quarterly'):
                 self.send_json(400, {'error': 'invalid_params'}); return
+            if self._ai_plan_used_up(username, f'analyze:{symbol}'):
+                return
+            force = force and not self._ai_item
 
             # Check DB cache (skip if force=true)
             row = None
@@ -10158,6 +10211,7 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_json(500, {'error': 'err_db'}); return
 
             if row:
+                self._ai_done()
                 cached_text = row[0]
                 self.send_response(200)
                 self.send_header('Content-Type', 'text/event-stream')
@@ -10263,6 +10317,8 @@ class Handler(SimpleHTTPRequestHandler):
                         full_text.append(text)
                         self.wfile.write(f'data: {json.dumps({"text": text})}\n\n'.encode('utf-8'))
                         self.wfile.flush()
+                if full_text:
+                    self._ai_done()
                 if finish == 'length':
                     self.wfile.write(f'data: {json.dumps({"text": _AI_TRUNCATED_NOTE[lang]})}\n\n'.encode('utf-8'))
                     full_text = []
@@ -10311,6 +10367,9 @@ class Handler(SimpleHTTPRequestHandler):
             force = body.get('force', False)
             if not isinstance(ctx, dict) or not ctx.get('positions'):
                 self.send_json(400, {'error': 'err_empty_portfolio'}); return
+            if self._ai_plan_used_up(username, 'review:' + str(body.get('portfolioKey', 'all'))[:64]):
+                return
+            force = force and not self._ai_item
 
             # Cache: one review per user+portfolio, refreshed at most weekly unless forced
             row = None
@@ -10326,6 +10385,7 @@ class Handler(SimpleHTTPRequestHandler):
                     log.warning(f'[portfolio-review] db error: {e}')
 
             if row:
+                self._ai_done()
                 cached_text = row[0]
                 created_iso = row[1].isoformat() if row[1] else None
                 self.send_response(200)
@@ -10398,6 +10458,8 @@ class Handler(SimpleHTTPRequestHandler):
                         full_text.append(text)
                         self.wfile.write(f'data: {json.dumps({"text": text})}\n\n'.encode('utf-8'))
                         self.wfile.flush()
+                if full_text:
+                    self._ai_done()
                 if finish == 'length':
                     self.wfile.write(f'data: {json.dumps({"text": _AI_TRUNCATED_NOTE[lang]})}\n\n'.encode('utf-8'))
                     full_text = []
