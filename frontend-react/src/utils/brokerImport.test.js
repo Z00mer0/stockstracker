@@ -25,6 +25,7 @@ describe('normalizeSymbol — sufiksy XTB → Yahoo', () => {
   it('CCC na GPW to od 2026 Modivo; amerykańskie CCC zostaje', () => {
     expect(['CCC.PL', 'CCC.WA', 'CCC.US'].map(normalizeSymbol)).toEqual(['MDV.WA', 'MDV.WA', 'CCC']);
     expect(suggestYahooSymbol('CCC.WA')).toBe('MDV.WA');
+    expect(['SPL.PL', 'SPL.WA'].map(normalizeSymbol)).toEqual(['EBP.WA', 'EBP.WA']);
   });
 
   it('Samsung (GDR, Londyn IOB): SMSN.UK i SMSN.L → SMSN.IL w USD', () => {

@@ -1216,3 +1216,14 @@ test('porównanie IKE, IKZE, OKI i zwykłego konta', async ({ page, context, use
   await expect(page.locator('[data-account]').first()).toHaveAttribute('data-account', 'oki');
   if (process.env.SHOT) { await page.getByLabel('Wypłacę w wieku').fill('65'); await page.waitForTimeout(300); await page.screenshot({ path: process.env.SHOT, fullPage: true }); }
 });
+
+test('raport za miniony okres: bez spółek kupionych dopiero po nim', async ({ page, context, user }) => {
+  const pf = await seedPortfolio(context.request, {
+    holdings: [{ symbol: 'AAPL', qty: 5, avgPrice: 100, currency: 'USD' }, { symbol: 'PKO.WA', qty: 5, avgPrice: 50, currency: 'PLN' }],
+    transactions: [{ id: 'p1', type: 'BUY', symbol: 'PKO.WA', qty: 5, price: 50, currency: 'PLN', date: day(0) }],
+    snapshots: Object.fromEntries(Array.from({ length: 70 }, (_, i) => [day(-70 + i), 2500 + i])),
+  });
+  await openApp(page, user, { portfolioId: pf.id, path: '/report' });
+  await expect(page.locator('main')).toContainText('AAPL', { timeout: 20_000 });
+  await expect(page.locator('main')).not.toContainText('PKO');
+});

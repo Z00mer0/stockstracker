@@ -145,7 +145,7 @@ const WA_SECTOR_MAP = {
   'OPL.WA':  'Communication Services',
   'MBK.WA':  'Financial Services',
   'PCO.WA':  'Consumer Defensive',
-  'SPL.WA':  'Financial Services',
+  'EBP.WA':  'Financial Services',
   'TEN.WA':  'Communication Services',
   'MRC.WA':  'Healthcare',
   'CCC.WA':  'Consumer Cyclical',

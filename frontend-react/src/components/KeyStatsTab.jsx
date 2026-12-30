@@ -275,13 +275,13 @@ function ValuationGauge({ currentPrice, dcfValue, dcfLow, dcfHigh, dcfBasis, ana
 // ─── Peer Comparison ─────────────────────────────────────────────────────────
 const SYMBOL_NAMES = {
   'DNP.WA': 'Dino Polska',    'EUR.WA': 'Eurocash',        'CDR.WA': 'CD Projekt',
-  '11B.WA': '11 bit studios', 'PLW.WA': 'PlayWay',         'ATG.WA': 'Artifex Mundi',
+  '11B.WA': '11 bit studios', 'PLW.WA': 'PlayWay',         'ART.WA': 'Artifex Mundi',
   'PKO.WA': 'PKO BP',         'PEO.WA': 'Bank Pekao',      'MBK.WA': 'mBank',
-  'SPL.WA': 'Santander Polska','ING.WA': 'ING Bank Śląski','LPP.WA': 'LPP',
+  'EBP.WA': 'Erste Bank Polska','ING.WA': 'ING Bank Śląski','LPP.WA': 'LPP',
   'MDV.WA': 'Modivo',         'KGH.WA': 'KGHM',            'PKN.WA': 'PKN Orlen',
   'PZU.WA': 'PZU',            'ALE.WA': 'Allegro',         'OPL.WA': 'Orange Polska',
   'JSW.WA': 'JSW',            'GPW.WA': 'GPW',             'PCO.WA': 'Pepco Group',
-  'EMP.WA': 'Emperia Holding','BDX.WA': 'Budimex',         'DOM.WA': 'Dom Development',
+  'BDX.WA': 'Budimex',         'DOM.WA': 'Dom Development',
   'DIA.WA': 'Diagnostyka',    'ENE.WA': 'Enel-Med',        'SNT.WA': 'Synektik',
 };
 
@@ -299,19 +299,19 @@ const PEERS_BY_SYMBOL = {
   'CDR.WA': [
     { name: '11 bit studios',   ticker: '11B.WA' },
     { name: 'PlayWay',          ticker: 'PLW.WA' },
-    { name: 'Artifex Mundi',    ticker: 'ATG.WA' },
+    { name: 'Artifex Mundi',    ticker: 'ART.WA' },
   ],
   '11B.WA': [
     { name: 'CD Projekt',       ticker: 'CDR.WA' },
     { name: 'PlayWay',          ticker: 'PLW.WA' },
-    { name: 'Artifex Mundi',    ticker: 'ATG.WA' },
+    { name: 'Artifex Mundi',    ticker: 'ART.WA' },
   ],
   'PLW.WA': [
     { name: 'CD Projekt',       ticker: 'CDR.WA' },
     { name: '11 bit studios',   ticker: '11B.WA' },
     { name: 'Paradox Interac.', ticker: 'PDX.ST' },
   ],
-  'ATG.WA': [
+  'ART.WA': [
     { name: 'CD Projekt',       ticker: 'CDR.WA' },
     { name: '11 bit studios',   ticker: '11B.WA' },
     { name: 'PlayWay',          ticker: 'PLW.WA' },
@@ -324,14 +324,14 @@ const PEERS_BY_SYMBOL = {
   'PEO.WA': [
     { name: 'PKO BP',           ticker: 'PKO.WA' },
     { name: 'mBank',            ticker: 'MBK.WA' },
-    { name: 'Santander Polska', ticker: 'SPL.WA' },
+    { name: 'Erste Bank Polska', ticker: 'EBP.WA' },
   ],
   'MBK.WA': [
     { name: 'PKO BP',           ticker: 'PKO.WA' },
     { name: 'Bank Pekao',       ticker: 'PEO.WA' },
     { name: 'ING Bank Śląski',  ticker: 'ING.WA' },
   ],
-  'SPL.WA': [
+  'EBP.WA': [
     { name: 'PKO BP',           ticker: 'PKO.WA' },
     { name: 'Bank Pekao',       ticker: 'PEO.WA' },
     { name: 'mBank',            ticker: 'MBK.WA' },

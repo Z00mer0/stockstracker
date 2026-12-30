@@ -80,8 +80,8 @@ export const XTB_TO_YAHOO = {
 // Wyjątki, gdzie kod kraju nie wystarcza. Samsung (GDR) w Londynie jest
 // notowany w segmencie IOB — Yahoo ma go pod .IL (w USD); pod .L zostały
 // tylko notowania sprzed 2022 r. CCC od 19.02.2026 to na GPW Modivo (MDV),
-// a XTB zostało przy starym tickerze.
-const XTB_OVERRIDES = { 'SMSN.UK': 'SMSN.IL', 'SMSN.L': 'SMSN.IL', 'CCC.PL': 'MDV.WA', 'CCC.WA': 'MDV.WA' };
+// a XTB zostało przy starym tickerze. Santander Polska od 27.04.2026 to Erste Bank Polska (EBP).
+const XTB_OVERRIDES = { 'SMSN.UK': 'SMSN.IL', 'SMSN.L': 'SMSN.IL', 'CCC.PL': 'MDV.WA', 'CCC.WA': 'MDV.WA', 'SPL.PL': 'EBP.WA', 'SPL.WA': 'EBP.WA' };
 
 export function normalizeSymbol(sym) {
   const s = String(sym);
