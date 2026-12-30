@@ -22,4 +22,9 @@ export function currencyOf(id, portfolios = [], groups = []) {
   return all.size === 1 ? [...all][0] : 'PLN';
 }
 
+// Okno spółki pamięta pozycję z chwili kliknięcia: otwarte przed kursami albo
+// zostawione otwarte pokazywało stary (lub żaden) zysk. Zwraca tę samą pozycję z bieżącej listy.
+export const livePosition = (item, positions) =>
+  positions.find(p => p.symbol === item.symbol && p._portfolioId === item._portfolioId) ?? item;
+
 export const currencyLabel = currency => (currency === 'PLN' ? 'zł' : currency);

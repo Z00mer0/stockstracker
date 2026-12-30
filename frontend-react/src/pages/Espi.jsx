@@ -114,7 +114,7 @@ function ReportCard({ item, onLoaded }) {
 
 export default function Espi() {
   const t = useT();
-  const { portfolio } = useApp();
+  const { portfolio, loading: appLoading } = useApp();
   const mine = gpw(portfolio).join(',');
   const [scope, setScope] = useState('mine');
   const [watched, setWatched] = useState(null);
@@ -130,6 +130,7 @@ export default function Espi() {
 
   const symbols = scope === 'mine' ? mine : scope === 'watched' ? watched : '';
   const ready = scope === 'market' || !!symbols;
+  const waiting = scope === 'mine' && appLoading && !portfolio.length;   // portfel jeszcze się wczytuje
 
   const load = useCallback(async (quiet = false) => {
     if (!ready) { setData(null); return; }
@@ -180,12 +181,12 @@ export default function Espi() {
 
       {error && <Callout tone="down" icon={TriangleAlert}>{t('rep_error')}</Callout>}
       {current?.pending && polls < POLLS && <p role="status" className="text-small text-faint">{t('rep_pending')}</p>}
-      {loading && (
+      {(loading || waiting) && (
         <div className="grid gap-2.5" aria-busy="true">
           {[0, 1, 2].map(i => <div key={i} className="grid gap-2 rounded-card border border-line bg-panel px-4 py-3.5"><Skeleton className="h-4 w-32" /><Skeleton className="h-3 w-full" /><Skeleton className="h-3 w-4/5" /></div>)}
         </div>
       )}
-      {!ready && (scope !== 'watched' || watched !== null) && <EmptyState icon={FileText} title={t(scope === 'mine' ? 'rep_no_mine' : 'rep_no_watched')} />}
+      {!ready && !waiting && (scope !== 'watched' || watched !== null) && <EmptyState icon={FileText} title={t(scope === 'mine' ? 'rep_no_mine' : 'rep_no_watched')} />}
       {ready && current && !items.length && <EmptyState icon={FileText} title={t(current.items.length ? 'rep_empty_filter' : 'rep_empty')} />}
 
       <div className="grid gap-2.5">{items.map(r => <ReportCard key={r.id} item={r} onLoaded={replace} />)}</div>

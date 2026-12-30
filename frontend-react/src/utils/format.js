@@ -39,6 +39,12 @@ export function formatNumber(value, decimals = 2, locale = storedLocale()) {
   return Number(value).toLocaleString(locale, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
+// Cena jednostkowa bez ogona z dzieleń (50,123456789012 → 50,1235); ułamki grosza
+// (kryptowaluty po 0,0000123) zachowują cyfry znaczące. priceText — do pola formularza.
+const tidy = v => (Math.abs(v) >= 1 ? Number(v.toFixed(4)) : Number(v.toPrecision(6)));
+export const priceText = v => tidy(Number(v)).toFixed(12).replace(/\.?0+$/, '');
+export const formatPrice = (v, locale = storedLocale()) => tidy(Number(v)).toLocaleString(locale, { maximumFractionDigits: 12 });
+
 // Duże kwoty w skrócie: 78,00 mld / 31,00 mln (pl), 78.00B / 31.00M (en).
 export function formatLarge(val, decimals = 2, locale = storedLocale()) {
   if (val == null || isNaN(val)) return '—';

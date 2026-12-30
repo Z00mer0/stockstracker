@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { currencyOf, isAggregateView, groupIdOf, dataUrlFor } from './portfolioView.js';
+import { currencyOf, isAggregateView, groupIdOf, dataUrlFor, livePosition } from './portfolioView.js';
 
 describe('portfolioView', () => {
   const groups = [{ id: 'g1', name: 'Emerytura', portfolioIds: ['a'.repeat(24), 'b'.repeat(24)] }];
@@ -8,6 +8,11 @@ describe('portfolioView', () => {
     expect(isAggregateView('group:g1')).toBe(true);
     expect(isAggregateView('a'.repeat(24))).toBe(false);
     expect(groupIdOf('group:g1')).toBe('g1');
+  });
+  it('otwarte okno dostaje bieżącą pozycję z tego samego portfela', () => {
+    const list = [{ symbol: 'A', _portfolioId: '1', plPLN: 5 }, { symbol: 'A', _portfolioId: '2', plPLN: 7 }];
+    expect(livePosition({ symbol: 'A', _portfolioId: '2', plPLN: null }, list).plPLN).toBe(7);
+    expect(livePosition({ symbol: 'B' }, list)).toEqual({ symbol: 'B' });
   });
   it('adres danych', () => {
     expect(dataUrlFor('all')).toBe('/api/portfolios/all/data');

@@ -2,7 +2,7 @@ import { formatDate } from '../../utils/format.js';
 import { useEffect, useState } from 'react';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { Button, Field, Input, Modal, Select } from '../../components/ui';
-import { localDate } from '../../utils/localDate.js';
+import { localDate, tradeDateError } from '../../utils/localDate.js';
 
 // Fundusz inwestycyjny (TFI): wybór po nazwie z listy Bankiera, wycena
 // jednostki pobierana codziennie przez /api/quotes (kod np. PCS61.TFI).
@@ -46,6 +46,8 @@ export default function AddFundModal({ onSave, onClose }) {
     const q = parseFloat(qty), p = parseFloat(price);
     if (isNaN(q) || q <= 0) { setError(t('err_enter_qty_short')); return; }
     if (isNaN(p) || p <= 0) { setError(t('err_enter_price_short')); return; }
+    const dateErr = tradeDateError(date);
+    if (dateErr) { setError(t(dateErr)); return; }
     setSaving(true); setError('');
     try {
       await onSave({ symbol: fund.symbol, qty: q, price: p, currency, date, note: fund.name, assetType: 'fund', name: fund.name });
@@ -76,7 +78,7 @@ export default function AddFundModal({ onSave, onClose }) {
                 {fund.symbol} · {t('fund_found').replace('{price}', fund.price.toLocaleString(locale, { maximumFractionDigits: 4 })).replace('{date}', formatDate(fund.date, locale))}
               </span>
             </span>
-            <Button size="sm" variant="ghost" onClick={() => setFund(null)}>{t('fund_change')}</Button>
+            <Button size="sm" variant="ghost" onClick={() => { setFund(null); if (price === String(fund.price)) setPrice(''); }}>{t('fund_change')}</Button>
           </div>
         ) : (
           <div>
@@ -112,7 +114,7 @@ export default function AddFundModal({ onSave, onClose }) {
             </Select>
           </Field>
           <Field label={t('buy_date_label')}>
-            <Input type="date" value={date} onChange={e => setDate(e.target.value)} />
+            <Input type="date" max={localDate()} value={date} onChange={e => setDate(e.target.value)} />
           </Field>
         </div>
         {error && <p role="alert" className="text-small text-down">{error}</p>}

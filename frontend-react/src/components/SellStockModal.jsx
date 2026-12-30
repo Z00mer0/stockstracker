@@ -1,11 +1,11 @@
-import { formatNumber } from '../utils/format.js';
+import { formatNumber, formatPrice, priceText } from '../utils/format.js';
 import { useState, useEffect } from 'react';
 import { BookOpen, Pencil, RotateCcw } from 'lucide-react';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { getThesis } from '../services/journalService';
 import { Button, Field, Input, Modal, SegmentedControl } from './ui';
 import { cx } from './ui/cx.js';
-import { localDate } from '../utils/localDate.js';
+import { localDate, tradeDateError } from '../utils/localDate.js';
 import { useApp } from '../context/AppContext';
 import { soldBeforeBought } from '../utils/tradeCheck.js';
 
@@ -17,7 +17,7 @@ export default function SellStockModal({ holding, onSave, onClose }) {
   // (costBasis) zostawał w walucie pozycji — wynik mieszał złotówki z dolarami.
   const currency = holding?.currency ?? 'PLN';
   const [qty, setQty]           = useState('');
-  const [price, setPrice]       = useState(holding?.price ?? holding?.avgPrice ?? '');
+  const [price, setPrice]       = useState(() => { const v = holding?.price ?? holding?.avgPrice; return v == null ? '' : priceText(v); });
   const [date, setDate]         = useState(localDate());
   const [note, setNote]         = useState('');
   const [saving, setSaving]     = useState(false);
@@ -63,7 +63,8 @@ export default function SellStockModal({ holding, onSave, onClose }) {
     if (isNaN(q) || q <= 0) { setError(t('err_enter_qty_short')); return; }
     if (q > (holding?.qty ?? 0)) { setError(`${t('err_too_many_shares')} ${holding.qty}`); return; }
     if (isNaN(p) || p <= 0) { setError(t('err_enter_sell_price')); return; }
-    if (date > localDate()) { setError(t('err_future_date')); return; }
+    const dateErr = tradeDateError(date);
+    if (dateErr) { setError(t(dateErr)); return; }
     if (thesis && !verdict) { setError(t('journal_verdict_required')); return; }
     if (warned !== `${date}|${q}` && soldBeforeBought(transactions, holding, { symbol: holding.symbol, qty: q, date })) {
       setWarned(`${date}|${q}`); setError(`${t('warn_sold_before')} ${t('warn_save_anyway')}`); return;
@@ -91,7 +92,7 @@ export default function SellStockModal({ holding, onSave, onClose }) {
   return (
     <Modal
       title={`${t('sell_title')} ${holding?.symbol ?? ''}`}
-      description={`${t('already_own_prefix')} ${holding?.qty} ${t('already_own_suffix')} ${holding?.avgPrice} ${currency}`}
+      description={`${t('already_own_prefix')} ${holding?.qty?.toLocaleString(locale, { maximumFractionDigits: 8 })} ${t('already_own_suffix')} ${formatPrice(holding?.avgPrice ?? 0, locale)} ${currency}`}
       onClose={onClose}
       footer={
         <>

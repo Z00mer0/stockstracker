@@ -4,6 +4,8 @@ import { useT } from '../context/LanguageContext';
 import { getTaxRate, withholdingRate } from '../services/dividendService.js';
 import { sharesHeldBefore } from '../utils/missingDividends.js';
 import { useFundInfo } from '../hooks/useFundInfo.js';
+import { tradeDateError } from '../utils/localDate.js';
+import { TRADE_CURRENCIES } from '../utils/priceOnDate.js';
 import { splitAdjusted } from '../utils/splits.js';
 import { Button, Field, Input, Modal, SegmentedControl, Select } from './ui';
 
@@ -73,6 +75,9 @@ export default function AddDividendModal({ isOpen, onClose, onSave, initialData 
   async function handleSave(e) {
     e?.preventDefault();
     if (!valid) return;
+    // Nowa wypłata od razu zmienia gotówkę i historię — nie z przyszłą datą.
+    const dateErr = isNew && tradeDateError(form.exDate);
+    if (dateErr) { setError(t(dateErr)); return; }
     setSaving(true); setError('');
     try {
       await onSave({
@@ -125,7 +130,7 @@ export default function AddDividendModal({ isOpen, onClose, onSave, initialData 
           </Field>
           <Field label={t('currency_label')}>
             <Select value={form.currency} onChange={e => set('currency', e.target.value)}>
-              {['PLN', 'USD', 'EUR', 'GBP'].map(c => <option key={c} value={c}>{c}</option>)}
+              {TRADE_CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}
             </Select>
           </Field>
         </div>

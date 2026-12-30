@@ -26,7 +26,7 @@ const DOMAIN_MAP = {
   'OPL.WA': 'orange.pl',
   'MBK.WA': 'mbank.pl',
   'PEO.WA': 'pekao.com.pl',
-  'SPL.WA': 'santander.pl',
+  'EBP.WA': 'erste.pl',
   // US
   'AAPL': 'apple.com',
   'NVDA': 'nvidia.com',
