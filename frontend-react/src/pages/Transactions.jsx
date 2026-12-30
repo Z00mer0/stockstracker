@@ -175,7 +175,7 @@ export default function Transactions() {
       <div className="flex items-center gap-3">
         {tx.symbol ? <TickerLogo symbol={tx.symbol} size={36} /> : <span className="ticker-logo" aria-hidden><Wallet size={15} /></span>}
         <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="truncate text-[15px] font-semibold text-fg">{tx.symbol || t('type_cash')}</span>
             {tx.symbol && !isCfd(tx) && <EtfBadge symbol={tx.symbol} name={tx.name} />}
             <Badge tone={TYPE_TONE[k] ?? 'neutral'}>{TYPE_LABEL[k] ? t(TYPE_LABEL[k]) : k}</Badge>

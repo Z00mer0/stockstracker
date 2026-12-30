@@ -15,6 +15,7 @@ import UnrealizedPnlBar from '../../components/shared/UnrealizedPnlBar';
 import { Button, Card, EmptyState, FullscreenButton, SegmentedControl } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { fmt } from './positionCells.jsx';
+import { periodOptions } from '../../utils/periodOptions.js';
 import { rowsInRange } from '../../utils/valueHistory.js';
 import { paidText } from '../../utils/valueChart.js';
 import { returnSeries } from '../../utils/historyStats.js';
@@ -227,7 +228,7 @@ export default function PortfolioOverview({
                     {!staleTotal && <ExtendedTotal positions={positions} totalPLN={totalValuePLN} fx={fxRates[displayCurrency] ?? 1} label={portCurrLabel} className="pv-total mt-0.5 !text-small" />}
                   </div>
                   <div className="flex items-center gap-2">
-                    <SegmentedControl options={TF_OPTIONS} value={tf} onChange={setTf} />
+                    <SegmentedControl options={periodOptions(TF_OPTIONS, locale)} value={tf} onChange={setTf} />
                     <FullscreenButton />
                   </div>
                 </div>
@@ -295,7 +296,7 @@ export default function PortfolioOverview({
                     </div>
                     <div className="rail-stat">
                       <span className="rs-lbl">{t('stats_positions')}</span>
-                      <span className="rs-val">{positionsCount}</span>
+                      <span className="rs-val !filter-none">{positionsCount}</span>
                     </div>
                   </div>
                 </div>

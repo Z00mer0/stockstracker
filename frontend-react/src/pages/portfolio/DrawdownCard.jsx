@@ -6,6 +6,7 @@ import { Card, EmptyState, FullscreenButton, SegmentedControl } from '../../comp
 import { cx } from '../../components/ui/cx.js';
 import { axisProps, gridProps, tooltipProps } from '../../components/charts/theme.js';
 import { useApp } from '../../context/AppContext';
+import { periodOptions } from '../../utils/periodOptions.js';
 import { periodStart, CARD_PERIODS } from '../../hooks/useFlowRows.js';
 import { drawdownSeries } from '../../utils/historyStats.js';
 import { currencyLabel } from '../../utils/portfolioView.js';
@@ -63,7 +64,7 @@ export default function DrawdownCard({ headClass, flows, fullscreen = true }) {
         </div>
         <div className="flex flex-wrap gap-2">
           <SegmentedControl aria-label={t('dd_unit')} options={[{ value: 'pct', label: '%' }, { value: 'amount', label }]} value={unit} onChange={u => { setUnit(u); lsSet(UNIT_KEY, u); }} />
-          <SegmentedControl aria-label={t('dd_title')} options={CARD_PERIODS} value={period} onChange={setPeriod} />
+          <SegmentedControl aria-label={t('dd_title')} options={periodOptions(CARD_PERIODS, locale)} value={period} onChange={setPeriod} />
           <FullscreenButton />
         </div>
       </div>

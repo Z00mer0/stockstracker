@@ -90,12 +90,13 @@ export default function StackedAllocation({ positions = [], totalValue, currency
         })}
       </div>
       {compact ? (
-        <ul className="grid grid-cols-2 gap-x-5 gap-y-1 text-[14px] leading-tight">
+        // Flex zamiast siatki: długie słowo („Communication”) poszerza swoją pozycję, zamiast nachodzić na procent.
+        <ul className="flex flex-wrap gap-x-3 gap-y-1 text-[14px] leading-tight">
           {slices.map(s => (
-            <li key={s.key}>
-              <button type="button" onClick={() => setOpenKey(s.key)} className="flex min-h-[32px] w-full min-w-0 items-center gap-2 text-left text-dim">
+            <li key={s.key} className="basis-[calc(50%-0.375rem)]">
+              <button type="button" onClick={() => setOpenKey(s.key)} className="flex min-h-[32px] w-full items-center gap-2 text-left text-dim">
                 <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: s.color }} />
-                <span className="min-w-0 flex-1">{s.label}</span>
+                <span className="flex-1">{s.label}</span>
                 <span className="lg-pct font-semibold tabular-nums text-fg">{pctFmt.format(s.ratio)}</span>
               </button>
             </li>

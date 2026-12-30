@@ -26,7 +26,7 @@ import { snapshotRows } from '../utils/capital.js';
 import { useLiveSnapshots } from '../hooks/useLiveSnapshots.js';
 import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
 import { annualPct, historyStats, returnSeries, rowsSince } from '../utils/historyStats.js';
-import { formatPercent } from '../utils/format.js';
+import { formatDate, formatPercent } from '../utils/format.js';
 import { localDate } from '../utils/localDate.js';
 import StartActions from '../components/StartActions';
 
@@ -38,12 +38,6 @@ function fmt(n, decimals = 0, locale = 'pl-PL') {
 function fmtMoney(v, currLabel = 'zł', locale = 'pl-PL') {
   if (v == null) return '—';
   return Number(v).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + currLabel;
-}
-
-function fmtDate(iso) {
-  if (!iso) return '—';
-  const [y, m, d] = iso.split('-');
-  return `${d}.${m}.${y}`;
 }
 
 const PERIODS_BASE = [
@@ -296,7 +290,7 @@ export default function History() {
   const upDown = v => (v == null ? 'text-faint' : v >= 0 ? 'text-up' : 'text-down');
   const signed = v => `${v >= 0.5 ? '+' : ''}${fmt(Math.abs(v) < 0.5 ? 0 : v, 0, locale)} ${currLabel}`;
   const columns = [
-    { key: 'date', header: t('col_date'), sortable: true, firstDir: 'desc', mobile: 'title', render: r => <span className="text-dim">{fmtDate(r.date)}</span> },
+    { key: 'date', header: t('col_date'), sortable: true, firstDir: 'desc', mobile: 'title', render: r => <span className="text-dim">{formatDate(r.date, locale)}</span> },
     {
       key: 'totDisp', header: t('col_value'), align: 'right', sortable: true, firstDir: 'desc', mobile: 'aside',
       render: r => <span className={cx('font-semibold', r.delta == null ? 'text-fg' : upDown(r.delta), blur)}>{fmt(r.totDisp, 0, locale)} {currLabel}</span>,
@@ -391,7 +385,7 @@ export default function History() {
           icon={Trophy}
           label={t('ath_label')}
           value={fmtMoney(toDispAt(ath?.total, ath), currLabel, locale)}
-          hint={ath?.date ? fmtDate(ath.date) : null}
+          hint={ath?.date ? formatDate(ath.date, locale) : null}
         />
         <Stat
           className="col-span-2 sm:col-span-1"
@@ -400,13 +394,13 @@ export default function History() {
           tone={mdd ? (mdd.pct > 25 ? 'down' : mdd.pct > 10 ? 'warn' : undefined) : undefined}
           value={mdd ? formatPercent(-mdd.pct, { locale, decimals: 1, showSign: false }) : '—'}
           blurHint={isPrivate}
-          hint={mdd ? `${fmt(mdd.loss, 0, locale)} ${currLabel} · ${fmtDate(mdd.from)} → ${fmtDate(mdd.to)}` : t('no_data_short')}
+          hint={mdd ? `${fmt(mdd.loss, 0, locale)} ${currLabel} · ${formatDate(mdd.from, locale)} → ${formatDate(mdd.to, locale)}` : t('no_data_short')}
         />
       </div>
 
       {estimatedUntil && (
         <Callout tone="info" icon={Info}>
-          {t('history_capital_estimated').replace('{date}', fmtDate(estimatedUntil))}
+          {t('history_capital_estimated').replace('{date}', formatDate(estimatedUntil, locale))}
         </Callout>
       )}
 
