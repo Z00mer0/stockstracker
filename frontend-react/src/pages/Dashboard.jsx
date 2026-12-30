@@ -378,14 +378,10 @@ export default function Dashboard() {
   const isWeekend = !isTradingDay(dayIn('Europe/Warsaw'), 'GPW') && !isTradingDay(dayIn('America/New_York'), 'NYSE');
   const live = anySessionOpen(portfolio.map(p => p.symbol));
 
-  // Niezrealizowany P&L per pozycja (waluta wyświetlania) — top 5 + worst 5
-  const unrealRows = (() => {
-    const rows = allPositions
-      .filter(p => p.plPLN != null)
-      .map(p => ({ symbol: p.symbol, pl: parseFloat((p.plPLN / dispFx).toFixed(2)) }))
-      .sort((a, b) => b.pl - a.pl);
-    return rows.length > 10 ? [...rows.slice(0, 5), ...rows.slice(-5)] : rows;
-  })();
+  // Niezrealizowany P&L per pozycja (waluta wyświetlania)
+  const unrealRows = allPositions
+    .filter(p => p.plPLN != null)
+    .map(p => ({ symbol: p.symbol, pl: parseFloat((p.plPLN / dispFx).toFixed(2)), pct: p.costPLN > 0 ? p.plPLN / p.costPLN * 100 : null }));
 
   const dayChipVal = dailyChange.pct != null
     ? (dailyChange.pct >= 0 ? '+' : '') + fmtVal(dailyChange.pct, 2) + '%'
@@ -654,7 +650,7 @@ export default function Dashboard() {
               {unrealChipVal && <div className="text-tiny">{unrealChipVal}</div>}
             </div>
           </div>
-          <div className="px-2 pb-3 pt-1" style={{ height: unrealRows.length * 30 + 40 }}>
+          <div className="px-2 pb-3 pt-1" style={{ height: Math.min(unrealRows.length, 10) * 30 + 40 }}>
             <UnrealizedPnlBar
               rows={unrealRows}
               locale={locale}

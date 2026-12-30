@@ -164,14 +164,11 @@ export default function Portfolio() {
     let totalPl = 0, totalCost = 0;
     for (const p of enriched) {
       if (p.plPLN == null) continue;
-      rows.push({ symbol: p.symbol, pl: parseFloat((p.plPLN / dispFx).toFixed(2)) });
+      rows.push({ symbol: p.symbol, pl: parseFloat((p.plPLN / dispFx).toFixed(2)), pct: p.costPLN > 0 ? p.plPLN / p.costPLN * 100 : null });
       totalPl += p.plPLN / dispFx;
       totalCost += (p.costPLN ?? 0) / dispFx;
     }
-    rows.sort((a, b) => b.pl - a.pl);
-    // keep the chart readable: best 5 + worst 5 when there are many positions
-    const chartRows = rows.length > 10 ? [...rows.slice(0, 5), ...rows.slice(-5)] : rows;
-    return { chartRows, total: totalPl, pct: totalCost > 0 ? (totalPl / totalCost) * 100 : null };
+    return { chartRows: rows, total: totalPl, pct: totalCost > 0 ? (totalPl / totalCost) * 100 : null };
   }, [enriched, fxRates, displayCurrency]);
 
   // Ile alertów mamy per symbol z portfela — do zapalenia dzwonka przy pozycji.

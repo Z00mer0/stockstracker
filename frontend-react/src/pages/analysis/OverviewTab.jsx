@@ -51,8 +51,8 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
   const etfs = useEtfHoldings(enriched);
   const insights = useMemo(() => buildInsights(
     enriched.map(p => ({ ...p, pnlPLN: p.plPLN ?? 0, pnlPct: p.costPLN > 0 ? ((p.plPLN ?? 0) / p.costPLN) * 100 : 0 })),
-    { t, locale, realizedYtdPLN, taxable, etfs, fx: fxRates[displayCurrency] ?? 1, cur: currencyLabel(displayCurrency) },
-  ), [enriched, t, locale, realizedYtdPLN, taxable, etfs, fxRates, displayCurrency]);
+    { t, locale, realizedYtdPLN, taxable, etfs, fx: fxRates[displayCurrency] ?? 1, cur: currencyLabel(displayCurrency), hideAmounts: isPrivate },
+  ), [enriched, t, locale, realizedYtdPLN, taxable, etfs, fxRates, displayCurrency, isPrivate]);
 
   const blur = isPrivate ? 'privacy-blur' : undefined;
   const sign = v => (v >= 0 ? '+' : '');

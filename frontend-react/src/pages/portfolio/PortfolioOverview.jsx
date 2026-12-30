@@ -6,6 +6,7 @@ import 'react-resizable/css/styles.css';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { LayoutGrid, Check, RotateCcw, LineChart, SlidersHorizontal } from 'lucide-react';
 import { useLanguage, useT } from '../../context/LanguageContext';
+import { usePrivacy, HIDDEN_AMOUNT } from '../../context/PrivacyContext';
 import { lsSet } from '../../utils/safeStorage.js';
 import HistoryChart from '../../components/HistoryChart';
 import { ExtendedTotal } from '../../components/ExtendedHours';
@@ -95,6 +96,7 @@ export default function PortfolioOverview({
   const on = id => sections.visible.includes(id);
   const t = useT();
   const { locale } = useLanguage();
+  const { isPrivate } = usePrivacy();
   const year = new Date().getFullYear();
   // Tylko pozycje z kursem: koszt spółki bez notowania wyglądał jak strata.
   const unrealized = positionsValuePLN > 0 ? positions.reduce((s, p) => s + (p.plPLN ?? 0), 0) : null;
@@ -400,10 +402,10 @@ export default function PortfolioOverview({
                         <XAxis dataKey="date" {...axisProps} minTickGap={48}
                           tickFormatter={d => { if (!d) return ''; const [, m, day] = d.split('-'); return `${day}.${m}`; }} />
                         <YAxis {...axisProps} width={60}
-                          tickFormatter={v => Number(v).toLocaleString(locale, { maximumFractionDigits: 0 })} />
+                          tickFormatter={v => (isPrivate ? HIDDEN_AMOUNT : Number(v).toLocaleString(locale, { maximumFractionDigits: 0 }))} />
                         <Tooltip
                           {...tooltipProps}
-                          formatter={v => [`${v >= 0 ? '+' : ''}${fmt(v, 2, locale)} ${portCurrLabel}`, t('pf_pl_cum')]}
+                          formatter={v => [isPrivate ? HIDDEN_AMOUNT : `${v >= 0 ? '+' : ''}${fmt(v, 2, locale)} ${portCurrLabel}`, t('pf_pl_cum')]}
                           labelFormatter={d => { if (!d) return ''; const [y, m, day] = d.split('-'); return `${day}.${m}.${y}`; }}
                         />
                         <Area

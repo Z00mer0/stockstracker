@@ -4,7 +4,7 @@ import { useMemo, useState, useEffect } from 'react';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { Coins, Percent, CalendarClock, Sigma, Plus, Info, Pencil, Trash2, CalendarX, Sprout, Target, SearchCheck } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { usePrivacy } from '../context/PrivacyContext';
+import { usePrivacy, HIDDEN_AMOUNT } from '../context/PrivacyContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import Chip from '../components/shared/Chip';
 import AddDividendModal from '../components/AddDividendModal';
@@ -637,7 +637,7 @@ export default function Dividends() {
             {fireGoal && (
               <p className={cx('mt-2.5 text-ui', drip.goalYear ? 'font-semibold text-up' : 'text-dim')}>
                 {(drip.goalYear ? t('drip_goal_hit') : t('drip_goal_miss'))
-                  .replace('{goal}', fmt(fireGoal / dispFx, 0, locale))
+                  .replace('{goal}', isPrivate ? HIDDEN_AMOUNT : fmt(fireGoal / dispFx, 0, locale))
                   .replace('{curr}', dCurr)
                   .replace('{year}', String(drip.goalYear ?? ''))}
               </p>

@@ -3,7 +3,7 @@ import { formatDate } from '../utils/format.js';
 import { paidText, valueScale } from '../utils/valueChart.js';
 import { useRef, useState, useEffect } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
-import { usePrivacy } from '../context/PrivacyContext';
+import { usePrivacy, HIDDEN_AMOUNT } from '../context/PrivacyContext';
 
 const SIZE = {
   full: { M: { top: 10, right: 75, bottom: 28, left: 10 }, H: 220 },
@@ -144,8 +144,9 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
             <g key={i}>
               <line x1={M.left} x2={svgWidth - M.right} y1={y} y2={y}
                 stroke="var(--border)" strokeDasharray="3,3" strokeWidth={0.5} />
-              <text x={svgWidth - M.right + 4} y={y + 4} fill={compact ? 'var(--text-dim)' : 'var(--text-faint)'} fontSize={compact ? 12 : 11} textAnchor="start" className={blurCls}>
-                {tickText(v)}
+              <text x={svgWidth - M.right + 4} y={y + 4} fill={compact ? 'var(--text-dim)' : 'var(--text-faint)'} fontSize={compact ? 12 : 11} textAnchor="start">
+                {/* Safari nie rozmywa elementów wewnątrz SVG, więc kwoty zastępujemy. */}
+                {isPrivate ? HIDDEN_AMOUNT : tickText(v)}
               </text>
             </g>
           );

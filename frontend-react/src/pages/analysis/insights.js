@@ -6,11 +6,13 @@
 // realizedYtdPLN: zrealizowany wynik w tym roku (jak na zakładce Podatki)
 // taxable: false dla IKE/IKZE — tam nie ma podatku Belki
 // fx, cur: waluta portfela (kwoty w złotych / fx, z podpisem cur)
+// hideAmounts: tryb prywatności, zamiast kwot •••
 // Zwraca [{ kind: 'warn'|'up'|'down'|'info', title, lines: string[] }].
 
 import { sectorLookThrough } from '../../utils/lookThrough.js';
 import { isEtfGroup } from '../../utils/etf.js';
 import { sectorLabel } from '../../utils/sectors.js';
+import { HIDDEN_AMOUNT } from '../../context/PrivacyContext.jsx';
 
 // Stałe poziomy orientacyjne C/Z — nie bieżące średnie (tak je opisują teksty).
 export const SECTOR_PE = {
@@ -22,9 +24,9 @@ export const SECTOR_PE = {
 
 const BELKA = 0.19;
 
-export function buildInsights(positions, { t, locale, realizedYtdPLN = 0, taxable = true, etfs, fx = 1, cur = 'zł', now = Date.now() }) {
+export function buildInsights(positions, { t, locale, realizedYtdPLN = 0, taxable = true, etfs, fx = 1, cur = 'zł', hideAmounts = false, now = Date.now() }) {
   const rp = (key, vars) => Object.entries(vars).reduce((s, [k, v]) => s.replace(`{${k}}`, v), t(key).replace('{cur}', cur));
-  const zl = n => (n / fx).toLocaleString(locale, { maximumFractionDigits: 0 });
+  const zl = n => hideAmounts ? HIDDEN_AMOUNT : (n / fx).toLocaleString(locale, { maximumFractionDigits: 0 });
   const valid = positions.filter(p => p.valuePLN != null && p.costPLN > 0);
   if (!valid.length) return [];
 

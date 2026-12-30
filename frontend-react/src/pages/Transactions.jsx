@@ -121,7 +121,7 @@ export default function Transactions() {
     },
     {
       key: 'qty', header: t('qty_short'), align: 'right', sortable: true, firstDir: 'desc',
-      render: tx => (tx.ratio > 0 ? `×${fmt(tx.ratio, tx.ratio % 1 === 0 ? 0 : 4, locale)}` : tx.qty != null ? fmt(tx.qty, tx.qty % 1 === 0 ? 0 : 4, locale) : '—'),
+      render: tx => (tx.ratio > 0 ? `×${fmt(tx.ratio, tx.ratio % 1 === 0 ? 0 : 4, locale)}` : tx.qty != null ? <span className={blur}>{fmt(tx.qty, tx.qty % 1 === 0 ? 0 : 4, locale)}</span> : '—'),
     },
     {
       key: 'price', header: t('price_label'), align: 'right',

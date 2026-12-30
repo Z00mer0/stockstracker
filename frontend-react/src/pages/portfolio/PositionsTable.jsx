@@ -406,7 +406,7 @@ export default function PositionsTable({
         {sectorName(sec)}
         <span className="sg-count">· {list.length}</span>
         <span className="sg-val">
-          {formatNumber(sv / 1000, 1)}k · {formatNumber(positionsValuePLN > 0 ? (sv / positionsValuePLN) * 100 : 0, 1)}%
+          <span className={isPrivate ? 'privacy-blur' : undefined}>{formatNumber(sv / 1000, 1)}k</span> · {formatNumber(positionsValuePLN > 0 ? (sv / positionsValuePLN) * 100 : 0, 1)}%
         </span>
       </div>
     );
