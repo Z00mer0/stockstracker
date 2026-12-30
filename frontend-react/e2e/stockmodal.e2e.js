@@ -118,3 +118,21 @@ test('wskaźniki: wyjaśnienia i założenia wyceny rozwijają się po dotknięc
   await expect(d).not.toContainText(/\{[a-z]+\}|ks_/);
   if (process.env.SHOT) await d.getByRole('button', { name: /Skąd ta wycena/ }).evaluate(e => e.scrollIntoView({ block: 'center' })).then(() => page.screenshot({ path: process.env.SHOT }));
 });
+
+test('bank: zamiast wyceny DCF wyjaśnienie, dlaczego jej nie ma', async ({ page, context, user }) => {
+  await context.route(/\/api\/financials\/keystats/, r => r.fulfill({ json: {
+    currency: 'PLN', asOf: '2026-09-30', sharesOutstanding: 1.25e9, ttmRevenue: 35e9, ttmNetIncome: 10.938e9, equity: 57.149e9, totalAssets: 560e9,
+    financial: true, bookPerShare: 45.72, dcfFairValue: null } }));
+  await seedPortfolio(context.request, { holdings });
+  await openApp(page, user);
+  const d = await openAapl(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await d.getByRole('tab', { name: 'Wskaźniki' }).click();
+  await expect(d.getByText(/nie pokazujemy wyceny DCF/)).toBeVisible();
+  for (const label of ['C/Z (TTM)', 'C/WK (P/B)', 'ROE']) await expect(d.getByText(label, { exact: true }).first()).toBeVisible();
+  await expect(d).toContainText('19,14%');
+  await expect(d.getByRole('button', { name: /Skąd ta wycena/ })).toHaveCount(0);
+  if (process.env.SHOT_BANK) await d.getByText(/nie pokazujemy wyceny DCF/).evaluate(e => e.scrollIntoView({ block: 'center' })).then(() => page.screenshot({ path: process.env.SHOT_BANK }));
+  await d.getByRole('tab', { name: 'AI' }).click();
+  await expect(d.getByRole('tabpanel', { name: 'AI' })).toContainText('nie pokazujemy wyceny DCF');
+});

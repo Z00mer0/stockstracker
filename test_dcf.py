@@ -1,4 +1,4 @@
-"""Uproszczony DCF: podstawa FCF (zysk netto dla instytucji finansowych),
+"""Uproszczony DCF: podstawa FCF i zysk netto (bez instytucji finansowych),
 wzrost wygasający przez 10 lat, trzy warianty, zdanie o położeniu kursu."""
 import sys
 from pathlib import Path
@@ -21,9 +21,8 @@ check(12 < flat < 15, f'bez wzrostu: {flat:.1f}×')
 check(20 < fast < 28, f'wzrost 15%: {fast:.1f}×')
 check(V(1.0, 1.0, 0.60, 1.0)['base'] == fast, 'wzrost obcięty do 15%')
 check(V(1.0, 1.0, -0.3, 1.0)['base'] == flat, 'ujemny wzrost jak zerowy')
-# Instytucja finansowa: zysk netto mimo ujemnego FCF
-f = V(-5.0, 2.0, 0.1, 1.0, financial=True)
-check(f and f['basis'] == 'ni', f'finansowa: {f}')
+# Instytucja finansowa: bez wyceny DCF, także przy dodatnim zysku
+check(V(None, 2.0, 0.1, 1.0, financial=True) is None and V(5.0, 2.0, 0.1, 1.0, financial=True) is None, 'finansowa: brak DCF')
 check(V(-5.0, 2.0, 0.1, 1.0) is None and V(5.0, -2.0, 0.1, 1.0) is None, 'ujemny FCF albo zysk zwykłej spółki → brak wyceny')
 check(V(None, 2.0, 0.1, 1.0)['basis'] == 'ni', 'bez FCF → zysk netto')
 check(V(5.0, 2.0, 0.1, 0) is None and V(0, 0, 0.1, 1.0) is None, 'brak akcji / zerowa podstawa')
