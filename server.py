@@ -2409,14 +2409,20 @@ if DATABASE_URL:
             # Paczkami (execute_values): przy pełnej historii z XTB to tysiące
             # wierszy — jedno INSERT na transakcję do zdalnej bazy trwało minuty.
             if transactions:
-                psycopg2.extras.execute_values(cur, """INSERT INTO portfolio_transactions
+                sql = """INSERT INTO portfolio_transactions
                                (id, portfolio_id, type, symbol, qty, price, currency, date, note, broker_position_id, extra_json)
                                VALUES %s
                                ON CONFLICT (id) DO UPDATE SET
                                type=EXCLUDED.type, symbol=EXCLUDED.symbol, qty=EXCLUDED.qty, price=EXCLUDED.price,
                                currency=EXCLUDED.currency, date=EXCLUDED.date, note=EXCLUDED.note,
-                               broker_position_id=EXCLUDED.broker_position_id, extra_json=EXCLUDED.extra_json""",
-                    _transaction_rows(portfolio_id, transactions), page_size=1000)
+                               broker_position_id=EXCLUDED.broker_position_id, extra_json=EXCLUDED.extra_json
+                               WHERE portfolio_transactions.portfolio_id = EXCLUDED.portfolio_id RETURNING id"""
+                rows = _transaction_rows(portfolio_id, transactions)
+                done = {r[0] for r in psycopg2.extras.execute_values(cur, sql, rows, page_size=1000, fetch=True)}
+                # Id zajęty przez inny portfel już po sprawdzeniu wyżej (zapis w tej samej chwili).
+                late = [(secrets.token_hex(8), *r[1:]) for r in rows if r[0] not in done]
+                if late:
+                    psycopg2.extras.execute_values(cur, sql, late, page_size=1000)
             same_days = stored is not None and all((stored.get(k) or {}) == (data.get(k) or {}) for k in portfolio_delta.KEYS if k.startswith('snapshots') and k != 'snapshotsRebuilt') \
                 and set(stored.get('snapshotsRebuilt') or []) == set(data.get('snapshotsRebuilt') or [])
             if not same_days:

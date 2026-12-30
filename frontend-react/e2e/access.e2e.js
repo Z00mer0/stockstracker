@@ -216,3 +216,11 @@ test('konto OIPE: zakładanie w oknie, limit wpłat', async ({ page, context, us
   await page.getByRole('link', { name: 'Portfel', exact: true }).first().click();
   await expect(page.getByText(/28\s260,00\szł/)).toBeVisible();
 });
+
+test('ten sam identyfikator zapisany naraz w kilku portfelach: każdy zachowuje swoją transakcję', async ({ context, user: _user }) => {
+  const id = `naraz${Date.now()}`;
+  const list = await Promise.all(Array.from({ length: 8 }, (_, i) => context.request.post('/api/portfolios', { data: { name: `P${i}`, currency: 'PLN' } }).then(r => r.json())));
+  await Promise.all(list.map((p, i) => context.request.post(`/api/portfolios/${p.id}/data`, { data: { portfolio: { holdings: [] }, transactions: [{ ...tx, id, price: 100 + i }], cash: {} } })));
+  const saved = await Promise.all(list.map(p => serverData(context.request, p.id)));
+  expect(saved.map(d => d.transactions.map(t => t.price))).toEqual(list.map((_, i) => [100 + i]));
+});
