@@ -4,7 +4,8 @@ import { computeRealizedTrades } from './realizedPL.js';
 import { computePit38 } from './pit38.js';
 import { capitalNative } from './capital.js';
 import { holdingsAt } from './investedAtDate.js';
-import { dividendTaxRate } from '../services/dividendService.js';
+import { accountTypeOf } from './accounts.js';
+import { dividendTaxRate, dividendAfterTax, heldTaxRate } from '../services/dividendService.js';
 
 // Prowizje (tx.fee) i podatek od dywidendy (tx.tax) w całym łańcuchu:
 // pozycja → gotówka → wynik sprzedaży → PIT-38 → kapitał.
@@ -97,5 +98,19 @@ describe('podatek od dywidendy', () => {
     expect(dividendTaxRate(us, '')).toBeCloseTo(0.19);
     expect(dividendTaxRate(us, 'IKE')).toBeCloseTo(0.15);
     expect(dividendTaxRate({ ...us, tax: undefined }, 'IKE')).toBeCloseTo(0.15);
+  });
+
+  it('netto: jedna definicja, stawka według konta, z którego przyszła wypłata', () => {
+    globalThis.localStorage ??= { getItem: () => null };
+    const portfolios = [{ id: 'a', accountType: 'IKE' }, { id: 'b', accountType: '' }];
+    const typeOf = row => accountTypeOf(row, portfolios, null);
+    const us = { type: 'DIV', symbol: 'AAPL', qty: 10, price: 1, tax: 1.5, currency: 'USD' };
+    expect(dividendAfterTax({ ...us, _portfolioId: 'a' }, typeOf({ _portfolioId: 'a' }))).toBeCloseTo(8.5);
+    expect(dividendAfterTax({ ...us, _portfolioId: 'b' }, typeOf({ _portfolioId: 'b' }))).toBeCloseTo(8.1);   // 4% do dopłaty w PIT-38
+    expect(accountTypeOf({}, portfolios, { accountType: 'IKZE' })).toBe('IKZE');
+    // 30 akcji na IKE (0%) i 10 na zwykłym koncie (19%)
+    const held = [{ symbol: 'PKO.WA', qty: 30, _portfolioId: 'a' }, { symbol: 'PKO.WA', qty: 10, _portfolioId: 'b' }];
+    expect(heldTaxRate('PKO.WA', 'PLN', held, typeOf)).toBeCloseTo(0.0475);
+    expect(heldTaxRate('PZU.WA', 'PLN', held, typeOf)).toBeCloseTo(0.19);
   });
 });

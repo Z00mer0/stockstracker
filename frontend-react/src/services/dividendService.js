@@ -72,6 +72,19 @@ export function dividendTaxRate(tx, accountType) {
   return foreign && !taxFree ? Math.max(withheld, 0.19) : withheld;
 }
 
+// Dywidenda netto w walucie wypłaty: po całym podatku, także tym do dopłaty w Polsce. Jedyna definicja słowa „netto”
+// przy dywidendach. Kwota, która wpłynęła na rachunek (i z której liczy się zysk), to divNet z utils/transactions.js.
+export const dividendAfterTax = (tx, accountType) => (tx.price || 0) * (tx.qty || 1) * (1 - dividendTaxRate(tx, accountType));
+
+// Stawka dla przyszłych wypłat spółki trzymanej na kilku kontach (holdings z _portfolioId): średnia według liczby akcji.
+export function heldTaxRate(symbol, currency, holdings, typeOf) {
+  const rows = holdings.filter(h => h.symbol === symbol && h.qty > 0);
+  const qty = rows.reduce((s, h) => s + h.qty, 0);
+  return qty > 0
+    ? rows.reduce((s, h) => s + h.qty * getTaxRate(symbol, currency, typeOf(h)), 0) / qty
+    : getTaxRate(symbol, currency, typeOf({}));
+}
+
 // Dywidendy z odpowiedzi wykresu Yahoo: [{ date, amount }] w walucie kursu (Londyn: pensy → funty).
 export function parseDividends(result) {
   return Object.values(result?.events?.dividends ?? {})
