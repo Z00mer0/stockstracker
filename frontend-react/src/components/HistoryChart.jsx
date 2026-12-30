@@ -86,9 +86,7 @@ export default function HistoryChart({ data, displayCurrency = 'PLN', fxRate = 1
   const lineColor = isUp ? 'var(--up)' : 'var(--down)';
 
   // Y-axis ticks
-  const tickCount = 5;
-  const tickStep  = (maxVal - minVal) / (tickCount - 1);
-  const yTicks    = compact ? roundTicks(minVal, maxVal) : minVal < 0 ? roundTicks(minVal, maxVal, 6) : Array.from({ length: tickCount }, (_, i) => minVal + i * tickStep);
+  const yTicks    = roundTicks(minVal, maxVal, compact ? 4 : 6);
   const tickText  = v => (!compact ? `${fmtVal(v)} ${currLabel}`
     : Math.abs(v) >= 1e6 ? v.toLocaleString(locale, { notation: 'compact', maximumFractionDigits: 2 }) : fmtVal(v));
 

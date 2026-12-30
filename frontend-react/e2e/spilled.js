@@ -39,6 +39,13 @@ export const spilled = () => {
     const a = texts[i], b = texts[j], x = Math.min(a.r, b.r) - Math.max(a.l, b.l);
     if (a.e !== b.e && x > 1 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 5) add('NACHODZI', a.e, x);
   }
+  // Podpisy osi wykresów: na siebie ani na styk.
+  for (const svg of root.querySelectorAll('svg')) {
+    const labels = [...svg.querySelectorAll('text')].filter(x => x.checkVisibility()).map(e => ({ e, q: e.getBoundingClientRect() })).filter(x => x.q.width > 1);
+    labels.forEach((a, i) => labels.slice(i + 1).forEach(b => {
+      if (Math.min(a.q.right, b.q.right) - Math.max(a.q.left, b.q.left) > -3 && Math.min(a.q.bottom, b.q.bottom) - Math.max(a.q.top, b.q.top) > 5) out.push(`WYKRES +0px „${a.e.textContent}” i „${b.e.textContent}”`);
+    }));
+  }
   for (const e of root.querySelectorAll('.card,article,button,input,select,table,section,ul')) {
     const b = e.getBoundingClientRect(); if (b.width < 2 || !e.checkVisibility() || scrollX(e.parentElement)) continue;
     if (b.right > W + 1) add('PUDŁO', e, b.right - W);

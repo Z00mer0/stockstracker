@@ -53,6 +53,7 @@ test('konto z własną historią: dopiero po kliknięciu, zapisane dni bez zmian
   let d = await serverData(context.request, p.id);
   expect(d.snapshots).toMatchObject(snapshots);
   expect(d.snapshotsRebuilt.at(-1) < day(-30)).toBe(true);
+  await main.getByText('Dawne wartości policzyliśmy').click();
   await main.getByRole('button', { name: 'Usuń tę część' }).click();
   await expect(main).toContainText('Wykres może zaczynać się');
   await expect.poll(saved).toBe(0);

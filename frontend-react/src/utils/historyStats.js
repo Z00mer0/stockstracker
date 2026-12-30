@@ -57,7 +57,7 @@ export function drawdownSeries(rows) {
 
 export function maxDrawdown(rows) {
   const worst = drawdownSeries(rows).reduce((m, p) => (p.dd < (m?.dd ?? 0) ? p : m), null);
-  return worst && { pct: -worst.dd, from: worst.peak, to: worst.date };
+  return worst && { pct: -worst.dd, loss: worst.loss, from: worst.peak, to: worst.date };
 }
 
 // Zysk i procent dzień po dniu. Procent: zysk od początku okresu do największej kwoty, jaka w nim

@@ -94,7 +94,7 @@ it('drawdownSeries: spadek od dotychczasowego szczytu, dno jak w maxDrawdown', (
   const dd = drawdownSeries(s);
   expect(dd.map(p => p.dd)).toEqual([0, 0, -20, -12, 0]);
   expect(dd[3].peak).toBe('2026-01-02');
-  expect(maxDrawdown(s)).toEqual({ pct: 20, from: '2026-01-02', to: '2026-01-03' });
+  expect(maxDrawdown(s)).toEqual({ pct: 20, loss: -250, from: '2026-01-02', to: '2026-01-03' });
   expect(drawdownSeries([])).toEqual([]);
   expect(maxDrawdown([])).toBeNull();
 });

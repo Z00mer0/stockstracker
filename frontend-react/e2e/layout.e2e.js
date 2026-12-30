@@ -36,7 +36,7 @@ async function seedLong(context) {
     name: 'Emerytura i długoterminowe oszczędności rodzinne na IKZE w biurze', accountType: 'IKE',
     holdings: SYMBOLS.map(symbol => ({ symbol, name: LONG, qty: 1234.5678, avgPrice: 95.55, currency: symbol.endsWith('.WA') ? 'PLN' : 'USD' })),
     cash: { PLN: 1234567.89, USD: 98765.43 },
-    snapshots: Object.fromEntries(Array.from({ length: 120 }, (_, i) => [day(-120 + i), 1900000 + i * 1500 - (i % 9) * 9000])),
+    snapshots: Object.fromEntries(Array.from({ length: 900 }, (_, i) => [day(-900 + i), 900000 + i * 1500 - (i % 9) * 9000])),
     transactions: [
       tx('l1', 'CASH', '', null, 2500000, 'PLN', 400), tx('l2', 'BUY', 'PKO.WA', 2234.5678, 50, 'PLN', 390, { fee: 12.5, note: TITLE }), tx('l3', 'SELL', 'PKO.WA', 1000, 58, 'PLN', 30, { note: TITLE }),
       tx('l4', 'BUY', 'AAPL', 1234.5678, 95.55, 'USD', 200), tx('l5', 'DIV', 'AAPL', 1234.5678, 0.25, 'USD', 20, { tax: 46.3 }), tx('l6', 'BUY', 'ETFBM40TR.WA', 1234.5678, 95.55, 'PLN', 90),
@@ -60,7 +60,9 @@ async function check(page, label, found) {
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 844 });
     await page.waitForTimeout(150);
-    for (const m of await page.evaluate(spilled)) (found[`${label}: ${m.replace(/\+\d+px/, '')}`] ??= []).push(`${width}: ${m.match(/\+\d+px/)}`);
+    let bad = await page.evaluate(spilled);
+    if (bad.length) { await page.waitForTimeout(600); bad = await page.evaluate(spilled); }      // kafelki mogły być jeszcze w ruchu
+    for (const m of bad) (found[`${label}: ${m.replace(/\+\d+px/, '')}`] ??= []).push(`${width}: ${m.match(/\+\d+px/)}`);
     if (process.env.SHOT && [375, 1440].includes(width)) await page.screenshot({ path: `${process.env.SHOT}${`${label}_${width}`.replace(/[^a-z0-9]+/gi, '_')}.png` });
   }
 }

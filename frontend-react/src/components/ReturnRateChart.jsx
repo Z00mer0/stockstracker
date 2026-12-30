@@ -30,7 +30,7 @@ export default function ReturnRateChart({ data, benches = [], legend = true, uni
   const portfolioPct = useMemo(() => data.map(d => d.value ?? 0), [data]);
   // Tylko linie z danymi od początku okresu.
   const lines = useMemo(() => benches.filter(b => b.values).map(b => ({ ...b, pct: b.values })), [benches]);
-  const show = (v, d) => `${v >= 0 ? '+' : ''}${formatNumber(v, unit ? 0 : d, locale)}${unit ? ` ${unit}` : '%'}`;
+  const show = (v, d) => `${v > 0 ? '+' : ''}${formatNumber(v, unit ? 0 : d, locale)}${unit ? ` ${unit}` : '%'}`;
 
   if (!data || data.length < 2) return null;
 
@@ -69,8 +69,7 @@ export default function ReturnRateChart({ data, benches = [], legend = true, uni
   const areaPath = `${portfolioPath} L${xScale(data.length - 1).toFixed(1)},${zeroY.toFixed(1)} L${M.left.toFixed(1)},${zeroY.toFixed(1)} Z`;
 
   const tickCount = 5;
-  const tickStep  = (maxVal - minVal) / (tickCount - 1);
-  const yTicks    = unit ? roundTicks(minVal, maxVal, tickCount) : Array.from({ length: tickCount }, (_, i) => minVal + i * tickStep);
+  const yTicks    = roundTicks(minVal, maxVal, tickCount);
 
   const dateLabels = dateAxisLabels(data, chartW);
 
@@ -112,7 +111,7 @@ export default function ReturnRateChart({ data, benches = [], legend = true, uni
               <line x1={M.left} x2={svgWidth - M.right} y1={y} y2={y}
                 stroke="var(--border)" strokeDasharray="3,3" strokeWidth={0.5} />
               <text x={svgWidth - M.right + 4} y={y + 4} fill="var(--text-faint)" fontSize={11} textAnchor="start">
-                {unit ? formatNumber(v, 0, locale) : show(v, 1)}
+                {unit ? formatNumber(v, 0, locale) : show(v, yTicks.every(Number.isInteger) ? 0 : 1)}
               </text>
             </g>
           );

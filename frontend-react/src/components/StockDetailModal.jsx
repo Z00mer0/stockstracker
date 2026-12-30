@@ -136,7 +136,7 @@ function MiniChart({ data, symbol, period, benchData = [], benchLabel = '', curr
   const muted = 'var(--text-faint)';
 
   const labelStep = Math.max(1, Math.floor(filtered.length / 5));
-  const MIN_LABEL_GAP = 36;
+  const MIN_LABEL_GAP = 52;
   const dateLabels = filtered
     .map((d, i) => ({ i, date: d.date, time: d.time }))
     .filter((_, i) => i % labelStep === 0 || i === filtered.length - 1)

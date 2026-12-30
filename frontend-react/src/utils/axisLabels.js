@@ -1,7 +1,7 @@
 // Daty pod osią X wykresów SVG: równo rozłożone, tyle, ile się mieści
 // (najwyżej 7), zawsze z pierwszą i ostatnią. Pierwsza wyrównana do lewej —
 // wyśrodkowana na krawędzi była ucinana.
-const LABEL_W = 60;
+const LABEL_W = 72;
 
 export function dateAxisLabels(data, width, labelW = LABEL_W) {
   const last = data.length - 1;

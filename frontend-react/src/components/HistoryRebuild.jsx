@@ -92,14 +92,21 @@ export default function HistoryRebuild({ full = false, compact = false }) {
           <Link to="/transactions" className="mt-2 inline-block font-medium text-accent-text">{t('hr_blocked_link')}</Link>
         </Callout>
       ))}
-      {done.map(({ id, name, st, data: { historyMeta: meta } }) => (
-        <p key={id} className="text-small text-faint">
-          {t('hr_done').replace('{name}', name).replace('{from}', date(meta.from)).replace('{until}', date(meta.until))}
-          {meta.approx?.length > 0 && ` ${t('hr_approx').replace('{list}', meta.approx.join(', '))}`}
-          {st.rough.length > 0 && ` ${t('hr_rough').replace('{list}', st.rough.join(', '))}`}{' '}
-          <button type="button" className="font-medium text-accent-text" onClick={() => { lsSet(OFF(id), '1'); rewritePortfolio(id, withoutRebuilt).catch(() => setJob({ failed: true })); }}>{t('hr_remove')}</button>
-        </p>
-      ))}
+      {done.length > 0 && (
+        <details className="text-small text-faint">
+          <summary className="cursor-pointer">{t('hr_done_short')} <span className="font-medium text-accent-text">{t('hr_details')}</span></summary>
+          <div className="mt-2 grid gap-2">
+            {done.map(({ id, name, st, data: { historyMeta: meta } }) => (
+              <p key={id} className="text-small text-faint">
+                {t('hr_done').replace('{name}', name).replace('{from}', date(meta.from)).replace('{until}', date(meta.until))}
+                {meta.approx?.length > 0 && ` ${t('hr_approx').replace('{list}', meta.approx.join(', '))}`}
+                {st.rough.length > 0 && ` ${t('hr_rough').replace('{list}', st.rough.join(', '))}`}{' '}
+                <button type="button" className="font-medium text-accent-text" onClick={() => { lsSet(OFF(id), '1'); rewritePortfolio(id, withoutRebuilt).catch(() => setJob({ failed: true })); }}>{t('hr_remove')}</button>
+              </p>
+            ))}
+          </div>
+        </details>
+      )}
     </>
   );
 }
