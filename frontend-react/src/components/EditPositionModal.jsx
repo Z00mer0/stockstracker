@@ -1,20 +1,23 @@
 import { useState } from 'react';
+import { priceText } from '../utils/format.js';
 import { useT } from '../context/LanguageContext';
 import { Button, Field, Input, Modal } from './ui';
 
 export default function EditPositionModal({ holding, onSave, onClose }) {
   const t = useT();
   const [qty, setQty]           = useState(String(holding?.qty ?? ''));
-  const [avgPrice, setAvgPrice] = useState(String(holding?.avgPrice ?? ''));
+  const shownAvg = holding?.avgPrice == null ? '' : priceText(holding.avgPrice);
+  const [avgPrice, setAvgPrice] = useState(shownAvg);
   const [saving, setSaving]     = useState(false);
   const [error, setError]       = useState('');
 
   async function handleSave(e) {
     e?.preventDefault();
     const q = parseFloat(qty);
-    const p = parseFloat(avgPrice);
+    // Nietknięte pole zostawia dokładną średnią, nie zaokrągloną do pokazania.
+    const p = avgPrice === shownAvg ? holding?.avgPrice : parseFloat(avgPrice);
     if (isNaN(q) || q <= 0)  { setError(t('err_enter_qty_pos')); return; }
-    if (isNaN(p) || p <= 0)  { setError(t('err_enter_avg_price')); return; }
+    if (!(p > 0))  { setError(t('err_enter_avg_price')); return; }
     setSaving(true); setError('');
     try {
       await onSave({ symbol: holding.symbol, qty: q, avgPrice: p });

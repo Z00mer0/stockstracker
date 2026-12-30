@@ -17,7 +17,8 @@ describe('currencyForSymbol', () => {
     expect(currencyForSymbol('ASML.AS')).toBe('EUR');
     expect(currencyForSymbol('SHEL.L')).toBe('GBP');
     expect(currencyForSymbol('BTC-USD')).toBe('USD');
-    expect(currencyForSymbol('7203.T')).toBeNull();
+    expect(['NOVO-B.CO', 'NESN.SW', 'VOLV-B.ST', 'EQNR.OL', 'CEZ.PR', '7203.T'].map(currencyForSymbol)).toEqual(['DKK', 'CHF', 'SEK', 'NOK', 'CZK', 'JPY']);
+    expect(currencyForSymbol('005930.KS')).toBeNull();
     expect(currencyForSymbol('')).toBeNull();
   });
 });
@@ -41,6 +42,7 @@ describe('closeOnOrBefore', () => {
 
   it('pensy z Londynu na funty; nieznana waluta → null', () => {
     expect(closeOnOrBefore(chart(['2026-10-16'], [2500], 'GBp'), '2026-10-16')).toMatchObject({ price: 25, currency: 'GBP' });
-    expect(closeOnOrBefore(chart(['2026-10-16'], [3000], 'JPY'), '2026-10-16').currency).toBeNull();
+    expect(closeOnOrBefore(chart(['2026-10-16'], [280], 'DKK'), '2026-10-16')).toMatchObject({ price: 280, currency: 'DKK' });
+    expect(closeOnOrBefore(chart(['2026-10-16'], [3000], 'KRW'), '2026-10-16').currency).toBeNull();
   });
 });

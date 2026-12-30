@@ -58,7 +58,7 @@ import {
   Badge, Button, Callout, Card, EmptyState, FullscreenButton, Field, Input, Modal, PageHeader, SegmentedControl, Stat,
 } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
-import { isAggregateView } from '../utils/portfolioView.js';
+import { isAggregateView, livePosition } from '../utils/portfolioView.js';
 import { localDate } from '../utils/localDate.js';
 import { useIsMobile } from '../hooks/useIsMobile.js';
 import StartActions from '../components/StartActions';
@@ -757,7 +757,7 @@ export default function Dashboard() {
 
       {selectedStock && (
         <StockDetailModal
-          item={selectedStock}
+          item={livePosition(selectedStock, allPositions)}
           totalPortfolioValue={kpi.positionsValue ?? 0}
           onClose={() => setSelectedStock(null)}
         />

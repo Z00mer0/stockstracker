@@ -47,7 +47,7 @@ import AddCryptoModal from './portfolio/AddCryptoModal.jsx';
 import AddFundModal from './portfolio/AddFundModal.jsx';
 import { toggleWatchlist } from './portfolio/watchlistLocal.js';
 import { exportPositions, exportTransactions, exportSnapshots } from '../utils/exporters.js';
-import { isAggregateView } from '../utils/portfolioView.js';
+import { isAggregateView, livePosition } from '../utils/portfolioView.js';
 import { useFlowRows } from '../hooks/useFlowRows.js';
 import { useLiveSnapshots } from '../hooks/useLiveSnapshots.js';
 import useQuickAction from '../hooks/useQuickAction.js';
@@ -346,7 +346,7 @@ export default function Portfolio() {
       )}
       {selectedItem && (
         <StockDetailModal
-          item={selectedItem}
+          item={livePosition(selectedItem, enriched)}
           totalPortfolioValue={positionsValuePLN}
           onClose={() => setSelectedItem(null)}
         />
@@ -473,7 +473,7 @@ export default function Portfolio() {
         onAction={handleAction}
         onExport={handleExport}
         onImport={canWrite ? () => quickAction('import') : undefined}
-        onAdd={canWrite ? kind => (kind === 'crypto' ? setShowAddCrypto(true) : kind === 'fund' ? setShowAddFund(true) : setShowAdd(true)) : undefined}
+        onAdd={canWrite ? kind => (kind === 'crypto' ? setShowAddCrypto(true) : kind === 'fund' ? setShowAddFund(true) : setShowAdd(true)) : viewOnly ? undefined : () => quickAction('add')}
         alertDisabled={watchlistMigrationPending}
       />
 

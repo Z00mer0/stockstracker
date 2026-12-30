@@ -17,6 +17,7 @@ import { localDate } from '../utils/localDate.js';
 import { formatRelative } from '../utils/relativeTime.js';
 import { lsSet } from '../utils/safeStorage.js';
 import { buildFeed, dayContributions, moveReason, visit } from '../utils/todayFeed.js';
+import { livePosition } from '../utils/portfolioView.js';
 import { PageSkeleton } from '../components/RouteFallback';
 import StartActions from '../components/StartActions';
 import StockDetailModal from '../components/StockDetailModal';
@@ -208,7 +209,8 @@ export default function Today() {
   const money = v => `${v > 0 ? '+' : ''}${formatNumber(v / dispFx, 0, locale)} ${displayCurrency === 'PLN' ? 'zł' : displayCurrency}`;
   const hide = isPrivate && 'privacy-blur';
 
-  const rows = dayContributions(held.map(enrichPosition));
+  const positions = held.map(enrichPosition);
+  const rows = dayContributions(positions);
   const up = rows.filter(r => r.pln > 0), down = rows.filter(r => r.pln < 0).reverse();
   const shown = [...up.slice(0, TOP), ...down.slice(0, TOP)];
   const total = rows.reduce((s, r) => s + r.pln, 0);
@@ -297,7 +299,7 @@ export default function Today() {
       </div>
 
       {changes && <AllChanges rows={rows} money={money} hide={hide} onOpen={setStock} onClose={() => setChanges(false)} />}
-      {stock && <StockDetailModal item={stock} onClose={() => setStock(null)} />}
+      {stock && <StockDetailModal item={livePosition(stock, positions)} onClose={() => setStock(null)} />}
     </div>
   );
 }

@@ -4,8 +4,10 @@
 import { sessionDate } from './sessionDate.js';
 import { yahooSymbol } from './crypto.js';
 
-const CURRENCIES = new Set(['PLN', 'USD', 'EUR', 'GBP']);
+// Waluty transakcji: te, które mają bieżący kurs w /api/fx i historyczny w NBP.
+export const TRADE_CURRENCIES = ['PLN', 'USD', 'EUR', 'GBP', 'CHF', 'CZK', 'DKK', 'NOK', 'SEK', 'HUF', 'CAD', 'AUD', 'JPY', 'HKD'];
 const EUR_SUFFIX = /\.(DE|F|PA|AS|MI|MC|BR|VI|HE|LS|IR)$/;
+const BY_SUFFIX = { WA: 'PLN', L: 'GBP', SW: 'CHF', PR: 'CZK', CO: 'DKK', OL: 'NOK', ST: 'SEK', BD: 'HUF', TO: 'CAD', V: 'CAD', AX: 'AUD', T: 'JPY', HK: 'HKD' };
 
 // Waluta notowań po sufiksie giełdy Yahoo; null, gdy nie wiadomo.
 export function currencyForSymbol(sym) {
@@ -13,10 +15,8 @@ export function currencyForSymbol(sym) {
   if (!s) return null;
   const crypto = s.match(/-(USD|EUR|PLN|GBP)$/);
   if (crypto) return crypto[1];
-  if (s.endsWith('.WA')) return 'PLN';
-  if (s.endsWith('.L')) return 'GBP';
   if (EUR_SUFFIX.test(s)) return 'EUR';
-  return s.includes('.') ? null : 'USD';
+  return s.includes('.') ? BY_SUFFIX[s.slice(s.lastIndexOf('.') + 1)] ?? null : 'USD';
 }
 
 // Zamknięcie z dnia `date` albo ostatniej sesji przed nim (weekend, święto).
@@ -35,7 +35,7 @@ export function closeOnOrBefore(chart, date) {
   if (!best) return null;
   const raw = result.meta?.currency;
   const pence = raw === 'GBp' || raw === 'GBX';
-  const currency = pence ? 'GBP' : CURRENCIES.has(raw) ? raw : null;
+  const currency = pence ? 'GBP' : TRADE_CURRENCIES.includes(raw) ? raw : null;
   return { date: best.date, price: pence ? best.price / 100 : best.price, currency };
 }
 

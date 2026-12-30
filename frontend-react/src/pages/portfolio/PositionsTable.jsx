@@ -307,11 +307,12 @@ export default function PositionsTable({
       { icon: Upload, label: t('imp_title'), onSelect: onImport },
     ] : []),
   ];
+  // „Wszystkie”: samo okno spółki, bo tylko ono pyta, do którego portfela dopisać.
   const addItems = [
     { icon: TrendingUp, label: t('pf_add_stocks'), onSelect: () => onAdd('stock') },
     { icon: Bitcoin, label: t('pf_add_crypto'), onSelect: () => onAdd('crypto') },
     { icon: PiggyBank, label: t('pf_add_fund'), onSelect: () => onAdd('fund') },
-  ];
+  ].slice(0, readOnly ? 1 : 3);
   const sortOptions = [['symbol', t('col_symbol')], ...cols.filter(k => SORT_GETTERS[k]).map(k => [k, getColLabel(k, t)])];
 
   const kindSwitch = bothKinds && (

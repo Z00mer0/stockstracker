@@ -284,3 +284,110 @@ test('wykresy na pełnym ekranie wypełniają okno', async ({ page, context, use
     await expect(page.getByRole('dialog')).toHaveCount(0);
   }
 });
+
+test('dodawanie: waluta spoza czwórki, cena nie zmienia waluty, data musi być prawdziwa', async ({ page, context, user }) => {
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 3, avgPrice: 50.123456789012, currency: 'PLN' }] });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const d = page.getByRole('dialog'), save = d.getByRole('button', { name: 'Dodaj do portfela' });
+  const open = async what => {
+    await page.locator('main button[aria-haspopup=menu]').filter({ hasText: /^Dodaj$/ }).click();
+    await page.getByRole('menuitem', { name: what }).click();
+  };
+
+  // Kopenhaga: korony duńskie z notowania, nie złote
+  await open('Akcje / ETF');
+  await d.getByPlaceholder(/np\. AAPL/).fill('NOVO-B.CO');
+  await d.getByLabel(/Ilość akcji/).fill('2');
+  await expect(d.getByLabel(/Cena zakupu/)).not.toHaveValue('');
+  await expect(d.locator('select')).toHaveValue('DKK');
+  await d.getByLabel(/Data zakupu/).fill('');
+  await save.click();
+  await expect(d.getByRole('alert')).toHaveText('Podaj poprawną datę.');
+  await d.getByLabel(/Data zakupu/).fill(day(-3));
+  await expect(d.getByLabel(/Cena zakupu/)).not.toHaveValue('');
+  await save.click();
+  await expect(d).toBeHidden();
+  const novo = holding(await serverData(context.request, p.id), 'NOVO-B.CO');
+  expect(novo).toMatchObject({ qty: 2, currency: 'DKK' });
+  expect(novo.avgPrice).toBeGreaterThan(200);
+
+  // Kurs w dolarach nie zostaje ceną w złotych
+  await open('Akcje / ETF');
+  await d.getByPlaceholder(/np\. AAPL/).fill('MSFT');
+  await d.getByLabel(/Ilość akcji/).fill('1');
+  await expect(d.getByLabel(/Cena zakupu/)).not.toHaveValue('');
+  await d.locator('select').selectOption('PLN');
+  await expect(d.getByLabel(/Cena zakupu/)).toHaveValue('');
+  await save.click();
+  await expect(d.getByRole('alert')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Kryptowaluta z przyszłą datą
+  await open('Kryptowaluty');
+  await d.locator('input').nth(0).fill('1');
+  await d.locator('input').nth(1).fill('5');
+  await d.locator('input[type=date]').fill(day(2));
+  await d.getByRole('button', { name: 'Dodaj', exact: true }).click();
+  await expect(d.getByRole('alert')).toHaveText('Data nie może być z przyszłości.');
+  await page.keyboard.press('Escape');
+
+  // Średnia bez ogona, a zapis samej ilości jej nie zaokrągla
+  await (await rowMenu(page, 'PKO.WA')).getByRole('menuitem', { name: 'Edytuj pozycję' }).click();
+  await expect(d.locator('input').nth(1)).toHaveValue(/^50[.,]1235$/);
+  await d.locator('input').first().fill('4');
+  await d.getByRole('button', { name: 'Zapisz' }).click();
+  await expect(d).toBeHidden();
+  expect(holding(await serverData(context.request, p.id), 'PKO.WA')).toMatchObject({ qty: 4, avgPrice: 50.123456789012 });
+});
+
+test('okno spółki otwarte przed kursami dostaje zysk, gdy kursy przyjdą', async ({ page, context, user }) => {
+  let release;
+  const gate = new Promise(f => { release = f; });
+  await context.route(/\/api\/quotes\?/, async r => { await gate; await r.fallback(); });
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 41, currency: 'PLN' }] });
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  await page.locator('table tbody tr').filter({ hasText: 'PKO.WA' }).locator('td').first().click();
+  const d = page.getByRole('dialog');
+  await expect(d).toContainText('10 szt.');
+  await expect(d).not.toContainText('+210,00');
+  release();
+  await expect(d).toContainText('+210,00');
+});
+
+test('Wiadomości i Raporty: w trakcie wczytywania bez „Brak pozycji”', async ({ page, context, user }) => {
+  let release;
+  const gate = new Promise(f => { release = f; });
+  const p = await seedPortfolio(context.request, { holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 41, currency: 'PLN' }] });
+  await context.route(/\/api\/portfolios\/[^/]+\/data/, async r => { await gate; await r.fallback(); });
+  for (const path of ['/news', '/espi']) {
+    await openApp(page, user, { portfolioId: p.id, path });
+    await page.waitForTimeout(1500);
+    await expect(page.locator('main')).not.toContainText(/Brak pozycji w portfelu|Nie masz spółek z GPW/);
+  }
+  release();
+  await expect(page.locator('main')).not.toContainText('Nie masz spółek z GPW');
+});
+
+test('dodawanie w „Wszystkie”: okno pyta o portfel, a jedyny portfel otwiera się sam', async ({ page, context, user }) => {
+  const a = await seedPortfolio(context.request, { name: 'Pierwszy' });
+  await openApp(page, user, { path: '/portfolio' });      // nowe urządzenie: nic nie zapamiętane
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('myfund_active_portfolio'))).toBe(a.id);
+
+  const b = await seedPortfolio(context.request, { name: 'Drugi', holdings: [{ symbol: 'PKO.WA', qty: 7, avgPrice: 50, currency: 'PLN' }] });
+  await openApp(page, user, { portfolioId: 'all', path: '/portfolio' });
+  await page.locator('main button[aria-haspopup=menu]').filter({ hasText: /^Dodaj$/ }).click();
+  await expect(page.getByRole('menuitem')).toHaveCount(1);
+  await page.getByRole('menuitem', { name: 'Akcje / ETF' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByPlaceholder(/np\. AAPL/).fill('AAPL');
+  await page.keyboard.press('Tab');
+  await dialog.getByLabel(/Ilość akcji/).fill('3');
+  await dialog.getByLabel(/Cena zakupu/).fill('100');
+  await dialog.getByRole('button', { name: 'Dodaj do portfela' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Wybierz go powyżej');
+  await dialog.getByLabel('Portfel docelowy').selectOption(b.id);
+  await dialog.getByRole('button', { name: 'Dodaj do portfela' }).click();
+  await expect(dialog).toBeHidden();
+  expect((await serverData(context.request, b.id)).portfolio.holdings.map(h => h.symbol).sort()).toEqual(['AAPL', 'PKO.WA']);
+  expect((await serverData(context.request, a.id)).portfolio.holdings).toEqual([]);
+});

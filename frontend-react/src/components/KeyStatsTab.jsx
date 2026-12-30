@@ -307,13 +307,13 @@ function ValuationGauge({ currentPrice, dcfValue, dcfLow, dcfHigh, dcfNote, anal
 // ─── Peer Comparison ─────────────────────────────────────────────────────────
 const SYMBOL_NAMES = {
   'DNP.WA': 'Dino Polska',    'EUR.WA': 'Eurocash',        'CDR.WA': 'CD Projekt',
-  '11B.WA': '11 bit studios', 'PLW.WA': 'PlayWay',         'ATG.WA': 'Artifex Mundi',
+  '11B.WA': '11 bit studios', 'PLW.WA': 'PlayWay',         'ART.WA': 'Artifex Mundi',
   'PKO.WA': 'PKO BP',         'PEO.WA': 'Bank Pekao',      'MBK.WA': 'mBank',
-  'SPL.WA': 'Santander Polska','ING.WA': 'ING Bank Śląski','LPP.WA': 'LPP',
+  'EBP.WA': 'Erste Bank Polska','ING.WA': 'ING Bank Śląski','LPP.WA': 'LPP',
   'MDV.WA': 'Modivo',         'KGH.WA': 'KGHM',            'PKN.WA': 'PKN Orlen',
   'PZU.WA': 'PZU',            'ALE.WA': 'Allegro',         'OPL.WA': 'Orange Polska',
   'JSW.WA': 'JSW',            'GPW.WA': 'GPW',             'PCO.WA': 'Pepco Group',
-  'EMP.WA': 'Emperia Holding','BDX.WA': 'Budimex',         'DOM.WA': 'Dom Development',
+  'BDX.WA': 'Budimex',         'DOM.WA': 'Dom Development',
   'DIA.WA': 'Diagnostyka',    'ENE.WA': 'Enel-Med',        'SNT.WA': 'Synektik',
 };
 
@@ -331,19 +331,19 @@ const PEERS_BY_SYMBOL = {
   'CDR.WA': [
     { name: '11 bit studios',   ticker: '11B.WA' },
     { name: 'PlayWay',          ticker: 'PLW.WA' },
-    { name: 'Artifex Mundi',    ticker: 'ATG.WA' },
+    { name: 'Artifex Mundi',    ticker: 'ART.WA' },
   ],
   '11B.WA': [
     { name: 'CD Projekt',       ticker: 'CDR.WA' },
     { name: 'PlayWay',          ticker: 'PLW.WA' },
-    { name: 'Artifex Mundi',    ticker: 'ATG.WA' },
+    { name: 'Artifex Mundi',    ticker: 'ART.WA' },
   ],
   'PLW.WA': [
     { name: 'CD Projekt',       ticker: 'CDR.WA' },
     { name: '11 bit studios',   ticker: '11B.WA' },
     { name: 'Paradox Interac.', ticker: 'PDX.ST' },
   ],
-  'ATG.WA': [
+  'ART.WA': [
     { name: 'CD Projekt',       ticker: 'CDR.WA' },
     { name: '11 bit studios',   ticker: '11B.WA' },
     { name: 'PlayWay',          ticker: 'PLW.WA' },
@@ -356,14 +356,14 @@ const PEERS_BY_SYMBOL = {
   'PEO.WA': [
     { name: 'PKO BP',           ticker: 'PKO.WA' },
     { name: 'mBank',            ticker: 'MBK.WA' },
-    { name: 'Santander Polska', ticker: 'SPL.WA' },
+    { name: 'Erste Bank Polska', ticker: 'EBP.WA' },
   ],
   'MBK.WA': [
     { name: 'PKO BP',           ticker: 'PKO.WA' },
     { name: 'Bank Pekao',       ticker: 'PEO.WA' },
     { name: 'ING Bank Śląski',  ticker: 'ING.WA' },
   ],
-  'SPL.WA': [
+  'EBP.WA': [
     { name: 'PKO BP',           ticker: 'PKO.WA' },
     { name: 'Bank Pekao',       ticker: 'PEO.WA' },
     { name: 'mBank',            ticker: 'MBK.WA' },
@@ -564,7 +564,9 @@ function InvestmentChecklist({ psRatio, roic, netDebtEbitda }) {
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
-export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
+// market: zakres 52 tygodni i dywidendy z ostatniego roku z wykresu spółki — są dla każdej
+// giełdy, a Finnhub ma tylko USA (i dla NVIDII podawał dywidendę sprzed podwyżki: 0,04 zamiast 0,76 $).
+export default function KeyStatsTab({ symbol, livePrice, yearChangePct, market = {} }) {
   const t = useT();
   const { locale } = useLanguage();
   const fmtL      = (val, opts = {}) => fmt(val, { ...opts, locale });
@@ -612,8 +614,8 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
   const cfScore   = cashFlowScore(fcfMargin);
   const hasHealth = gScore != null || pScore != null || cfScore != null;
 
-  const low52  = raw?.fiftyTwoWeekLow;
-  const high52 = raw?.fiftyTwoWeekHigh;
+  const low52  = market.low52 ?? raw?.fiftyTwoWeekLow;
+  const high52 = market.high52 ?? raw?.fiftyTwoWeekHigh;
   const pct52  = livePrice != null && low52 != null && high52 != null && high52 > low52
     ? ((livePrice - low52) / (high52 - low52)) * 100 : null;
 
@@ -626,14 +628,16 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
   const hasFundamentalValuation = analystUpside != null || dcfUpside != null;
   const hasValuation    = peRatio || r.loss || psRatio || evEbitda || pfcf || raw?.forwardPE;
   const hasProfit       = epsTtm || raw?.forwardEps;
-  const hasDividend     = raw?.dividendYield != null || raw?.dividendRate != null;
+  const dividend        = market.dividend ?? raw?.dividendRate;
+  const divYield        = market.dividend != null ? (livePrice > 0 ? dividend / livePrice : null) : raw?.dividendYield;
+  const hasDividend     = dividend > 0 || divYield > 0;
   const has52W          = low52 != null || high52 != null;
   const hasAnalysts     = raw?.targetMeanPrice != null || rec || raw?.nextEarningsDate;
   const hasFundamentals = raw?.ttmRevenue || raw?.bookPerShare || fcfYield != null;
   const hasChecklist    = psRatio != null || roic != null || netDebtEbitda != null;
   const hasDuPont       = netMargin != null || roe != null;
 
-  if (!hasValuation && !has52W && !hasAnalysts && !hasDividend && !hasProfit && !hasFundamentals) {
+  if (loadErr || (!hasValuation && !has52W && !hasAnalysts && !hasDividend && !hasProfit && !hasFundamentals)) {
     return (
       <div style={{ padding: '24px 20px', textAlign: 'center', fontSize: 12, color: 'var(--text-faint)' }}>
         {loadErr
@@ -712,8 +716,8 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
 
       {hasDividend && (
         <Section title={t('ks_dividend')}>
-          <Row label={t('ks_div_yield')} value={raw.dividendYield != null ? fmtL(raw.dividendYield, { percent: true, suffix: '%' }) : '—'} tooltip={t('ks_divyield_tip')} />
-          {raw.dividendRate != null && <Row label="DPS" value={fmtL(raw.dividendRate)} tooltip={t('ks_dps_tip')} />}
+          <Row label={t('ks_div_yield')} value={divYield != null ? fmtL(divYield, { percent: true, suffix: '%' }) : '—'} tooltip={t('ks_divyield_tip')} />
+          {dividend != null && <Row label="DPS" value={fmtL(dividend)} tooltip={t('ks_dps_tip')} />}
           {raw?.payoutRatio != null && (
             <Row
               label="Payout Ratio"
@@ -729,7 +733,7 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
               tooltip={t('ks_exdate_tip')}
             />
           )}
-          {raw?.dividendGrowthStreak != null && raw?.dividendRate != null && (
+          {raw?.dividendGrowthStreak != null && (
             <Row
               label={t('ks_div_growth')}
               value={String(raw.dividendGrowthStreak)}

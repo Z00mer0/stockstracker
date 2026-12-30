@@ -10,7 +10,7 @@ export const NOW = Math.floor(Date.now() / 1000);
 export const PRICES = {
   'PKO.WA': [62, 'PLN'], 'CDR.WA': [250, 'PLN'], 'PZU.WA': [55, 'PLN'],
   AAPL: [200, 'USD'], MSFT: [500, 'USD'], NVDA: [180, 'USD'], MRVL: [90, 'USD'],
-  'PCS61.TFI': [274.94, 'PLN'], '^GSPC': [6800, 'USD'], 'BTC-USD': [90000, 'USD'],
+  'NOVO-B.CO': [280, 'DKK'], 'PCS61.TFI': [274.94, 'PLN'], '^GSPC': [6800, 'USD'], 'BTC-USD': [90000, 'USD'],
 };
 export const USD_PLN = 3.6;
 
@@ -53,7 +53,7 @@ export async function mockMarket(context) {
       if (u.searchParams.get('format') === 'map') return json(route, { quotes: Object.fromEntries(syms.map(s => [s, { quote: quote(s) }])) });
       return json(route, { quoteResponse: { result: syms.map(quote) } });
     }
-    if (p === '/api/fx') return json(route, { base: 'USD', rates: { PLN: USD_PLN, EUR: 0.86, GBP: 0.76, CHF: 0.8 } });
+    if (p === '/api/fx') return json(route, { base: 'USD', rates: { PLN: USD_PLN, EUR: 0.86, GBP: 0.76, CHF: 0.8, DKK: 6 } });
     if (p === '/api/chart') return json(route, chart(u.searchParams.get('symbol')));
     if (p === '/api/proxy') { const m = decodeURIComponent(u.search).match(/chart\/([^?&/]+)/); return json(route, chart(m ? m[1] : 'AAPL')); }
     if (p === '/api/market') return json(route, { tickers: [{ key: 'WIG20', price: 2900, delta: 0.4 }, { key: 'SP500', price: 6800, delta: 0.2 }], ts: Date.now() });

@@ -122,3 +122,31 @@ describe('okno spółki: waluta z notowania', () => {
     expect(text()).not.toContain('USD');
   });
 });
+
+// Finnhub (tylko USA) podawał dywidendę sprzed podwyżki, a spółki spoza USA nie miały jej wcale.
+describe('okno spółki: dywidenda i zakres 52 tygodni z wykresu', () => {
+  it.each([
+    ['NVDA', 'USD', 1, { dividendRate: 0.04, dividendYield: 0.004 }, '0,76', '0,76%', '90,00'],
+    ['BP.L', 'GBp', 100, {}, '0,76', '0,76%', '90,00'],
+  ])('%s', async (symbol, currency, unit, keystats, dps, yld, low) => {
+    await show({ symbol });
+    const chart = yahoo([99 * unit, 100 * unit], currency), res = chart.chart.result[0];
+    Object.assign(res.meta, { fiftyTwoWeekLow: 90 * unit, fiftyTwoWeekHigh: 120 * unit });
+    const paid = (days, amount) => [NOW - days * 86400, { date: NOW - days * 86400, amount: amount * unit }];
+    res.events = { dividends: Object.fromEntries([paid(400, 5), paid(200, 0.01), paid(100, 0.25), paid(50, 0.25), paid(5, 0.25)]) };
+    await asked(/events=div/).answer(chart);
+    await click('Wskaźniki');
+    await asked(/keystats/).answer({ sharesOutstanding: 1e9, ttmNetIncome: 1e9, ttmRevenue: 5e9, ...keystats });
+    expect(text()).toContain(`Stopa dywidendowa${yld}`);
+    expect(text()).toContain(`DPS${dps}`);
+    expect(text()).toContain(`Min${low}`);
+  });
+
+  it('spółka bez dywidendy nie ma tej sekcji', async () => {
+    await show({ symbol: 'CDR.WA' });
+    await asked(/events=div/).answer(yahoo([99, 100], 'PLN'));
+    await click('Wskaźniki');
+    await asked(/keystats/).answer({ sharesOutstanding: 1e9, ttmNetIncome: 1e9 });
+    expect(text()).not.toContain('Stopa dywidendowa');
+  });
+});
