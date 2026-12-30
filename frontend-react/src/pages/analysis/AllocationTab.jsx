@@ -155,7 +155,7 @@ function CurrencyCard({ enriched, total }) {
       />
       <div className="flex justify-between border-t border-line px-4 py-2.5 text-small font-semibold text-fg">
         <span>{t('total_row')}</span>
-        <span className={blur}>{money(total)} · 100%</span>
+        <span><span className={blur}>{money(total)}</span> · 100%</span>
       </div>
     </Card>
   );

@@ -177,7 +177,7 @@ export default function ReturnRateChart({ data, benches = [], legend = true, uni
       {legend && <div className="flex gap-5 mt-3 text-small text-slate-500">
         <div className="flex items-center gap-1.5">
           <svg width="16" height="4"><line x1="0" y1="2" x2="16" y2="2" stroke={lineColor} strokeWidth="2" /></svg>
-          Portfel
+          {t('pie_center')}
         </div>
         {lines.map(l => (
           <div key={l.label} className="flex items-center gap-1.5">

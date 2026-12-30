@@ -51,8 +51,8 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
   const etfs = useEtfHoldings(enriched);
   const insights = useMemo(() => buildInsights(
     enriched.map(p => ({ ...p, pnlPLN: p.plPLN ?? 0, pnlPct: p.costPLN > 0 ? ((p.plPLN ?? 0) / p.costPLN) * 100 : 0 })),
-    { t, locale, realizedYtdPLN, taxable, etfs, fx: fxRates[displayCurrency] ?? 1, cur: currencyLabel(displayCurrency) },
-  ), [enriched, t, locale, realizedYtdPLN, taxable, etfs, fxRates, displayCurrency]);
+    { t, locale, realizedYtdPLN, taxable, etfs, fx: fxRates[displayCurrency] ?? 1, cur: currencyLabel(displayCurrency), hideAmounts: isPrivate },
+  ), [enriched, t, locale, realizedYtdPLN, taxable, etfs, fxRates, displayCurrency, isPrivate]);
 
   const blur = isPrivate ? 'privacy-blur' : undefined;
   const sign = v => (v >= 0 ? '+' : '');
@@ -131,10 +131,10 @@ export default function OverviewTab({ enriched, positionsCount, realizedYtdPLN, 
                     <span className={cx('block h-full rounded-full', i.total >= 0 ? 'bg-up' : 'bg-down')} style={{ width: `${Math.abs(i.total) / maxAbs * 100}%` }} />
                   </span>
                   <span
-                    className={cx('text-right tabular-nums font-semibold', i.total >= 0 ? 'text-up' : 'text-down', blur)}
+                    className={cx('text-right tabular-nums font-semibold', i.total >= 0 ? 'text-up' : 'text-down')}
                     title={i.parts && !isPrivate ? `${t('attr_unrealized')} ${fmt(i.parts.unrealized / dispFx)} · ${t('attr_realized')} ${fmt(i.parts.realized / dispFx)} · ${t('attr_dividends')} ${fmt(i.parts.dividends / dispFx)} ${currLabel}` : undefined}
                   >
-                    {i.total / dispFx >= 0.5 ? '+' : ''}{fmt(Math.abs(i.total / dispFx) < 0.5 ? 0 : i.total / dispFx)} {currLabel}
+                    <span className={blur}>{i.total / dispFx >= 0.5 ? '+' : ''}{fmt(Math.abs(i.total / dispFx) < 0.5 ? 0 : i.total / dispFx)} {currLabel}</span>
                     {attr.total > 0 && <span className="ml-1.5 font-normal text-faint">{Math.abs(i.total / attr.total * 100) < 0.5 ? '<1' : fmt(i.total / attr.total * 100, 0)}%</span>}
                   </span>
                 </div>

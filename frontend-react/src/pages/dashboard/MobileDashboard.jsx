@@ -91,8 +91,8 @@ export default function MobileDashboard({
     kpi: (
       <div className="my-4 grid grid-cols-[1fr_1.1fr_1fr] gap-x-1 border-y border-line">
         <Fact label={t('dash_gain')} value={<span className={hide || undefined}>{gainPLN > 0 && '+'}{brief(gainPLN)}</span>} valueClass={tone(gainPLN)} onClick={() => navigate('/closed')}>
-          {gainPct != null && <span className={cx(tone(gainPct), hide)}>{pct(gainPct)}</span>}
-          {irrLabel && <span className={cx('truncate', hide)}>{irrLabel}</span>}
+          {gainPct != null && <span className={tone(gainPct)}>{pct(gainPct)}</span>}
+          {irrLabel && <span className="truncate">{irrLabel}</span>}
         </Fact>
         <Fact label={t('dash_div_year')} value={<span className={hide || undefined}>{brief(kpi.annualDivPLN)}</span>} onClick={() => navigate('/dividends')}>
           <span className="truncate">{t('dash_net_12m')}</span>
@@ -190,8 +190,8 @@ export default function MobileDashboard({
         <span className="block text-ui text-dim">{t('portfolio_value')}</span>
         <span className={cx('block text-[38px] font-bold leading-tight tracking-tight tabular-nums text-fg', hide)}>{money(kpi.totalValue)}</span>
         {dailyChange.pln != null && !kpi.staleTotal && (
-          <span className={cx('block text-[15px] text-dim', hide)}>
-            <b className={tone(dailyChange.pln)}>{signed(dailyChange.pln)}{dailyChange.pct != null && ` (${pct(dailyChange.pct)})`}</b> {t('today')}
+          <span className="block text-[15px] text-dim">
+            <b className={tone(dailyChange.pln)}><span className={hide || undefined}>{signed(dailyChange.pln)}</span>{dailyChange.pct != null && ` (${pct(dailyChange.pct)})`}</b> {t('today')}
           </span>
         )}
         {!kpi.staleTotal && <ExtendedTotal positions={held} totalPLN={kpi.totalValue} fx={dispFx} label={currLabel} blur={blur} className="text-[14px]" />}

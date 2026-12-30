@@ -1,4 +1,4 @@
-// Tryb prywatności: na żadnej stronie, w oknie spółki ani na telefonie nie widać kwot użytkownika.
+// Tryb prywatności: na żadnej stronie, w oknie spółki ani na telefonie nie widać kwot użytkownika, a procenty zostają.
 import { test, expect, openApp, closeOverlays, seedPortfolio, day } from './fixtures.js';
 
 const holdings = [{ symbol: 'PKO.WA', qty: 1377, avgPrice: 41.37, currency: 'PLN' }, { symbol: 'AAPL', qty: 173, avgPrice: 151.7, currency: 'USD' }];
@@ -14,19 +14,38 @@ async function seed(context) {
 }
 // Teksty z kwotą, których nic nie rozmywa. Pomijamy zero i kwoty z opisów (limity ustawowe).
 const visibleAmounts = (page, root) => page.evaluate(sel => {
-  const visible = el => { for (let e = el; e; e = e.parentElement) { const s = getComputedStyle(e); if (/blur/.test(s.filter) || s.visibility === 'hidden' || s.display === 'none') return false; } return true; };
+  // Safari nie stosuje filter do elementów wewnątrz <svg>, więc rozmycie liczy się dopiero od <svg> w górę.
+  const visible = el => { for (let e = el; e; e = e.parentElement) { const s = getComputedStyle(e); if ((!e.ownerSVGElement && /blur/.test(s.filter)) || s.visibility === 'hidden' || s.display === 'none') return false; } return true; };
   const out = new Set();
   const walk = document.createTreeWalker(document.querySelector(sel), NodeFilter.SHOW_TEXT);
   while (walk.nextNode()) {
     const el = walk.currentNode.parentElement;
     if (!/[1-9]/.test(walk.currentNode.data) || !visible(el)) continue;
     const own = [...el.childNodes].filter(c => c.nodeType === 3).map(c => c.data).join('');
+    // Osie i etykiety wykresów: liczba od 1000 bez waluty to też kwota.
+    if (el.ownerSVGElement && /^[-+]?[1-9]\d{0,2}([\s\u00a0\u202f]\d{3})+$|^[-+]?\d{4,}$/.test(own.trim())) out.add(own.trim());
+    if (/^1[\s\u00a0\u202f]?377$/.test(own.trim())) out.add(`ilość ${own.trim()}`);
     if (/[1-9][\d\s\u00a0\u202f]*(,\d+)?[\s\u00a0\u202f]*(zł|PLN|USD|tys|akcji)/.test(own)) out.add(own.trim().slice(0, 120));
   }
   return [...out];
 }, root);
 const ALLOWED = /np\. 1 mln|^\/ 28\s260,00\szł$|limit|Dywidendy ze spółek z GPW/i;
-const check = async (page, where, root = 'main') => expect((await visibleAmounts(page, root)).filter(x => !ALLOWED.test(x)), where).toEqual([]);
+// Procenty (udziały, zysk w %) mają zostać czytelne: szukamy rozmytych tekstów, które są samym procentem.
+const blurredPercents = (page, root) => page.evaluate(sel => {
+  const out = new Set();
+  const walk = document.createTreeWalker(document.querySelector(sel), NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    const el = walk.currentNode.parentElement;
+    const own = [...el.childNodes].filter(c => c.nodeType === 3).map(c => c.data).join('').trim();
+    if (!/^[(+\-−≈·\s\u00a0]*\d+([.,]\d+)?[\s\u00a0]?%\)?$/.test(own)) continue;
+    for (let e = el; e; e = e.parentElement) if (/blur/.test(getComputedStyle(e).filter)) { out.add(own); break; }
+  }
+  return [...out];
+}, root);
+const check = async (page, where, root = 'main') => {
+  expect((await visibleAmounts(page, root)).filter(x => !ALLOWED.test(x)), where).toEqual([]);
+  expect(await blurredPercents(page, root), `${where}: rozmyte procenty`).toEqual([]);
+};
 
 // Okno spółki z danymi pozycji: na komputerze z kafelka na Starcie, na telefonie z listy w Portfelu.
 async function openStock(page, phone = false) {
@@ -44,12 +63,18 @@ for (const [name, viewport] of [['komputer', null], ['telefon', { width: 390, he
       await page.goto(path); await closeOverlays(page);
       await page.waitForTimeout(1200);                         // notowania i karty liczone po wczytaniu
       await check(page, path);
+      if (path === '/portfolio') {                             // zysk niezrealizowany w procentach zamiast kwot
+        await page.getByRole('radio', { name: 'Niezrealizowany' }).or(page.getByRole('button', { name: 'Niezrealizowany', exact: true })).first().click();
+        await expect(page.locator('main .recharts-label-list')).toContainText('%');
+        await check(page, 'zysk niezrealizowany');
+      }
     }
     await openStock(page, !!viewport);
     const modal = page.getByRole('dialog');
     await expect(modal.getByRole('tab', { name: 'Wykres' })).toBeVisible();
     await expect(modal.getByText(/173/)).toBeVisible();        // jest, tylko rozmyte
     expect((await visibleAmounts(page, '[role=dialog]')).filter(x => /zł|akcji|151,7/.test(x)), 'okno spółki').toEqual([]);   // kurs rynkowy zostaje
+    expect(await blurredPercents(page, '[role=dialog]'), 'okno spółki: rozmyte procenty').toEqual([]);
   });
 }
 

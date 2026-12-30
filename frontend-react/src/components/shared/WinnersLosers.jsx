@@ -60,7 +60,7 @@ export default function WinnersLosers({
               />
             </div>
             <div
-              className="wl-pct"
+              className={'wl-pct' + (isPct ? '' : ' privacy-blur')}
               style={{ color: up ? 'var(--up)' : 'var(--down)' }}
             >
               {valueStr}

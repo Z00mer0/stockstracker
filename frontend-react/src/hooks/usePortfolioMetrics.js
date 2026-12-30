@@ -148,7 +148,6 @@ const WA_SECTOR_MAP = {
   'EBP.WA':  'Financial Services',
   'TEN.WA':  'Communication Services',
   'MRC.WA':  'Healthcare',
-  'CCC.WA':  'Consumer Cyclical',
   'AMC.WA':  'Consumer Cyclical',
   'ING.WA':  'Financial Services',
   'BNP.WA':  'Financial Services',
@@ -168,7 +167,6 @@ const WA_SECTOR_MAP = {
   'SGN.WA':  'Technology',
   'PHN.WA':  'Real Estate',
   'PLW.WA':  'Communication Services',
-  'AMR.WA':  'Healthcare',
 };
 
 // ── Hardcoded sectors for popular US stocks — fallback when Yahoo doesn't return sector ──
@@ -180,7 +178,7 @@ const US_SECTOR_MAP = {
   'NET': 'Technology', 'ZS': 'Technology', 'DDOG': 'Technology', 'OKTA': 'Technology',
   'NOW': 'Technology', 'WDAY': 'Technology', 'TEAM': 'Technology', 'MDB': 'Technology',
   'ARM': 'Technology', 'PLTR': 'Technology', 'PATH': 'Technology', 'DT': 'Technology',
-  'GTLB': 'Technology', 'S': 'Technology', 'SPLK': 'Technology', 'VEEV': 'Healthcare',
+  'GTLB': 'Technology', 'S': 'Technology', 'VEEV': 'Healthcare',
   'DOCU': 'Technology', 'TWLO': 'Technology',
   // Communication Services
   'META': 'Communication Services', 'GOOGL': 'Communication Services', 'GOOG': 'Communication Services',
@@ -198,7 +196,7 @@ const US_SECTOR_MAP = {
   'WMT': 'Consumer Defensive', 'COST': 'Consumer Defensive',
   // Financial Services
   'HOOD': 'Financial Services', 'SOFI': 'Financial Services', 'IBKR': 'Financial Services',
-  'COIN': 'Financial Services', 'SQ': 'Financial Services', 'PYPL': 'Financial Services',
+  'COIN': 'Financial Services', 'XYZ': 'Financial Services', 'PYPL': 'Financial Services',
   'JPM': 'Financial Services', 'GS': 'Financial Services', 'MS': 'Financial Services',
   'BAC': 'Financial Services', 'WFC': 'Financial Services', 'C': 'Financial Services',
   'V': 'Financial Services', 'MA': 'Financial Services',

@@ -1,6 +1,9 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import { lsSet } from '../utils/safeStorage.js';
 
+// Zamiast kwoty w tekstach wewnątrz SVG: Safari (iPhone) nie stosuje tam filter: blur.
+export const HIDDEN_AMOUNT = '•••';
+
 const PrivacyContext = createContext({ isPrivate: false, toggle: () => {} });
 
 export function PrivacyProvider({ children }) {

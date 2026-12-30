@@ -106,7 +106,7 @@ test('dywidendy zebrane według spółek: suma, rozwinięcie i lista wszystkich 
   await expect(panel.getByRole('button', { name: /wypłaty:/ }).first()).toContainText('ORCL');
   await expect(nvda).toContainText('wypłaty: 3');
   await expect(nvda).toContainText('4,55 USD');
-  await expect(nvda).toContainText('netto 4,32 USD');
+  await expect(nvda).toContainText('wpłynęło 4,32 USD');
   await nvda.click();
   await expect(panel.getByText('1,65 USD', { exact: true })).toBeVisible();
   await expect(panel.getByText('1,40 USD', { exact: true })).toBeVisible();

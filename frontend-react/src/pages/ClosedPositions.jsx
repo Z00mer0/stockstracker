@@ -79,7 +79,7 @@ export default function ClosedPositions() {
     render: r => <span className="flex items-center gap-2"><TickerLogo symbol={r.symbol} size={24} /><span className="font-semibold text-accent-text">{r.symbol}</span>{r.cfd ? <Badge>CFD</Badge> : <EtfBadge symbol={r.symbol} />}</span>,
   };
   const plCol = { key: 'plPLN', header: `${t('col_pl')} (${currSym})`, align: 'right', sortable: true, firstDir: 'desc', mobile: 'aside', render: r => <span className={blur}>{signed(toDisp(r.plPLN))}</span> };
-  const pctCol = { key: 'pct', header: t('col_pl_pct_short'), align: 'right', sortable: true, firstDir: 'desc', render: r => (r.pct == null ? <span className="text-faint">—</span> : <span className={blur}>{signed(r.pct, '%')}</span>) };
+  const pctCol = { key: 'pct', header: t('col_pl_pct_short'), align: 'right', sortable: true, firstDir: 'desc', render: r => (r.pct == null ? <span className="text-faint">—</span> : signed(r.pct, '%')) };
   const columns = view === 'symbol'
     ? [
       symbolCol,

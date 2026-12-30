@@ -1,10 +1,10 @@
 import { formatDate } from '../utils/format.js';
 import { dividendTrack } from '../utils/dividendTrack.js';
-import { useMemo, useState, useEffect } from 'react';
+import { useCallback, useMemo, useState, useEffect } from 'react';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { Coins, Percent, CalendarClock, Sigma, Plus, Info, Pencil, Trash2, CalendarX, Sprout, Target, SearchCheck } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { usePrivacy } from '../context/PrivacyContext';
+import { usePrivacy, HIDDEN_AMOUNT } from '../context/PrivacyContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import Chip from '../components/shared/Chip';
 import AddDividendModal from '../components/AddDividendModal';
@@ -30,11 +30,13 @@ import {
   fetchDividendHistory,
   calcAnnualDivPerShare,
   calcYoC,
-  getTaxRate,
   dividendTaxRate,
+  dividendAfterTax,
+  heldTaxRate,
   US_TAX_KEY,
   DIV_MODE_KEY,
 } from '../services/dividendService';
+import { accountTypeOf } from '../utils/accounts.js';
 import { localDate } from '../utils/localDate.js';
 import StartActions from '../components/StartActions';
 import { currencyLabel } from '../utils/portfolioView.js';
@@ -65,8 +67,9 @@ function firstPayments(timeline, n) {
 }
 
 export default function Dividends() {
-  const { transactions, loading, fxRates, portfolio, addTransaction, activePortfolio, displayCurrency, canWrite, viewOnly } = useApp();
-  const accountType = activePortfolio?.accountType;
+  const { transactions, loading, fxRates, portfolio, addTransaction, activePortfolio, portfolios, holdingsByPortfolio, displayCurrency, canWrite, viewOnly } = useApp();
+  const typeOf = useCallback(row => accountTypeOf(row, portfolios, activePortfolio), [portfolios, activePortfolio]);
+  const futureTaxRate = (sym, cur) => heldTaxRate(sym, cur, holdingsByPortfolio ?? [], typeOf);
   // Kwoty liczone są wewnętrznie w PLN — wyświetlamy w walucie portfela
   const dispFx = fxRates[displayCurrency] ?? 1;
   const dCurr = currencyLabel(displayCurrency);
@@ -209,26 +212,26 @@ export default function Dividends() {
   // Po kursie z dnia wypłaty — jak w „Skąd wynik”; dawniej po dzisiejszym, więc
   // stare wypłaty zmieniały się razem z kursem dolara.
   const grossPLN = d => (d.price || 0) * (d.qty || 1) * rateOfTx(d, histFx, fxRates);
-  const netPLN = d => grossPLN(d) * (1 - dividendTaxRate(d, accountType));
+  const netPLN = d => dividendAfterTax(d, typeOf(d)) * rateOfTx(d, histFx, fxRates);
   const dispPLN = d => (isNet ? netPLN(d) : grossPLN(d));
 
   // Dochód z dywidend rok po roku (brutto/netto jak reszta strony).
   const divYears = useMemo(
     () => dividendsByYear(dividends, dispPLN),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [dividends, fxRates, histFx, isNet, w8ben, etfs],
+    [dividends, fxRates, histFx, isNet, w8ben, etfs, typeOf],
   );
 
   const annualDivPLN = useMemo(() =>
     dividends.filter(d => d.date >= yearCutoff).reduce((s, d) => s + dispPLN(d), 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [dividends, fxRates, histFx, isNet, w8ben, etfs, yearCutoff]
+    [dividends, fxRates, histFx, isNet, w8ben, etfs, typeOf, yearCutoff]
   );
 
   const totalPLN = useMemo(() =>
     dividends.reduce((s, d) => s + dispPLN(d), 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [dividends, fxRates, histFx, isNet, w8ben, etfs]
+    [dividends, fxRates, histFx, isNet, w8ben, etfs, typeOf]
   );
 
   const forecast = useMemo(() => forecastDividends({
@@ -240,10 +243,10 @@ export default function Dividends() {
     }),
     announced: allCalendarEvents,
     fx: fxRates,
-    taxRate: (sym, cur) => getTaxRate(sym, cur, accountType),
+    taxRate: futureTaxRate,
     today,
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [portfolio, divHistory, transactions, allCalendarEvents, fxRates, accountType, today, etfs]);
+  }), [portfolio, divHistory, transactions, allCalendarEvents, fxRates, typeOf, holdingsByPortfolio, today, w8ben, etfs]);
 
   const upcoming = useMemo(() => allCalendarEvents.filter(e => e.date >= today), [allCalendarEvents, today]);
   const upcoming30d = useMemo(() =>
@@ -285,7 +288,7 @@ export default function Dividends() {
     });
     return Object.values(map).sort((a, b) => b.totalPLN - a.totalPLN);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dividends, fxRates, histFx, isNet, w8ben, etfs]);
+  }, [dividends, fxRates, histFx, isNet, w8ben, etfs, typeOf]);
 
   const timeline = useMemo(() => {
     const byMonth = {};
@@ -298,7 +301,7 @@ export default function Dividends() {
     });
     return Object.values(byMonth).sort((a, b) => b.ym.localeCompare(a.ym));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dividends, fxRates, histFx, isNet, w8ben, etfs]);
+  }, [dividends, fxRates, histFx, isNet, w8ben, etfs, typeOf]);
 
   function openAdd() { setEditTarget(null); setModalOpen(true); }
   function openEdit(div) { setEditTarget(div); setModalOpen(true); }
@@ -408,7 +411,7 @@ export default function Dividends() {
     {
       key: 'amount', header: t('div_per_share').replace('{mode}', modeLabel), align: 'right', mobile: 'aside',
       render: ev => {
-        const amount = ev.amount != null ? (isNet ? ev.amount * (1 - getTaxRate(ev.symbol, ev.currency, accountType)) : ev.amount) : null;
+        const amount = ev.amount != null ? (isNet ? ev.amount * (1 - futureTaxRate(ev.symbol, ev.currency)) : ev.amount) : null;
         return <span className={cx('font-semibold text-warn', blur)}>{amount != null ? `${fmt(amount, 2, locale)} ${currencyLabel(ev.currency ?? '')}` : '—'}</span>;
       },
     },
@@ -465,7 +468,7 @@ export default function Dividends() {
     },
     {
       key: 'perShare', header: t('div_per_share').replace('{mode}', modeLabel), align: 'right',
-      render: d => <span className={cx('font-semibold text-warn', blur)}>{fmt(isNet ? d.price * (1 - dividendTaxRate(d, accountType)) : d.price, 2, locale)} {currencyLabel(d.currency)}</span>,
+      render: d => <span className={cx('font-semibold text-warn', blur)}>{fmt(isNet ? d.price * (1 - dividendTaxRate(d, typeOf(d))) : d.price, 2, locale)} {currencyLabel(d.currency)}</span>,
     },
     { key: 'qty', header: t('qty_short'), align: 'right', render: d => <span className="text-dim">{d.qty ?? '—'}</span> },
     {
@@ -548,7 +551,6 @@ export default function Dividends() {
           hint={t('last_12m_sub')}
         />
         <Stat
-          blur={isPrivate}
           icon={Percent}
           label={t('div_yield_label')}
           value={portfolioYield != null ? `${fmt(portfolioYield, 2, locale)}%` : '—'}
@@ -637,7 +639,7 @@ export default function Dividends() {
             {fireGoal && (
               <p className={cx('mt-2.5 text-ui', drip.goalYear ? 'font-semibold text-up' : 'text-dim')}>
                 {(drip.goalYear ? t('drip_goal_hit') : t('drip_goal_miss'))
-                  .replace('{goal}', fmt(fireGoal / dispFx, 0, locale))
+                  .replace('{goal}', isPrivate ? HIDDEN_AMOUNT : fmt(fireGoal / dispFx, 0, locale))
                   .replace('{curr}', dCurr)
                   .replace('{year}', String(drip.goalYear ?? ''))}
               </p>
