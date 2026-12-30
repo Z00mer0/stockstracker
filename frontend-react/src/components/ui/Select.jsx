@@ -8,7 +8,7 @@ import { controlClass } from './Input.jsx';
 const Select = forwardRef(function Select({ className, children, ...rest }, ref) {
   return (
     <div className={cx('relative', className)}>
-      <select ref={ref} className={cx(controlClass, 'cursor-pointer appearance-none pr-9')} {...rest}>
+      <select ref={ref} className={cx(controlClass, 'cursor-pointer appearance-none text-ellipsis pr-9')} {...rest}>
         {children}
       </select>
       <ChevronDown size={15} aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-faint" />

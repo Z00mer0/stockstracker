@@ -105,9 +105,10 @@ function TableBody({ columns, rows, rowKey, onRowClick, defaultSort = null, empt
             {rest.length > 0 && (
               <dl className={cx('mt-2 grid gap-x-4 gap-y-1 text-small', rest.length > 1 && 'grid-cols-2')}>
                 {rest.map(col => (
-                  <div key={col.key} className="flex min-w-0 justify-between gap-2">
+                  // Wartość, która się nie mieści obok etykiety, schodzi pod nią, zamiast znikać za „…”.
+                  <div key={col.key} className="flex min-w-0 flex-wrap content-start justify-between gap-x-2">
                     <dt className="text-faint">{col.header}</dt>
-                    <dd className="truncate text-right text-fg">{cellOf(col, row)}</dd>
+                    <dd className="ml-auto line-clamp-2 min-w-0 text-right text-fg">{cellOf(col, row)}</dd>
                   </div>
                 ))}
               </dl>

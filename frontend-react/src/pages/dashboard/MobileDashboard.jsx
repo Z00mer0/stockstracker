@@ -23,7 +23,7 @@ const ROWS = 5;
 
 function Quick({ icon: Icon, label, onClick }) {
   return (
-    <button type="button" onClick={onClick} className="flex min-w-0 flex-col items-center gap-1.5 text-ui leading-tight text-dim">
+    <button type="button" onClick={onClick} className="flex min-w-0 flex-col items-center gap-1.5 text-ui leading-tight text-dim [@media(max-width:359px)]:text-tiny">
       <span className="grid h-12 w-12 place-items-center rounded-2xl border border-line bg-panel text-accent-text transition active:bg-panel-hover"><Icon size={21} aria-hidden /></span>
       {label}
     </button>
@@ -32,9 +32,9 @@ function Quick({ icon: Icon, label, onClick }) {
 
 function Fact({ label, value, valueClass, children, onClick }) {
   return (
-    <button type="button" onClick={onClick} className="grid min-w-0 content-start gap-0.5 border-l border-line py-3 pl-3 text-left text-ui text-dim first:border-l-0 first:pl-0">
+    <button type="button" onClick={onClick} className="grid min-w-0 content-start gap-0.5 border-l border-line py-3 pl-3 text-left text-ui text-dim [@media(max-width:359px)]:pl-2 [@media(max-width:359px)]:text-[11px] first:border-l-0 first:pl-0">
       <span className="truncate">{label}</span>
-      <span className={cx('truncate text-[16px] font-bold tabular-nums', valueClass ?? 'text-fg')}>{value}</span>
+      <span className={cx('truncate text-[16px] font-bold tabular-nums [@media(max-width:359px)]:text-[14px]', valueClass ?? 'text-fg')}>{value}</span>
       {children}
     </button>
   );
@@ -53,6 +53,8 @@ export default function MobileDashboard({
   const hide = blur && 'privacy-blur';
 
   const money = v => (v == null ? '—' : `${formatNumber(v / dispFx, 0, locale)} ${currLabel}`);
+  // Trzy liczby w rzędzie: od miliona skrótem („1,59 mln zł”), bo pełna kwota się nie mieści.
+  const brief = v => (Math.abs(v ?? 0) / dispFx >= 1e6 ? `${(v / dispFx).toLocaleString(locale, { notation: 'compact', maximumFractionDigits: 2 })} ${currLabel}` : money(v));
   const signed = v => (v == null ? '—' : `${v > 0 ? '+' : ''}${money(v)}`);
   const pct = (v, decimals = 2) => formatPercent(v, { locale, decimals });
   const tone = v => (v == null ? 'text-dim' : v >= 0 ? 'text-up' : 'text-down');
@@ -88,14 +90,14 @@ export default function MobileDashboard({
     ),
     kpi: (
       <div className="my-4 grid grid-cols-[1fr_1.1fr_1fr] gap-x-1 border-y border-line">
-        <Fact label={t('dash_gain')} value={<span className={hide || undefined}>{signed(gainPLN)}</span>} valueClass={tone(gainPLN)} onClick={() => navigate('/closed')}>
+        <Fact label={t('dash_gain')} value={<span className={hide || undefined}>{gainPLN > 0 && '+'}{brief(gainPLN)}</span>} valueClass={tone(gainPLN)} onClick={() => navigate('/closed')}>
           {gainPct != null && <span className={cx(tone(gainPct), hide)}>{pct(gainPct)}</span>}
           {irrLabel && <span className={cx('truncate', hide)}>{irrLabel}</span>}
         </Fact>
-        <Fact label={t('dash_div_year')} value={<span className={hide || undefined}>{money(kpi.annualDivPLN)}</span>} onClick={() => navigate('/dividends')}>
-          <span className="truncate">{t('net')}, {t('last_12m')}</span>
+        <Fact label={t('dash_div_year')} value={<span className={hide || undefined}>{brief(kpi.annualDivPLN)}</span>} onClick={() => navigate('/dividends')}>
+          <span className="truncate">{t('dash_net_12m')}</span>
         </Fact>
-        <Fact label={t('dash_cash')} value={<span className={hide || undefined}>{money(kpi.cashValue)}</span>} onClick={onEditCash}>
+        <Fact label={t('dash_cash')} value={<span className={hide || undefined}>{brief(kpi.cashValue)}</span>} onClick={onEditCash}>
           {kpi.totalValue > 0 && <span className="truncate">{t('dash_of_total').replace('{n}', formatNumber(kpi.cashValue / kpi.totalValue * 100, 0, locale))}</span>}
         </Fact>
       </div>

@@ -5205,7 +5205,7 @@ def _refresh_reports(isin=None):
         raise ValueError('pusta lista raportów GPW')
     with _conn() as c, c.cursor() as cur:
         cur.executemany("""INSERT INTO gpw_reports (id, isin, company, at, system, number, title)
-                           VALUES (%(id)s,%(isin)s,%(company)s,%(at)s,%(system)s,%(number)s,%(title)s) ON CONFLICT (id) DO NOTHING""", rows)
+                           VALUES (%(id)s,%(isin)s,%(company)s,%(at)s,%(system)s,%(number)s,%(title)s) ON CONFLICT (id) DO UPDATE SET company = EXCLUDED.company""", rows)
     # Nowe raporty łapie lista całego rynku; listę spółki wystarczy odświeżać rzadziej.
     _REPORTS_SEEN[key] = time.time() + (3 * 3600 if isin else 120)
 

@@ -490,7 +490,7 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
         ? <span className="grid size-10 shrink-0 place-items-center rounded-card-sm bg-panel-2 text-dim"><ChartLine size={20} aria-hidden /></span>
         : <TickerLogo symbol={item.symbol} size={40} />}
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5 text-[16px] font-bold text-fg">
+        <span className="flex flex-wrap items-center gap-x-1.5 text-[16px] [overflow-wrap:anywhere] font-bold text-fg">
           {item.index ? item.name : item.symbol}
           {etf && <Badge tone="info">ETF</Badge>}
           {type === 'EQUITY' && !etf && <Badge>{t('sd_stock')}</Badge>}
@@ -556,11 +556,11 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
             {item.fxEffectPLN != null && item.stockEffectPLN != null && (
               <span className="privacy-blur basis-full text-right text-tiny">
                 {t(etf ? 'fx_split_fund' : 'fx_split_stock')}{' '}
-                <span className={cx('font-semibold tabular-nums', item.stockEffectPLN >= 0 ? 'text-up' : 'text-down')}>
+                <span className={cx('whitespace-nowrap font-semibold tabular-nums', item.stockEffectPLN >= 0 ? 'text-up' : 'text-down')}>
                   {item.stockEffectPLN >= 0 ? '+' : ''}{fmt2(item.stockEffectPLN / dispFx)} {dispCurrLabel}
                 </span>
                 {' · '}{t('fx_split_fx').replace('{ccy}', currency)}{' '}
-                <span className={cx('font-semibold tabular-nums', item.fxEffectPLN >= 0 ? 'text-up' : 'text-down')}>
+                <span className={cx('whitespace-nowrap font-semibold tabular-nums', item.fxEffectPLN >= 0 ? 'text-up' : 'text-down')}>
                   {item.fxEffectPLN >= 0 ? '+' : ''}{fmt2(item.fxEffectPLN / dispFx)} {dispCurrLabel}
                 </span>
               </span>

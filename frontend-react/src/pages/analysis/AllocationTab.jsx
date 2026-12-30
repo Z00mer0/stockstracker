@@ -256,7 +256,7 @@ function RebalanceCard({ positions, total, targets, setTargets }) {
           const devClass = dev == null ? 'text-faint' : abs < 2 ? 'text-up' : abs < 8 ? 'text-warn' : 'text-down';
           return (
             <div key={p.symbol} className="flex items-center gap-3">
-              <span className="w-20 truncate text-ui font-semibold text-accent-text">{p.symbol}</span>
+              <span className="w-28 truncate text-ui font-semibold text-accent-text">{p.symbol}</span>
               <div className="relative h-3.5 flex-1 overflow-hidden rounded bg-panel-2">
                 <div className="h-full rounded bg-accent opacity-70 transition-[width]" style={{ width: `${Math.min(curPct, 100).toFixed(1)}%` }} />
                 {tgt != null && tgt > 0 && <div className="absolute inset-y-0 w-0.5 bg-accent-text" style={{ left: `${Math.min(tgt, 100)}%` }} />}

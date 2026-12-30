@@ -110,15 +110,12 @@ function RevenueChart({ periods, currency }) {
 }
 
 const COL_W = '110px';
-// Na telefonie kolumna etykiet oddaje ~36 px liczbom — inaczej zostaje im
-// po ~60 px i wartosci sie lamia. Docelowo ta tabela chce poziomego
-// przewijania, nie sciskania; to jest zwezenie, nie rozwiazanie.
-const COL_W_MOBILE = '74px';
 const NUM_COLS = 4;
 
 function useFinancialsGrid() {
   const isMobile = useIsMobile();
-  return `${isMobile ? COL_W_MOBILE : COL_W} repeat(${NUM_COLS}, 1fr)`;
+  // Na telefonie nazwa stoi nad liczbami: obok nich duże kwoty stykały się ze sobą.
+  return isMobile ? `repeat(${NUM_COLS}, minmax(0, 1fr))` : `${COL_W} repeat(${NUM_COLS}, 1fr)`;
 }
 
 function TableRow({ label, values, fmt, locale = 'pl-PL' }) {
@@ -135,7 +132,7 @@ function TableRow({ label, values, fmt, locale = 'pl-PL' }) {
       fontSize: 12,
       opacity: allEmpty ? 0.35 : 1,
     }}>
-      <span style={{ color: 'var(--text)' }}>{label}</span>
+      <span className="max-md:col-span-full" style={{ color: 'var(--text)' }}>{label}</span>
       {cols.map((v, i) => (
         <span key={i} style={{
           color: 'var(--text)',
@@ -163,7 +160,7 @@ function SubRow({ label, values, fmt = fmtPct }) {
       fontSize: 12,
       opacity: allEmpty ? 0.35 : 1,
     }}>
-      <span style={{ color: 'var(--text-faint)' }}>{label}</span>
+      <span className="max-md:col-span-full" style={{ color: 'var(--text-faint)' }}>{label}</span>
       {cols.map((v, i) => (
         <span key={i} style={{
           color: fmt === fmtPct ? growthColor(v) : 'var(--text-dim)',
@@ -191,7 +188,7 @@ function ColumnHeaders({ periods }) {
       color: 'var(--text-faint)',
       borderBottom: '1px solid var(--border)',
     }}>
-      <span />
+      <span className="max-md:hidden" />
       {cols.map((p, i) => (
         <span key={i} style={{ textAlign: 'right', fontWeight: i === cols.length - 1 ? 700 : 400, color: i === cols.length - 1 ? 'var(--text-dim)' : 'var(--text-faint)' }}>
           {p.label}
@@ -468,7 +465,7 @@ export default function FinancialsTab({ symbol, livePrice, companyName }) {
   return (
     <div style={{ padding: '12px 16px 20px' }} onPaste={handlePaste}>
       {/* Controls row */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
         <div style={{ display: 'flex', gap: 4, padding: 3, background: 'var(--panel-2)', borderRadius: 8 }}>
           {[['quarterly', t('fin_quarterly')], ['annual', t('fin_annual')]].map(([k, l]) => (
             <button

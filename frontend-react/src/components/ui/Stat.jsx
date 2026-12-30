@@ -17,6 +17,8 @@ export default function Stat({
   tone, spark, hero = false, blur = false, blurHint = false, onClick, className, footer, action,
 }) {
   const Tag = onClick ? 'button' : 'div';
+  // Długa kwota w wąskim kafelku łamała się w środku liczby: czcionka maleje do jego szerokości.
+  const fit = typeof value === 'string' && value.length > 6 ? { fontSize: `clamp(12px, ${Math.floor(165 / value.length)}cqi, var(--stat-size))` } : undefined;
   return (
     <Tag
       type={onClick ? 'button' : undefined}
@@ -36,8 +38,8 @@ export default function Stat({
             odciągały wzrok od liczb. */}
         {action ?? (Icon && <Icon size={15} aria-hidden className="shrink-0 text-faint" />)}
       </div>
-      <div className="flex items-end justify-between gap-3">
-        <div className={cx('min-w-0 max-w-full break-words text-[21px]', spark && 'shrink-0', 'font-semibold leading-tight tracking-tight sm:text-kpi', tone === 'up' ? 'text-up' : tone === 'down' ? 'text-down' : tone === 'warn' ? 'text-warn' : 'text-fg', blur && 'privacy-blur')}>
+      <div className="flex items-end justify-between gap-3 [--stat-size:21px] [container-type:inline-size] sm:[--stat-size:var(--fs-kpi)]">
+        <div style={fit} className={cx('min-w-0 max-w-full break-words text-[21px]', spark && 'shrink-0', 'font-semibold leading-tight tracking-tight sm:text-kpi', tone === 'up' ? 'text-up' : tone === 'down' ? 'text-down' : tone === 'warn' ? 'text-warn' : 'text-fg', blur && 'privacy-blur')}>
           {value}
         </div>
         {/* W wąskim kafelku ustępuje wykresik, a nie kwota. */}
