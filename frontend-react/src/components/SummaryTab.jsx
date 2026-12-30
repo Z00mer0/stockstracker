@@ -1,4 +1,5 @@
 import { formatNumber } from '../utils/format.js';
+import { dcfNoteKey } from './KeyStatsTab';
 import { useState, useEffect } from 'react';
 import { useBilling } from '../context/BillingContext';
 import { useLanguage, useT } from '../context/LanguageContext';
@@ -98,7 +99,7 @@ export default function SummaryTab({ symbol, livePrice, name }) {
             label={t('ks_dcf_value')}
             value={raw?.dcfFairValue}
             upside={dcfUpside}
-            note={t(raw?.dcfBasis === 'ni' ? 'ks_dcf_note_ni' : 'ks_dcf_note')}
+            note={t(dcfNoteKey(raw))}
             range={raw?.dcfLow != null ? `${t('ks_dcf_range')}: ${fmt(raw.dcfLow, 2, locale)} – ${fmt(raw.dcfHigh, 2, locale)}` : null}
           />
           <UpsideCard

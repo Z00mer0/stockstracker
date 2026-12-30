@@ -1,5 +1,5 @@
 import { formatNumber, formatLarge } from '../utils/format.js';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { ratios } from '../utils/valuation.js';
 
@@ -29,52 +29,59 @@ const REC_LABEL = {
   'sell':         ['ks_rec_sell',         'var(--down)'],
 };
 
-// ─── Tooltip ─────────────────────────────────────────────────────────────────
-function Tooltip({ text, children }) {
-  const [show, setShow] = useState(false);
+// ─── Wyjaśnienia ─────────────────────────────────────────────────────────────
+// Rozwijane pod wierszem po dotknięciu — dymek na najechanie nie działał dobrze na telefonie.
+function Explanation({ id, text, calc }) {
+  const t = useT();
   return (
-    <span
-      style={{ position: 'relative', cursor: 'help', display: 'inline-flex', alignItems: 'center' }}
-      onMouseEnter={() => setShow(true)}
-      onMouseLeave={() => setShow(false)}
-    >
-      {children}
-      {show && (
-        <div style={{
-          position: 'absolute', bottom: 'calc(100% + 6px)', left: 0,
-          background: 'var(--panel-2)', color: 'var(--text-dim)',
-          fontSize: 11.5, lineHeight: 1.5, padding: '6px 10px', borderRadius: 6,
-          width: 220, zIndex: 200, border: '1px solid var(--border-strong)',
-          boxShadow: 'var(--shadow-pop)', pointerEvents: 'none',
-        }}>
-          {text}
-        </div>
-      )}
-    </span>
+    <div id={id} style={{ whiteSpace: 'pre-line', fontSize: 12, lineHeight: 1.55, color: 'var(--text-dim)', background: 'var(--panel-2)', borderRadius: 8, padding: '8px 10px', margin: '6px 0' }}>
+      {text}
+      {calc && <div style={{ marginTop: 6, color: 'var(--text)' }}>{t('ks_calc')} {calc}</div>}
+    </div>
   );
 }
 
-// ─── Row ─────────────────────────────────────────────────────────────────────
-function Row({ label, value, color, tooltip }) {
+function ExplainButton({ id, open, onToggle, style, children }) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '7px 0', borderBottom: '1px solid var(--border)' }}>
-      {tooltip
-        ? <Tooltip text={tooltip}><span style={{ fontSize: 12, color: 'var(--text-dim)', borderBottom: '1px dashed var(--border-strong)', paddingBottom: 1 }}>{label}</span></Tooltip>
-        : <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{label}</span>
-      }
-      <span style={{ fontSize: 12, fontWeight: 600, color: color || 'var(--text)', fontFamily: 'var(--font-mono)' }}>{value}</span>
+    <button type="button" aria-expanded={open} aria-controls={open ? id : undefined} onClick={onToggle}
+      style={{ background: 'none', border: 0, padding: 0, font: 'inherit', color: 'inherit', textAlign: 'left', letterSpacing: 'inherit', textTransform: 'inherit', cursor: 'pointer', ...style }}>
+      {children}
+    </button>
+  );
+}
+
+const DASHED = { fontSize: 12, color: 'var(--text-dim)', borderBottom: '1px dashed var(--border-strong)', paddingBottom: 1 };
+
+// ─── Row ─────────────────────────────────────────────────────────────────────
+function Row({ label, value, color, tooltip, calc }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={{ padding: '7px 0', borderBottom: '1px solid var(--border)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        {tooltip
+          ? <ExplainButton id={id} open={open} onToggle={() => setOpen(o => !o)} style={DASHED}>{label}</ExplainButton>
+          : <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{label}</span>
+        }
+        <span style={{ fontSize: 12, fontWeight: 600, color: color || 'var(--text)', fontFamily: 'var(--font-mono)' }}>{value}</span>
+      </div>
+      {open && <Explanation id={id} text={tooltip} calc={calc} />}
     </div>
   );
 }
 
 // ─── Section ─────────────────────────────────────────────────────────────────
 // wide — sekcja z własną siatką albo wykresem: zajmuje obie kolumny.
-function Section({ title, children, wide = false }) {
+// info — wyjaśnienie całej sekcji, rozwijane z nagłówka.
+function Section({ title, children, wide = false, info }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
   return (
     <div className={wide ? 'ks-section ks-section-wide' : 'ks-section'} style={{ marginBottom: 18 }}>
       <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>
-        {title}
+        {info ? <ExplainButton id={id} open={open} onToggle={() => setOpen(o => !o)}>{title} ⓘ</ExplainButton> : title}
       </div>
+      {open && <Explanation id={id} text={info} />}
       {children}
     </div>
   );
@@ -87,18 +94,13 @@ function scoreColor(s) {
   return 'var(--down)';
 }
 
-function HealthBar({ label, score, tooltip }) {
+function HealthBar({ label, score }) {
   const color = scoreColor(score);
   return (
     <div style={{ marginBottom: 10 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
         <span style={{ fontSize: 12, color: 'var(--text-dim)', display: 'flex', alignItems: 'center', gap: 4 }}>
           {label}
-          {tooltip && (
-            <Tooltip text={tooltip}>
-              <span style={{ fontSize: 11.5, color: 'var(--text-faint)', lineHeight: 1 }}>ⓘ</span>
-            </Tooltip>
-          )}
         </span>
         <span style={{ fontSize: 12, fontWeight: 700, color, fontFamily: 'var(--font-mono)' }}>{formatNumber(score, 1)} / 10</span>
       </div>
@@ -135,6 +137,8 @@ function cashFlowScore(m) {
 // ─── DuPont Analysis ─────────────────────────────────────────────────────────
 function DuPontAnalysis({ netMargin, assetTurnover, leverage, roe }) {
   const t = useT();
+  const id = useId();
+  const [picked, setPicked] = useState(null);
   if (netMargin == null && roe == null) return null;
   const fmtM = v => v != null ? `${formatNumber((v * 100), 1)}%` : '—';
   const fmtX = v => v != null ? `${formatNumber(v, 1)}x` : '—';
@@ -159,22 +163,20 @@ function DuPontAnalysis({ netMargin, assetTurnover, leverage, roe }) {
     },
   ];
   return (
-    <Section wide title={t('ks_dupont')}>
+    <Section wide title={t('ks_dupont')} info={t('ks_dupont_info')}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 6 }}>
         {boxes.map((box, i) => (
           <React.Fragment key={i}>
             <div style={{ flex: 1, background: 'var(--panel-2)', borderRadius: 8, padding: '7px 6px', textAlign: 'center' }}>
               <div style={{ fontSize: 11.5, color: 'var(--text-faint)', marginBottom: 3, lineHeight: 1.2 }}>{box.label}</div>
-              <Tooltip text={box.tooltip}>
-                <span style={{ fontSize: 13, fontWeight: 700, color: box.color, fontFamily: 'var(--font-mono)', borderBottom: '1px dashed var(--border-strong)', paddingBottom: 1, cursor: 'help' }}>
-                  {box.value}
-                </span>
-              </Tooltip>
+              <ExplainButton id={id} open={picked === i} onToggle={() => setPicked(picked === i ? null : i)}
+                style={{ fontSize: 13, fontWeight: 700, color: box.color, fontFamily: 'var(--font-mono)', borderBottom: '1px dashed var(--border-strong)', paddingBottom: 1 }}>
+                {box.value}
+              </ExplainButton>
             </div>
-            <span style={{ fontSize: 14, color: 'var(--text-faint)', flexShrink: 0, userSelect: 'none' }}>×</span>
+            <span style={{ fontSize: 14, color: 'var(--text-faint)', flexShrink: 0, userSelect: 'none' }}>{i < boxes.length - 1 ? '×' : '='}</span>
           </React.Fragment>
         ))}
-        <span style={{ fontSize: 14, color: 'var(--text-faint)', flexShrink: 0, userSelect: 'none' }}>=</span>
         <div style={{
           flex: 1, background: 'var(--up-soft)', border: '1px solid color-mix(in srgb, var(--up) 22%, transparent)',
           borderRadius: 8, padding: '7px 6px', textAlign: 'center',
@@ -185,13 +187,43 @@ function DuPontAnalysis({ netMargin, assetTurnover, leverage, roe }) {
           </div>
         </div>
       </div>
+      {picked != null && <Explanation id={id} text={boxes[picked].tooltip} />}
       <div style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{t('ks_dupont_title')}</div>
     </Section>
   );
 }
 
+// Podpis pod wyceną: sam zysk liczy się też zwykłej spółce, której źródło nie podaje wolnej gotówki.
+export const dcfNoteKey = raw => (raw?.dcfBasis !== 'ni' ? 'ks_dcf_note' : raw.financial ? 'ks_dcf_note_ni' : 'ks_dcf_note_nofcf');
+
 // ─── Valuation Gauge ─────────────────────────────────────────────────────────
-function ValuationGauge({ currentPrice, dcfValue, dcfLow, dcfHigh, dcfBasis, analystTarget }) {
+// Założenia wyceny z liczbami tej spółki. Wzór i stałe: server.py, _dcf_valuation.
+function DcfExplained({ raw }) {
+  const t = useT();
+  const { locale } = useLanguage();
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const both = raw.dcfBasis !== 'ni';
+  const { avgNetIncome: ni, avgFcf: fcf, sharesOutstanding: shares, dcfGrowth: g } = raw;
+  const fill = (key, values) => Object.entries(values).reduce((s, [k, v]) => s.replaceAll(`{${k}}`, v), t(key));
+  const steps = [
+    t('ks_dcf_what'),
+    ni != null && shares > 0 && fill(both ? 'ks_dcf_step_base' : raw.financial ? 'ks_dcf_step_base_fin' : 'ks_dcf_step_base_ni', {
+      ni: fmtLarge(ni, locale), fcf: fmtLarge(fcf, locale), base: fmtLarge(both ? (ni + fcf) / 2 : ni, locale),
+      share: fmt((both ? (ni + fcf) / 2 : ni) / shares, { locale }), ccy: raw.currency ?? '',
+    }),
+    g != null && fill('ks_dcf_step_growth', { g: formatNumber(g * 100, 1, locale) }),
+    t('ks_dcf_step_rate'), t('ks_dcf_step_after'), t('ks_dcf_step_range'), t('ks_dcf_step_limits'), t('ks_dcf_step_source'),
+  ].filter(Boolean);
+  return (
+    <div style={{ padding: '7px 0' }}>
+      <ExplainButton id={id} open={open} onToggle={() => setOpen(o => !o)} style={DASHED}>{t('ks_dcf_how')}</ExplainButton>
+      {open && <Explanation id={id} text={steps.join('\n\n')} />}
+    </div>
+  );
+}
+
+function ValuationGauge({ currentPrice, dcfValue, dcfLow, dcfHigh, dcfNote, analystTarget }) {
   const t = useT();
   const { locale } = useLanguage();
   if (!currentPrice) return null;
@@ -259,7 +291,7 @@ function ValuationGauge({ currentPrice, dcfValue, dcfLow, dcfHigh, dcfBasis, ana
         )}
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, marginTop: -6 }}>
-        <span style={{ color: 'var(--text-faint)' }}>{t(dcfBasis === 'ni' ? 'ks_dcf_note_ni' : 'ks_dcf_note')}</span>
+        <span style={{ color: 'var(--text-faint)' }}>{dcfValue != null && t(dcfNote)}</span>
         {dcfPremium != null && (
           <span style={{ color: isUndervalued ? 'var(--up)' : 'var(--down)', fontWeight: 600 }}>
             {dcfPremium < 0
@@ -404,7 +436,6 @@ const PEERS_BY_SYMBOL = {
 
 function PeerComparison({ symbol, pe, netMargin }) {
   const t = useT();
-  const [tip, setTip] = useState(false);
   const list = PEERS_BY_SYMBOL[symbol];
   const [data, setData] = useState(null);      // null — wczytuje się
   useEffect(() => {
@@ -429,28 +460,7 @@ function PeerComparison({ symbol, pe, netMargin }) {
   );
 
   return (
-    <Section wide title={
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-        {t('ks_peer_title')}
-        <span
-          style={{ fontSize: 11.5, color: 'var(--text-faint)', cursor: 'help', position: 'relative' }}
-          onMouseEnter={() => setTip(true)}
-          onMouseLeave={() => setTip(false)}
-        >
-          ⓘ
-          {tip && (
-            <div style={{
-              position: 'absolute', bottom: 'calc(100% + 6px)', left: 0,
-              background: 'var(--panel-2)', color: 'var(--text-dim)', fontSize: 11.5, lineHeight: 1.5,
-              padding: '6px 10px', borderRadius: 6, width: 240, zIndex: 200,
-              border: '1px solid var(--border-strong)', boxShadow: 'var(--shadow-pop)', pointerEvents: 'none',
-            }}>
-              {t('ks_peer_intro')}
-            </div>
-          )}
-        </span>
-      </span>
-    }>
+    <Section wide title={t('ks_peer_title')} info={t('ks_peer_intro')}>
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11.5 }}>
         <thead>
           <tr>
@@ -503,17 +513,19 @@ function PeerComparison({ symbol, pe, netMargin }) {
 
 // ─── Investment Checklist ─────────────────────────────────────────────────────
 function CheckItem({ label, pass, value, tooltip }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
   const color = pass === true ? 'var(--up)' : pass === false ? 'var(--down)' : 'var(--text-faint)';
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', borderBottom: '1px solid var(--border)', opacity: pass === null ? 0.38 : 1 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span style={{ fontSize: 13, color, lineHeight: 1 }}>{pass === true ? '✓' : pass === false ? '✗' : '–'}</span>
-        {tooltip
-          ? <Tooltip text={tooltip}><span style={{ fontSize: 12, color: 'var(--text-dim)', borderBottom: '1px dashed var(--border-strong)', paddingBottom: 1 }}>{label}</span></Tooltip>
-          : <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{label}</span>
-        }
+    <div style={{ padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', opacity: pass === null ? 0.38 : 1 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ fontSize: 13, color, lineHeight: 1 }}>{pass === true ? '✓' : pass === false ? '✗' : '–'}</span>
+          <ExplainButton id={id} open={open} onToggle={() => setOpen(o => !o)} style={DASHED}>{label}</ExplainButton>
+        </div>
+        <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color, fontWeight: 600 }}>{value ?? '—'}</span>
       </div>
-      <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color, fontWeight: 600 }}>{value ?? '—'}</span>
+      {open && <Explanation id={id} text={tooltip} />}
     </div>
   );
 }
@@ -525,7 +537,7 @@ function InvestmentChecklist({ psRatio, roic, netDebtEbitda }) {
       label: 'C/P < 1,0',
       pass: psRatio != null ? psRatio < 1.0 : null,
       value: psRatio != null ? `${formatNumber(psRatio, 2)}x` : null,
-      tooltip: t('ks_ps_tip'),
+      tooltip: t('ks_ps_tip2'),
     },
     {
       label: 'ROIC > 20%',
@@ -545,7 +557,7 @@ function InvestmentChecklist({ psRatio, roic, netDebtEbitda }) {
   const total     = checks.filter(c => c.pass !== null).length;
 
   return (
-    <Section wide title={`${t('ks_signals')} ${total > 0 ? `(${passCount}/${total})` : ''}`}>
+    <Section wide title={`${t('ks_signals')} ${total > 0 ? `(${passCount}/${total})` : ''}`} info={t('ks_signals_info')}>
       {checks.map((c, i) => <CheckItem key={i} {...c} />)}
     </Section>
   );
@@ -586,6 +598,10 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
   });
   const { marketCap: liveMarketCap, ev: liveEV, pe: peRatio, ps: psRatio, evEbitda, pfcf, eps: epsTtm, fcfYield,
     netMargin, fcfMargin, roic, netDebtEbitda, roe } = r;
+
+  // „Dla tej spółki: 132,76 ÷ 13,91” pod wyjaśnieniem wskaźnika.
+  const calc = (key, a, b, large = true) => (a == null || b == null ? null : t(key)
+    .replace('{a}', large ? fmtLargeL(a) : fmtL(a)).replace('{b}', large ? fmtLargeL(b) : fmtL(b)));
 
   // DuPont
   const assetTurnover = raw?.ttmRevenue && raw?.totalAssets > 0 ? raw.ttmRevenue / raw.totalAssets : null;
@@ -638,16 +654,16 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
 
       {hasValuation && (
         <Section title={t('ks_valuation')}>
-          {(peRatio != null || r.loss) && <Row label={t('ks_pe_ttm')} value={r.loss ? t('ks_loss') : fmtL(peRatio, { decimals: 1, suffix: 'x' })} tooltip={t('ks_pe_tip')} />}
+          {(peRatio != null || r.loss) && <Row label={t('ks_pe_ttm')} value={r.loss ? t('ks_loss') : fmtL(peRatio, { decimals: 1, suffix: 'x' })} tooltip={t('ks_pe_tip')} calc={calc('ks_calc_pe', livePrice, epsTtm, false)} />}
           {raw?.forwardPE > 0 && <Row label={t('ks_pe_fwd')} value={fmtL(raw.forwardPE, { decimals: 1, suffix: 'x' })} tooltip={t('ks_fpe_tip')} />}
-          {psRatio        != null && <Row label={t('ks_ps')}           value={fmtL(psRatio,  { decimals: 1, suffix: 'x' })} tooltip={t('ks_ps_tip2')} />}
-          {evEbitda       != null && <Row label="EV/EBITDA"     value={fmtL(evEbitda, { decimals: 1, suffix: 'x' })} tooltip={t('ks_evebitda_tip')} />}
-          {pfcf           != null && <Row label={t('ks_pfcf')}         value={fmtL(pfcf,     { decimals: 1, suffix: 'x' })} tooltip={t('ks_pfcf_tip')} />}
-          {fcfYield       != null && <Row label="FCF Yield"     value={fmtL(fcfYield, { decimals: 2, suffix: '%' })} color={fcfYield > 0 ? 'var(--up)' : 'var(--down)'} tooltip={t('ks_fcfyield_tip')} />}
-          {r.pb != null && <Row label={t('ks_pb')}  value={fmtL(r.pb, { decimals: 2, suffix: 'x' })} tooltip={t('ks_pb_tip')} />}
+          {psRatio        != null && <Row label={t('ks_ps')}           value={fmtL(psRatio,  { decimals: 1, suffix: 'x' })} tooltip={t('ks_ps_tip2')} calc={calc('ks_calc_ps', liveMarketCap, raw?.ttmRevenue)} />}
+          {evEbitda       != null && <Row label="EV/EBITDA"     value={fmtL(evEbitda, { decimals: 1, suffix: 'x' })} tooltip={t('ks_evebitda_tip')} calc={calc('ks_calc_evebitda', liveEV, raw?.ttmEbitda)} />}
+          {pfcf           != null && <Row label={t('ks_pfcf')}         value={fmtL(pfcf,     { decimals: 1, suffix: 'x' })} tooltip={t('ks_pfcf_tip')} calc={calc('ks_calc_pfcf', liveMarketCap, raw?.ttmFcf)} />}
+          {fcfYield       != null && <Row label="FCF Yield"     value={fmtL(fcfYield, { decimals: 2, suffix: '%' })} color={fcfYield > 0 ? 'var(--up)' : 'var(--down)'} tooltip={t('ks_fcfyield_tip')} calc={calc('ks_calc_fcfyield', raw?.ttmFcf, liveMarketCap)} />}
+          {r.pb != null && <Row label={t('ks_pb')}  value={fmtL(r.pb, { decimals: 2, suffix: 'x' })} tooltip={t('ks_pb_tip')} calc={calc('ks_calc_pb', livePrice, raw?.bookPerShare, false)} />}
           {raw?.pegRatio    != null && <Row label="PEG"          value={fmtL(raw.pegRatio,    { decimals: 2 })} tooltip={t('ks_peg_tip')} />}
-          {liveMarketCap    != null && <Row label={t('ks_mcap')} value={fmtLargeL(liveMarketCap)} />}
-          {liveEV           != null && <Row label="EV"           value={fmtLargeL(liveEV)} tooltip={t('ks_ev_tip')} />}
+          {liveMarketCap    != null && <Row label={t('ks_mcap')} value={fmtLargeL(liveMarketCap)} tooltip={t('ks_mcap_tip')} />}
+          {liveEV           != null && <Row label="EV"           value={fmtLargeL(liveEV)} tooltip={t('ks_ev_tip')} calc={calc('ks_calc_ev', liveMarketCap, r.netDebt)} />}
           {(raw?.epsRevisionsUp30d != null || raw?.epsRevisionsDown30d != null) && (
             <Row
               label={t('ks_eps_rev')}
@@ -671,16 +687,17 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
                 : t('ks_revenue_ttm')}
               value={fmtLargeL(raw.ttmRevenue)}
               color={raw?.revenueGrowthYoY != null ? (raw.revenueGrowthYoY >= 0 ? 'var(--up)' : 'var(--down)') : undefined}
+              tooltip={t('ks_revenue_tip')}
             />
           )}
-          {raw?.bookPerShare != null && <Row label={t('ks_book_per_share')} value={fmtL(raw.bookPerShare, { decimals: 2 })} />}
-          {netMargin != null && <Row label={t('ks_net_margin')} value={fmtL(netMargin * 100, { decimals: 1, suffix: '%' })} color={netMargin > 0 ? 'var(--up)' : 'var(--down)'} tooltip={t('ks_netmargin_tip2')} />}
+          {raw?.bookPerShare != null && <Row label={t('ks_book_per_share')} value={fmtL(raw.bookPerShare, { decimals: 2 })} tooltip={t('ks_book_tip')} calc={calc('ks_calc_book', raw?.equity, raw?.sharesOutstanding)} />}
+          {netMargin != null && <Row label={t('ks_net_margin')} value={fmtL(netMargin * 100, { decimals: 1, suffix: '%' })} color={netMargin > 0 ? 'var(--up)' : 'var(--down)'} tooltip={t('ks_netmargin_tip2')} calc={calc('ks_calc_netmargin', raw?.ttmNetIncome, raw?.ttmRevenue)} />}
         </Section>
       )}
 
       {(hasProfit || raw?.beta != null || yearChangePct != null) && (
         <Section title={t('ks_profit_risk')}>
-          {epsTtm          != null && <Row label="EPS (TTM)"     value={fmtL(epsTtm, { decimals: 2 })} tooltip={t('ks_eps_tip')} />}
+          {epsTtm          != null && <Row label="EPS (TTM)"     value={fmtL(epsTtm, { decimals: 2 })} tooltip={t('ks_eps_tip')} calc={calc('ks_calc_eps', raw?.ttmNetIncome, raw?.sharesOutstanding)} />}
           {raw?.forwardEps != null && <Row label="EPS (forward)" value={fmtL(raw.forwardEps, { decimals: 2 })} tooltip={t('ks_feps_tip')} />}
           {raw?.beta       != null && <Row label="Beta"          value={fmtL(raw.beta, { decimals: 2 })} tooltip={t('ks_beta_tip')} />}
           {yearChangePct   != null && (
@@ -745,7 +762,7 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
 
       {hasAnalysts && (
         <Section title={t('ks_analysts_section')}>
-          {raw.targetMeanPrice != null && <Row label={t('ks_target_avg')} value={fmtL(raw.targetMeanPrice, { decimals: 2 })} />}
+          {raw.targetMeanPrice != null && <Row label={t('ks_target_avg')} value={fmtL(raw.targetMeanPrice, { decimals: 2 })} tooltip={t('ks_target_tip')} />}
           {raw.targetLowPrice  != null && raw.targetHighPrice != null && (
             <Row label={t('ks_target_range')} value={`${fmtL(raw.targetLowPrice, { decimals: 2 })} – ${fmtL(raw.targetHighPrice, { decimals: 2 })}`} />
           )}
@@ -762,7 +779,7 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
             dcfValue={raw?.dcfFairValue}
             dcfLow={raw?.dcfLow}
             dcfHigh={raw?.dcfHigh}
-            dcfBasis={raw?.dcfBasis}
+            dcfNote={dcfNoteKey(raw)}
             analystTarget={raw?.targetMeanPrice}
           />
           {analystUpside != null && (
@@ -781,6 +798,7 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
               color={dcfUpside <= 0 ? 'var(--up)' : 'var(--down)'}
             />
           )}
+          {dcfUpside != null && <DcfExplained raw={raw} />}
         </Section>
       )}
 
@@ -800,7 +818,7 @@ export default function KeyStatsTab({ symbol, livePrice, yearChangePct }) {
       )}
 
       {hasHealth && (
-        <Section wide title={t('ks_fin_health')}>
+        <Section wide title={t('ks_fin_health')} info={t('ks_health_info')}>
           {gScore  != null && <HealthBar label={t('ks_growth')}        score={gScore} />}
           {pScore  != null && <HealthBar label={t('ks_profitability')}    score={pScore}  />}
           {cfScore != null && <HealthBar label={t('ks_fcf_flows')} score={cfScore} />}
