@@ -1,9 +1,9 @@
 import { lsSet } from './safeStorage.js';
 // frontend-react/src/utils/portfolioColumns.js
 
-// `private: true` marks columns whose value reveals holdings, cost basis
-// or P&L — hidden in privacy mode. Columns without the flag are public
-// market data (current price, daily % change, fundamentals).
+// `private: true` marks columns with amounts (holdings, cost basis, P&L) —
+// hidden in privacy mode. Percentages, ratios and market data stay visible;
+// divYoc blurs its own amount (positionCells.jsx).
 export const COLUMN_DEFS = [
   { key: 'qty',      tKey: 'col_qty_lbl',       fixed: true, private: true },
   { key: 'avgPrice', tKey: 'col_avg_price_lbl', private: true },
@@ -14,12 +14,12 @@ export const COLUMN_DEFS = [
   { key: 'plPLN',    tKey: 'col_pl_pln_lbl', private: true },
   { key: 'fxEffect', tKey: 'col_fx_effect_lbl', private: true },
   { key: 'period',   tKey: 'col_period_lbl' },
-  { key: 'moic',     tKey: null, label: 'MOIC', private: true },
-  { key: 'irr',      tKey: null, label: 'IRR r.', private: true },
+  { key: 'moic',     tKey: null, label: 'MOIC' },
+  { key: 'irr',      tKey: null, label: 'IRR r.' },
   { key: 'pe',       tKey: null, label: 'P/E' },
   { key: 'peFwd',    tKey: null, label: 'P/E FWD' },
   { key: 'pb',       tKey: null, label: 'P/B' },
-  { key: 'divYoc',   tKey: 'col_dividends_lbl', private: true },
+  { key: 'divYoc',   tKey: 'col_dividends_lbl' },
 ];
 
 export const PRIVATE_COLS = new Set(COLUMN_DEFS.filter(c => c.private).map(c => c.key));

@@ -547,8 +547,8 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
               )}
             </span>
             {item.plPLN != null && (
-              <span className={cx('privacy-blur ml-auto font-semibold tabular-nums', item.plPLN >= 0 ? 'text-up' : 'text-down')}>
-                {item.plPLN >= 0 ? '+' : ''}{fmt2(item.plPLN / dispFx)} {dispCurrLabel}
+              <span className={cx('ml-auto font-semibold tabular-nums', item.plPLN >= 0 ? 'text-up' : 'text-down')}>
+                <span className="privacy-blur">{item.plPLN >= 0 ? '+' : ''}{fmt2(item.plPLN / dispFx)} {dispCurrLabel}</span>
                 {plPct != null && <span className="font-normal opacity-80"> ({plPct >= 0 ? '+' : ''}{formatNumber(plPct, 1, locale)}%)</span>}
               </span>
             )}
@@ -570,10 +570,10 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
               const total = item.plPLN + stats.dividendsPLN;
               const pct = item.costPLN > 0 ? (total / item.costPLN) * 100 : null;
               return (
-                <span className="privacy-blur basis-full text-right text-tiny">
-                  {t('with_dividends')} ({fmt2(stats.dividendsPLN / dispFx)} {dispCurrLabel}):{' '}
+                <span className="basis-full text-right text-tiny">
+                  {t('with_dividends')} (<span className="privacy-blur">{fmt2(stats.dividendsPLN / dispFx)} {dispCurrLabel}</span>):{' '}
                   <span className={cx('font-semibold tabular-nums', total >= 0 ? 'text-up' : 'text-down')}>
-                    {total >= 0 ? '+' : ''}{fmt2(total / dispFx)} {dispCurrLabel}
+                    <span className="privacy-blur">{total >= 0 ? '+' : ''}{fmt2(total / dispFx)} {dispCurrLabel}</span>
                     {pct != null && <span className="font-normal opacity-80"> ({pct >= 0 ? '+' : ''}{formatNumber(pct, 1, locale)}%)</span>}
                   </span>
                 </span>

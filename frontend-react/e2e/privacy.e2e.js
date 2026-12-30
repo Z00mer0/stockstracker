@@ -1,4 +1,4 @@
-// Tryb prywatności: na żadnej stronie, w oknie spółki ani na telefonie nie widać kwot użytkownika.
+// Tryb prywatności: na żadnej stronie, w oknie spółki ani na telefonie nie widać kwot użytkownika, a procenty zostają.
 import { test, expect, openApp, closeOverlays, seedPortfolio, day } from './fixtures.js';
 
 const holdings = [{ symbol: 'PKO.WA', qty: 1377, avgPrice: 41.37, currency: 'PLN' }, { symbol: 'AAPL', qty: 173, avgPrice: 151.7, currency: 'USD' }];
@@ -30,7 +30,22 @@ const visibleAmounts = (page, root) => page.evaluate(sel => {
   return [...out];
 }, root);
 const ALLOWED = /np\. 1 mln|^\/ 28\s260,00\szł$|limit|Dywidendy ze spółek z GPW/i;
-const check = async (page, where, root = 'main') => expect((await visibleAmounts(page, root)).filter(x => !ALLOWED.test(x)), where).toEqual([]);
+// Procenty (udziały, zysk w %) mają zostać czytelne: szukamy rozmytych tekstów, które są samym procentem.
+const blurredPercents = (page, root) => page.evaluate(sel => {
+  const out = new Set();
+  const walk = document.createTreeWalker(document.querySelector(sel), NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    const el = walk.currentNode.parentElement;
+    const own = [...el.childNodes].filter(c => c.nodeType === 3).map(c => c.data).join('').trim();
+    if (!/^[(+\-−≈·\s\u00a0]*\d+([.,]\d+)?[\s\u00a0]?%\)?$/.test(own)) continue;
+    for (let e = el; e; e = e.parentElement) if (/blur/.test(getComputedStyle(e).filter)) { out.add(own); break; }
+  }
+  return [...out];
+}, root);
+const check = async (page, where, root = 'main') => {
+  expect((await visibleAmounts(page, root)).filter(x => !ALLOWED.test(x)), where).toEqual([]);
+  expect(await blurredPercents(page, root), `${where}: rozmyte procenty`).toEqual([]);
+};
 
 // Okno spółki z danymi pozycji: na komputerze z kafelka na Starcie, na telefonie z listy w Portfelu.
 async function openStock(page, phone = false) {
@@ -59,6 +74,7 @@ for (const [name, viewport] of [['komputer', null], ['telefon', { width: 390, he
     await expect(modal.getByRole('tab', { name: 'Wykres' })).toBeVisible();
     await expect(modal.getByText(/173/)).toBeVisible();        // jest, tylko rozmyte
     expect((await visibleAmounts(page, '[role=dialog]')).filter(x => /zł|akcji|151,7/.test(x)), 'okno spółki').toEqual([]);   // kurs rynkowy zostaje
+    expect(await blurredPercents(page, '[role=dialog]'), 'okno spółki: rozmyte procenty').toEqual([]);
   });
 }
 

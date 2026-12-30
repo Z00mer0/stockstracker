@@ -163,21 +163,19 @@ body {
 }
 
 /* ── Privacy ──
-   Private mode hides user-specific financial data (portfolio value, holdings,
-   P&L, cost basis). Public market data (current price, daily % change,
-   fundamentals) stays visible — it's the same for everyone.
+   Private mode hides amounts: portfolio value, quantities, P&L, cost basis.
+   Percentages (returns, shares) and market data (current price, fundamentals)
+   stay visible.
    Callers add `.privacy-blur` explicitly on cells they consider private;
    the class-based auto-blur below covers a few dashboard KPI wrappers whose
    contents are always private. */
 body.privacy-mode .privacy-blur { filter: blur(6px); user-select: none; }
 
 body.privacy-mode .kpi-value,
-body.privacy-mode .wl-pct,
 body.privacy-mode .rs-val,
 body.privacy-mode .pv-total,
 body.privacy-mode .pv-daily,
-body.privacy-mode .lg-val,
-body.privacy-mode .lg-pct {
+body.privacy-mode .lg-val {
   filter: blur(6px);
   user-select: none;
 }

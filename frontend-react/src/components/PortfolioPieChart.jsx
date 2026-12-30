@@ -128,7 +128,7 @@ export default function PortfolioPieChart({ positions, totalValue, currency = 'P
           <div key={arc.label} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
             <span style={{ width: 10, height: 10, borderRadius: '50%', background: arc.color, flexShrink: 0 }} />
             <span style={{ color: 'var(--text, #e2e8f0)', fontWeight: 500 }}>{arc.label}</span>
-            <span className={blur.trim() || undefined} style={{ color: 'var(--text-muted, #94a3b8)', marginLeft: 'auto' }}>
+            <span style={{ color: 'var(--text-muted, #94a3b8)', marginLeft: 'auto' }}>
               {fmtPct(arc.pct, locale, 1)}
             </span>
           </div>
@@ -146,8 +146,8 @@ export default function PortfolioPieChart({ positions, totalValue, currency = 'P
           <strong>{tooltip.label}</strong><br />
           <span className={blur.trim() || undefined}>
             {(tooltip.value / fxRate).toLocaleString(locale, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} {currency === 'PLN' ? 'PLN' : currency}
-            &nbsp;·&nbsp;{fmtPct(tooltip.pct, locale, 1)}
           </span>
+          &nbsp;·&nbsp;{fmtPct(tooltip.pct, locale, 1)}
         </div>
       )}
     </div>

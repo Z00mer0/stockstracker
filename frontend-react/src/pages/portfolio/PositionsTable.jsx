@@ -451,7 +451,7 @@ export default function PositionsTable({
                 ))}
                 <div className="flex min-w-0 justify-between gap-2">
                   <dt className="truncate text-faint">{t('col_share_pct')}</dt>
-                  <dd className={cx('shrink-0 text-right text-dim', isPrivate && 'privacy-blur')}>{fmt(shareOf(pos), 1, locale)}%</dd>
+                  <dd className="shrink-0 text-right text-dim">{fmt(shareOf(pos), 1, locale)}%</dd>
                 </div>
               </dl>
             </div>
@@ -483,7 +483,7 @@ export default function PositionsTable({
               <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-tiny">
                 {pos.dailyChg != null && <Chip value={pos.dailyChg} />}
                 <ExtendedPct ext={pos.ext} />
-                <span className={cx('whitespace-nowrap text-faint', isPrivate && 'privacy-blur')}>{fmt(shareOf(pos), 1, locale)}%</span>
+                <span className="whitespace-nowrap text-faint">{fmt(shareOf(pos), 1, locale)}%</span>
               </div>
             </div>
             <div className="shrink-0 text-right text-ui leading-tight">
@@ -507,8 +507,8 @@ export default function PositionsTable({
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-y border-line bg-panel-2 px-3 py-2 text-small">
             <span className="text-faint">{t('totals')} · {filteredSorted.length}</span>
             <span className={cx('font-semibold text-fg', isPrivate && 'privacy-blur')}>{fmt(portToDisp(tot.value), 2, locale)} {portCurrLabel}</span>
-            <span className={cx('font-semibold', tot.pl >= 0 ? 'text-up' : 'text-down', isPrivate && 'privacy-blur')}>
-              {sign(tot.pl)}{fmt(portToDisp(tot.pl), 2, locale)} {portCurrLabel}
+            <span className={cx('font-semibold', tot.pl >= 0 ? 'text-up' : 'text-down')}>
+              <span className={isPrivate ? 'privacy-blur' : undefined}>{sign(tot.pl)}{fmt(portToDisp(tot.pl), 2, locale)} {portCurrLabel}</span>
               {totRetPct != null && ` (${sign(totRetPct)}${fmt(totRetPct, 1, locale)}%)`}
             </span>
           </div>
@@ -561,7 +561,7 @@ export default function PositionsTable({
               {renderCell(key, pos, fxRates, divBySymbol, locale, displayCurrency)}
             </td>
           ))}
-          <td className={cx('right mono', isPrivate && 'privacy-blur')}>
+          <td className="right mono">
             <div className="flex items-center justify-end gap-2">
               <div className="h-1.5 w-16 overflow-hidden rounded-full bg-panel-2">
                 <div className="h-full rounded-full bg-info" style={{ width: `${Math.min(share, 100)}%` }} />

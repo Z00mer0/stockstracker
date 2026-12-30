@@ -25,12 +25,12 @@ export function ExtendedTotal({ positions, totalPLN, fx, label, blur, className 
   const c = extendedChange(positions, totalPLN);
   if (!c) return null;
   const money = v => `${formatNumber(v / fx, 0, locale)} ${label}`;
+  const hide = blur ? 'privacy-blur' : undefined;
   return (
     <span className={cx('block text-ui text-dim', className)} title={t('ext_hint')}>
       {t(c.session === 'pre' ? 'ext_total_pre' : 'ext_total_post')}{' '}
-      <span className={blur ? 'privacy-blur' : undefined}>
-        {money(c.total)} <span className={cx('whitespace-nowrap', tone(c.pct))}>({c.pln > 0 ? '+' : ''}{money(c.pln)}, {formatPercent(c.pct, { locale, decimals: 2 })})</span>
-      </span>
+      <span className={hide}>{money(c.total)}</span>{' '}
+      <span className={cx('whitespace-nowrap', tone(c.pct))}>(<span className={hide}>{c.pln > 0 ? '+' : ''}{money(c.pln)}</span>, {formatPercent(c.pct, { locale, decimals: 2 })})</span>
     </span>
   );
 }

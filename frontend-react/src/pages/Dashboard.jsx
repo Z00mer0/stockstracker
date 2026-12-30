@@ -523,7 +523,7 @@ export default function Dashboard() {
           value={currentGainPLN == null ? '—' : `${sign(currentGainPLN)}${fmtDisp(currentGainPLN)} ${currLabel}`}
           delta={currentGainPct != null ? `${sign(currentGainPct)}${fmtVal(currentGainPct, 2)}%` : null}
           deltaTone={gainUp ? 'up' : 'down'}
-          extra={irrChipVal && <Badge tone={gain.irr >= 0 ? 'up' : 'down'} className={blur ? 'privacy-blur' : undefined}>{irrChipVal}</Badge>}
+          extra={irrChipVal && <Badge tone={gain.irr >= 0 ? 'up' : 'down'}>{irrChipVal}</Badge>}
           hint={
             <span className={cx('grid w-full grid-cols-[auto_1fr] gap-x-3', blur && 'privacy-blur')}>
               <span>{t('realized_short')}</span>
@@ -645,8 +645,8 @@ export default function Dashboard() {
               <div className="card-title">{t('unreal_pl_title')}</div>
               <div className="mt-0.5 text-tiny text-faint">{t('unreal_pl_sub')}</div>
             </div>
-            <div className={cx('whitespace-nowrap text-right', blur && 'privacy-blur', kpi.unrealPLN >= 0 ? 'text-up' : 'text-down')}>
-              <div className="text-base font-bold">{sign(kpi.unrealPLN)}{fmtDisp(kpi.unrealPLN, 2)} {currLabel}</div>
+            <div className={cx('whitespace-nowrap text-right', kpi.unrealPLN >= 0 ? 'text-up' : 'text-down')}>
+              <div className={cx('text-base font-bold', blur && 'privacy-blur')}>{sign(kpi.unrealPLN)}{fmtDisp(kpi.unrealPLN, 2)} {currLabel}</div>
               {unrealChipVal && <div className="text-tiny">{unrealChipVal}</div>}
             </div>
           </div>

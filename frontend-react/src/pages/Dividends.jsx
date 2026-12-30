@@ -548,7 +548,6 @@ export default function Dividends() {
           hint={t('last_12m_sub')}
         />
         <Stat
-          blur={isPrivate}
           icon={Percent}
           label={t('div_yield_label')}
           value={portfolioYield != null ? `${fmt(portfolioYield, 2, locale)}%` : '—'}
