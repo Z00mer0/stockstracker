@@ -321,6 +321,7 @@ export default function ImportModal({ onClose }) {
                     {statement && s !== statement && s.kind !== 'error' && <p className="text-warn">{t('imp_statement_alone')}</p>}
                     {(s.skippedTypes ?? s.skipped)?.length > 0 && <p className="text-warn">{t('tx_csv_skipped_types')} {(s.skippedTypes ?? s.skipped).map(x => `${x.type} (${x.n})`).join(', ')}</p>}
                     {(() => { const n = (s.skippedCount ?? 0) - (s.skippedTypes ?? []).reduce((sum, x) => sum + x.n, 0) + (s.errors?.length ?? 0); return n > 0 && <p className="text-warn">{t('imp_bad_rows').replace('{n}', n)}</p>; })()}
+                    {s.noDate && <p role="alert" className="text-warn">{t('imp_no_date')}</p>}
                     {s.missing > 0 && <p className="text-warn">{t('csv_missing').replace('{n}', s.missing)}</p>}
                   </div>
                 </div>

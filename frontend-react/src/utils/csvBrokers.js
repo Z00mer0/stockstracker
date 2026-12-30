@@ -4,6 +4,9 @@
 // Polskie biura zapisują CSV w Windows-1250 — czytany jako UTF-8 dawał krzaki
 // w nagłówkach („Giełda”, „Wartość”), więc kolumn nie dało się dopasować.
 export function decodeCsv(buffer) {
+  // Exante zapisuje CSV w UTF-16.
+  const [a, b] = new Uint8Array(buffer, 0, Math.min(2, buffer.byteLength));
+  if (a === 0xff && b === 0xfe) return new TextDecoder('utf-16le').decode(buffer);
   try { return new TextDecoder('utf-8', { fatal: true }).decode(buffer); }
   catch { return new TextDecoder('windows-1250').decode(buffer); }
 }
@@ -93,7 +96,8 @@ export function degiroRows(headers, rows) {
 const VENUES = [
   [/PARIS|PARYŻ|^EPA$|XPAR/, '.PA'], [/XETR|^XET$|FRANKFURT|TRADEGATE|^(FRA|TDG)$/, '.DE'], [/LSE|LONDON|LONDYN|XLON/, '.L'],
   [/AMSTERDAM|^(EAM|AMS)$|XAMS/, '.AS'], [/MILAN|MEDIOLAN|BORSA IT|^MIL$|XMIL/, '.MI'], [/MADR[IY]|^MAD$|XMAD/, '.MC'],
-  [/GPW|WARS|^WSE$|XWAR/, '.WA'], [/NASDAQ|NYSE|^(NDQ|NSY|ASE)$|XNAS|XNYS/, ''],
+  [/GPW|WARS|^(WSE|WWA)$|XWAR/, '.WA'], [/NASDAQ|NYSE|^(NDQ|NSY|ASE|ARCA|BATS|AMEX)$|XNAS|XNYS|ARCX|XASE/, ''],
+  [/XSTO/, '.ST'], [/XCSE/, '.CO'], [/XOSL/, '.OL'], [/XSWX|^SIX$/, '.SW'], [/XHEL/, '.HE'], [/XBRU/, '.BR'], [/XLIS/, '.LS'], [/XWBO/, '.VI'],
 ];
 export const venueSuffix = text => { const v = String(text ?? '').toUpperCase().trim(); return v ? VENUES.find(([re]) => re.test(v))?.[1] : undefined; };
 
@@ -107,23 +111,29 @@ const venueTicker = name => {
 // Londyn podaje ceny w pensach: „GBX” albo „GBp” („GBP” to funty).
 export const isPence = currency => currency === 'GBp' || /^gbx$/i.test(currency);
 
-// Historia z mBanku: kurs jest w walucie giełdy, a wartość i prowizja zwykle w złotych — tyle
-// naprawdę zeszło z rachunku. Zwraca { headers, rows } albo null, gdy to nie ten plik.
+// Historia transakcji z mBanku (eMakler i mInwestor) oraz z PKO BP: kurs jest w walucie giełdy, a wartość
+// bez prowizji i prowizja zwykle w złotych — tyle naprawdę zeszło z rachunku. Waluta stoi w następnej
+// kolumnie („Waluta”) albo w osobnej („Waluta Prowizja”, „Prowizja - waluta”, „Waluta rozliczenia”).
+// Zwraca { headers, rows } albo null, gdy to nie ten plik.
+const TRADE_COLUMNS = [['czas transakcji', 'czas zawarcia'], ['papier', 'walor', 'walor(portfel)'], ['k/s', 'oferta'], ['liczba', 'ilość'], ['kurs'], ['prowizja'], ['wartość']];
 export function mbankRows(headers, rows) {
   const names = headers.map(h => h.toLowerCase());
-  const at = ['czas transakcji', 'papier', 'k/s', 'liczba', 'kurs', 'prowizja', 'wartość'].map(n => names.indexOf(n));
+  const at = TRADE_COLUMNS.map(list => names.findIndex(n => list.includes(n)));
   const [date, name, side, qty, price, fee, total] = at, venue = names.indexOf('giełda');
-  if (at.some(i => i < 0) || [price, fee, total].some(i => names[i + 1] !== 'waluta')) return null;
+  if (at.some(i => i < 0)) return null;
+  const currencyAt = (i, other) => (names[i + 1] === 'waluta' ? i + 1 : names.findIndex(n => n === `waluta ${names[i]}` || n === `${names[i]} - waluta` || n === other));
+  const priceCur = currencyAt(price, 'waluta'), feeCur = currencyAt(fee, 'waluta rozliczenia'), totalCur = currencyAt(total, 'waluta rozliczenia');
+  if ([priceCur, feeCur, totalCur].some(i => i < 0)) return null;
   const num = v => parseFloat(String(v ?? '').replace(/\s/g, '').replace(',', '.')) || 0;
   return {
     headers: ['date', 'type', 'symbol', 'name', 'qty', 'price', 'currency', 'fee', 'total', 'currency (total)', 'exchange'],
     rows: rows.map(r => {
-      const pence = isPence(r[price + 1]), cur = pence ? 'GBP' : r[price + 1], unit = pence ? num(r[price]) / 100 : num(r[price]);
-      const paid = num(r[total]), cost = num(r[fee]), sold = /^s$/i.test(r[side] ?? ''), value = num(r[qty]) * unit;
-      const inTrade = r[fee + 1] === cur || !paid ? cost : cost * value / paid;
-      const onAccount = r[fee + 1] === r[total + 1] ? cost : r[fee + 1] === cur && value ? cost * paid / value : 0;
+      const pence = isPence(r[priceCur]), cur = pence ? 'GBP' : r[priceCur], unit = pence ? num(r[price]) / 100 : num(r[price]);
+      const paid = num(r[total]), cost = num(r[fee]), sold = /^s/i.test(r[side] ?? ''), value = num(r[qty]) * unit;
+      const inTrade = r[feeCur] === cur || !paid ? cost : cost * value / paid;
+      const onAccount = r[feeCur] === r[totalCur] ? cost : r[feeCur] === cur && value ? cost * paid / value : 0;
       const settled = paid + (sold ? -onAccount : onAccount);
-      return [r[date], r[side], venueTicker(r[name]), r[name], r[qty], pence ? String(unit) : r[price], cur, inTrade ? inTrade.toFixed(2) : '', settled ? settled.toFixed(2) : '', r[total + 1], r[venue] ?? ''];
+      return [r[date], r[side], venueTicker(r[name]), String(r[name] ?? '').replace(/-NC$/, ''), r[qty], pence ? String(unit) : r[price], cur, inTrade ? inTrade.toFixed(2) : '', settled ? settled.toFixed(2) : '', r[totalCur], r[venue] ?? ''];
     }),
   };
 }

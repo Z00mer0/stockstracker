@@ -31,6 +31,8 @@ const tableSource = (name, { headers, rows }) => {
 
 /** Arkusze [{ name, rows }] → źródła. */
 export function readSheetSources(fileName, sheets, accountCurrency) {
+  // Wyciąg z eToro ma też arkusze z podsumowaniami; cała historia jest w „Account Activity”.
+  sheets = sheets.filter(s => !sheets.some(x => /^account activity$/i.test(x.name)) || /^account activity$/i.test(s.name));
   const out = [], label = s => (sheets.length > 1 && s ? `${fileName} · ${s}` : fileName);
   for (const { name, rows } of sheets) {
     if (rows.length < 2) continue;
@@ -86,5 +88,7 @@ export function readTableSource({ rows, mapping }, symbols) {
   if (list.length > 1 && list[0].date > list.at(-1).date) list = list.reverse();
   const out = { ...r, missing: r.valid.length - list.length, transactions: list, lots: [] };
   if (!isPositionList(mapping)) return out;
+  // Sprzedaże to historia: bez daty nie wolno jej wziąć za stan portfela.
+  if (list.some(t => t.type === 'SELL')) return { ...out, transactions: [], noDate: true };
   return { ...out, transactions: [], lots: list.filter(t => t.type === 'BUY' && t.qty > 0).map(t => ({ id: t.id, symbol: t.symbol, qty: t.qty, avgPrice: t.price, currency: t.currency, date: t.date, name: '' })) };
 }
