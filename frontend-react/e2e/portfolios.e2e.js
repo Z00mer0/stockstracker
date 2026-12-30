@@ -10,7 +10,7 @@ async function choose(page, name) {
   await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
 }
 
-test('nowy portfel, przełączanie, „Wszystkie” tylko do odczytu, usuwanie', async ({ page, context, user }) => {
+test('nowy portfel, przełączanie, „Wszystkie” bez zmian w pozycjach, usuwanie', async ({ page, context, user }) => {
   await seedPortfolio(context.request, { name: 'Akcje PL', holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }] });
   await openApp(page, user, { path: '/portfolio' });
 
@@ -29,11 +29,12 @@ test('nowy portfel, przełączanie, „Wszystkie” tylko do odczytu, usuwanie',
   await expect(page.locator('table tbody tr').filter({ hasText: 'AAPL' })).toBeVisible();
   await expect(page.locator('table tbody tr').filter({ hasText: 'PKO.WA' })).toHaveCount(0);
 
-  // „Wszystkie”: obie pozycje, bez akcji zmieniających dane
+  // „Wszystkie”: obie pozycje, bez akcji zmieniających pozycje
   await choose(page, 'Wszystkie');
   await expect(page.locator('table tbody tr').filter({ hasText: 'AAPL' })).toBeVisible();
   await expect(page.locator('table tbody tr').filter({ hasText: 'PKO.WA' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Dodaj$/ })).toHaveCount(0);
+  // Dodać można: okno samo pyta, do którego portfela (portfolio.e2e.js).
+  await expect(page.getByRole('button', { name: /^Dodaj$/ })).toBeVisible();
   const items = await (await rowMenu(page, 'AAPL')).getByRole('menuitem').allInnerTexts();
   await page.keyboard.press('Escape');
   expect(items).toEqual(expect.arrayContaining(['Obserwuj', 'Notatka']));

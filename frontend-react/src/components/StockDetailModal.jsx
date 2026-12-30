@@ -19,6 +19,7 @@ import { useHistoricalFx } from '../hooks/useHistoricalFx.js';
 import { positionStats } from '../utils/positionStats.js';
 import { etfInfo } from '../utils/etf.js';
 import { yahooSymbol } from '../utils/crypto.js';
+import { calcAnnualDivPerShare, parseDividends } from '../services/dividendService.js';
 import { fromQuote } from '../utils/quoteCurrency.js';
 import { sessionDate } from '../utils/sessionDate.js';
 import { Badge, Button, IconButton, Modal, SegmentedControl, Spinner, Tabs, TabPanel } from './ui';
@@ -368,7 +369,7 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
         .finally(() => { if (!cancelled) setChartLoading(false); });
       return cancel;
     }
-    const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(item.symbol))}?interval=1d&range=1y`;
+    const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(item.symbol))}?interval=1d&range=1y&events=div`;
     fetch(`/api/proxy?url=${encodeURIComponent(url)}`, {
       signal: AbortSignal.timeout(10000),
       })
@@ -384,7 +385,12 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
           .filter(p => p.price != null);
         if (cancelled) return;
         setQuoteCcy(fromQuote(1, result.meta?.currency).currency);
-        setQuoteMeta({ name: result.meta?.longName, type: result.meta?.instrumentType });
+        const inQuote = v => fromQuote(v, result.meta?.currency).price;
+        setQuoteMeta({
+          name: result.meta?.longName, type: result.meta?.instrumentType,
+          low52: inQuote(result.meta?.fiftyTwoWeekLow), high52: inQuote(result.meta?.fiftyTwoWeekHigh),
+          dividend: calcAnnualDivPerShare(parseDividends(result)),
+        });
         setChartData(pts);
       })
       .catch(() => {})
@@ -530,7 +536,7 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
       {/* minmax(0,1fr): bez tego szeroki wykres (svg) i paski wyboru
           rozpychały kolumnę poza arkusz na telefonie. */}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
-        {item.qty != null && (
+        {item.qty !== 0 && item.qty != null && (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-card-sm bg-panel-2 px-3 py-2 text-small text-dim">
             <span>
               <span className="privacy-blur">
@@ -653,7 +659,7 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
           {/* Zakładki z danymi montowane przy pierwszym otwarciu i trzymane */}
           {wskaznikMounted && (
             <div hidden={activeTab !== 'wskazniki'}>
-              <ErrorBoundary name="stock-keystats"><KeyStatsTab symbol={item.symbol} livePrice={currentPrice} currency={currency} yearChangePct={yearChangePct} /></ErrorBoundary>
+              <ErrorBoundary name="stock-keystats"><KeyStatsTab symbol={item.symbol} livePrice={currentPrice} currency={currency} yearChangePct={yearChangePct} market={quoteMeta} /></ErrorBoundary>
             </div>
           )}
           {financialsMounted && (

@@ -1,27 +1,29 @@
-import { formatDate } from '../utils/format.js';
+import { formatDate, formatPrice, priceText } from '../utils/format.js';
 import { useState } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { Button, Field, Input, Modal, Select, SegmentedControl } from './ui';
 import { useApp } from '../context/AppContext';
 import SymbolInput from './shared/SymbolInput.jsx';
 import { usePriceOnDate } from '../hooks/usePriceOnDate.js';
-import { currencyForSymbol } from '../utils/priceOnDate.js';
+import { TRADE_CURRENCIES, currencyForSymbol } from '../utils/priceOnDate.js';
+import { localDate, tradeDateError } from '../utils/localDate.js';
 import { symbolUnknown } from '../utils/tradeCheck.js';
-
-const CURRENCIES = ['PLN', 'USD', 'EUR', 'GBP'];
+import { isAggregateView } from '../utils/portfolioView.js';
 
 export default function AddStockModal({ existingPortfolio, onSave, onClose, initialSymbol = '' }) {
   const t = useT();
   const { locale } = useLanguage();
-  const { displayCurrency } = useApp();
+  const { displayCurrency, portfolios, activePortfolioId, switchPortfolio, switching } = useApp();
+  // Otwarte w „Wszystkie”: zapis idzie do jednego portfela, więc trzeba go wskazać od razu, nie dopiero po „Zapisz”.
+  const aggregate = isAggregateView(activePortfolioId);
+  const [pickTarget] = useState(aggregate && portfolios.length > 1);
   const [symbol, setSymbol]    = useState(initialSymbol);
   const [mode, setMode]        = useState('qty');
   const [qty, setQty]          = useState('');
   const [price, setPrice]      = useState('');
   const [totalValue, setTotal] = useState('');
   const [currency, setCurrency] = useState(displayCurrency);
-  const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const today = localDate();
   const [date, setDate]        = useState(today);
   const [note, setNote]        = useState('');
   const [fee, setFee]          = useState('');
@@ -42,7 +44,8 @@ export default function AddStockModal({ existingPortfolio, onSave, onClose, init
   // a gotówka schodziła z konta złotówkowego.
   const effCurrency = existing?.currency
     ?? (currencyTouched ? currency : quote?.currency ?? currencyForSymbol(symbol) ?? currency);
-  const autoPrice = !priceTouched && quote ? String(+quote.price.toFixed(4)) : null;
+  // Tylko w walucie zakupu: kurs 150 USD zapisywał się jako 150 zł po zmianie waluty.
+  const autoPrice = !priceTouched && quote && quote.currency === effCurrency ? priceText(quote.price) : null;
   const priceVal = autoPrice ?? price;
 
   const resolvedQty   = mode === 'qty' ? parseFloat(qty) : parseFloat(totalValue) / parseFloat(priceVal);
@@ -50,13 +53,15 @@ export default function AddStockModal({ existingPortfolio, onSave, onClose, init
 
   async function handleSave(e) {
     e?.preventDefault();
+    if (aggregate) { setError(t('bi_pick_specific_portfolio')); return; }
     const sym = symbol.trim().toUpperCase();
     if (!sym) { setError(t('err_enter_symbol')); return; }
+    const dateErr = tradeDateError(date);
+    if (dateErr) { setError(t(dateErr)); return; }
     if (isNaN(resolvedQty) || resolvedQty <= 0) { setError(t('err_enter_qty')); return; }
     if (isNaN(resolvedPrice) || resolvedPrice <= 0) { setError(t('err_enter_price')); return; }
     const feeNum = parseFloat(fee);
     if (feeNum < 0) { setError(t('err_enter_price')); return; }
-    if (date > today) { setError(t('err_future_date')); return; }
     setSaving(true); setError('');
     if (!existing && warned !== sym && await symbolUnknown(sym)) {
       setWarned(sym); setError(`${t('warn_symbol_unknown')} ${t('warn_save_anyway')}`); setSaving(false); return;
@@ -78,11 +83,19 @@ export default function AddStockModal({ existingPortfolio, onSave, onClose, init
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>{t('cancel')}</Button>
-          <Button variant="primary" type="submit" form="add-stock" loading={saving}>{t('add_to_portfolio')}</Button>
+          <Button variant="primary" type="submit" form="add-stock" loading={saving} disabled={switching}>{t('add_to_portfolio')}</Button>
         </>
       }
     >
       <form id="add-stock" onSubmit={handleSave} className="grid gap-4">
+        {pickTarget && (
+          <Field label={t('bi_target')}>
+            <Select value={aggregate ? '' : activePortfolioId} onChange={e => { setError(''); switchPortfolio(e.target.value); }}>
+              <option value="" disabled>{t('bi_pick_placeholder')}</option>
+              {portfolios.map(p => <option key={p.id} value={p.id}>{p.name} ({p.currency})</option>)}
+            </Select>
+          </Field>
+        )}
         <SymbolInput
           id="add-stock"
           label={t('ticker_symbol')}
@@ -93,7 +106,7 @@ export default function AddStockModal({ existingPortfolio, onSave, onClose, init
         >
           {existing && (
             <p className="mt-1.5 text-small text-warn">
-              {t('already_own_prefix')} {existing.qty} {t('already_own_suffix')} {existing.avgPrice} {existing.currency} {t('will_average')}
+              {t('already_own_prefix')} {existing.qty.toLocaleString(locale, { maximumFractionDigits: 8 })} {t('already_own_suffix')} {formatPrice(existing.avgPrice, locale)} {existing.currency} {t('will_average')}
             </p>
           )}
         </SymbolInput>
@@ -115,7 +128,7 @@ export default function AddStockModal({ existingPortfolio, onSave, onClose, init
           </Field>
           <Field label={t('currency_label')} hint={existing ? t('currency_from_position') : undefined}>
             <Select value={effCurrency} disabled={!!existing} onChange={e => { setCurrency(e.target.value); setCurrencyTouched(true); }}>
-              {CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}
+              {TRADE_CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}
             </Select>
           </Field>
           <Field label={t('buy_date_label')}>

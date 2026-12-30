@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useT } from '../../context/LanguageContext';
 import { Button, Field, Input, Modal, Select } from '../../components/ui';
-import { localDate } from '../../utils/localDate.js';
+import { localDate, tradeDateError } from '../../utils/localDate.js';
 
 const CRYPTO_OPTIONS = [
   'BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'ADA', 'DOGE', 'POL', 'DOT', 'AVAX',
@@ -26,6 +26,8 @@ export default function AddCryptoModal({ onSave, onClose }) {
     const q = parseFloat(qty), p = parseFloat(price);
     if (isNaN(q) || q <= 0) { setError(t('err_enter_qty_short')); return; }
     if (isNaN(p) || p <= 0) { setError(t('err_enter_price_short')); return; }
+    const dateErr = tradeDateError(date);
+    if (dateErr) { setError(t(dateErr)); return; }
     setSaving(true); setError('');
     try {
       await onSave({ symbol: finalSym, qty: q, price: p, currency, date, note: 'Crypto', assetType: 'crypto' });
@@ -70,7 +72,7 @@ export default function AddCryptoModal({ onSave, onClose }) {
             </Select>
           </Field>
           <Field label={t('buy_date_label')}>
-            <Input type="date" value={date} onChange={e => setDate(e.target.value)} />
+            <Input type="date" max={localDate()} value={date} onChange={e => setDate(e.target.value)} />
           </Field>
         </div>
         {error && <p role="alert" className="text-small text-down">{error}</p>}

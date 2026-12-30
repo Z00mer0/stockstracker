@@ -70,7 +70,9 @@ export default function MonthlyReport() {
   const until = end < today ? end : today;
   const symbols = useMemo(() => {
     const sold = transactions.filter(x => normalizeType(x.type) === 'SELL' && !isCfd(x) && x.date >= start && x.date <= end).map(x => x.symbol);
-    return [...new Set([...portfolio.filter(p => p.qty > 0).map(p => p.symbol), ...sold])].filter(Boolean).slice(0, 30);
+    // Kupionych dopiero po tym okresie nie liczymy — wtedy jeszcze ich nie było.
+    const later = s => { const own = transactions.filter(x => x.symbol === s); return own.length > 0 && own.every(x => x.date > end); };
+    return [...new Set([...portfolio.filter(p => p.qty > 0).map(p => p.symbol), ...sold])].filter(s => s && !later(s)).slice(0, 30);
   }, [portfolio, transactions, start, end]);
   const [movers, setMovers] = useState(null);
   const bench = useMarketBench(report?.rows, { currency: displayCurrency, snapshots, fxRates });

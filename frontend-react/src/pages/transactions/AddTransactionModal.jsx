@@ -1,14 +1,14 @@
-import { formatDate } from '../../utils/format.js';
+import { formatDate, priceText } from '../../utils/format.js';
 import { useState } from 'react';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { useApp } from '../../context/AppContext';
 import { Button, Field, Input, Modal, SegmentedControl, Select } from '../../components/ui';
 import SymbolInput from '../../components/shared/SymbolInput.jsx';
 import { usePriceOnDate } from '../../hooks/usePriceOnDate.js';
-import { currencyForSymbol } from '../../utils/priceOnDate.js';
+import { TRADE_CURRENCIES, currencyForSymbol } from '../../utils/priceOnDate.js';
 import { parseLabels } from '../../utils/labels.js';
 import { formatNumber } from '../../utils/format.js';
-import { localDate } from '../../utils/localDate.js';
+import { localDate, tradeDateError } from '../../utils/localDate.js';
 import { soldBeforeBought, symbolUnknown } from '../../utils/tradeCheck.js';
 
 const TYPES = ['BUY', 'SELL', 'DIV', 'CASH'];
@@ -57,19 +57,21 @@ export default function AddTransactionModal({ onSave, onClose, initial = null })
   const currency = currencyTouched || isCash
     ? form.currency
     : held?.currency ?? (isTrade ? quote?.currency : null) ?? currencyForSymbol(form.symbol) ?? form.currency;
-  const autoPrice = isTrade && !priceTouched && quote ? String(+quote.price.toFixed(4)) : null;
+  // Tylko w walucie transakcji: kurs 150 USD nie może stać się ceną 150 zł.
+  const autoPrice = isTrade && !priceTouched && quote && quote.currency === currency ? priceText(quote.price) : null;
   const priceVal = autoPrice ?? form.price;
 
   async function handleSave() {
     if (!isCash && !form.symbol.trim()) { setError(t('err_enter_symbol')); return; }
     const qty = isCash ? null : parseFloat(form.qty);
     const price = parseFloat(priceVal);
+    const dateErr = tradeDateError(form.date);
+    if (dateErr) { setError(t(dateErr)); return; }
     if (!isCash && (isNaN(qty) || qty <= 0)) { setError(t('err_enter_qty_short')); return; }
     if (isNaN(price) || price < 0) { setError(t('err_enter_price_short')); return; }
     const fee = isTrade ? parseFloat(form.fee) : NaN;
     const tax = isDiv ? parseFloat(form.tax) : NaN;
     if (fee < 0 || tax < 0) { setError(t('err_enter_price_short')); return; }
-    if (form.date > localDate()) { setError(t('err_future_date')); return; }
     // Wypłata ponad saldo dawała ujemną gotówkę.
     const balance = cash[currency] ?? 0;
     if (isCash && withdrawal && price > balance + 1e-9) {
@@ -159,7 +161,7 @@ export default function AddTransactionModal({ onSave, onClose, initial = null })
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('currency_label')}>
             <Select value={currency} onChange={e => { set('currency', e.target.value); setCurrencyTouched(true); }}>
-              {['PLN', 'USD', 'EUR', 'GBP'].map(c => <option key={c}>{c}</option>)}
+              {TRADE_CURRENCIES.map(c => <option key={c}>{c}</option>)}
             </Select>
           </Field>
           <Field label={t('col_date')}>
