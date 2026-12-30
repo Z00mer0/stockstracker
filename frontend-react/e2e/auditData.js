@@ -26,7 +26,7 @@ export const CASH = { PLN: 1000, USD: 250, EUR: 100 };
 /** Oczekiwane kwoty w walucie B: każdy przepływ po kursie ze swojego dnia. */
 export function oracle(B) {
   const at = (v, c, d) => v * rate(c, d) / rate(B, d);
-  const lots = {}, out = { pos: {}, realized: [], div: 0, divGross: 0, native: {} };
+  const lots = {}, out = { pos: {}, realized: [], div: 0, divGross: 0, divAfterTax: 0, native: {} };
   const nat = (c, v) => { out.native[c] = (out.native[c] ?? 0) + v; };
   for (const t of [...TX].sort((a, b) => a.date.localeCompare(b.date))) {
     const l = (lots[t.symbol] ??= { qty: 0, own: 0, cost: 0, c: t.currency });
@@ -37,7 +37,8 @@ export function oracle(B) {
       nat(t.currency, -(got - l.own * part));
       l.qty -= t.qty; l.own *= 1 - part; l.cost *= 1 - part;
     }
-    if (t.type === 'DIV') { out.divGross += at(t.qty * t.price, t.currency, t.date); out.div += at(t.qty * t.price - t.tax, t.currency, t.date); nat(t.currency, -(t.qty * t.price - t.tax)); }
+    // div — wpłynęło na rachunek (wchodzi w zysk); divAfterTax — „netto”: za granicą z dopłatą do 19% w Polsce.
+    if (t.type === 'DIV') { out.divAfterTax += at(t.qty * t.price - (t.symbol.endsWith('.WA') ? t.tax : Math.max(t.tax, 0.19 * t.qty * t.price)), t.currency, t.date); out.divGross += at(t.qty * t.price, t.currency, t.date); out.div += at(t.qty * t.price - t.tax, t.currency, t.date); nat(t.currency, -(t.qty * t.price - t.tax)); }
   }
   for (const [s, l] of Object.entries(lots)) if (l.qty > 1e-9) {
     const value = at(l.qty * PRICE[s][0], PRICE[s][1]);

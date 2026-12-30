@@ -78,7 +78,8 @@ export default function PortfolioPieChart({ positions, totalValue, currency = 'P
     // pierścienia (220 px). Legenda dostawała więc 220 px nawet na karcie
     // pełnej szerokości i zawsze schodziła do jednej kolumny.
     <div style={{ position: 'relative', width: '100%' }}>
-      <svg viewBox="0 0 220 220" width="100%" style={{ display: 'block', maxWidth: 220, margin: '0 auto' }}>
+      <div style={{ position: 'relative', maxWidth: 220, margin: '0 auto' }}>
+      <svg viewBox="0 0 220 220" width="100%" style={{ display: 'block' }}>
         {arcs.map((arc) => (
           <path
             key={arc.label}
@@ -101,21 +102,21 @@ export default function PortfolioPieChart({ positions, totalValue, currency = 'P
               dominantBaseline="middle"
               fontSize={10}
               fill="#fff"
-              className={blur.trim() || undefined}
               style={{ pointerEvents: 'none', fontWeight: 600 }}
             >
               {fmtPct(arc.pct, locale, 0)}
             </text>
           ) : null
         )}
-        {/* Center text */}
-        <text x={CX} y={CY - 8} textAnchor="middle" fontSize={15} fontWeight="700" fill="var(--text, #e2e8f0)" className={blur.trim() || undefined}>
-          {fmtPLN((totalValue || total) / fxRate, locale)} {currency === 'PLN' ? 'zł' : currency}
-        </text>
-        <text x={CX} y={CY + 12} textAnchor="middle" fontSize={11} fill="var(--text-muted, #94a3b8)">
-          {t('pie_center')}
-        </text>
       </svg>
+      {/* Środek jako HTML, nie <text>: Safari nie rozmywa elementów wewnątrz SVG. */}
+      <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2, pointerEvents: 'none' }}>
+        <span className={blur.trim() || undefined} style={{ fontSize: 15, fontWeight: 700, color: 'var(--text, #e2e8f0)' }}>
+          {fmtPLN((totalValue || total) / fxRate, locale)} {currency === 'PLN' ? 'zł' : currency}
+        </span>
+        <span style={{ fontSize: 11, color: 'var(--text-muted, #94a3b8)' }}>{t('pie_center')}</span>
+      </div>
+      </div>
 
       {/* Legend */}
       {/* auto-fit, nie „na telefonie jedna kolumna": karta jest na telefonie
@@ -127,7 +128,7 @@ export default function PortfolioPieChart({ positions, totalValue, currency = 'P
           <div key={arc.label} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
             <span style={{ width: 10, height: 10, borderRadius: '50%', background: arc.color, flexShrink: 0 }} />
             <span style={{ color: 'var(--text, #e2e8f0)', fontWeight: 500 }}>{arc.label}</span>
-            <span className={blur.trim() || undefined} style={{ color: 'var(--text-muted, #94a3b8)', marginLeft: 'auto' }}>
+            <span style={{ color: 'var(--text-muted, #94a3b8)', marginLeft: 'auto' }}>
               {fmtPct(arc.pct, locale, 1)}
             </span>
           </div>
@@ -145,8 +146,8 @@ export default function PortfolioPieChart({ positions, totalValue, currency = 'P
           <strong>{tooltip.label}</strong><br />
           <span className={blur.trim() || undefined}>
             {(tooltip.value / fxRate).toLocaleString(locale, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} {currency === 'PLN' ? 'PLN' : currency}
-            &nbsp;·&nbsp;{fmtPct(tooltip.pct, locale, 1)}
           </span>
+          &nbsp;·&nbsp;{fmtPct(tooltip.pct, locale, 1)}
         </div>
       )}
     </div>

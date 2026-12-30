@@ -1,7 +1,7 @@
 // Dane portfela wysyłane do przeglądu AI („przegląd menedżera").
 // Wyliczenia wydzielone z PortfolioReview, żeby dało się je przetestować.
 import { normalizeType } from './transactions.js';
-import { dividendTaxRate } from '../services/dividendService';
+import { dividendAfterTax } from '../services/dividendService';
 
 // Zgoda na wysłanie danych portfela do AI: pytamy raz na urządzeniu, do wylogowania.
 // Pod tym kluczem serwer trzyma przegląd portfela.
@@ -11,7 +11,7 @@ export const AI_REVIEW_KEY = 'myfund_ai_review_ok';
 // bonds: [{ type, valuePLN, maturity? }] — już wycenione (CPI) przez wołającego.
 export function buildReviewContext({
   portfolio = [], bonds = [], cash = {}, otherAssets = [], fxRates = {}, transactions = [],
-  accountType = '', today = new Date(),
+  accountType = '', typeOf = () => accountType, rateOf = tx => fxRates[tx.currency] ?? 1, today = new Date(),
 }) {
   const toPLN = (v, cur) => (v || 0) * (fxRates[cur] ?? 1);
 
@@ -44,14 +44,13 @@ export function buildReviewContext({
     Object.entries(curExp).filter(([, v]) => v > 0).map(([k, v]) => [k, `${pct(v)}%`])
   );
 
-  // Dywidendy 12 mies. (brutto, PLN). normalizeType: „DIVIDEND" z importu
+  // Dywidendy 12 mies. (PLN) — te same kwoty co na stronie Dywidendy. normalizeType: „DIVIDEND" z importu
   // brokera to też dywidenda — wcześniej liczono tylko „DIV".
   const cutoff = new Date(today); cutoff.setFullYear(cutoff.getFullYear() - 1);
   const cutoffStr = cutoff.toISOString().slice(0, 10);
   const divs = transactions.filter(tx => normalizeType(tx.type) === 'DIV' && tx.date >= cutoffStr);
-  const gross = d => toPLN((d.price || 0) * (d.qty || 1), d.currency);
-  const divGrossPLN = divs.reduce((s, d) => s + gross(d), 0);
-  const divNetPLN = divs.reduce((s, d) => s + gross(d) * (1 - dividendTaxRate(d, accountType)), 0);
+  const divGrossPLN = divs.reduce((s, d) => s + (d.price || 0) * (d.qty || 1) * rateOf(d), 0);
+  const divNetPLN = divs.reduce((s, d) => s + dividendAfterTax(d, typeOf(d)) * rateOf(d), 0);
 
   return {
     totalValuePLN: Math.round(totalPLN),

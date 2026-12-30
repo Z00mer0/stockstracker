@@ -79,7 +79,7 @@ export function renderCell(key, pos, fxRates, divBySymbol, locale, displayCurren
       const yoc = dispCost > 0 ? (toDisp(totalDiv) / dispCost) * 100 : null;
       return (
         <span className="font-semibold text-warn">
-          {fmt(toDisp(totalDiv), 2, locale)} {currLabel}
+          <span className="privacy-blur">{fmt(toDisp(totalDiv), 2, locale)} {currLabel}</span>
           {yoc != null && <span className="ml-1 text-tiny opacity-75">({fmt(yoc, 1, locale)}%)</span>}
         </span>
       );

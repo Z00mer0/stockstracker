@@ -67,6 +67,7 @@ const DOMAIN_MAP = {
   'UBER': 'uber.com',
   'LYFT': 'lyft.com',
   'SQ': 'block.xyz',
+  'XYZ': 'block.xyz',
   'PYPL': 'paypal.com',
   'SHOP': 'shopify.com',
   'ABNB': 'airbnb.com',

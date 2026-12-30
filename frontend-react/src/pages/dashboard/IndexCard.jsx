@@ -5,6 +5,7 @@ import { useLanguage, useT } from '../../context/LanguageContext';
 import ReturnRateChart from '../../components/ReturnRateChart';
 import { EmptyState, SegmentedControl } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
+import { periodOptions } from '../../utils/periodOptions.js';
 import { periodStart, CARD_PERIODS } from '../../hooks/useFlowRows.js';
 import { loadMany } from '../../services/chartSeries.js';
 import { benchInBase, indexProfit } from '../../utils/benchmarkCompare.js';
@@ -68,7 +69,7 @@ export default function IndexCard({ flows, snapshots }) {
           {you != null && <div className="mt-0.5 text-small text-dim">{t('idx_you')} <b className={cx('privacy-blur', you >= 0 ? 'text-up' : 'text-down')}>{money(you)}</b></div>}
           <div className="text-tiny text-faint">{t('idx_note')}</div>
         </div>
-        <SegmentedControl aria-label={t('idx_title')} options={CARD_PERIODS} value={period} onChange={setPeriod} />
+        <SegmentedControl aria-label={t('idx_title')} options={periodOptions(CARD_PERIODS, locale)} value={period} onChange={setPeriod} />
       </div>
       {rows.length < 2 ? (
         <EmptyState icon={LineChart} title={t('not_enough_history')} className="py-6" />

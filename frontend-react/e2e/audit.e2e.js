@@ -37,7 +37,7 @@ for (const cur of ['PLN', 'USD', 'EUR', 'GBP']) {
     await go('/');
     await expectAfter('Majątek łącznie', o.total);
     await expectAfter('Obecny zysk', o.total - o.paidIn, 0, plus(o.total - o.paidIn));
-    await expectAfter('Dywidendy 12 mies.', o.div);
+    await expectAfter('Dywidendy 12 mies. · netto', o.divAfterTax);
     await expectAfter('Wolne środki', o.cash);
 
     await go('/closed');
@@ -46,6 +46,8 @@ for (const cur of ['PLN', 'USD', 'EUR', 'GBP']) {
 
     await go('/dividends');
     await expectAfter('Dywidendy 12 mies. · brutto', o.divGross, 2);
+    await page.locator('main').getByText('netto', { exact: true }).first().click();
+    await expectAfter('Dywidendy 12 mies. · netto', o.divAfterTax, 2);
 
     await go('/analysis?tab=overview');
     await expectAfter('Łącznie', o.unreal + o.realizedSum + o.div, 0, plus(1));
@@ -56,7 +58,7 @@ for (const cur of ['PLN', 'USD', 'EUR', 'GBP']) {
 
     await go(`/report?m=${YEAR}`);
     await expectAfter('Wartość na koniec', o.total);
-    await expectAfter('Dywidendy (netto)', o.div);
+    await expectAfter('Dywidendy (wpłynęło)', o.div);
     await expectAfter('zrealizowany zysk:', o.realizedSum, 0, plus(o.realizedSum));
 
     // Historia, bez czekania na zapis dnia. Zysk całej historii = wartość − wpłaty, ten sam co w Portfelu i na Starcie.

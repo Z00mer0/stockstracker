@@ -9,6 +9,7 @@ import StockDetailModal from '../components/StockDetailModal';
 import EtfBadge from '../components/shared/EtfBadge.jsx';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useLanguage, useT } from '../context/LanguageContext';
+import { periodOptions } from '../utils/periodOptions.js';
 import Sparkline from '../components/shared/Sparkline';
 import TickerLogo from '../components/shared/TickerLogo';
 import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
@@ -26,6 +27,9 @@ import OutsideCard from './dashboard/OutsideCard.jsx';
 import IndexCard from './dashboard/IndexCard.jsx';
 import DrawdownCard from './portfolio/DrawdownCard.jsx';
 import useMissingDividends from '../hooks/useMissingDividends';
+import { useFundInfo } from '../hooks/useFundInfo.js';
+import { dividendAfterTax } from '../services/dividendService.js';
+import { accountTypeOf } from '../utils/accounts.js';
 import GoalsCard from '../components/GoalsCard';
 import ShareModal from '../components/ShareModal';
 import CustomizeModal, { useSections } from '../components/CustomizeModal.jsx';
@@ -142,7 +146,7 @@ function HomeBlocks({ ids, blocks }) {
 }
 
 export default function Dashboard() {
-  const { portfolio, transactions, snapshots, loading, stale, error, fxRates, fxStale, cash, saveCash, invested, saveSnapshot, saveBatchSnapshots, activePortfolioId, portfolios, displayName, displayCurrency, refresh, applySplit, canWrite, shared, viewOnly, holdingsByPortfolio, switchPortfolio } = useApp();
+  const { portfolio, transactions, snapshots, loading, stale, error, fxRates, fxStale, cash, saveCash, invested, saveSnapshot, saveBatchSnapshots, activePortfolio, activePortfolioId, portfolios, displayName, displayCurrency, refresh, applySplit, canWrite, shared, viewOnly, holdingsByPortfolio, switchPortfolio } = useApp();
   const currLabel = displayCurrency === 'PLN' ? 'zł' : displayCurrency;
   const { isPrivate } = usePrivacy();
   const { locale } = useLanguage();
@@ -174,6 +178,7 @@ export default function Dashboard() {
   // widać je tylko po wejściu na Portfel albo Dywidendy.
   const { alerts: splitAlerts, dismissAlert } = useSplitDetector(holdingsByPortfolio ?? portfolio, transactions);
   const missingDivs = useMissingDividends(portfolio, transactions);
+  const etfs = useFundInfo(transactions.map(tx => tx.symbol));   // kraj funduszu → stawka podatku od dywidend
   const [applyingSplit, setApplyingSplit] = useState(null);
   const [showShare, setShowShare] = useState(false);
   async function applySplitNow(a) {
@@ -232,13 +237,6 @@ export default function Dashboard() {
       .filter(t => normalizeType(t.type) === 'DIV')
       .reduce((sum, d) => sum + divNet({ ...d, qty: d.qty || 1, price: d.price || 0 }) * rateOfTx(d, histFx, fxRates), 0);
 
-    const yearAgo = new Date();
-    yearAgo.setFullYear(yearAgo.getFullYear() - 1);
-    const yearCutStr = yearAgo.toISOString().slice(0, 10);
-    const annualDivPLN = transactions
-      .filter(t => normalizeType(t.type) === 'DIV' && t.date >= yearCutStr)
-      .reduce((sum, d) => sum + divNet({ ...d, qty: d.qty || 1, price: d.price || 0 }) * rateOfTx(d, histFx, fxRates), 0);
-
     const sorted      = [...snapshots].sort((a, b) => a.date.localeCompare(b.date));
     const sparkValues = sorted.slice(-60).map(s => s.total ?? 0);
 
@@ -261,10 +259,22 @@ export default function Dashboard() {
     return {
       totalValue, positionsValue, cashValue, costBasis,
       unrealPLN, unrealPct, totalROI,
-      realizedPLN, dividendsPLN, annualDivPLN,
+      realizedPLN, dividendsPLN,
       sparkValues, pricesLoaded, staleTotal, partialPrices,
     };
   }, [allPositions, snapshots, transactions, fxRates, cash, outside.value, histFx]);
+
+  // Netto jak na stronie Dywidendy, do której prowadzi kafelek.
+  const annualDivPLN = useMemo(() => {
+    const yearAgo = new Date();
+    yearAgo.setFullYear(yearAgo.getFullYear() - 1);
+    const yearCutStr = yearAgo.toISOString().slice(0, 10);
+    return transactions
+      .filter(t => normalizeType(t.type) === 'DIV' && t.date >= yearCutStr)
+      .reduce((sum, d) => sum + dividendAfterTax(d, accountTypeOf(d, portfolios, activePortfolio)) * rateOfTx(d, histFx, fxRates), 0);
+    // etfs: stawki zależą od kraju funduszu, który dochodzi po chwili.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transactions, fxRates, histFx, portfolios, activePortfolio, etfs]);
 
   // ── Zysk, procent i stopa roczna — te same liczby co w Portfelu i Historii ──
   const liveSnapshots = useLiveSnapshots(enrichPosition), flows = useFlowRows(liveSnapshots);
@@ -378,14 +388,10 @@ export default function Dashboard() {
   const isWeekend = !isTradingDay(dayIn('Europe/Warsaw'), 'GPW') && !isTradingDay(dayIn('America/New_York'), 'NYSE');
   const live = anySessionOpen(portfolio.map(p => p.symbol));
 
-  // Niezrealizowany P&L per pozycja (waluta wyświetlania) — top 5 + worst 5
-  const unrealRows = (() => {
-    const rows = allPositions
-      .filter(p => p.plPLN != null)
-      .map(p => ({ symbol: p.symbol, pl: parseFloat((p.plPLN / dispFx).toFixed(2)) }))
-      .sort((a, b) => b.pl - a.pl);
-    return rows.length > 10 ? [...rows.slice(0, 5), ...rows.slice(-5)] : rows;
-  })();
+  // Niezrealizowany P&L per pozycja (waluta wyświetlania)
+  const unrealRows = allPositions
+    .filter(p => p.plPLN != null)
+    .map(p => ({ symbol: p.symbol, pl: parseFloat((p.plPLN / dispFx).toFixed(2)), pct: p.costPLN > 0 ? p.plPLN / p.costPLN * 100 : null }));
 
   const dayChipVal = dailyChange.pct != null
     ? (dailyChange.pct >= 0 ? '+' : '') + fmtVal(dailyChange.pct, 2) + '%'
@@ -421,7 +427,7 @@ export default function Dashboard() {
   const drift = kpi.pricesLoaded
     ? driftAlerts(priced, loadTargets(), priced.reduce((s, p) => s + p.valuePLN, 0), loadDriftThreshold())
     : [];
-  const TF_OPTIONS = ['1T', '1M', '3M', '6M', '1R', 'MAX'];
+  const TF_OPTIONS = periodOptions(['1T', '1M', '3M', '6M', '1R', 'MAX'], locale);
 
   const alerts = (
     <>
@@ -494,7 +500,7 @@ export default function Dashboard() {
       <EspiCard positions={allPositions} />
     </>
   );
-  const goals = <GoalsCard value={kpi.totalValue} monthlyDividends={kpi.annualDivPLN / 12} dispFx={dispFx} currLabel={currLabel} />;
+  const goals = <GoalsCard value={kpi.totalValue} monthlyDividends={annualDivPLN / 12} dispFx={dispFx} currLabel={currLabel} />;
   const outsideCard = <OutsideCard rows={outside.rows} dispFx={dispFx} currLabel={currLabel} blur={blur} />;
   // Bez zapisów wartości nie ma czego rysować — nowy portfel nie dostaje dwóch pustych kart.
   const wig20Card = snapshots.length >= 2 && <IndexCard flows={flows} snapshots={liveSnapshots} />;
@@ -527,7 +533,7 @@ export default function Dashboard() {
           value={currentGainPLN == null ? '—' : `${sign(currentGainPLN)}${fmtDisp(currentGainPLN)} ${currLabel}`}
           delta={currentGainPct != null ? `${sign(currentGainPct)}${fmtVal(currentGainPct, 2)}%` : null}
           deltaTone={gainUp ? 'up' : 'down'}
-          extra={irrChipVal && <Badge tone={gain.irr >= 0 ? 'up' : 'down'} className={blur ? 'privacy-blur' : undefined}>{irrChipVal}</Badge>}
+          extra={irrChipVal && <Badge tone={gain.irr >= 0 ? 'up' : 'down'}>{irrChipVal}</Badge>}
           hint={
             <span className={cx('grid w-full grid-cols-[auto_1fr] gap-x-3', blur && 'privacy-blur')}>
               <span>{t('realized_short')}</span>
@@ -547,7 +553,7 @@ export default function Dashboard() {
           blur={blur}
           icon={Coins}
           label={`${t('div_12m_label')} · ${t('net')}`}
-          value={`${fmtDisp(kpi.annualDivPLN)} ${currLabel}`}
+          value={`${fmtDisp(annualDivPLN)} ${currLabel}`}
           hint={nextDividend ? `${t('next_prefix')}: ${nextDividend.symbol}` : t('last_12m')}
           onClick={() => navigate('/dividends')}
         />
@@ -649,12 +655,12 @@ export default function Dashboard() {
               <div className="card-title">{t('unreal_pl_title')}</div>
               <div className="mt-0.5 text-tiny text-faint">{t('unreal_pl_sub')}</div>
             </div>
-            <div className={cx('whitespace-nowrap text-right', blur && 'privacy-blur', kpi.unrealPLN >= 0 ? 'text-up' : 'text-down')}>
-              <div className="text-base font-bold">{sign(kpi.unrealPLN)}{fmtDisp(kpi.unrealPLN, 2)} {currLabel}</div>
+            <div className={cx('whitespace-nowrap text-right', kpi.unrealPLN >= 0 ? 'text-up' : 'text-down')}>
+              <div className={cx('text-base font-bold', blur && 'privacy-blur')}>{sign(kpi.unrealPLN)}{fmtDisp(kpi.unrealPLN, 2)} {currLabel}</div>
               {unrealChipVal && <div className="text-tiny">{unrealChipVal}</div>}
             </div>
           </div>
-          <div className="px-2 pb-3 pt-1" style={{ height: unrealRows.length * 30 + 40 }}>
+          <div className="px-2 pb-3 pt-1" style={{ height: Math.min(unrealRows.length, 10) * 30 + 40 }}>
             <UnrealizedPnlBar
               rows={unrealRows}
               locale={locale}
@@ -702,7 +708,7 @@ export default function Dashboard() {
       <ExampleBanner />
       {isMobile ? (
         <MobileDashboard
-          kpi={kpi} dailyChange={dailyChange} valueHint={valueHint} valueHintWarn={valueHintWarn}
+          kpi={{ ...kpi, annualDivPLN }} dailyChange={dailyChange} valueHint={valueHint} valueHintWarn={valueHintWarn}
           gainPLN={currentGainPLN} gainPct={currentGainPct} irrLabel={irrChipVal} nextDividend={nextDividend}
           positions={allPositions} history={snapshotsFiltered} tf={tf} setTf={setTf} tfOptions={TF_OPTIONS}
           blur={blur} dispFx={dispFx} currLabel={currLabel} displayCurrency={displayCurrency}

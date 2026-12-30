@@ -55,7 +55,7 @@ export default function InsightStrip({
             <div className="ins-text">
               {best.symbol.replace('.WA', '')}
               {' · '}
-              <span className={'num up' + blur}>{fmtPct(bestPct, locale)}</span>
+              <span className={'num up'}>{fmtPct(bestPct, locale)}</span>
             </div>
           </div>
         </div>
@@ -69,7 +69,7 @@ export default function InsightStrip({
             <div className="ins-text">
               {worst.symbol.replace('.WA', '')}
               {' · '}
-              <span className={'num ' + (worstPct < 0 ? 'down' : 'up') + blur}>{fmtPct(worstPct, locale)}</span>
+              <span className={'num ' + (worstPct < 0 ? 'down' : 'up')}>{fmtPct(worstPct, locale)}</span>
             </div>
           </div>
         </div>
@@ -95,7 +95,7 @@ export default function InsightStrip({
             <div className="ins-text">
               <span className={'num ' + (dayUp ? 'up' : 'down') + blur}>{fmtMoney(dailyChangePLN)}</span>
               {dailyChangePct != null && (
-                <span className={isPrivate ? 'privacy-blur' : ''} style={{ fontSize: 12, color: dayUp ? 'var(--up)' : 'var(--down)', marginLeft: 4 }}>
+                <span style={{ fontSize: 12, color: dayUp ? 'var(--up)' : 'var(--down)', marginLeft: 4 }}>
                   {fmtPct(dailyChangePct, locale)}
                 </span>
               )}
