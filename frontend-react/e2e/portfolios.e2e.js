@@ -51,6 +51,19 @@ test('nowy portfel, przełączanie, „Wszystkie” bez zmian w pozycjach, usuwa
   await expect.poll(async () => (await (await context.request.get('/api/portfolios')).json()).map(p => p.name)).toEqual(['Akcje PL']);
 });
 
+test('dywidendy netto: na pulpicie tyle samo co na stronie Dywidendy, a wypłata z IKE bez 19%', async ({ page, context, user }) => {
+  const div = (id, price, tax) => ({ id, type: 'DIV', symbol: 'PKO.WA', qty: 100, price, currency: 'PLN', date: day(-20), ...(tax != null ? { tax } : {}) });
+  const holdings = [{ symbol: 'PKO.WA', qty: 100, avgPrice: 50, currency: 'PLN' }];
+  await seedPortfolio(context.request, { name: 'Emerytura', accountType: 'IKE', holdings, transactions: [div('a', 10)] });
+  await seedPortfolio(context.request, { name: 'Zwykły', holdings, transactions: [div('b', 10)] });   // podatku nie wpisano: szacunek 19%
+  await openApp(page, user, { path: '/' });
+  const tile = page.locator('main').getByText(/Dywidendy 12 mies\. · netto/i).locator('xpath=ancestor-or-self::*[contains(., "zł")][1]');
+  await expect(tile).toContainText(/1\s?810/);      // 1000 + 810
+  await page.goto('/dividends'); await closeOverlays(page);
+  await page.locator('main').getByText('netto', { exact: true }).first().click();
+  await expect(tile).toContainText(/1\s?810,00/);
+});
+
 test('grupa portfeli pokazuje tylko wybrane portfele', async ({ page, context, user }) => {
   await seedPortfolio(context.request, { name: 'IKE', holdings: [{ symbol: 'PZU.WA', qty: 10, avgPrice: 40, currency: 'PLN' }] });
   await seedPortfolio(context.request, { name: 'Zwykły', holdings: [{ symbol: 'MSFT', qty: 1, avgPrice: 400, currency: 'USD' }] });

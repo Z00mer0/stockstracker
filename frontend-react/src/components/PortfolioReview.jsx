@@ -5,6 +5,10 @@ import { useBilling } from '../context/BillingContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { valueBond, fetchBondIndexes } from '../services/bondService';
 import { AI_REVIEW_KEY, buildReviewContext, contextIn, reviewKey } from '../utils/reviewContext.js';
+import { accountTypeOf } from '../utils/accounts.js';
+import { rateOfTx } from '../utils/fxHistory.js';
+import { useHistoricalFx } from '../hooks/useHistoricalFx.js';
+import { useFundInfo } from '../hooks/useFundInfo.js';
 import { Button, Callout, Card, Spinner } from './ui';
 import AiText from './shared/AiText';
 import ConfirmModal from './ConfirmModal';
@@ -14,8 +18,10 @@ const consented = () => { try { return localStorage.getItem(AI_REVIEW_KEY) === '
 export default function PortfolioReview() {
   const {
     portfolio, bonds, otherAssets, cash, fxRates, transactions,
-    activePortfolio, activePortfolioId, displayCurrency,
+    activePortfolio, activePortfolioId, portfolios, displayCurrency,
   } = useApp();
+  const histFx = useHistoricalFx(transactions);
+  useFundInfo(transactions.map(tx => tx.symbol));   // kraj funduszu → stawka podatku od dywidend
   const { isPro, aiDone } = useBilling();
   const t = useT();
   const { locale, language } = useLanguage();
@@ -47,6 +53,8 @@ export default function PortfolioReview() {
     const ctx = buildReviewContext({
       portfolio, bonds: bondItems, cash, otherAssets, fxRates, transactions,
       accountType: activePortfolio?.accountType || '',
+      typeOf: tx => accountTypeOf(tx, portfolios, activePortfolio),
+      rateOf: tx => rateOfTx(tx, histFx, fxRates),
     });
     return ctx && contextIn({ ...ctx, currency: displayCurrency }, fxRates[displayCurrency] ?? 1);
   }

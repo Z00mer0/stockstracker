@@ -23,4 +23,11 @@ pkn = {'currency': 'PLN', 'sharesOutstanding': 1160942049, 'equity': 148.1e9, 't
 assert d.compare_gpw(pkn, page) == [] and d.compare_gpw(pkn, '') == []
 assert 'zysk' in d.compare_gpw({**pkn, 'ttmNetIncome': 24.469e9}, page)[0]                                     # Orlen: czwarty kwartał sprzed odpisów
 assert 'akcje' in d.compare_gpw({**pkn, 'sharesOutstanding': 12e6}, page)[0]                                   # MQR sprzed emisji
+q = lambda name: {'quote': {'longName': name, 'regularMarketPrice': 1}}
+named = {'SPL.WA': 'Santander BP', 'SQ': None, 'ATG.WA': 'Artifex Mundi', 'BDX.WA': 'Budimex', 'ZAB.WA': 'Żabka Group', 'ITX.MC': 'Inditex (Zara)', 'KGH.WA': 'KGHM'}
+found = d.symbol_problems(named, {'SPL.WA': {'notFound': True}, 'SQ': {'notFound': True}, 'ATG.WA': q('Inna Firma S.A.'), 'BDX.WA': q('Budimex SA'),
+                                  'ZAB.WA': q('Zabka Group Spólka Akcyjna'), 'ITX.MC': q('Industria de Diseño Textil, S.A.'), 'KGH.WA': {'error': 'timeout'}})
+assert [f.split(':')[0] for f in found] == ['SPL.WA', 'SQ', 'ATG.WA'], found                                  # przerwa w kursach to nie błąd
+listed = d.listed_symbols()
+assert len(listed) > 150 and listed['EBP.WA'] and listed['XYZ'] is None and 'SPL.WA' not in listed
 print('OK test_data_check')

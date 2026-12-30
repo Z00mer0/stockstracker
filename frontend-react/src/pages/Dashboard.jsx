@@ -27,6 +27,9 @@ import OutsideCard from './dashboard/OutsideCard.jsx';
 import IndexCard from './dashboard/IndexCard.jsx';
 import DrawdownCard from './portfolio/DrawdownCard.jsx';
 import useMissingDividends from '../hooks/useMissingDividends';
+import { useFundInfo } from '../hooks/useFundInfo.js';
+import { dividendAfterTax } from '../services/dividendService.js';
+import { accountTypeOf } from '../utils/accounts.js';
 import GoalsCard from '../components/GoalsCard';
 import ShareModal from '../components/ShareModal';
 import CustomizeModal, { useSections } from '../components/CustomizeModal.jsx';
@@ -143,7 +146,7 @@ function HomeBlocks({ ids, blocks }) {
 }
 
 export default function Dashboard() {
-  const { portfolio, transactions, snapshots, loading, stale, error, fxRates, fxStale, cash, saveCash, invested, saveSnapshot, saveBatchSnapshots, activePortfolioId, portfolios, displayName, displayCurrency, refresh, applySplit, canWrite, shared, viewOnly, holdingsByPortfolio, switchPortfolio } = useApp();
+  const { portfolio, transactions, snapshots, loading, stale, error, fxRates, fxStale, cash, saveCash, invested, saveSnapshot, saveBatchSnapshots, activePortfolio, activePortfolioId, portfolios, displayName, displayCurrency, refresh, applySplit, canWrite, shared, viewOnly, holdingsByPortfolio, switchPortfolio } = useApp();
   const currLabel = displayCurrency === 'PLN' ? 'zł' : displayCurrency;
   const { isPrivate } = usePrivacy();
   const { locale } = useLanguage();
@@ -175,6 +178,7 @@ export default function Dashboard() {
   // widać je tylko po wejściu na Portfel albo Dywidendy.
   const { alerts: splitAlerts, dismissAlert } = useSplitDetector(holdingsByPortfolio ?? portfolio, transactions);
   const missingDivs = useMissingDividends(portfolio, transactions);
+  const etfs = useFundInfo(transactions.map(tx => tx.symbol));   // kraj funduszu → stawka podatku od dywidend
   const [applyingSplit, setApplyingSplit] = useState(null);
   const [showShare, setShowShare] = useState(false);
   async function applySplitNow(a) {
@@ -233,13 +237,6 @@ export default function Dashboard() {
       .filter(t => normalizeType(t.type) === 'DIV')
       .reduce((sum, d) => sum + divNet({ ...d, qty: d.qty || 1, price: d.price || 0 }) * rateOfTx(d, histFx, fxRates), 0);
 
-    const yearAgo = new Date();
-    yearAgo.setFullYear(yearAgo.getFullYear() - 1);
-    const yearCutStr = yearAgo.toISOString().slice(0, 10);
-    const annualDivPLN = transactions
-      .filter(t => normalizeType(t.type) === 'DIV' && t.date >= yearCutStr)
-      .reduce((sum, d) => sum + divNet({ ...d, qty: d.qty || 1, price: d.price || 0 }) * rateOfTx(d, histFx, fxRates), 0);
-
     const sorted      = [...snapshots].sort((a, b) => a.date.localeCompare(b.date));
     const sparkValues = sorted.slice(-60).map(s => s.total ?? 0);
 
@@ -262,10 +259,22 @@ export default function Dashboard() {
     return {
       totalValue, positionsValue, cashValue, costBasis,
       unrealPLN, unrealPct, totalROI,
-      realizedPLN, dividendsPLN, annualDivPLN,
+      realizedPLN, dividendsPLN,
       sparkValues, pricesLoaded, staleTotal, partialPrices,
     };
   }, [allPositions, snapshots, transactions, fxRates, cash, outside.value, histFx]);
+
+  // Netto jak na stronie Dywidendy, do której prowadzi kafelek.
+  const annualDivPLN = useMemo(() => {
+    const yearAgo = new Date();
+    yearAgo.setFullYear(yearAgo.getFullYear() - 1);
+    const yearCutStr = yearAgo.toISOString().slice(0, 10);
+    return transactions
+      .filter(t => normalizeType(t.type) === 'DIV' && t.date >= yearCutStr)
+      .reduce((sum, d) => sum + dividendAfterTax(d, accountTypeOf(d, portfolios, activePortfolio)) * rateOfTx(d, histFx, fxRates), 0);
+    // etfs: stawki zależą od kraju funduszu, który dochodzi po chwili.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transactions, fxRates, histFx, portfolios, activePortfolio, etfs]);
 
   // ── Zysk, procent i stopa roczna — te same liczby co w Portfelu i Historii ──
   const liveSnapshots = useLiveSnapshots(enrichPosition), flows = useFlowRows(liveSnapshots);
@@ -491,7 +500,7 @@ export default function Dashboard() {
       <EspiCard positions={allPositions} />
     </>
   );
-  const goals = <GoalsCard value={kpi.totalValue} monthlyDividends={kpi.annualDivPLN / 12} dispFx={dispFx} currLabel={currLabel} />;
+  const goals = <GoalsCard value={kpi.totalValue} monthlyDividends={annualDivPLN / 12} dispFx={dispFx} currLabel={currLabel} />;
   const outsideCard = <OutsideCard rows={outside.rows} dispFx={dispFx} currLabel={currLabel} blur={blur} />;
   // Bez zapisów wartości nie ma czego rysować — nowy portfel nie dostaje dwóch pustych kart.
   const wig20Card = snapshots.length >= 2 && <IndexCard flows={flows} snapshots={liveSnapshots} />;
@@ -544,7 +553,7 @@ export default function Dashboard() {
           blur={blur}
           icon={Coins}
           label={`${t('div_12m_label')} · ${t('net')}`}
-          value={`${fmtDisp(kpi.annualDivPLN)} ${currLabel}`}
+          value={`${fmtDisp(annualDivPLN)} ${currLabel}`}
           hint={nextDividend ? `${t('next_prefix')}: ${nextDividend.symbol}` : t('last_12m')}
           onClick={() => navigate('/dividends')}
         />
@@ -699,7 +708,7 @@ export default function Dashboard() {
       <ExampleBanner />
       {isMobile ? (
         <MobileDashboard
-          kpi={kpi} dailyChange={dailyChange} valueHint={valueHint} valueHintWarn={valueHintWarn}
+          kpi={{ ...kpi, annualDivPLN }} dailyChange={dailyChange} valueHint={valueHint} valueHintWarn={valueHintWarn}
           gainPLN={currentGainPLN} gainPct={currentGainPct} irrLabel={irrChipVal} nextDividend={nextDividend}
           positions={allPositions} history={snapshotsFiltered} tf={tf} setTf={setTf} tfOptions={TF_OPTIONS}
           blur={blur} dispFx={dispFx} currLabel={currLabel} displayCurrency={displayCurrency}
