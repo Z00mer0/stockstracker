@@ -440,7 +440,7 @@ def check_demo(name):
     fx = {'PLN': 1, 'USD': usd}
     cash = {'PLN': 0, 'USD': 0}
     for x in txs:
-        cash[x['currency']] += -x['qty'] * x['price'] if x['type'] == 'BUY' else x['qty'] * x['price']
+        cash[x['currency']] += -x['qty'] * x['price'] if x['type'] == 'BUY' else x['qty'] * x['price'] - x.get('tax', 0)
     check(f'{name}: gotówka z transakcji i bez minusa', all(abs(demo['cash'][c] - v) < 0.01 and v >= 0 for c, v in cash.items()), demo['cash'])
     now = sum(h['qty'] * price(h['symbol'], today) * fx[h['currency']] for h in demo['portfolio']['holdings']) + sum(v * fx[c] for c, v in cash.items())
     check(f'{name}: ostatni dzień = pozycje po dzisiejszym kursie + gotówka', abs(demo['snapshots'][last] - now) < 0.05, (demo['snapshots'][last], now))

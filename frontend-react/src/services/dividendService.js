@@ -72,6 +72,13 @@ export function dividendTaxRate(tx, accountType) {
   return foreign && !taxFree ? Math.max(withheld, 0.19) : withheld;
 }
 
+// Dywidendy z odpowiedzi wykresu Yahoo: [{ date, amount }] w walucie kursu (Londyn: pensy → funty).
+export function parseDividends(result) {
+  return Object.values(result?.events?.dividends ?? {})
+    .map(d => ({ date: sessionDate(d.date, result.meta), amount: fromQuote(d.amount, result.meta?.currency).price }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
 export async function fetchDividendHistory(symbol) {
   const cacheKey = CACHE_PREFIX + symbol;
   try {
@@ -83,11 +90,7 @@ export async function fetchDividendHistory(symbol) {
     const r = await fetch(`/api/proxy?url=${encodeURIComponent(url)}`, { signal: AbortSignal.timeout(10000), });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const json = await r.json();
-    const result = json?.chart?.result?.[0];
-    const evts = result?.events?.dividends ?? {};
-    const data = Object.values(evts)
-      .map(d => ({ date: sessionDate(d.date, result.meta), amount: fromQuote(d.amount, result.meta?.currency).price })) // Londyn: pensy → funty
-      .sort((a, b) => a.date.localeCompare(b.date));
+    const data = parseDividends(json?.chart?.result?.[0]);
     lsSet(cacheKey, JSON.stringify({ ts: Date.now(), data }));
     return data;
   } catch {

@@ -44,7 +44,7 @@ function RevenueChart({ periods, currency }) {
   const [chartWidth, setChartWidth] = useState(380);
 
   useEffect(() => {
-    const obs = new ResizeObserver(([e]) => setChartWidth(Math.floor(e.contentRect.width)));
+    const obs = new ResizeObserver(([e]) => e.contentRect.width > 0 && setChartWidth(Math.floor(e.contentRect.width)));
     if (containerRef.current) obs.observe(containerRef.current);
     return () => obs.disconnect();
   }, []);

@@ -1584,6 +1584,17 @@ def _refresh_financials_background(symbols=None):
         log.warning(f'[financials/bg] Error: {e}\n{traceback.format_exc()}')
 
 
+_FIN_TRIED = _BoundedCache(1024)    # symbol → czas próby; źródła bez danych nie są pytane przy każdym otwarciu okna
+
+
+def _fetch_missing_financials(symbol):
+    """Sprawozdania spółki, której nikt jeszcze nie ma w portfelu: bez nich Wskaźniki były puste,
+    dopóki ktoś nie otworzył zakładki Finanse."""
+    if time.time() - (_FIN_TRIED.get(symbol) or 0) > 3600:
+        _FIN_TRIED[symbol] = time.time()
+        _refresh_financials_background([symbol])
+
+
 # Load .env file if present (for local dev — set DATABASE_URL there to share Neon.tech with Render)
 _env = BASE / '.env'
 if _env.exists():
@@ -3715,9 +3726,9 @@ def _demo_seed_data():
     events = [(300, 'CASH', '', 1, up(in_pln + 4000, 1000), 'PLN', {'note': 'Wpłata początkowa'}),
               (151, 'CASH', '', 1, up(6 * paid['AAPL'], 100), 'USD', {'note': 'Wpłata w dolarach'}),
               *[(ago, 'BUY', s, q, paid[s], 'PLN' if s.endswith('.WA') else 'USD', {}) for s, q, ago in _DEMO_BUYS],
-              (120, 'DIV', 'PKO.WA', 100, 2.59, 'PLN', {'note': 'Dywidenda PKO BP'}),
+              (120, 'DIV', 'PKO.WA', 100, 2.59, 'PLN', {'note': 'Dywidenda PKO BP', 'tax': 49.21}),
               (90, 'SELL', 'CDR.WA', 20, price('CDR.WA', on(90)), 'PLN', {'note': 'Sprzedaż części akcji', 'costBasis': paid['CDR.WA']}),
-              (60, 'DIV', 'AAPL', 6, 0.25, 'USD', {})]
+              (60, 'DIV', 'AAPL', 6, 0.25, 'USD', {'tax': 0.23})]
     # Identyfikatory są unikalne w całej bazie, nie w koncie: bez losowej końcówki drugie demo przejęłoby wiersze pierwszego.
     uid = secrets.token_hex(4)
     transactions = [{'id': f'demo-{n}-{uid}', 'type': typ, 'symbol': s, 'qty': q, 'price': p, 'currency': cur, 'date': on(ago).isoformat(), 'note': '', **extra}
@@ -3728,10 +3739,10 @@ def _demo_seed_data():
     for ago in range(300, -1, -1):
         day = on(ago)
         fx = {'PLN': 1.0, 'USD': price('USDPLN=X', day)}
-        for when, typ, s, q, p, cur, _ in events:
+        for when, typ, s, q, p, cur, extra in events:
             if when != ago:
                 continue
-            cash[cur] += -q * p if typ == 'BUY' else q * p
+            cash[cur] += -q * p if typ == 'BUY' else q * p - extra.get('tax', 0)
             if typ == 'CASH':
                 native = {**native, cur: native.get(cur, 0.0) + p}
                 capital += p * fx[cur]
@@ -8287,6 +8298,8 @@ class Handler(SimpleHTTPRequestHandler):
 
             # 2. Sprawozdania z bazy — kwoty w walucie kursu, wskaźniki liczy aplikacja
             try:
+                if not _stored_financials(symbol, username):
+                    _fetch_missing_financials(symbol)
                 out.update({k: v for k, v in _fundamental_snapshot(symbol, username).items() if v is not None})
                 if out.get('equity') and out.get('sharesOutstanding'):
                     out['bookPerShare'] = out['equity'] / out['sharesOutstanding']

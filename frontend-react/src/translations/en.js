@@ -736,6 +736,7 @@ export default {
   will_average:         '— will be averaged',
   err_enter_symbol:     'Enter ticker symbol',
   err_future_date:      'The date cannot be in the future.',
+  err_enter_date:       'Enter a valid date.',
   warn_sold_before:     'You did not hold that many shares on this day — check the date.',
   warn_symbol_unknown:  'We do not know this symbol, so its price will not be shown — check the spelling.',
   warn_save_anyway:     'To save it anyway, click again.',

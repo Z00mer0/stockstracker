@@ -7,6 +7,7 @@ import TickerLogo from '../components/shared/TickerLogo';
 import { Badge, Button, Callout, EmptyState, Input, Skeleton } from '../components/ui';
 import { authHeader } from '../utils/auth.js';
 import StartActions from '../components/StartActions';
+import { PageSkeleton } from '../components/RouteFallback';
 
 const SENTIMENT_TONE = { positive: 'up', negative: 'down', neutral: 'neutral' };
 
@@ -38,7 +39,7 @@ function NewsCard({ item, locale, t }) {
 }
 
 export default function News() {
-  const { portfolio } = useApp();
+  const { portfolio, loading: appLoading } = useApp();
   const t = useT();
   const { locale } = useLanguage();
   const [data, setData] = useState(null);
@@ -63,6 +64,7 @@ export default function News() {
 
   useEffect(() => { load(); }, [load]);
 
+  if (appLoading && !portfolio.length) return <PageSkeleton />;
   if (!symbolsKey) return <EmptyState icon={Newspaper} title={t('news_empty')} action={<StartActions />} className="py-16" />;
 
   const q = filter.trim().toLowerCase();

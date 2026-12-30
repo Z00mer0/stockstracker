@@ -311,6 +311,8 @@ export function AppProvider({ children }) {
       markStale(false);
       rawOwnerRef.current = activePortfolioId;
       setRawData(labelView(fresh, labelsKey));
+      // Nowe urządzenie i jeden portfel: otwieramy go od razu — „Wszystkie” nie ma dodawania ani sprzedaży.
+      if (!localStorage.getItem(ACTIVE_PORTFOLIO_KEY) && portfoliosRes.data.length === 1) switchPortfolio(portfoliosRes.data[0].id);
     } catch (err) {
       if (myFetchId !== fetchIdRef.current) return; // stale error, ignore
       if (err.response?.status === 401) {

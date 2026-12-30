@@ -736,6 +736,7 @@ export default {
   will_average:         '— zostanie uśrednione',
   err_enter_symbol:     'Podaj symbol tickera',
   err_future_date:      'Data nie może być z przyszłości.',
+  err_enter_date:       'Podaj poprawną datę.',
   warn_sold_before:     'W tym dniu nie było jeszcze tylu akcji w portfelu — sprawdź datę.',
   warn_symbol_unknown:  'Nie znamy takiego symbolu, więc nie pokażemy jego ceny — sprawdź pisownię.',
   warn_save_anyway:     'Żeby zapisać mimo to, kliknij jeszcze raz.',
