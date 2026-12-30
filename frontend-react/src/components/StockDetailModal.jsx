@@ -5,7 +5,7 @@ import FinancialsTab from './FinancialsTab';
 import KeyStatsTab from './KeyStatsTab';
 import SummaryTab from './SummaryTab';
 import EtfTab from './EtfTab.jsx';
-import ProGate from './ProGate.jsx';
+import { AiGate } from './ProGate.jsx';
 import ErrorBoundary from './ErrorBoundary';
 import { ExtendedPct } from './ExtendedHours';
 import TickerLogo from './shared/TickerLogo';
@@ -663,7 +663,7 @@ function StockDetail({ item, totalPortfolioValue = 0, initialPeriod = '3M', onCl
           )}
           {summaryMounted && (
             <div hidden={activeTab !== 'ai'}>
-              <ErrorBoundary name="stock-summary"><ProGate name="pro_f_ai"><SummaryTab symbol={item.symbol} livePrice={currentPrice} name={item.name} /></ProGate></ErrorBoundary>
+              <ErrorBoundary name="stock-summary"><AiGate item={`summary:${item.symbol}`}><SummaryTab symbol={item.symbol} livePrice={currentPrice} name={item.name} /></AiGate></ErrorBoundary>
             </div>
           )}
 

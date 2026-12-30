@@ -4,6 +4,8 @@ import { normalizeType } from './transactions.js';
 import { dividendTaxRate } from '../services/dividendService';
 
 // Zgoda na wysłanie danych portfela do AI: pytamy raz na urządzeniu, do wylogowania.
+// Pod tym kluczem serwer trzyma przegląd portfela.
+export const reviewKey = (portfolioId, currency) => `${portfolioId || 'all'}${currency === 'PLN' ? '' : `:${currency}`}`;
 export const AI_REVIEW_KEY = 'myfund_ai_review_ok';
 
 // bonds: [{ type, valuePLN, maturity? }] — już wycenione (CPI) przez wołającego.

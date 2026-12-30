@@ -131,7 +131,8 @@ assert b.webhook_customer(body(), sign(body(), secret=b''), 1010) is None       
 # ── serwer: analizy AI i powiadomienia ESPI w planie Pro, abonament kończony przed usunięciem konta ──
 src = (Path(__file__).parent / 'server.py').read_text()
 paths = set(re.findall(r"'(/api/[^']+)'", re.search(r'_PRO_PATHS = \{(.*?)\}', src).group(1)))
-assert paths == {'/api/portfolio-review', '/api/analyze', '/api/financials/summary', '/api/espi-digest'} and all(f"path == '{p}'" in src for p in paths)
+assert src.count('if self._ai_plan_used_up(username, ') == 3                              # przegląd portfela, analiza i opis spółki
+assert paths == {'/api/espi-digest'} and all(f"path == '{p}'" in src for p in paths)
 assert '_is_pro(username)' in re.search(r'def _run_espi_pushes.*?\ndef ', src, re.S).group(0)
 gone = re.search(r"path == '/api/account/delete':.*?_session_drop_all", src, re.S).group(0)
 assert gone.index('billing.cancel_all') < gone.index('_delete_user_rows')

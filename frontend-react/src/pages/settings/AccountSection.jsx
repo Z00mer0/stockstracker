@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { RefreshCw, LogOut, KeyRound, Download, Upload, Copy, Check, ShieldCheck, ShieldOff, Smartphone, Trash2, Plus, UserPlus, Pencil } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useBilling } from '../../context/BillingContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import { api } from '../../hooks/useApi';
 import { Button, Card, Field, IconButton, Input, Modal, SegmentedControl, Select, useToast } from '../../components/ui';
@@ -387,7 +388,8 @@ function RecoveryCodesCard() {
 
 function ExportDataCard() {
   const t = useT();
-  const { restorePortfolios } = useApp();
+  const { restorePortfolios, portfolios } = useApp();
+  const { isPro, free } = useBilling();
   const [error, setError] = useState(null);
   const [info, setInfo] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -413,7 +415,12 @@ function ExportDataCard() {
     if (!file) return;
     setError(null); setInfo(null);
     file.text()
-      .then(text => setPending(parseBackup(JSON.parse(text), t('restore_combined_name'))))
+      .then(text => {
+        const entries = parseBackup(JSON.parse(text), t('restore_combined_name'));
+        if (!isPro && portfolios.length + entries.length > free.portfolios) {
+          setError(t('restore_plan_limit').replace('{n}', entries.length).replace('{max}', free.portfolios));
+        } else setPending(entries);
+      })
       .catch(() => setError(t('restore_bad_file')))
       .finally(() => { if (fileRef.current) fileRef.current.value = ''; });
   }

@@ -99,7 +99,7 @@ def purchase_message(number, interval, price, concluded, renews, withdraw_until,
         f'Plan: Zyskomierz Pro, {_PLAN[interval]}',
         f'Cena: {price}, pełna kwota do zapłaty',
         f'Następna opłata: {price}, {renews}, jeśli wcześniej nie anulujesz',
-        'Co obejmuje: PIT-38, optymalizator podatku, raporty z PDF, analizy AI i powiadomienia o raportach ESPI',
+        'Co obejmuje: portfele bez limitu, pełny PIT-38 z plikiem, optymalizator podatku, raporty kwartalne i roczne, PDF, do 100 analiz AI dziennie i powiadomienia o raportach ESPI',
         'Jak anulować: Ustawienia → Plan i płatności. Pro działa wtedy do końca opłaconego okresu.',
         f'Prawo odstąpienia: do {withdraw_until}, bez podawania przyczyny. Użyj przycisku w Ustawieniach, napisz na {contact()} albo wyślij załączony formularz. '
         'Na Twoje żądanie Pro zaczęło działać od razu, więc przy odstąpieniu zapłacisz tylko za dni, w których działało.',

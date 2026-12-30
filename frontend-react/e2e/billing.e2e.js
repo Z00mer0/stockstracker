@@ -78,13 +78,51 @@ test('plan Pro: próba, plan darmowy, zakup, anulowanie i usunięcie konta', asy
     await plan();
     await main.getByRole('button', { name: 'Zakończ okres próbny' }).click();
     await expect(main).toContainText('Masz plan Darmowy');
-    for (const [path, name] of [['/closed', 'PIT-38'], ['/report', 'Raporty i PDF'], ['/ai', 'Analizy AI'], ['/analysis?tab=tax', 'Optymalizator podatku']]) {
-      await page.goto(path); await closeOverlays(page);
-      await expect(main).toContainText(`${name} – w planie Pro`);
-    }
+    const see = async path => { await page.goto(path); await closeOverlays(page); };
+    await see('/closed');                                                     // sama kwota podatku, bez wyliczenia i pliku
+    await expect(main).toContainText('Łącznie do zapłaty w PIT-38');
+    await expect(main).toContainText('W Pro zobaczysz, skąd ta kwota');
+    await expect(main).not.toContainText('Podatek 19%');
+    await expect(main.getByRole('button', { name: 'CSV' })).toHaveCount(0);
+    await see('/analysis?tab=tax');                                           // ile da się zaoszczędzić, bez listy pozycji
+    await expect(main).toContainText('Możesz zaoszczędzić');
+    await expect(main.getByRole('checkbox')).toHaveCount(0);
+    await see('/report');
+    await expect(main).not.toContainText('w planie Pro');
+    await main.getByRole('button', { name: 'Rok', exact: true }).click();
+    await expect(main).toContainText('Raporty – w planie Pro');
+    await see('/ai');
+    await expect(main).toContainText('zostało 3 z 3 analiz AI');
+    await main.getByRole('tab', { name: 'Podsumowania AI' }).or(main.getByRole('tab').nth(1)).first().click();
+    await expect(main).toContainText('Opisy wszystkich spółek naraz – w planie Pro');
+    await page.route('**/api/billing', async r => { const res = await r.fetch(); await r.fulfill({ response: res, json: { ...await res.json(), aiUsed: ['summary:A', 'summary:B', 'summary:C'] } }); });
+    await see('/ai');
+    await expect(main).toContainText('Darmowe analizy AI na ten miesiąc są wykorzystane');
+    await page.unroute('**/api/billing');
     await page.goto('/portfolio'); await expect(main).toContainText('PKO');
-    expect((await api.post('/api/portfolio-review', { data: { context: { positions: [1] } } })).status()).toBe(402);
-    expect((await api.get('/api/financials/summary?symbol=AAPL')).status()).toBe(402);
+    expect((await api.get('/api/espi-digest?symbols=PKO.WA')).status()).toBe(402);
+    expect((await api.post('/api/portfolio-review', { data: { context: { positions: [1] } } })).status()).not.toBe(402);
+
+    // Dwa portfele; dodane wcześniej zostają, trzeciego nie da się założyć ani wczytać z kopii
+    const own = async () => (await (await api.get('/api/portfolios')).json()).length;
+    while (await own() < 2) expect((await api.post('/api/portfolios', { data: { name: 'IKE', currency: 'PLN' } })).status()).toBe(201);
+    const third = await api.post('/api/portfolios', { data: { name: 'Trzeci', currency: 'PLN' } });
+    expect([third.status(), await third.json()]).toEqual([402, { error: 'portfolio_limit' }]);
+    await page.goto('/settings'); await closeOverlays(page);
+    const backup = { version: 2, portfolios: [{ name: 'Z kopii', currency: 'PLN', data: { portfolio: { holdings: [] }, transactions: [], cash: {} } }] };
+    await main.locator('input[type=file][accept*=json]').setInputFiles({ name: 'k.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
+    await expect(main).toContainText('Kopia ma 1 portfel(e)');
+    expect(await own()).toBe(2);
+    await page.locator('aside button[aria-haspopup]').or(page.locator('aside').getByRole('button', { name: /Testowy/ })).first().click();
+    await page.getByRole('button', { name: /Nowy portfel/ }).click();
+    const lock = page.getByRole('dialog');
+    await expect(lock).toContainText('Plan Darmowy ma 2 portfele');
+    await expect(lock.getByRole('button', { name: 'Utwórz portfel' })).toHaveCount(0);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}new.png` });
+    await lock.getByRole('button', { name: 'Zobacz plan Pro' }).click();
+    await expect(lock).toHaveCount(0);
+    await expect(main).toContainText('bez limitu');
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}plan.png`, fullPage: true });
 
     // Zakup: kwota i numer klienta bez nazwy konta, po powrocie od razu Pro
     await plan();
@@ -106,6 +144,7 @@ test('plan Pro: próba, plan darmowy, zakup, anulowanie i usunięcie konta', asy
     await expect(main.getByRole('button', { name: 'Zamawiam z obowiązkiem zapłaty' })).toHaveCount(0);
     expect((await api.post('/api/billing/checkout', { data: { interval: 'year', terms: true, startNow: true } })).status()).toBe(409);      // bez drugiego abonamentu
     await page.goto('/closed'); await expect(main).toContainText('Podatek 19%');
+    expect((await api.post('/api/portfolios', { data: { name: 'Trzeci', currency: 'PLN' } })).status()).toBe(201);
 
     // Anulowany: działa do końca okresu
     stripe.state.sub.cancel_at_period_end = true;

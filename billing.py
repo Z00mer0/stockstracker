@@ -20,6 +20,8 @@ from zoneinfo import ZoneInfo
 
 TRIAL_DAYS = 14
 WITHDRAW_DAYS = 14          # prawo odstąpienia od umowy zawartej na odległość
+FREE_PORTFOLIOS = 2         # plan Darmowy: tyle własnych portfeli da się założyć (dodane wcześniej zostają)
+FREE_AI = 3                 # i tyle różnych analiz AI w miesiącu
 GRACE_DAYS = 7              # nieudana płatność: Stripe ponawia, dostęp jeszcze zostaje
 CURRENCY = 'pln'
 PRICES = {'month': 1999, 'year': 14900}      # grosze

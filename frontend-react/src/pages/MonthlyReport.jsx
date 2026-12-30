@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, CalendarRange, TrendingUp, TrendingDown, Wallet, Coins, ArrowLeftRight, FileText } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CalendarRange, TrendingUp, TrendingDown, Wallet, Coins, ArrowLeftRight, FileText, Lock } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { usePrivacy } from '../context/PrivacyContext';
+import { useBilling } from '../context/BillingContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import { PageSkeleton } from '../components/RouteFallback';
 import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
@@ -32,10 +33,7 @@ const PdfReportModal = lazy(() => import('../components/PdfReportModal'));
 const thisMonth = () => localMonth();
 
 export default function MonthlyReport() {
-  return <ProGate name="pro_f_report"><Report /></ProGate>;
-}
-
-function Report() {
+  const { isPro } = useBilling();
   const t = useT();
   const { locale } = useLanguage();
   const { isPrivate } = usePrivacy();
@@ -122,9 +120,12 @@ function Report() {
 
   if (loading && !report) return <PageSkeleton />;
 
+  const header = <PageHeader title={`${t(kind === 'month' ? 'report_title' : `report_title_${kind}`)} — ${label}`} subtitle={range} actions={nav} />;
+  if (!isPro && kind !== 'month') return <div className="space-y-4">{header}<ProGate name="pro_f_report" /></div>;
+
   return (
     <div className="space-y-4">
-      <PageHeader title={`${t(kind === 'month' ? 'report_title' : `report_title_${kind}`)} — ${label}`} subtitle={range} actions={nav} />
+      {header}
       {outside.rows.length > 0 && <WealthScope scope={scope} onChange={setScope} fixed={wealth?.at(-1)?.fixed > 0} />}
       {!report ? (
         <EmptyState icon={CalendarRange} title={t('report_empty')} description={t('report_empty_hint')} action={!portfolio.length && <StartActions />} className="py-16" />
@@ -175,7 +176,7 @@ function Report() {
           </Card>
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="ghost" onClick={() => navigate('/history')}>{t('report_to_history')}</Button>
-            <Button icon={FileText} onClick={() => setPdfOpen(true)}>{t('pdf_title')}</Button>
+            <Button icon={isPro ? FileText : Lock} onClick={() => (isPro ? setPdfOpen(true) : navigate('/settings?section=plan'))}>{t(isPro ? 'pdf_title' : 'pdf_pro')}</Button>
           </div>
           {pdfOpen && (
             <Suspense fallback={null}>

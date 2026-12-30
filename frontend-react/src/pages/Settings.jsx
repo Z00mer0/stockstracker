@@ -1,7 +1,8 @@
 // src/pages/Settings.jsx
 // Trzynaście kart jedna pod drugą → cztery grupy z nawigacją z boku
 // (na telefonie pasek u góry). Sekcje w pages/settings/*.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { UserRound, Bell, Database, Landmark, BadgeCheck } from 'lucide-react';
 import { useBilling } from '../context/BillingContext';
 import { useT } from '../context/LanguageContext';
@@ -33,6 +34,8 @@ function load() {
 export default function Settings() {
   const t = useT();
   const [section, setSection] = useState(load);
+  const { key } = useLocation();
+  useEffect(() => { setSection(load()); }, [key]);      // „Zobacz plan Pro” kliknięte już w Ustawieniach
   const { enabled } = useBilling();
   const sections = SECTIONS.filter(s => s.id !== 'plan' || enabled);
   const { id: shown, Component: Current } = sections.find(s => s.id === section) ?? sections[0];

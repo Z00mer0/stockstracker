@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, FlaskConical, Minus } from 'lucide-react';
+import { Check, FlaskConical } from 'lucide-react';
 import { api } from '../../hooks/useApi.js';
 import { useBilling } from '../../context/BillingContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
@@ -8,14 +8,14 @@ import TermsText from '../../components/TermsText.jsx';
 import { Row, Note } from './common.jsx';
 import WithdrawModal, { Receipt, money } from './WithdrawModal.jsx';
 
-const FREE = ['plan_f_portfolio', 'plan_f_quotes', 'plan_f_history', 'plan_f_dividends', 'plan_f_import'];
-const PRO = ['pro_f_pit', 'pro_f_tax', 'pro_f_report', 'pro_f_ai', 'pro_f_espi'];
+const ALL = ['plan_f_import', 'plan_f_quotes', 'plan_f_dividends'];
+const DIFFERENT = ['plan_f_portfolio', 'pro_f_espi', 'pro_f_ai', 'pro_f_pit', 'pro_f_tax', 'pro_f_report'];      // opisy w kolumnach: <klucz>_free i <klucz>_pro
 
 // Plan i abonament (Stripe, tryb testowy). Zakup i anulowanie odbywają się na stronach Stripe.
 export default function PlanSection() {
   const t = useT();
   const { locale } = useLanguage();
-  const { plan, source, trialEndsAt, status, interval, periodEnd, cancelAtEnd, hasCustomer, prices, ready, termsVersion, withdrawUntil, withdrawal, refresh, setData } = useBilling();
+  const { plan, source, trialEndsAt, status, interval, periodEnd, cancelAtEnd, hasCustomer, prices, ready, termsVersion, withdrawUntil, withdrawal, free, refresh, setData } = useBilling();
   const [period, setPeriod] = useState('year');
   const [busy, setBusy] = useState('');
   const [terms, setTerms] = useState(false);
@@ -67,20 +67,27 @@ export default function PlanSection() {
       </Card>
 
       <Card title={t('plan_compare')}>
-        <table className="w-full text-ui">
+        <table className="w-full table-fixed text-ui">
           <thead><tr className="border-b border-line text-small text-dim">
-            <th className="px-4 py-2 text-left font-medium">{t('plan_feature')}</th><th className="w-24 py-2 font-medium">{t('plan_free')}</th><th className="w-20 py-2 pr-2 font-medium">Pro</th>
+            <th className="px-4 py-2 text-left font-medium">{t('plan_feature')}</th><th className="w-[31%] px-1 py-2 font-medium">{t('plan_free')}</th><th className="w-[31%] py-2 pl-1 pr-3 font-medium">Pro</th>
           </tr></thead>
           <tbody>
-            {[...FREE, ...PRO].map(f => (
-              <tr key={f} className="border-b border-line last:border-b-0">
-                <td className="px-4 py-2.5 text-fg">{t(f)}</td>
-                <td className="text-center">{FREE.includes(f) ? <Check size={16} className="inline text-up" aria-label={t('plan_included')} /> : <Minus size={16} className="inline text-faint" aria-label={t('plan_not_included')} />}</td>
-                <td className="pr-2 text-center"><Check size={16} className="inline text-up" aria-label={t('plan_included')} /></td>
+            {DIFFERENT.map(f => (
+              <tr key={f} className="border-b border-line">
+                <td className="py-2.5 pl-4 pr-1 text-fg">{t(f)}</td>
+                <td className="px-1 py-2.5 text-center text-small text-dim">{t(`${f}_free`).replace('{n}', f === 'pro_f_ai' ? free.ai : free.portfolios)}</td>
+                <td className="py-2.5 pl-1 pr-3 text-center text-small font-medium text-fg">{t(`${f}_pro`)}</td>
+              </tr>
+            ))}
+            {ALL.map(f => (
+              <tr key={f} className="border-b border-line">
+                <td className="py-2.5 pl-4 pr-1 text-fg">{t(f)}</td>
+                {['free', 'pro'].map(k => <td key={k} className="text-center"><Check size={16} className="inline text-up" aria-label={t('plan_included')} /></td>)}
               </tr>
             ))}
           </tbody>
         </table>
+        <p className="px-4 py-3 text-small text-dim">{t('plan_keep').replace('{n}', free.portfolios)}</p>
       </Card>
 
       {!paid && (

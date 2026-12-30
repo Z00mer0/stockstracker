@@ -4,6 +4,7 @@ import os
 import sys
 import threading
 import time
+import types
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -50,9 +51,49 @@ assert not asked
 server._AI_SEEN.clear()
 assert call(*review)[0] == 200 and len(asked) == 1 and len(server._AI_SEEN['ola']) == 1
 
+# Plan Darmowy: billing.FREE_AI różnych analiz w miesiącu; powrót do obejrzanej i nieudana nic nie kosztują
+seen = []
+
+
+class Db:
+    __enter__ = lambda self: self
+    __exit__ = lambda self, *a: None
+    cursor = lambda self: self
+
+    def execute(self, sql, args):
+        assert 'INSERT INTO ai_free' in sql
+        if args[2] not in seen:
+            seen.append(args[2])
+
+
+def answer(*a, **kw):
+    asked.append(a)
+    chunk = types.SimpleNamespace(choices=[types.SimpleNamespace(finish_reason='stop', delta=types.SimpleNamespace(content='Tekst'))])
+    return [chunk]
+
+
+def broken(*a, **kw):
+    raise RuntimeError('AI nie działa')
+
+
+server._is_pro, server._ai_free_used, server._conn, server._groq_text = (lambda u: False), (lambda u: list(seen)), Db, broken
+look = lambda key: call('/api/portfolio-review', {'context': {'positions': [1]}, 'portfolioKey': key})
+assert look('a')[0] == 200 and seen == []
+server._groq_text = answer
+for key in ('a', 'b', 'a', 'c', 'b'):
+    assert look(key)[0] == 200 and b'Tekst' in look(key)[1], key
+assert seen == ['review:a', 'review:b', 'review:c'] and server.billing.FREE_AI == 3
+asked.clear()
+assert look('d') == (402, {'error': 'ai_free_used'}) and not asked and look('c')[0] == 200
+assert call('/api/financials/summary?symbol=AAPL') == (402, {'error': 'ai_free_used'})
+assert call('/api/analyze', {'symbol': 'AAPL', 'period': 'annual'}) == (402, {'error': 'ai_free_used'})
+assert call('/api/espi-digest?symbols=PKO.WA') == (402, {'error': 'pro_required'})
+server._is_pro = lambda u: True
+assert look('d')[0] == 200 and len(seen) == 3
+
 # /api/analyze i /api/financials/summary potrzebują bazy, więc sprawdzamy sam kod
 src = Path(server.__file__).read_text()
-for path in server._PRO_PATHS | {'/api/financials/upload'}:
+for path in ('/api/portfolio-review', '/api/analyze', '/api/financials/summary', '/api/espi-digest', '/api/financials/upload'):
     start = max(src.find(f"elif path == '{path}'"), src.find(f"elif path.startswith('{path}')"))
     assert start > 0, path
     block = src[start:src.index('_GroqClient(api_key', start)]

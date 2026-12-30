@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { priorLossDeduction, taxFor, lossesFromHistory, withLots, saleResult, optimizerPlan, yearEnd, daysLeft } from './taxOptimizer.js';
+import { priorLossDeduction, taxFor, lossesFromHistory, withLots, saleResult, optimizerPlan, lossSaving, yearEnd, daysLeft } from './taxOptimizer.js';
 
 describe('priorLossDeduction', () => {
   it('strata od 2019: jednorazowo cała (do 5 mln), najpierw najstarsza', () => {
@@ -102,6 +102,19 @@ describe('optimizerPlan', () => {
     expect(plan.after.tax).toBe(0);
     expect(plan.newLoss).toBe(3200);
     expect(plan.rows.find(r => r.key === 'NKE').taxDelta).toBe(0);
+  });
+});
+
+describe('lossSaving', () => {
+  const pos = (key, cost, price, sellBy) => ({ key, symbol: key, qty: 1, price, avgPrice: cost, rate: 1, sellBy, lots: [{ id: key, qty: 1, price: cost, feePerShare: 0, rate: 1 }] });
+  const ask = (positions, realized = 10000) => lossSaving({ realized, year: 2026, losses: [], positions, today: '2026-12-10' });
+  it('liczy tylko pozycje na minusie, z ceną i przed ostatnim dniem sprzedaży', () => {
+    expect(ask([pos('A', 3000, 1000, '2026-12-28'), pos('B', 1000, 5000)])).toBe(380);
+    expect(ask([pos('A', 3000, 1000, '2026-12-09'), pos('C', 3000, null)])).toBe(0);
+  });
+  it('nie obiecuje więcej, niż wynosi podatek', () => {
+    expect(ask([pos('A', 90000, 1000)])).toBe(1900);
+    expect(ask([pos('A', 3000, 1000)], -500)).toBe(0);
   });
 });
 
