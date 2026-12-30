@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { buildBackup, parseBackup } from './backup.js';
 
 const pf = [
-  { id: 'a', name: 'IKE', currency: 'PLN', accountType: 'IKE' },
+  { id: 'a', name: 'IKE', currency: 'PLN', accountType: 'IKE', paidIn: { 2026: 5000 } },
   { id: 'b', name: 'USA', currency: 'USD', accountType: '' },
 ];
 const data = {
@@ -16,6 +16,7 @@ describe('kopia zapasowa', () => {
     expect(file.version).toBe(2);
     const restored = parseBackup(file);
     expect(restored.map(p => [p.name, p.currency, p.accountType])).toEqual([['IKE', 'PLN', 'IKE'], ['USA', 'USD', '']]);
+    expect(restored.map(p => p.paidIn)).toEqual([{ 2026: 5000 }, undefined]);
     expect(restored[0].data.cash).toEqual({ PLN: 100 });
     expect(restored[0].data.snapshots).toEqual({ '2026-01-01': 600 });
     expect(restored[1].data.otherAssets).toEqual([{ id: 'o', name: 'Złoto' }]);

@@ -36,7 +36,7 @@ export default function DividendForecastCard({ forecast, isNet, dispFx, currency
             <ResponsiveContainer width="100%" height={200}>
               <BarChart data={data} margin={{ top: 6, right: 4, bottom: 0, left: 0 }}>
                 <CartesianGrid {...gridProps} />
-                <XAxis dataKey="ym" tickFormatter={monthName} {...axisProps} interval={0} />
+                <XAxis dataKey="ym" tickFormatter={monthName} {...axisProps} interval="equidistantPreserveStart" minTickGap={4} />
                 <YAxis {...axisProps} width={38} tickFormatter={v => Math.round(v).toLocaleString(locale)} />
                 <Tooltip
                   {...tooltipProps}

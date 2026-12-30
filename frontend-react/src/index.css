@@ -1,6 +1,9 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
 @tailwind base;
+/* Siatka bez podanych kolumn: kolumna ma szerokość ekranu, a nie najdłuższej nazwy
+   w środku — inaczej jeden długi napis wypychał wszystkie karty poza ekran. */
+@layer base { .grid { grid-template-columns: minmax(0, 1fr); } }
 @tailwind components;
 @tailwind utilities;
 

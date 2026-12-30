@@ -399,7 +399,8 @@ export default function History() {
           label={t('max_drawdown_label')}
           tone={mdd ? (mdd.pct > 25 ? 'down' : mdd.pct > 10 ? 'warn' : undefined) : undefined}
           value={mdd ? formatPercent(-mdd.pct, { locale, decimals: 1, showSign: false }) : '—'}
-          hint={mdd ? `${fmtDate(mdd.from)} → ${fmtDate(mdd.to)}` : t('no_data_short')}
+          blurHint={isPrivate}
+          hint={mdd ? `${fmt(mdd.loss, 0, locale)} ${currLabel} · ${fmtDate(mdd.from)} → ${fmtDate(mdd.to)}` : t('no_data_short')}
         />
       </div>
 

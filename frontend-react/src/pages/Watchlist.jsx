@@ -251,7 +251,7 @@ export default function Watchlist() {
           <TickerLogo symbol={w.symbol} />
           <span className="min-w-0">
             <span className="flex items-center gap-1.5 font-semibold text-fg">{w.symbol}<EtfBadge symbol={w.symbol} name={w.name} type={livePrices[w.symbol]?.type} /></span>
-            {nameOf(w) && <span className="block truncate text-tiny text-faint">{nameOf(w)}</span>}
+            {nameOf(w) && <span className="block max-w-[260px] truncate text-tiny text-faint">{nameOf(w)}</span>}
           </span>
         </span>
       ),

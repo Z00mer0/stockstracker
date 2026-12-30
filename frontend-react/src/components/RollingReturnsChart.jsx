@@ -1,4 +1,4 @@
-import { dateAxisLabels } from '../utils/axisLabels.js';
+import { axisDate, dateAxisLabels, roundTicks } from '../utils/axisLabels.js';
 import { formatDate, formatNumber } from '../utils/format.js';
 import { periodPct } from '../utils/historyStats.js';
 import { useRef, useState, useEffect, useMemo } from 'react';
@@ -34,12 +34,6 @@ export default function RollingReturnsChart({ data }) {
   const { locale } = useLanguage();
   const t = useT();
   const DISPLAY_PERIODS = DISPLAY_PERIODS_KEYS.map(p => ({ ...p, label: locale === 'pl-PL' ? p.pl : p.en }));
-
-  function fmtXDate(iso) {
-    if (!iso) return '';
-    const [y, m, d] = iso.split('-');
-    return new Date(+y, +m - 1, +d).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: '2-digit' });
-  }
 
   const containerRef = useRef(null);
   const svgRef       = useRef(null);
@@ -113,8 +107,7 @@ export default function RollingReturnsChart({ data }) {
   const path6m = has6m ? buildPath(disp6m) : null;
 
   const tickCount = 5;
-  const tickStep  = (maxVal - minVal) / (tickCount - 1);
-  const yTicks    = Array.from({ length: tickCount }, (_, i) => minVal + i * tickStep);
+  const yTicks    = roundTicks(minVal, maxVal, tickCount);
 
   const dateLabels = dateAxisLabels(dispData, chartW);
 
@@ -173,7 +166,7 @@ export default function RollingReturnsChart({ data }) {
                 <line x1={M.left} x2={svgWidth - M.right} y1={y} y2={y}
                   stroke="var(--border)" strokeDasharray="3,3" strokeWidth={0.5} />
                 <text x={svgWidth - M.right + 4} y={y + 4} fill="var(--text-faint)" fontSize={11} textAnchor="start">
-                  {v >= 0 ? '+' : ''}{formatNumber(v, 1, locale)}%
+                  {v > 0 ? '+' : ''}{formatNumber(v, yTicks.every(Number.isInteger) ? 0 : 1, locale)}%
                 </text>
               </g>
             );
@@ -215,7 +208,7 @@ export default function RollingReturnsChart({ data }) {
           {dateLabels.map(({ i, date, anchor }) => (
             <text key={i} x={xScale(i)} y={M.top + H + 17}
               fill="var(--text-faint)" fontSize={11} textAnchor={anchor}>
-              {fmtXDate(date)}
+              {axisDate(date, dispData, locale)}
             </text>
           ))}
         </svg>

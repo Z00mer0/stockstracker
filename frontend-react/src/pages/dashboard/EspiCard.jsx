@@ -48,7 +48,7 @@ export default function EspiCard({ positions }) {
               <TickerLogo symbol={r.symbol} size={38} />
               <span className="min-w-0 flex-1">
                 <span className="line-clamp-2 text-[15px] font-semibold leading-snug text-fg">{reportTitle(r, t)}</span>
-                <span className="block truncate text-ui text-dim">{r.symbol.replace('.WA', '')} · {when(r.at)}</span>
+                <span className="block text-ui text-dim">{r.symbol.replace('.WA', '')} · {when(r.at)}</span>
               </span>
               {r.sentiment && <Badge tone={SENTIMENT_TONE[r.sentiment]}>{t(`sentiment_${r.sentiment}`)}</Badge>}
             </button>

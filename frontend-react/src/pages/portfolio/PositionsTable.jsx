@@ -325,7 +325,7 @@ export default function PositionsTable({
   );
 
   const toolbar = (
-    <div className={cx('card-head gap-2', isMobile && '!flex-nowrap !px-3 !py-2.5')}>
+    <div className={cx('card-head gap-2', isMobile && '!px-3 !py-2.5 min-[360px]:!flex-nowrap')}>
       <Menu
         label={t('filter')}
         items={filterItems}
@@ -337,7 +337,7 @@ export default function PositionsTable({
         }
       />
       {isMobile && (
-        <div className="flex min-w-0 flex-1 items-center gap-1">
+        <div className="flex min-w-[9.5rem] flex-1 items-center gap-1">
           <Select aria-label={t('pf_sort_by')} value={sortCol} onChange={e => setSortCol(e.target.value)} className="min-w-0 flex-1">
             {sortOptions.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
           </Select>

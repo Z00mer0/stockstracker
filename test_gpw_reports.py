@@ -12,6 +12,8 @@ rows = g.listing(item(503140, '22-12-2026 23:10:28', 'Bieżący', '/2025', 'SYNE
                  item(503075, '22-12-2026 13:51:06', 'Bieżący', '48/2026', 'KGHM POLSKA MIEDŹ SPÓŁKA AKCYJNA', 'PLKGHM000017', 'Wstępne wyniki za listopad 2026 r.'))
 assert rows[0] == {'id': 503140, 'at': '2026-12-22 23:10:28', 'system': 'ESPI', 'number': '2025', 'company': 'SYNEKTIK', 'isin': 'PLSNKTK00019', 'title': ''}, rows[0]
 assert rows[1]['number'] == '48/2026' and rows[1]['title'] == 'Wstępne wyniki za listopad 2026 r.', rows[1]
+# EBI: tytuł wklejony przed nazwę spółki.
+assert g.listing(item(1, '29-12-2026 10:00:00', 'Bieżący', '2/2026', 'Informacja o stosowaniu Dobrych Praktyk 2021 TESTOWA SPÓŁKA AKCYJNA', 'PLTEST000017', 'Informacja o stosowaniu Dobrych Praktyk 2021'))[0]['company'] == 'TESTOWA'
 # „CDR” to CD Projekt, a nie CDRL — dlatego szukamy po ISIN.
 assert g.isins('<td class="left col3" >PLOPTTC00011</td><td class="left col4" >CDR</td><td>PLCDRL000043</td><td>CDL</td>') == {'CDR': 'PLOPTTC00011', 'CDL': 'PLCDRL000043'}
 

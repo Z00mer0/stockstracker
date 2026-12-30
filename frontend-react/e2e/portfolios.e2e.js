@@ -1,6 +1,7 @@
 // Portfele: tworzenie, przełączanie, widok „Wszystkie” tylko do odczytu,
 // grupy, usuwanie, link publiczny, konflikt zapisu z dwóch kart.
-import { test, expect, seedPortfolio, serverData, openApp, closeOverlays, rowMenu, confirm, day } from './fixtures.js';
+import { test, expect, seedPortfolio, serverData, openApp, closeOverlays, waitReady, rowMenu, confirm, day } from './fixtures.js';
+import { CONTRIBUTION_LIMITS } from '../src/utils/accounts.js';
 
 const switcher = page => page.locator('aside button[aria-expanded]').first();
 async function choose(page, name) {
@@ -264,4 +265,45 @@ test('zmiana portfela: od razu ładowanie zamiast liczb poprzedniego', async ({ 
   await pick(/^Akcje PL/);
   await expect(main.getByRole('button', { name: 'Odśwież dane' })).toBeVisible();
   await expect(status).toHaveCount(0);
+});
+
+test('limit IKE: wpłaty wpisane ręcznie, gdy plik z biura ich nie ma', async ({ page, context, user }) => {
+  const year = day(0).slice(0, 4), limit = CONTRIBUTION_LIMITS.IKE[year];
+  const p = await seedPortfolio(context.request, {
+    name: 'IKE mBank', accountType: 'IKE',
+    holdings: [{ symbol: 'PKO.WA', qty: 10, avgPrice: 50, currency: 'PLN' }],
+    transactions: [{ id: 't1', type: 'BUY', symbol: 'PKO.WA', date: `${year}-01-05`, qty: 10, price: 50, currency: 'PLN' }],
+  });
+  const now = async () => (await (await context.request.get('/api/portfolios')).json()).find(x => x.id === p.id);
+  await openApp(page, user, { portfolioId: p.id, path: '/portfolio' });
+  const card = page.locator('.card', { hasText: 'Limit wpłat' });
+  await expect(card).toContainText('W tym portfelu nie ma zapisanych wpłat');
+  await card.getByRole('button', { name: 'Wpisz wpłaty' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel(/Razem wpłacone/).fill('12 500,50');
+  if (process.env.SHOT) { await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(500); await page.screenshot({ path: `${process.env.SHOT}-okno.png` }); }
+  await dlg.getByRole('button', { name: 'Zapisz' }).click();
+  await expect(card).toContainText(/12\s500,50 zł/);
+  await expect(card).toContainText('Kwota wpisana ręcznie');
+  // Cały limit jednym przyciskiem; to nie przekroczenie. Gotówka i transakcje bez zmian.
+  await card.getByRole('button', { name: 'Zmień kwotę' }).click();
+  await dlg.getByRole('button', { name: /Cały limit/ }).click();
+  await dlg.getByRole('button', { name: 'Zapisz' }).click();
+  await expect(dlg).toHaveCount(0);
+  await expect(card).not.toContainText('Przekroczony');
+  if (process.env.SHOT) { await page.waitForTimeout(500); await card.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOT}-karta.png` }); }
+  expect((await now()).paidIn).toEqual({ [year]: limit });
+  const d = await serverData(context.request, p.id);
+  expect([d.cash.PLN ?? 0, d.transactions.length]).toEqual([0, 1]);
+  // Zmiana nazwy nie kasuje kwoty, a zła kwota nie przechodzi przez serwer.
+  const put = data => context.request.post(`/api/portfolios/${p.id}`, { data: { name: 'IKE', currency: 'PLN', account_type: 'IKE', _method: 'PUT', ...data } });
+  expect((await put({})).ok()).toBe(true);
+  for (const bad of [{ [year]: -1 }, { [year]: '5' }, { rok: 5 }, [], null]) expect((await put({ paid_in: bad })).status()).toBe(400);
+  expect(await now()).toMatchObject({ name: 'IKE', paidIn: { [year]: limit } });
+  // Powrót do liczenia z transakcji
+  await page.reload(); await waitReady(page);
+  await card.getByRole('button', { name: 'Zmień kwotę' }).click();
+  await dlg.getByRole('button', { name: 'Licz z transakcji' }).click();
+  await expect(card).toContainText('W tym portfelu nie ma zapisanych wpłat');
+  expect((await now()).paidIn).toEqual({});
 });

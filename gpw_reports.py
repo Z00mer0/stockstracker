@@ -28,9 +28,14 @@ def listing(html):
             continue
         parts = [p.strip() for p in head.group(5).split('|')]
         title = re.search(r'<p>(.*?)</p>', item, re.S)
+        title = _text(title.group(1)) if title else ''
+        company = re.sub(r'\s+SPÓŁKA AKCYJNA\b.*', '', _text(who.group(1)))
+        # W części raportów EBI giełda wkleja tytuł przed nazwę spółki.
+        if title and company.startswith(f'{title} '):
+            company = company[len(title) + 1:]
         out.append({'id': int(rid.group(1)), 'at': f'{head.group(3)}-{head.group(2)}-{head.group(1)} {head.group(4)}',
                     'system': 'EBI' if 'EBI' in parts else 'ESPI', 'number': '' if parts[-1] in ('ESPI', 'EBI') else parts[-1].lstrip('/'),
-                    'company': re.sub(r'\s+SPÓŁKA AKCYJNA\b.*', '', _text(who.group(1))), 'isin': who.group(2), 'title': _text(title.group(1)) if title else ''})
+                    'company': company, 'isin': who.group(2), 'title': title})
     return out
 
 
