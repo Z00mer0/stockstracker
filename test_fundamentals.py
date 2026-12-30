@@ -206,6 +206,17 @@ half = f.snapshot([cash({**fit, 'ttm': {'date': '2026-09-30', 'fcf': 18e9}}, [6e
 assert round(half['avgFcf'] / 1e6) == 9333 and round(half['avgNetIncome'] / 1e6) == years3                             # zysk i gotówka z tych samych lat
 espi = f.snapshot([cash({**fit, 'periods': [{**fit['periods'][0], 'espi': True}, *fit['periods'][1:]]}, [None, 5e9, 4e9, 3e9, 2e9, 2e9, 10e9]), cash(rok, [17e9, 6e9, 5e9])])
 assert espi['ttmFcf'] == 14e9 and espi['avgFcf'] == (14e9 + 12e9 + 6e9 + 5e9) / 3.5                                     # gotówka do II kwartału: wspólne dwa kwartały
+# raport ESPI za I kwartał bez nakładów: gotówka kończy się równo z rokiem 2025, więc ten rok nie wchodzi do niej drugi raz (nawet różnicą korekt)
+q1 = {**fit, 'periods': [{**fit['periods'][2], 'espi': True}, *fit['periods'][3:], Q('2024-12-31', 500, 80000), Q('2024-09-30', 500, 80000)]}
+late = f.snapshot([cash(q1, [None, 3e9, 4e9, 5e9, 2e9, 1e9, 1e9]), cash(rok, [17e9, 6e9, 5e9])])
+assert late['asOf'] == '2026-03-31' and late['ttmFcf'] == 14e9 and late['avgFcf'] == (14e9 + 6e9 + 5e9) / 3 and not late['avgFullYears'], late
+# brak wspólnego kwartału zysku, a gotówka tylko z 12 miesięcy: zysk z pełnych lat, bez gubienia roku 2025
+lone = f.snapshot([{**no_q4, 'ttm': {**no_q4['ttm'], 'fcf': 18e9}}, rok])
+assert round(lone['avgNetIncome'] / 1e6) == years3 and lone['avgFcf'] == 18e9 and not lone['avgFullYears'], lone
+# tuż po raporcie rocznym: tempo z najnowszych czterech lat, razem z właśnie zakończonym
+Y = lambda y, rev: {'date': f'{y}-12-31', 'netIncome': 10e6, 'revenue': rev * 1e6}
+fresh = f.snapshot([{'period': 'annual', 'currency': 'PLN', 'valuation': {}, 'periods': [Y(2025, 133.1), Y(2024, 100), Y(2023, 100), Y(2022, 100), Y(2021, 200)]}])
+assert near(fresh['steadyGrowth'], 0.1), fresh
 # liczba akcji kontra GPW
 W = f.with_listed
 assert W({'sharesOutstanding': 550e6}, 639e6)['sharesOutstanding'] == 550e6                                           # akcje własne Polsatu

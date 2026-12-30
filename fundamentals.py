@@ -677,6 +677,8 @@ def _own_part(year, field, quarters, end):
     """(wartość roku bez kwartałów, które są już w 12 miesiącach do `end`, jaka to część roku).
     None, gdy któregoś z tych kwartałów nie znamy."""
     n = max(4 - round(_gap(end, year['date']) / 91.3), 0)
+    if n == 4:                                   # cały rok jest już w 12 miesiącach
+        return 0, 0
     shared = [next((q.get(field) for q in quarters if abs((_day(year['date']) - _day(q['date'])).days - 91.3 * i) <= 20), None) for i in range(n)]
     if None in shared:
         return None
@@ -698,17 +700,18 @@ def _normal_year(stored, out):
     end = {f: quarters[1]['date'] if len(quarters) > 4 and quarters[0].get(f) is None and ttm(quarters[1:], f) == now[f] else out['asOf'] for f in now}
     full = {f: [(y[f], 1) for y in other if y.get(f) is not None] for f in now}
     parts = {f: [_own_part(y, f, quarters, end[f]) for y in other if y.get(f) is not None] for f in now}
-    whole = any(None in p for p in parts.values()) and all(full.values())      # zysk i gotówka zawsze z tych samych okresów
+    whole = any(None in p for p in parts.values())         # brak wspólnego kwartału: zysk i gotówka z pełnych lat
     def mean(field):
         if field not in now:
             return None
-        rows = full[field] if whole else [(now[field], 1)] + [p for p in parts[field] if p]
+        rows = whole and full[field] or [(now[field], 1)] + [p for p in parts[field] if p]     # bez pełnych lat zostaje 12 miesięcy
         return sum(v for v, _ in rows) / sum(w for _, w in rows)
-    revenue = [y['revenue'] for y in years[:4] if (y.get('revenue') or 0) > 0]
+    recent = [y for y in periods('annual') if _gap(out['asOf'], y['date']) < 5 * 366][:4]       # także rok kończący się razem z 12 miesiącami
+    revenue = [y['revenue'] for y in recent if (y.get('revenue') or 0) > 0]
     cagr = (revenue[0] / revenue[-1]) ** (1 / (len(revenue) - 1)) - 1 if len(revenue) >= 3 else None
     last = out.get('revenueGrowthYoY')
     growth = [g for g in (last if last is not None else years[0].get('revenueGrowthYoY') if years else None, cagr) if g is not None]
-    return {'avgNetIncome': mean('netIncome'), 'avgFcf': mean('fcf'), 'avgFullYears': whole, 'steadyGrowth': min(growth) if growth else None}
+    return {'avgNetIncome': mean('netIncome'), 'avgFcf': mean('fcf'), 'avgFullYears': whole and all(full.values()), 'steadyGrowth': min(growth) if growth else None}
 
 
 _MONEY = ('ttmRevenue', 'ttmNetIncome', 'ttmEbitda', 'ttmFcf', 'equity', 'totalAssets', 'totalDebt', 'cashAndEquivalents', 'avgNetIncome', 'avgFcf')
