@@ -1227,3 +1227,28 @@ test('raport za miniony okres: bez spółek kupionych dopiero po nim', async ({ 
   await expect(page.locator('main')).toContainText('AAPL', { timeout: 20_000 });
   await expect(page.locator('main')).not.toContainText('PKO');
 });
+
+test('Historia: portfel i kilka indeksów na jednym wykresie, ukrywanie linii, dodatkowy indeks', async ({ page, context, user }) => {
+  const dates = Array.from({ length: 200 }, (_, i) => day(i - 200));
+  const p = await seedPortfolio(context.request, {
+    holdings: [{ symbol: 'PKO.WA', qty: 20, avgPrice: 50, currency: 'PLN' }],
+    snapshots: Object.fromEntries(dates.map((d, i) => [d, 1000 + i * 1.2 + 40 * Math.sin(i / 9)])),
+    extra: { snapshotsCapital: Object.fromEntries(dates.map(d => [d, 1000])) },
+  });
+  await openApp(page, user, { portfolioId: p.id, path: '/history' });
+  const card = page.locator('.card', { has: page.locator('.card-title', { hasText: 'Stopa zwrotu' }) });
+  const lines = card.locator('path[stroke-dasharray]'), chip = name => card.getByRole('button', { name });
+  await expect(card).toContainText('Twój wynik +24,00%');                          // 20 × 62 = 1240 z 1000
+  for (const name of [/^WIG [+-]?\d+,\d\d%/, /^S&P 500 [+-]?\d+,\d\d%/, /^NASDAQ [+-]?\d+,\d\d%/]) await expect(chip(name)).toHaveAttribute('aria-pressed', 'true');
+  await expect(lines).toHaveCount(3);
+  await chip(/^NASDAQ/).click();
+  await expect(lines).toHaveCount(2);
+  await page.getByLabel('Porównaj z').selectOption('PL:MWIG40TR');                 // spoza stałej trójki: dochodzi jako czwarta
+  await expect(chip(/^mWIG40 [+-]?\d/)).toBeVisible();
+  await expect(lines).toHaveCount(3);
+  await page.reload();
+  await expect(chip(/^NASDAQ/)).toHaveAttribute('aria-pressed', 'false');          // wybór zostaje
+  await page.getByLabel('Porównaj z').selectOption('^XCMP');                       // wybrany z listy wraca na wykres
+  await expect(chip(/^NASDAQ/)).toHaveAttribute('aria-pressed', 'true');
+  await expect(lines).toHaveCount(3);
+});

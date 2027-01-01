@@ -4,12 +4,11 @@ import { Fragment, useRef, useState, useEffect, useMemo } from 'react';
 import { useLanguage, useT } from '../context/LanguageContext';
 
 const BASE_H = 220;
-const LEGEND_H = 34;
 
 // data: [{ date, value }], benches: [{ label, values (null — brak danych), color?, dash? }]: procenty albo,
-// z `unit`, kwoty w tej walucie. legend={false}, gdy legendę rysuje karta.
+// z `unit`, kwoty w tej walucie. Legendę rysuje karta (IndexChips).
 // fill — jak w HistoryChart: wysokość z rodzica.
-export default function ReturnRateChart({ data, benches = [], legend = true, unit = null, fill = false }) {
+export default function ReturnRateChart({ data, benches = [], unit = null, fill = false }) {
   const M = { top: 10, right: unit ? 72 : 56, bottom: 28, left: 10 };
   const { locale } = useLanguage();
   const t = useT();
@@ -19,7 +18,7 @@ export default function ReturnRateChart({ data, benches = [], legend = true, uni
   const [svgWidth, setSvgWidth] = useState(800);
   const [tooltip, setTooltip]   = useState(null);
   const [boxH, setBoxH] = useState(0);
-  const H = fill ? Math.max(BASE_H, boxH - M.top - M.bottom - LEGEND_H) : BASE_H;
+  const H = fill ? Math.max(BASE_H, boxH - M.top - M.bottom) : BASE_H;
 
   useEffect(() => {
     const obs = new ResizeObserver(([e]) => { setSvgWidth(Math.floor(e.contentRect.width)); setBoxH(Math.floor(e.contentRect.height)); });
@@ -173,26 +172,6 @@ export default function ReturnRateChart({ data, benches = [], legend = true, uni
           </div>
         </div>
       )}
-
-      {legend && <div className="flex gap-5 mt-3 text-small text-slate-500">
-        <div className="flex items-center gap-1.5">
-          <svg width="16" height="4"><line x1="0" y1="2" x2="16" y2="2" stroke={lineColor} strokeWidth="2" /></svg>
-          {t('pie_center')}
-        </div>
-        {lines.map(l => (
-          <div key={l.label} className="flex items-center gap-1.5">
-            <svg width="16" height="4">
-              <line x1="0" y1="2" x2="16" y2="2" stroke={l.color ?? 'var(--warn)'} strokeWidth="1.5" strokeDasharray={l.dash ?? '4,2'} />
-            </svg>
-            {l.label}
-          </div>
-        ))}
-      </div>}
-      {legend && benches.filter(b => !lines.some(l => l.label === b.label)).map(b => (
-        <p key={b.label} style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 6 }}>
-          {t('bench_no_data').replace('{name}', b.label)}
-        </p>
-      ))}
     </div>
   );
 }
