@@ -58,8 +58,13 @@ for (const cur of ['PLN', 'USD', 'EUR', 'GBP']) {
 
     await go(`/report?m=${YEAR}`);
     await expectAfter('Wartość na koniec', o.total);
-    await expectAfter('Dywidendy (wpłynęło)', o.div);
-    await expectAfter('zrealizowany zysk:', o.realizedSum, 0, plus(o.realizedSum));
+    // Transakcje są sprzed kilku miesięcy, więc na początku roku leżą w poprzednim.
+    for (const y of new Set([YEAR, day(-150).slice(0, 4)])) {
+      await go(`/report?m=${y}`);
+      const sold = o.realizedIn[y] ?? 0;
+      await expectAfter('Dywidendy (wpłynęło)', o.divIn[y] ?? 0);
+      await expectAfter('zrealizowany zysk:', sold, 0, sold ? plus(sold) : '');
+    }
 
     // Historia, bez czekania na zapis dnia. Zysk całej historii = wartość − wpłaty, ten sam co w Portfelu i na Starcie.
     await go('/history');

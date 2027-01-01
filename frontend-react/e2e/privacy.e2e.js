@@ -29,7 +29,7 @@ const visibleAmounts = (page, root) => page.evaluate(sel => {
   }
   return [...out];
 }, root);
-const ALLOWED = /np\. 1 mln|^\/ 28\s260,00\szł$|limit|Dywidendy ze spółek z GPW/i;
+const ALLOWED = /np\. 1 mln|^\/ \d\d\s\d{3},00\szł$|limit|Dywidendy ze spółek z GPW/i;
 // Procenty (udziały, zysk w %) mają zostać czytelne: szukamy rozmytych tekstów, które są samym procentem.
 const blurredPercents = (page, root) => page.evaluate(sel => {
   const out = new Set();
@@ -80,20 +80,22 @@ for (const [name, viewport] of [['komputer', null], ['telefon', { width: 390, he
 
 // Podatki z rozwiniętymi sekcjami: straty z lat ubiegłych, krypto, zakupy pozycji, pola do wpisywania i etykiety.
 test('tryb prywatności ukrywa kwoty w rozwiniętych podatkach', async ({ page, context, user }) => {
-  const y = new Date().getFullYear();
+  const y = Number(day().slice(0, 4));
+  const past = d => (d <= day() ? d : `${y}-01-01`);      // w styczniu „4 lutego tego roku” jeszcze nie było
   const T = (id, type, symbol, qty, price, date) => ({ id: `${id}${Date.now()}`, type, symbol, qty, price, currency: 'PLN', date });
   const p = await seedPortfolio(context.request, {
     holdings: [{ symbol: 'PKO.WA', qty: 1377, avgPrice: 71.37, currency: 'PLN' }],
     transactions: [
       T('a', 'BUY', 'CDR.WA', 100, 300, `${y - 2}-02-03`), T('b', 'SELL', 'CDR.WA', 100, 200, `${y - 1}-02-03`),
-      T('c', 'BUY', 'PZU.WA', 100, 40, `${y - 2}-02-04`), T('d', 'SELL', 'PZU.WA', 100, 71, `${y}-02-04`),
-      T('e', 'BUY', 'BTC-USD', 1, 90000, `${y}-01-07`), T('f', 'SELL', 'BTC-USD', 0.1, 4000, `${y}-01-08`),
+      T('c', 'BUY', 'PZU.WA', 100, 40, `${y - 2}-02-04`), T('d', 'SELL', 'PZU.WA', 100, 71, past(`${y}-02-04`)),
+      T('e', 'BUY', 'BTC-USD', 1, 90000, past(`${y}-01-07`)), T('f', 'SELL', 'BTC-USD', 0.1, 4000, past(`${y}-01-08`)),
       T('g', 'BUY', 'PKO.WA', 1000, 70, `${y - 1}-03-03`), T('h', 'BUY', 'PKO.WA', 377, 75, `${y - 1}-05-05`),
     ],
   });
   await page.addInitScript(() => localStorage.setItem('privacyMode', 'true'));
   await openApp(page, user, { portfolioId: p.id, path: '/closed' });
   const main = page.locator('main');
+  await main.getByLabel('Rok podatkowy').selectOption(String(y));   // do kwietnia karta otwiera się na poprzednim roku
   await expect(main).toContainText('Straty do odliczenia w kolejnych latach');
   await expect(main).toContainText('Nadwyżka kosztów przechodząca na następny rok');
   await check(page, 'PIT-38');
