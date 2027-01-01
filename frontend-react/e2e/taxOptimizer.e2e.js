@@ -27,7 +27,7 @@ async function seed(context) {
     ],
     transactions: [
       { id: 'z1', type: 'BUY', symbol: 'PZU.WA', qty: 200, price: 30, currency: 'PLN', date: day(-500), fee: 10 },
-      { id: 'z2', type: 'SELL', symbol: 'PZU.WA', qty: 200, price: 55, currency: 'PLN', date: day(-7), fee: 10 },
+      { id: 'z2', type: 'SELL', symbol: 'PZU.WA', qty: 200, price: 55, currency: 'PLN', date: [day(-7), `${y}-01-01`].sort()[1], fee: 10 },
       { id: 'c1', type: 'BUY', symbol: 'CDR.WA', qty: 40, price: 310, currency: 'PLN', date: day(-600) },
       { id: 'c2', type: 'BUY', symbol: 'CDR.WA', qty: 25, price: 248, currency: 'PLN', date: day(-300) },
       { id: 'a1', type: 'BUY', symbol: 'AAPL', qty: 10, price: 250, currency: 'USD', date: day(-200) },

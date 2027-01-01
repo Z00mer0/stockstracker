@@ -1,6 +1,7 @@
 // Dostęp do portfela dla innych osób: zaproszenie, role, odebranie dostępu.
 import { request as pwRequest } from '@playwright/test';
 import { test, expect, seedPortfolio, serverData, openApp, mockMarket, day } from './fixtures.js';
+import { CONTRIBUTION_LIMITS } from '../src/utils/accounts.js';
 
 const tx = { id: 'acc1', type: 'BUY', symbol: 'PKO.WA', qty: 10, price: 50, currency: 'PLN', date: day(-5) };
 
@@ -214,7 +215,8 @@ test('konto OIPE: zakładanie w oknie, limit wpłat', async ({ page, context, us
   await dlg.getByRole('button', { name: 'Utwórz portfel' }).click();
   await expect.poll(async () => (await (await context.request.get('/api/portfolios')).json()).map(x => x.accountType)).toContain('OIPE');
   await page.getByRole('link', { name: 'Portfel', exact: true }).first().click();
-  await expect(page.getByText(/28\s260,00\szł/)).toBeVisible();
+  const limit = CONTRIBUTION_LIMITS.OIPE[day().slice(0, 4)].toLocaleString('pl-PL', { minimumFractionDigits: 2, useGrouping: 'always' });
+  await expect(page.getByText(`${limit} zł`)).toBeVisible();
 });
 
 test('ten sam identyfikator zapisany naraz w kilku portfelach: każdy zachowuje swoją transakcję', async ({ context, user: _user }) => {

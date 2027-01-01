@@ -53,7 +53,7 @@ function getMarketStatuses() {
 // Prędkość przewijania taśmy notowań w pikselach na sekundę.
 const TICKER_SPEED_PX_S = 18;
 
-const FX_KEYS = new Set(['EUR/PLN', 'USD/PLN']);
+const FX_KEYS = new Set(['EUR/PLN', 'USD/PLN', 'GBP/PLN', 'CHF/PLN']);
 const CACHE_KEY = 'myfund_market_tickers';
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
@@ -77,14 +77,9 @@ function saveCache(tickers) {
   try { lsSet(CACHE_KEY, JSON.stringify({ tickers, ts: Date.now() })); } catch {}
 }
 
-const FALLBACK_TICKERS = [
-  { key: 'WIG20',   price: null, delta: null },
-  { key: 'S&P500',  price: null, delta: null },
-  { key: 'NASDAQ',  price: null, delta: null },
-  { key: 'DAX',     price: null, delta: null },
-  { key: 'EUR/PLN', price: null, delta: null },
-  { key: 'USD/PLN', price: null, delta: null },
-];
+// Ta sama kolejność co w api/market.js. Tyle pozycji, żeby na szerokim ekranie nic nie było widać dwa razy.
+const FALLBACK_TICKERS = ['WIG20', 'mWIG40', 'sWIG80', 'WIG', 'S&P500', 'NASDAQ', 'DOW JONES', 'DAX', 'FTSE 100', 'NIKKEI', 'USD/PLN', 'EUR/PLN', 'GBP/PLN', 'CHF/PLN']
+  .map(key => ({ key, price: null, delta: null }));
 
 const SunIcon  = () => <Sun size={15} aria-hidden />;
 const MoonIcon = () => <Moon size={15} aria-hidden />;
@@ -438,7 +433,7 @@ export default function Header({ theme, onThemeToggle, isMobile }) {
         >
           {Array.from({ length: copies }, () => tickers).flat().map((tick, i) => (
             <div key={`${tick.key}-${i}`} aria-hidden={i >= tickers.length || undefined} style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
-              <span style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', color: 'var(--text-dim)', letterSpacing: '0.04em' }}>{tick.key}</span>
+              <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-dim)', letterSpacing: '0.04em' }}>{tick.key}</span>
               <span className="mono" style={{ fontSize: isMobile ? 11 : 12, color: 'var(--text)' }}>{formatPrice(tick.key, tick.price, locale)}</span>
               {tick.delta != null && (
                 <span className="mono" style={{ fontSize: 11, color: tick.delta >= 0 ? 'var(--up)' : 'var(--down)' }}>

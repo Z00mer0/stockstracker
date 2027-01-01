@@ -1,14 +1,23 @@
 import { rateLimited } from './_rateLimit.js';
 // Vercel serverless — fetches market indices + FX rates in one request
-// Cached 5 min on CDN edge; avoids 5 separate client-side calls
+// Cached 5 min on CDN edge; avoids separate client-side calls
 
+// Bez Euro Stoxx 50 i ropy Brent: Yahoo podaje dla nich zły poprzedni kurs (zmiana ropy +7% zamiast +3,7%).
 const SYMBOLS = [
-  { key: 'WIG20',   sym: 'WIG20.WA' }, // cash — no WIG20 futures on Yahoo
-  { key: 'S&P500',  sym: 'ES=F'     }, // E-mini S&P 500 futures
-  { key: 'NASDAQ',  sym: 'NQ=F'     }, // E-mini Nasdaq-100 futures
-  { key: 'DAX',     sym: '^GDAXI'   }, // cash — FDAX=F not available on Yahoo
-  { key: 'USD/PLN', sym: 'USDPLN=X' },
-  { key: 'EUR/PLN', sym: 'EURPLN=X' },
+  { key: 'WIG20',     sym: 'WIG20.WA'  }, // cash — no WIG20 futures on Yahoo
+  { key: 'mWIG40',    sym: 'MWIG40.WA' },
+  { key: 'sWIG80',    sym: 'SWIG80.WA' },
+  { key: 'WIG',       sym: 'WIG.WA'    },
+  { key: 'S&P500',    sym: 'ES=F'      }, // E-mini S&P 500 futures
+  { key: 'NASDAQ',    sym: 'NQ=F'      }, // E-mini Nasdaq-100 futures
+  { key: 'DOW JONES', sym: 'YM=F'      }, // E-mini Dow futures
+  { key: 'DAX',       sym: '^GDAXI'    }, // cash — FDAX=F not available on Yahoo
+  { key: 'FTSE 100',  sym: '^FTSE'     },
+  { key: 'NIKKEI',    sym: '^N225'     },
+  { key: 'USD/PLN',   sym: 'USDPLN=X'  },
+  { key: 'EUR/PLN',   sym: 'EURPLN=X'  },
+  { key: 'GBP/PLN',   sym: 'GBPPLN=X'  },
+  { key: 'CHF/PLN',   sym: 'CHFPLN=X'  },
 ];
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';

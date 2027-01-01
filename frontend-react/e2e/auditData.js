@@ -26,19 +26,20 @@ export const CASH = { PLN: 1000, USD: 250, EUR: 100 };
 /** Oczekiwane kwoty w walucie B: każdy przepływ po kursie ze swojego dnia. */
 export function oracle(B) {
   const at = (v, c, d) => v * rate(c, d) / rate(B, d);
-  const lots = {}, out = { pos: {}, realized: [], div: 0, divGross: 0, divAfterTax: 0, native: {} };
+  const lots = {}, out = { pos: {}, realized: [], div: 0, divGross: 0, divAfterTax: 0, native: {}, divIn: {}, realizedIn: {} };
   const nat = (c, v) => { out.native[c] = (out.native[c] ?? 0) + v; };
   for (const t of [...TX].sort((a, b) => a.date.localeCompare(b.date))) {
     const l = (lots[t.symbol] ??= { qty: 0, own: 0, cost: 0, c: t.currency });
     if (t.type === 'BUY') { const v = t.qty * t.price + (t.fee ?? 0); l.qty += t.qty; l.own += v; l.cost += at(v, t.currency, t.date); }
     if (t.type === 'SELL') {
       const part = t.qty / l.qty, got = t.qty * t.price - (t.fee ?? 0);
-      out.realized.push({ symbol: t.symbol, pl: at(got, t.currency, t.date) - l.cost * part });
+      const pl = at(got, t.currency, t.date) - l.cost * part, y = t.date.slice(0, 4);
+      out.realized.push({ symbol: t.symbol, pl }); out.realizedIn[y] = (out.realizedIn[y] ?? 0) + pl;
       nat(t.currency, -(got - l.own * part));
       l.qty -= t.qty; l.own *= 1 - part; l.cost *= 1 - part;
     }
     // div — wpłynęło na rachunek (wchodzi w zysk); divAfterTax — „netto”: za granicą z dopłatą do 19% w Polsce.
-    if (t.type === 'DIV') { out.divAfterTax += at(t.qty * t.price - (t.symbol.endsWith('.WA') ? t.tax : Math.max(t.tax, 0.19 * t.qty * t.price)), t.currency, t.date); out.divGross += at(t.qty * t.price, t.currency, t.date); out.div += at(t.qty * t.price - t.tax, t.currency, t.date); nat(t.currency, -(t.qty * t.price - t.tax)); }
+    if (t.type === 'DIV') { out.divAfterTax += at(t.qty * t.price - (t.symbol.endsWith('.WA') ? t.tax : Math.max(t.tax, 0.19 * t.qty * t.price)), t.currency, t.date); out.divGross += at(t.qty * t.price, t.currency, t.date); const got = at(t.qty * t.price - t.tax, t.currency, t.date), y = t.date.slice(0, 4); out.div += got; out.divIn[y] = (out.divIn[y] ?? 0) + got; nat(t.currency, -(t.qty * t.price - t.tax)); }
   }
   for (const [s, l] of Object.entries(lots)) if (l.qty > 1e-9) {
     const value = at(l.qty * PRICE[s][0], PRICE[s][1]);
