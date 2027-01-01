@@ -3,16 +3,17 @@ import { LineChart } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useLanguage, useT } from '../../context/LanguageContext';
 import ReturnRateChart from '../../components/ReturnRateChart';
+import IndexChips from '../../components/IndexChips.jsx';
 import { EmptyState, SegmentedControl } from '../../components/ui';
 import { cx } from '../../components/ui/cx.js';
 import { periodOptions } from '../../utils/periodOptions.js';
 import { periodStart, CARD_PERIODS } from '../../hooks/useFlowRows.js';
+import { useHiddenLines } from '../../hooks/useHiddenLines.js';
 import { loadMany } from '../../services/chartSeries.js';
 import { benchInBase, indexProfit } from '../../utils/benchmarkCompare.js';
 import { returnSeries, rowsSince } from '../../utils/historyStats.js';
 import { formatNumber } from '../../utils/format.js';
 import { currencyLabel } from '../../utils/portfolioView.js';
-import { lsSet } from '../../utils/safeStorage.js';
 import { wig20Series } from '../../utils/wig20.js';
 
 // Kolory sprawdzone razem (także dla daltonistów); każda linia ma też inny wzór kreski.
@@ -21,8 +22,6 @@ const INDEXES = [
   { key: '^SP500TR', label: 'S&P 500', color: 'var(--bench-2)', dash: '8,3' },
   { key: '^XCMP', label: 'NASDAQ', color: 'var(--bench-3)', dash: '2,3' },
 ];
-const HIDDEN_KEY = 'myfund_index_card_hidden';
-const loadHidden = () => { try { const v = JSON.parse(localStorage.getItem(HIDDEN_KEY)); return Array.isArray(v) ? v : []; } catch { return []; } };
 
 // Zarobek portfela obok zarobku, gdyby te same wpłaty i wypłaty szły w tych samych dniach w indeks.
 // Kwoty, bo stopa ważona czasem po dużej stracie na małym koncie zostaje przy −99%, choć później
@@ -33,7 +32,7 @@ export default function IndexCard({ flows, snapshots }) {
   const { locale } = useLanguage();
   const { fxRates, displayCurrency } = useApp();
   const [period, setPeriod] = useState('MAX');
-  const [hidden, setHidden] = useState(loadHidden);
+  const [hidden, toggle] = useHiddenLines('myfund_index_card_hidden');
   const [raw, setRaw] = useState(null);      // null — wczytuje się
   // Indeks musi mieć kurs z pierwszego dnia portfela.
   const range = flows.length && Date.parse(flows[0].date) < Date.now() - 4.9 * 365 * 864e5 ? '10y' : '5y';
@@ -59,7 +58,6 @@ export default function IndexCard({ flows, snapshots }) {
   const you = rows.length >= 2 ? data.at(-1).value : null;
   const unit = currencyLabel(displayCurrency);
   const money = v => (v == null ? '—' : `${v >= 0.5 ? '+' : ''}${formatNumber(v, 0, locale)} ${unit}`);
-  const toggle = key => { const next = hidden.includes(key) ? hidden.filter(k => k !== key) : [...hidden, key]; lsSet(HIDDEN_KEY, JSON.stringify(next)); setHidden(next); };
 
   return (
     <div className="card h-full">
@@ -75,20 +73,9 @@ export default function IndexCard({ flows, snapshots }) {
         <EmptyState icon={LineChart} title={t('not_enough_history')} className="py-6" />
       ) : (
         <div className="px-4 pb-4 pt-2">
-          {/* Legenda i wyniki w jednym; stuknięcie ukrywa linię. */}
-          <div className="mb-2 flex flex-wrap gap-1.5">
-            {INDEXES.map(i => {
-              const on = !hidden.includes(i.key), b = lines.find(x => x.key === i.key);
-              return (
-                <button key={i.key} type="button" aria-pressed={on} onClick={() => toggle(i.key)}
-                  className={cx('inline-flex items-center gap-1.5 rounded-card-sm border border-line px-2 py-1 text-small transition touch:min-h-10', on ? 'text-fg' : 'text-faint opacity-60')}>
-                  <svg width="18" height="4" aria-hidden><line x1="0" y1="2" x2="18" y2="2" stroke={on ? i.color : 'var(--text-faint)'} strokeWidth="2" strokeDasharray={i.dash} /></svg>
-                  {i.label} <b className="privacy-blur tabular-nums">{raw ? money(b?.values?.at(-1)) : '…'}</b>
-                </button>
-              );
-            })}
-          </div>
-          <div className="privacy-blur"><ReturnRateChart data={data} benches={lines.filter(b => !hidden.includes(b.key))} legend={false} unit={unit} /></div>
+          <IndexChips blur hidden={hidden} onToggle={toggle}
+            items={INDEXES.map(i => ({ ...i, value: raw ? money(lines.find(x => x.key === i.key)?.values?.at(-1)) : '…' }))} />
+          <div className="privacy-blur"><ReturnRateChart data={data} benches={lines.filter(b => !hidden.includes(b.key))} unit={unit} /></div>
         </div>
       )}
     </div>

@@ -1,17 +1,18 @@
-import { useMemo, useState, useEffect } from 'react';
+import { useCallback, useMemo, useState, useEffect } from 'react';
 import { Wallet, TrendingUp, TrendingDown, Gauge, Trophy, Download, ChartLine, Info } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import { useLanguage, useT } from '../context/LanguageContext';
 import HistoryChart from '../components/HistoryChart';
 import ReturnRateChart from '../components/ReturnRateChart';
+import IndexChips from '../components/IndexChips.jsx';
 import RollingReturnsChart from '../components/RollingReturnsChart';
 import BenchmarkCompareCard from '../components/BenchmarkCompareCard.jsx';
 import { benchInBase, compareWithBenchmark, indexProfit } from '../utils/benchmarkCompare.js';
 import { parseMix, blendSeries } from '../utils/benchmarkMix.js';
 import { depositSeries, monthEndSeries } from '../utils/syntheticBench.js';
 import { lsSet } from '../utils/safeStorage.js';
-import { loadSeries } from '../services/chartSeries.js';
+import { loadMany, loadSeries, loadWig } from '../services/chartSeries.js';
 import { PageSkeleton } from '../components/RouteFallback';
 import { Button, Callout, Card, EmptyState, SegmentedControl, Select, Spinner, Stat, Table } from '../components/ui';
 import { cx } from '../components/ui/cx.js';
@@ -23,6 +24,7 @@ import { addOutside, withoutFixed } from '../utils/outsideAssets.js';
 import MonthList from './history/MonthList.jsx';
 import { monthRows } from '../utils/monthRows.js';
 import { snapshotRows } from '../utils/capital.js';
+import { useHiddenLines } from '../hooks/useHiddenLines.js';
 import { useLiveSnapshots } from '../hooks/useLiveSnapshots.js';
 import { usePortfolioMetrics } from '../hooks/usePortfolioMetrics';
 import { annualPct, historyStats, returnSeries, rowsSince } from '../utils/historyStats.js';
@@ -56,6 +58,13 @@ const USD_BENCHMARKS = new Set(['^SP500TR', '^XCMP', 'URTH']);
 const OLD_KEYS = { '^GSPC': '^SP500TR', '^IXIC': '^XCMP', 'PL:WIG20': 'PL:WIG20TR' };
 // Waluta notowań; null — inflacja, lokata i mieszanki (składniki przelicza ładowanie).
 const benchCurrency = key => (USD_BENCHMARKS.has(key) ? 'USD' : key === 'VWCE.DE' ? 'EUR' : key?.startsWith('PL:') ? 'PLN' : null);
+
+// Zawsze dostępne na wykresie stopy zwrotu; kolory i kreski jak na karcie „Ty na tle indeksów”.
+const CHART_INDEXES = [
+  { key: 'PL:WIG', label: 'WIG', color: 'var(--warn)', dash: '4,2' },
+  { key: '^SP500TR', label: 'S&P 500', color: 'var(--bench-2)', dash: '8,3' },
+  { key: '^XCMP', label: 'NASDAQ', color: 'var(--bench-3)', dash: '2,3' },
+];
 
 export default function History() {
   const { loading, displayCurrency, fxRates, transactions, cash, portfolio, activePortfolioId } = useApp();
@@ -109,7 +118,14 @@ export default function History() {
   };
   const [benchState, setBenchState] = useState(() => ({ key: benchStoreKey, value: readBench(benchStoreKey) }));
   const benchmark = benchState.key === benchStoreKey ? benchState.value : readBench(benchStoreKey);
-  const setBenchmark = v => { lsSet(benchStoreKey, v ?? ''); setBenchState({ key: benchStoreKey, value: v }); };
+  const [hiddenLines, toggleLine] = useHiddenLines('myfund_history_lines_hidden');
+  const setBenchmark = v => { lsSet(benchStoreKey, v ?? ''); setBenchState({ key: benchStoreKey, value: v }); if (hiddenLines.includes(v)) toggleLine(v); };
+  const [indexes, setIndexes] = useState(null);      // null — wczytuje się
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([loadWig().catch(() => []), loadMany(['^SP500TR', '^XCMP'], '10y')]).then(([wig, us]) => { if (!cancelled) setIndexes({ 'PL:WIG': wig, ...us }); });
+    return () => { cancelled = true; };
+  }, []);
   const [benchData, setBenchData] = useState([]);
   const [benchLoading, setBenchLoading] = useState(false);
   const [benchInPln, setBenchInPln] = useState(true);
@@ -163,18 +179,21 @@ export default function History() {
   // Indeksy domyślnie w walucie portfela — kurs z dnia zapisu (a przed
   // pierwszym — najstarszy znany). Inaczej porównanie pomijałoby ruch kursu.
   const usdIndex = USD_BENCHMARKS.has(benchmark);
-  const benchView = useMemo(() => {
-    const ccy = benchCurrency(benchmark);
-    if (!ccy || (ccy === 'USD' && !benchInPln)) return benchData;
-    return benchInBase(benchData, ccy, displayCurrency, sorted, fxRates);
-  }, [benchmark, benchData, benchInPln, displayCurrency, sorted, fxRates]);
+  const inBase = useCallback((key, data) => {
+    const ccy = benchCurrency(key);
+    return !ccy || (ccy === 'USD' && !benchInPln) ? data : benchInBase(data, ccy, displayCurrency, sorted, fxRates);
+  }, [benchInPln, displayCurrency, sorted, fxRates]);
+  const benchView = useMemo(() => inBase(benchmark, benchData), [inBase, benchmark, benchData]);
   const benchLabel = BENCHMARKS.find(b => b.key === benchmark)?.label;
   // Indeks: te same wpłaty i wypłaty w tych samych dniach, w procentach tej samej kwoty.
   const benchLines = useMemo(() => {
-    if (!benchmark || !flows.length) return [];
-    const profit = indexProfit(flows, benchView, stats.series);
-    return [{ label: benchLabel, values: profit?.map((v, i) => { const b = stats.series[i].base; return b > 0 ? v / b * 100 : 0; }) ?? null }];
-  }, [benchmark, benchLabel, benchView, flows, stats.series]);
+    const extra = benchmark && !CHART_INDEXES.some(i => i.key === benchmark);
+    const values = data => indexProfit(flows, data, stats.series)?.map((v, i) => { const b = stats.series[i].base; return b > 0 ? v / b * 100 : 0; }) ?? null;
+    return [
+      ...CHART_INDEXES.map(i => ({ ...i, loaded: indexes != null, values: values(inBase(i.key, indexes?.[i.key] ?? [])) })),
+      ...(extra ? [{ key: benchmark, label: benchLabel, color: 'var(--text-dim)', dash: '10,3,2,3', loaded: !benchLoading, values: values(benchView) }] : []),
+    ];
+  }, [indexes, inBase, benchmark, benchLabel, benchLoading, benchView, flows, stats.series]);
   const benchCmp = useMemo(
     () => (benchmark && benchView.length ? compareWithBenchmark(flows, benchView, { whole }) : null),
     [benchmark, benchView, flows, whole]
@@ -419,11 +438,15 @@ export default function History() {
 
       <Card collapsible collapseKey="hist_return" title={t('return_rate')} fullTitle={t('return_rate')}>
         <div className="flex flex-1 flex-col px-4 pb-4 pt-2">
-          <div className="relative min-h-[292px] flex-1">
+          {gainPct != null && <div className="mb-2 text-small text-dim">{t('idx_you')} <b className={upDown(gainPct)}>{formatPercent(gainPct, { locale, decimals: 2 })}</b></div>}
+          <IndexChips hidden={hiddenLines} onToggle={toggleLine}
+            items={benchLines.map(l => ({ ...l, value: !l.loaded ? '…' : l.values ? formatPercent(l.values.at(-1), { locale, decimals: 2 }) : '—' }))} />
+          {benchLines.filter(l => l.loaded && !l.values).map(l => <p key={l.key} className="mb-2 text-small text-faint">{t('bench_no_data').replace('{name}', l.label)}</p>)}
+          <div className="relative min-h-[260px] flex-1">
           <ReturnRateChart
             fill
             data={stats.series.map(p => ({ date: p.date, value: p.pct }))}
-            benches={benchLines}
+            benches={benchLines.filter(l => !hiddenLines.includes(l.key))}
           />
           </div>
           <p className="mt-2 text-small text-faint">{t('history_pct_note')}</p>
