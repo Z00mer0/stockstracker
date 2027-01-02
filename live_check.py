@@ -118,10 +118,10 @@ def _():
 
 @check('kalendarz GPW (Bankier)')
 def _():
-    e = server._fetch_gpw_calendar('KGH.WA', '2000-01-01')      # od dawna: cokolwiek jest na stronie
+    e = server._fetch_gpw_calendar('KGH.WA', TODAY.isoformat())
     rows = server.gpw_calendar.dividend_table(server._bankier_page('dywidendy'))
-    assert e['earnings'] and len(rows) > 20, (e, len(rows))
-    return f"KGHM {e['earnings']}, tabela dywidend: {len(rows)} spółek"
+    assert e['earnings'] and rows, (len(rows), e)      # na początku roku tabela jest krótka
+    return f"KGHM {e['earnings']}{' (orientacyjnie)' if e['estimated'] else ''}, tabela dywidend: {len(rows)} spółek"
 
 
 @check('raporty ESPI (GPW)')

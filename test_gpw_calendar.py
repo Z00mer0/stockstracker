@@ -60,12 +60,21 @@ def fake(path):
     return page({'KGH': 'KGHM', 'PCO': 'PEPCO'}[path.split('/')[2]], far if '/KGH/' in path else [])
 def refuse(*a):
     raise OSError('blokada')
-server._bankier_page, server._get_yf_opener, server._yf_quotesummary = fake, lambda: refuse(), refuse
+server._bankier_page, server._get_yf_opener, server._yf_quotesummary, server._gpw_isins = fake, lambda: refuse(), refuse, refuse
 got = server._company_calendar(['KGH.WA', 'PCO.WA', 'ZLA.WA'])
 assert got['KGH.WA']['earnings'] == '2099-03-19' and got['ZLA.WA'] is None and asked.count('dywidendy') == 1, got
 up = {d['symbol']: d for d in server._upcoming_dividends(['KGH.WA', 'PCO.WA'])}
 assert up['KGH.WA'] == {'symbol': 'KGH.WA', 'exDate': '2099-06-22', 'payDate': '2099-07-01', 'amount': 2.0, 'proposed': False, 'amountApprox': False, 'currency': 'PLN', 'isManual': False}, up
 assert up['PCO.WA']['proposed'] and up['PCO.WA']['payDate'] == '2099-03-11'
+# Od 1 stycznia strona spółki nie ma zeszłorocznych raportów: orientacyjny termin z listy raportów GPW
+days = [(datetime.date.today() - datetime.timedelta(days=n)).isoformat() for n in (300, 200, 40)]
+row = lambda d, number, isin='PLTEST000012': {'at': f'{d} 08:00:00', 'number': number, 'isin': isin}
+assert got['PCO.WA']['earnings'] is None and got['PCO.WA']['partial']           # lista GPW nie odpowiada: bez daty, ponowna próba za godzinę
+server._gpw_isins, server._gpw_page = lambda: {'PCO': 'PLTEST000012'}, lambda q: q
+server.gpw_reports.listing = lambda html: [row(d, d[:4]) for d in days] + [row(days[0], days[0][:4])] + [row('2026-01-19', '1/2026'), row(days[1], days[1][:4], 'PLINNA000019')]
+e = server._fetch_gpw_calendar('PCO.WA', datetime.date.today().isoformat())
+assert e['earnings'] == (datetime.date.fromisoformat(days[0]) + datetime.timedelta(days=364)).isoformat() and e['estimated'] and 'partial' not in e, e
+assert server.gpw_reports.periodic_days([row('2026-03-19', '2025'), row('2026-01-19', '1/2026'), row('2026-02-01', '')]) == ['2026-03-19']
 assert server._company_calendar(['ASML.AS'])['ASML.AS']['noSource']           # inna giełda bez Yahoo: „nie mamy źródła”, a nie „spróbuj później”
 assert server._company_calendar(['ETFBW20TR.WA']) == {}                       # ETF z GPW nie ma raportów
 print('OK test_gpw_calendar')

@@ -39,6 +39,11 @@ def listing(html):
     return out
 
 
+def periodic_days(rows):
+    """Dni raportów okresowych z listy: mają w numerze sam rok („2026”), bieżące numer z rokiem („5/2026”)."""
+    return sorted({r['at'][:10] for r in rows if re.fullmatch(r'20\d\d', r['number'])})
+
+
 _CATEGORIES = (
     ('meeting',   r'walne|zgromadzen|\b[zn]wza\b'),
     ('dividend',  r'dywidend|podział\w* zysku'),
