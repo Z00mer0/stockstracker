@@ -11019,8 +11019,10 @@ def _fill_missed_snapshots():
     closes = {}
     for day in (today - datetime.timedelta(days=n) for n in range(7, 0, -1)):
         with _conn() as conn, conn.cursor() as cur:
-            cur.execute("""SELECT COUNT(*), COUNT(s.date) FROM (SELECT DISTINCT portfolio_id FROM portfolio_snapshots
-                                                                WHERE NOT rebuilt AND date < %s AND date >= %s) a
+            # Bez kont demo: dostają gotową historię, także z nocy, których brakuje.
+            cur.execute("""SELECT COUNT(*), COUNT(s.date) FROM (SELECT DISTINCT p.portfolio_id FROM portfolio_snapshots p
+                                                                JOIN portfolio_list l ON l.id=p.portfolio_id AND LEFT(l.user_id, 5) <> 'demo-'
+                                                                WHERE NOT p.rebuilt AND p.date < %s AND p.date >= %s) a
                            LEFT JOIN portfolio_snapshots s ON s.portfolio_id=a.portfolio_id AND s.date=%s""",
                         (day, day - datetime.timedelta(days=7), day))
             active, saved = cur.fetchone()
