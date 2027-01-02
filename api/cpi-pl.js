@@ -56,7 +56,7 @@ export function parseEurostat(body) {
 }
 
 const get = async (url, accept) => {
-  const r = await fetch(url, { headers: { Accept: accept, 'User-Agent': UA }, signal: AbortSignal.timeout(12000) });
+  const r = await fetch(url, { headers: { Accept: accept, 'User-Agent': UA }, signal: AbortSignal.timeout(5000) });
   if (!r.ok) throw new Error(`${new URL(url).host} HTTP ${r.status}`);
   return r;
 };
@@ -79,14 +79,16 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   if (req.method === 'OPTIONS') { res.status(200).end(); return; }
   if (rateLimited(req, res)) return;
-  const sources = [['GUS', fromGus], ['Eurostat', async () => parseEurostat(await (await get(EUROSTAT_URL, 'application/json')).json())]];
+  // GUS dwa razy: pojedyncza przerwa nie może zmieniać inflacji, od której liczą się obligacje.
+  const sources = [['GUS', fromGus], ['GUS', fromGus], ['Eurostat', async () => parseEurostat(await (await get(EUROSTAT_URL, 'application/json')).json())]];
   let stale = null;
   for (const [name, load] of sources) {
     try {
       const pts = await load();
       if (isFresh(pts)) {
         res.setHeader('X-Data-Source', name);
-        res.setHeader('Cache-Control', 's-maxage=43200, stale-while-revalidate=43200');
+        // Zapasowa liczba tylko na kwadrans, żeby szybko wrócić do GUS.
+        res.setHeader('Cache-Control', name === 'GUS' ? 's-maxage=43200, stale-while-revalidate=43200' : 's-maxage=900');
         return res.status(200).json(withFirst(pts));
       }
       if (pts.length) stale ??= pts;

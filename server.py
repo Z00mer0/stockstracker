@@ -5234,11 +5234,13 @@ def _gpw_isins():
             if len(found) < 100:
                 raise ValueError(f'tylko {len(found)} spółek')
             _GPW_ISINS.update(until=time.time() + 86400, map=found)
+            if not DATABASE_URL:
+                return found
             with _conn() as c, c.cursor() as cur:
                 psycopg2.extras.execute_values(cur, "INSERT INTO gpw_isins (ticker, isin) VALUES %s ON CONFLICT (ticker) DO UPDATE SET isin=EXCLUDED.isin", list(found.items()))
         except Exception as e:
             log.warning(f'[raporty] tabela spółek GPW: {type(e).__name__}: {e}')
-    if not _GPW_ISINS['map']:
+    if not _GPW_ISINS['map'] and DATABASE_URL:
         with _conn() as c, c.cursor() as cur:
             cur.execute('SELECT ticker, isin FROM gpw_isins')
             _GPW_ISINS['map'] = dict(cur.fetchall())

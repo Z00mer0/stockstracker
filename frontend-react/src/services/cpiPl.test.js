@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { isFresh, parseEurostat, parseGusCpi, withFirst } from '../../../api/cpi-pl.js';
+import { describe, expect, it, vi } from 'vitest';
+import handler, { isFresh, parseEurostat, parseGusCpi, withFirst } from '../../../api/cpi-pl.js';
 
 const row = (kind, y, m, v) => `Wskaźnik cen towarów i usług konsumpcyjnych;Polska;${kind} = 100;${y};${m};${v};;;`;
 const YOY = 'Analogiczny miesiąc poprzedniego roku', MOM = 'Poprzedni miesiąc';
@@ -47,5 +47,38 @@ describe('inflacja', () => {
     const long = Array.from({ length: 30 }, () => ({ date: '2025-12-01' }));
     expect(isFresh(long, new Date('2026-12-22'))).toBe(false);
     expect(isFresh(long, new Date('2026-02-22'))).toBe(true);
+  });
+});
+
+describe('źródło inflacji', () => {
+  const gusCsv = () => {
+    const rows = [], now = new Date();
+    for (let y = 1996, m = 1; y * 12 + m <= now.getUTCFullYear() * 12 + now.getUTCMonth() - 1; m === 12 ? (y++, m = 1) : m++) {
+      rows.push(`1;Polska;Analogiczny miesiąc poprzedniego roku = 100;${y};${m};103,1;;;`, `1;Polska;Poprzedni miesiąc = 100;${y};${m};100,2;;;`);
+    }
+    return rows.join('\n');
+  };
+  const run = async gusFailures => {
+    let asked = 0;
+    vi.stubGlobal('fetch', async url => {
+      const u = String(url), ok = body => ({ ok: true, text: async () => body, arrayBuffer: async () => new TextEncoder().encode(body), json: async () => body });
+      if (u.includes('eurostat')) {
+        const periods = Array.from({ length: 30 }, (_, i) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 30 + i, 1)).toISOString().slice(0, 7));
+        return ok({ dimension: { time: { category: { index: Object.fromEntries(periods.map((x, i) => [x, i])) } } }, value: Object.fromEntries(periods.map((_, i) => [i, 100 + i])) });
+      }
+      if (u.endsWith('.csv')) return ok(gusCsv());
+      if (asked++ < gusFailures) throw new Error('przerwa');
+      return ok('<a href="/pliki/miesieczne_wskazniki_cen_towarow.csv">CSV</a>');
+    });
+    const headers = {}, res = { setHeader: (k, v) => { headers[k] = v; }, status: () => res, json: () => res, end: () => res };
+    await handler({ method: 'GET', headers: {}, query: {} }, res);
+    vi.unstubAllGlobals();
+    return headers;
+  };
+  it('jedna przerwa GUS nie przełącza na Eurostat, a zapasowa liczba nie zostaje na pół doby', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await run(1))['X-Data-Source']).toBe('GUS');
+    const spare = await run(2);
+    expect([spare['X-Data-Source'], spare['Cache-Control']]).toEqual(['Eurostat', 's-maxage=900']);
   });
 });
