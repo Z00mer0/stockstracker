@@ -53,6 +53,9 @@ for (const [name, vp] of [['mobile', { width: 390, height: 844 }], ['desktop', {
     await expect(page.getByRole('button', { name: 'Straty (3)' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Zyski (1)' })).toBeVisible();
     await expect(page.getByRole('checkbox', { name: /BTC/ })).toHaveCount(0);
+    // Nagłówek tabeli w jednym wierszu (na telefonie go nie ma)
+    const head = await page.getByText('Instrument', { exact: true }).evaluate(e => e.parentElement.offsetHeight);
+    expect(head).toBeLessThan(name === 'mobile' ? 1 : 60);
     const pko = page.locator('li').filter({ has: page.getByRole('checkbox', { name: 'Sprzedaż PKO.WA w symulacji' }) });
     await expect(pko).toContainText('≈'); // brak historii → przybliżenie
     // PKO: 30 × (62 − 70) = −240
