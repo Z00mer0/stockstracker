@@ -1347,6 +1347,19 @@ def _market_valuation(symbol):
             'forwardPE': raw('summaryDetail', 'forwardPE') or raw('defaultKeyStatistics', 'forwardPE')}
 
 
+def _keep_newest(symbol, data):
+    """Źródło potrafi cofnąć najnowszy okres, który już podało (Yahoo: Allegro, III kwartał 2026) — zostaje ten z bazy."""
+    if not DATABASE_URL:
+        return data
+    with _conn() as c, c.cursor() as cur:
+        cur.execute(f"SELECT data_json FROM financials WHERE symbol=%s AND period=%s AND {_FROM_SOURCE}", (symbol, data['period']))
+        row = cur.fetchone()
+    old = json.loads(row[0]) if row else {}
+    if old.get('version') != data['version'] or not old.get('periods') or old['periods'][0]['date'][:7] <= data['periods'][0]['date'][:7]:
+        return data
+    return fundamentals.with_newer(data, old)
+
+
 def _fetch_financials(symbol, period):
     """Sprawozdania spółki (fundamentals.py): Yahoo, a gdy nie ma — dla GPW
     Bankier i Biznesradar, dla USA raporty SEC. Bez kwartałów — dane roczne."""
@@ -1394,6 +1407,10 @@ def _fetch_financials(symbol, period):
             data = _with_latest_reports(symbol, data)
         except Exception as e:
             log.warning(f'[financials/espi] {symbol}: {type(e).__name__}: {e}')
+    try:
+        data = _keep_newest(symbol, data)
+    except Exception as e:
+        log.warning(f'[financials/zapisane] {symbol}: {type(e).__name__}: {e}')
     data['valuation']['sharesOutstanding'] = fundamentals.listed_shares(symbol, data, us)
     try:
         data['valuation'].update({k: v for k, v in _market_valuation(symbol).items() if v is not None})
@@ -5234,11 +5251,13 @@ def _gpw_isins():
             if len(found) < 100:
                 raise ValueError(f'tylko {len(found)} spółek')
             _GPW_ISINS.update(until=time.time() + 86400, map=found)
+            if not DATABASE_URL:
+                return found
             with _conn() as c, c.cursor() as cur:
                 psycopg2.extras.execute_values(cur, "INSERT INTO gpw_isins (ticker, isin) VALUES %s ON CONFLICT (ticker) DO UPDATE SET isin=EXCLUDED.isin", list(found.items()))
         except Exception as e:
             log.warning(f'[raporty] tabela spółek GPW: {type(e).__name__}: {e}')
-    if not _GPW_ISINS['map']:
+    if not _GPW_ISINS['map'] and DATABASE_URL:
         with _conn() as c, c.cursor() as cur:
             cur.execute('SELECT ticker, isin FROM gpw_isins')
             _GPW_ISINS['map'] = dict(cur.fetchall())

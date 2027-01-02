@@ -8,6 +8,7 @@ Nieudany przebieg w GitHub Actions wysyła e-mail do właściciela repozytorium.
 import datetime
 import json
 import sys
+import time
 import urllib.request
 
 import fundamentals
@@ -15,7 +16,7 @@ import server
 
 BASE = server.QUOTES_BASE
 TODAY = datetime.date.today()
-results = []
+results, checks = [], {}
 
 
 def get(url, as_json=True):
@@ -32,6 +33,7 @@ def age(day):
 def check(name, limit_days=None):
     """Funkcja zwraca opis (i datę danych, gdy jest limit wieku) albo rzuca."""
     def wrap(f):
+        checks[name] = lambda: wrap(f)
         try:
             text, day = f() if limit_days is not None else (f(), None)
             old = limit_days is not None and age(day) > limit_days
@@ -143,6 +145,14 @@ def _():
     return f'{len(rows)} wyników'
 
 
+# Druga próba po chwili, tylko tego, co zawiodło: serwer mógł spać, a pojedyncza przerwa źródła to nie awaria.
+failed = [name for ok, name, _ in results if not ok]
+if failed:
+    print('Ponawiam za 2 minuty:', ', '.join(f'{name} ({text})' for ok, name, text in results if not ok), flush=True)
+    time.sleep(120)
+    results = [r for r in results if r[0]]
+    for name in failed:
+        checks[name]()
 for ok, name, text in results:
     print('OK  ' if ok else 'BŁĄD', name, '—', text)
 if not all(ok for ok, *_ in results):

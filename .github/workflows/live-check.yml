@@ -20,5 +20,4 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install -r requirements.txt
-      # Druga próba po chwili: serwer mógł spać, a pojedyncza przerwa to nie awaria.
-      - run: python live_check.py || (sleep 120 && python live_check.py)
+      - run: python live_check.py
