@@ -1,4 +1,5 @@
 """Konto: limity prób logowania, sesje po zmianie hasła, potwierdzanie hasłem, zapis portfela."""
+import http.client
 import json
 import os
 import sys
@@ -11,6 +12,7 @@ from pathlib import Path
 
 os.environ.pop('DATABASE_URL', None)
 os.environ['TRUSTED_PROXY_COUNT'] = '1'
+os.environ['RENDER'] = 'true'
 sys.path.insert(0, str(Path(__file__).parent))
 import server                                    # noqa: E402
 
@@ -88,5 +90,52 @@ assert not any(map(ok, ('http://fcm.googleapis.com/x', 'https://127.0.0.1/x', 'h
 post('/api/2fa/setup', {}, cookie=other)
 assert post('/api/2fa/enable', {'code': '000000'}, '7.0.0.1', other)[0] == 403
 assert post('/api/2fa/enable', {'code': '000000', 'password': 'haslo-drugie'}, '7.0.0.1', other)[0] == 400
+
+# 8. Wyłączanie logowania dwuetapowego też liczy nieudane próby hasła.
+server._rl_store.clear()
+tries = [post('/api/2fa/disable', {'password': 'zle'}, f'8.0.0.{i}', other, hop=f'8.8.8.{i}')[0] for i in range(server._RL_ACC_MAX + 1)]
+assert tries == [403] * server._RL_ACC_MAX + [429], tries
+
+# 9. Poza Renderem nagłówka CF-Connecting-IP nikt nie sprawdza, więc nie może omijać limitu pośrednika.
+server._rl_store.clear()
+del os.environ['RENDER']
+tries = [login('x', f'9.0.{i}.1', f'nikt{i}', hop=f'9.9.{i}.9')[0] for i in range(server._RL_HOP_MAX + 1)]
+assert set(tries[:-1]) == {401} and tries[-1] == 429, tries
+
+# 10. Hasło dłuższe niż przyjmuje bcrypt: zrozumiały komunikat. Nazwy kont demo (kasowanych po dobie) są zajęte.
+server._rl_store.clear()
+status, answer, _ = post('/api/register', {'username': 'dlugie', 'password': 'ąćęł' * 10}, '10.0.0.1')
+assert status == 400 and 'za długie' in answer['error'], answer
+assert post('/api/register', {'username': 'demo-1-abc', 'password': 'haslo-czwarte'}, '10.0.0.2')[0] == 409
+
+# 11. HEAD nie zdradza plików z katalogu serwera.
+for name in ('/server.py', '/.git/config', '/assets/../../../server.py'):
+    c = http.client.HTTPConnection('127.0.0.1', srv.server_port)
+    c.request('HEAD', name)
+    assert c.getresponse().status == 404, name
+
+# 12. Obcy, celowo myląc hasło, nie blokuje osoby na jej urządzeniu; ze znanego urządzenia też nie zgaduje się bez końca.
+server._rl_store.clear()
+def cookies_after(path, body, cookie=''):
+    c = http.client.HTTPConnection('127.0.0.1', srv.server_port)
+    c.request('POST', path, json.dumps(body), {'X-Forwarded-For': '11.0.0.1', 'Cookie': cookie})
+    r = c.getresponse(); r.read()
+    return r.status, '; '.join(v.split(';')[0] for k, v in r.getheaders() if k == 'Set-Cookie' and v.startswith(server._DEVICE_COOKIE))
+_, device = cookies_after('/api/register', {'username': 'ofiara', 'password': 'haslo-ofiary'})
+assert device
+for i in range(server._RL_ACC_MAX):
+    assert post('/api/login', {'username': 'ofiara', 'password': 'zle'}, f'12.0.0.{i}', hop=f'12.1.0.{i}')[0] == 401
+assert post('/api/login', {'username': 'ofiara', 'password': 'haslo-ofiary'}, '12.0.1.1')[0] == 429
+assert cookies_after('/api/login', {'username': 'ofiara', 'password': 'haslo-ofiary'}, device)[0] == 200
+server._rl_store.clear()
+tries = [post('/api/login', {'username': 'ofiara', 'password': 'zle'}, f'13.0.0.{i}', device, hop=f'13.1.0.{i}')[0] for i in range(server._RL_ACC_MAX + 1)]
+assert tries[-1] == 429, tries
+# 13. NaN i 1e999 nie wchodzą do danych: przeglądarka nie odczytałaby potem odpowiedzi.
+for raw in ('{"a": ' + '9' * 400 + '}', '{"a": NaN}', '{"a": -Infinity}', '{"a": 1e999}', '{"a":' + '[' * 200000):
+    try:
+        server._body_json(raw); assert False, raw[:20]
+    except ValueError:
+        pass
+assert server._body_json('{"a": [1.5, -2, 0, 1e-9, null]}') == {'a': [1.5, -2, 0, 1e-9, None]}
 srv.shutdown()
 print('OK test_account_security')

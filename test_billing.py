@@ -137,7 +137,7 @@ assert '_is_pro(username)' in re.search(r'def _run_espi_pushes.*?\ndef ', src, r
 gone = re.search(r"path == '/api/account/delete':.*?_session_drop_all", src, re.S).group(0)
 assert gone.index('billing.cancel_all') < gone.index('_delete_user_rows')
 # ── zgody: rejestracja i zakup; oświadczenie zapisane, zanim ruszy Stripe, i zostaje po usunięciu konta ──
-assert "body.get('terms') != TERMS_VERSION" in re.search(r"path == '/api/register':.*?save_user", src, re.S).group(0)
+assert "body.get('terms') != TERMS_VERSION" in re.search(r"path == '/api/register':.*?create_user", src, re.S).group(0)
 for order in (('billing.close_checkouts', '_billing_sync(row)', 'already_active', 'billing.checkout_url'),):      # najpierw unieważnienie, potem pytanie o abonament
     part = src[src.index("path == '/api/billing/checkout'"):]
     assert [part.index(x) for x in order] == sorted(part.index(x) for x in order)

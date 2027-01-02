@@ -5,9 +5,12 @@ import { localDate } from './localDate.js';
 
 const stamp = () => localDate();
 
+// Tekst zaczynający się jak formuła (np. opis wpisany przez osobę z dostępem) Excel by wykonał; apostrof robi z niego zwykły tekst.
+const plain = v => (typeof v === 'string' && /^[=+\-@\t\r]/.test(v) && Number.isNaN(Number(v)) ? `'${v}` : String(v));
+
 // Tekst CSV: każda komórka w cudzysłowie, cudzysłowy w treści podwojone.
 export function toCsv(headers, rows) {
-  return [headers, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+  return [headers, ...rows].map(r => r.map(v => `"${plain(v).replace(/"/g, '""')}"`).join(',')).join('\n');
 }
 
 function downloadCsv(headers, rows, fileName) {

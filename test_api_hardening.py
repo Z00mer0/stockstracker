@@ -18,6 +18,9 @@ if leaks:
     fails.append(f'{len(leaks)}× odpowiedź 500 z treścią wyjątku')
 if 'def send_server_error' not in src:
     fails.append('brak send_server_error')
+# Przeglądarka blokuje obce skrypty, a nie tylko je zgłasza.
+if '"Content-Security-Policy"' not in (Path(__file__).parent / 'vercel.json').read_text():
+    fails.append('Content-Security-Policy nie blokuje')
 # Duża odpowiedź skompresowana, gdy przeglądarka to umie; mała i dla starego klienta — wprost
 import gzip, io, json                              # noqa: E401, E402
 sys.path.insert(0, str(Path(__file__).parent))

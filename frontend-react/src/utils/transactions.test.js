@@ -5,6 +5,12 @@ import { toCsv, transactionHeaders, transactionRows } from './exporters.js';
 import pl from '../translations/pl.js';
 import en from '../translations/en.js';
 
+describe('toCsv', () => {
+  it('opis udający formułę jest zwykłym tekstem, a liczby zostają liczbami', () => {
+    expect(toCsv(['a'], [['=HYPERLINK("http://x")'], ['@SUM(1)'], [-5.2], ['-5.2'], ['zwykły']])).toBe('"a"\n"\'=HYPERLINK(""http://x"")"\n"\'@SUM(1)"\n"-5.2"\n"-5.2"\n"zwykły"');
+  });
+});
+
 describe('groupDividends', () => {
   const D = (symbol, date, price, extra) => ({ type: 'DIV', symbol, date, qty: null, price, currency: 'USD', ...extra });
   const fx = { PLN: 1, USD: 4, EUR: 5 };
