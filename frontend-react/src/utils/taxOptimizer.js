@@ -61,6 +61,35 @@ export function lossesFromHistory(incomes, year) {
     .map(l => ({ year: l.year, amount: round2(l.amount), deducted: round2(l.amount - l.remaining), oneTimeUsed: false }));
 }
 
+// Rok, za który zeznanie jest jeszcze przed nami: do końca kwietnia poprzedni.
+export const filingYear = today => Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) <= 4 ? 1 : 0);
+
+// Straty przed zeznaniem za `year`, gdy znamy stan sprzed zeznania za `asOf`: po drodze każdy
+// rok z dochodem odlicza tyle, ile pokazuje jego PIT-38, a rok ze stratą ją dokłada (chyba że wpisano ją ręcznie).
+export function lossesAt(losses, asOf, incomes, year) {
+  let list = losses;
+  for (let y = asOf; y < year; y++) {
+    const income = incomes[y] ?? 0;
+    if (income < 0) {
+      if (!list.some(l => l.year === y)) list = [...list, { year: y, amount: round2(-income), deducted: 0, oneTimeUsed: false }];
+      continue;
+    }
+    const { items } = priorLossDeduction(list, y, income);
+    list = list.map(l => {
+      const i = items.find(x => x.year === l.year);
+      return i?.take > 0 ? { ...l, deducted: round2(l.deducted + i.take), oneTimeUsed: l.oneTimeUsed || i.usesOneTime } : l;
+    });
+  }
+  return list;
+}
+
+// Straty do zeznania za `year`: wpisane przez użytkownika (stored: { losses, asOf }) albo z historii aplikacji.
+// null — dawniejszy rok, sprzed stanu, który znamy.
+export function lossesFor(year, { stored, incomes, today }) {
+  const asOf = stored ? stored.asOf : filingYear(today);
+  return year < asOf ? null : lossesAt(stored?.losses ?? lossesFromHistory(incomes, asOf), asOf, incomes, year);
+}
+
 // positions: [{ key, portfolioId, symbol, qty, price, avgPrice, rate, … }] —
 // rate = kurs NBP dla sprzedaży dziś (PLN: 1, brak: null).
 // openLots: z computePit38. Zakupy dopasowane do stanu pozycji: nadmiar

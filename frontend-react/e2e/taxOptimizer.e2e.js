@@ -109,3 +109,28 @@ test('optymalizator podatku — przegląd po angielsku', async ({ page, context,
   expect(text).not.toMatch(/txo_|tax_opt_|undefined|NaN/);
   expect(text).not.toMatch(/Straty|Zyski|Podatek|Zakup /);
 });
+
+test('straty wpisane w optymalizatorze liczą się w najbliższym zeznaniu, a na kolejny rok zostaje reszta', async ({ page, context, user }) => {
+  const y = Number(day().slice(0, 4)), filing = Number(day().slice(5, 7)) <= 4 ? y - 1 : y;
+  const p = await seedPortfolio(context.request, {
+    holdings: [{ symbol: 'CDR.WA', qty: 1, avgPrice: 200, currency: 'PLN' }],
+    transactions: [{ id: 'f1', type: 'BUY', symbol: 'PKO.WA', qty: 100, price: 30, currency: 'PLN', date: `${filing - 1}-02-03` },
+      { id: 'f2', type: 'SELL', symbol: 'PKO.WA', qty: 100, price: 60, currency: 'PLN', date: `${filing}-01-04` },
+      { id: 'f3', type: 'BUY', symbol: 'CDR.WA', qty: 1, price: 200, currency: 'PLN', date: `${filing}-01-04` }],
+  });
+  await context.request.post('/api/tax-losses', { data: { asOf: filing, losses: [{ year: filing - 3, amount: 4000, deducted: 1000, oneTimeUsed: true }] } });
+  await openApp(page, user, { portfolioId: p.id, path: '/closed' });
+  const card = page.locator('.card').filter({ has: page.locator('.card-title', { hasText: 'PIT-38' }) });
+  await expect(card.getByLabel('Rok podatkowy')).toHaveValue(String(filing));
+  await expect(card.getByText('190 zł', { exact: true }).first()).toBeVisible();      // (3000 − połowa z 4000) × 19%
+  if (filing === y) return;      // od maja: jeden i ten sam rok
+
+  await page.goto('/analysis?tab=tax');
+  await expect(page.getByText(/strata 4\s?000 zł · odliczono już 3\s?000 zł · zostało 1\s?000 zł/)).toBeVisible();
+  await expect(page.getByText(`Od strat odjęliśmy już to, co odliczy PIT-38 za ${filing}.`)).toBeVisible();
+  await page.getByRole('button', { name: 'Edytuj' }).click();
+  await expect(page.getByLabel('Odliczono już')).toHaveValue('1000');                  // stan sprzed tego zeznania
+  await page.getByRole('button', { name: 'Zapisz' }).click();
+  await expect(page.getByText('Zapisano straty z lat ubiegłych')).toBeVisible();
+  expect(await (await context.request.get('/api/tax-losses')).json()).toEqual({ asOf: filing, losses: [{ year: filing - 3, amount: 4000, deducted: 1000, oneTimeUsed: true }] });
+});

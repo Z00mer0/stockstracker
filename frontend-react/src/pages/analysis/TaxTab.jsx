@@ -14,7 +14,7 @@ import { usePit38, loadPit38Basis } from '../../hooks/usePit38.js';
 import { usePriorLosses } from '../../hooks/usePriorLosses.js';
 import { fetchFxRates } from '../../hooks/useFxBreakdown.js';
 import { lastSellDate } from '../../utils/taxHarvest.js';
-import { lossSaving, lossesFromHistory, optimizerPlan, withLots } from '../../utils/taxOptimizer.js';
+import { filingYear, lossSaving, lossesFor, optimizerPlan, withLots } from '../../utils/taxOptimizer.js';
 import { isCryptoSymbol } from '../../utils/crypto.js';
 import { isFundSymbol } from '../../utils/funds.js';
 import { localDate } from '../../utils/localDate.js';
@@ -85,11 +85,14 @@ export default function TaxTab({ enriched, accountType }) {
     };
   }), pit.openLots), [taxable, saleRates, pit.openLots, year, basis]);
 
-  const historyLosses = useMemo(
-    () => lossesFromHistory(Object.fromEntries(years.map(y => [y, forYear(y).totals.income])), year),
-    [years, forYear, year],
-  );
-  const losses = stored ?? historyLosses;
+  // Do końca kwietnia przed nami jest jeszcze zeznanie za poprzedni rok: wpisuje się stan sprzed niego,
+  // a to, co ono odliczy, zdejmujemy tu sami.
+  const filing = filingYear(today);
+  const { losses, toEdit } = useMemo(() => {
+    const ctx = { stored, today, incomes: Object.fromEntries(years.map(y => [y, forYear(y).totals.income])) };
+    const all = lossesFor(year, ctx);
+    return { losses: all, toEdit: [...(lossesFor(filing, ctx) ?? []).filter(l => l.year < filing), ...all.filter(l => l.year >= filing)] };
+  }, [years, forYear, year, filing, stored, today]);
 
   const [selection, setSelection] = useState({});
   const [expanded, setExpanded] = useState(() => new Set());
@@ -120,8 +123,8 @@ export default function TaxTab({ enriched, accountType }) {
 
   const priorLosses = (
     <PriorLossesCard
-      year={year} stored={stored} loading={lossesLoading} historyLosses={historyLosses}
-      items={plan.after.items} onSave={saveLosses}
+      year={year} filing={filing} fromHistory={!stored} loading={lossesLoading} losses={losses} toEdit={toEdit}
+      items={plan.after.items} onSave={list => saveLosses(list, filing)}
     />
   );
   const disclaimer = <p className="rounded-card-sm border border-line bg-panel-2 px-4 py-3 text-tiny leading-relaxed text-faint">{t('txo_disclaimer')}</p>;

@@ -6,8 +6,9 @@ import { useLanguage, useT } from '../context/LanguageContext';
 import { usePrivacy } from '../context/PrivacyContext';
 import { usePit38, loadPit38Basis, PIT38_BASIS_KEY } from '../hooks/usePit38.js';
 import { lsSet } from '../utils/safeStorage.js';
+import { localDate } from '../utils/localDate.js';
 import { pit38CSV, lossCarryForward } from '../utils/pit38.js';
-import { lossesFromHistory, taxFor } from '../utils/taxOptimizer.js';
+import { lossesFor, taxFor } from '../utils/taxOptimizer.js';
 import { usePriorLosses } from '../hooks/usePriorLosses.js';
 import { ProHint } from './ProGate.jsx';
 import YearEndBanner from './YearEndBanner.jsx';
@@ -35,23 +36,24 @@ export default function Pit38Card() {
   const { rows, totals, crypto, dividends } = pit;
   const hasCrypto = crypto.sales > 0 || crypto.cost > 0 || crypto.carriedIn > 0;
   const hasDivs = dividends.count > 0;
-  // Straty z poprzednich lat — odliczenie w wybranym roku. Bieżący rok tak
-  // jak w optymalizatorze podatku: straty wpisane przez użytkownika albo
-  // z historii aplikacji, z jednorazowym odliczeniem (utils/taxOptimizer.js).
-  // Lata miniona — z historii aplikacji, po 50% rocznie.
+  // Straty z poprzednich lat — odliczenie w wybranym roku. Bieżący rok i zeznanie, które
+  // jest przed nami, tak jak w optymalizatorze podatku: straty wpisane przez użytkownika
+  // albo z historii aplikacji, z jednorazowym odliczeniem (utils/taxOptimizer.js).
+  // Dawniejsze lata — z historii aplikacji, po 50% rocznie.
   const { stored, loading: lossesLoading } = usePriorLosses();
   const currentYear = new Date().getFullYear();
   const carry = useMemo(() => {
     const incomes = Object.fromEntries(saleYears.map(y => [y, forYear(y).totals.income]));
-    if (year !== currentYear) return lossCarryForward(incomes, year);
-    const r = taxFor(incomes[year] ?? 0, stored ?? lossesFromHistory(incomes, year), year);
-    return { ...r, losses: r.items.map(i => ({ year: i.year, remaining: i.remaining - i.take })).filter(l => l.remaining > 0.005) };
-  }, [forYear, saleYears, year, currentYear, stored]);
+    const prior = lossesFor(year, { stored, incomes, today: localDate() });
+    if (!prior) return lossCarryForward(incomes, year);
+    const r = taxFor(incomes[year] ?? 0, prior, year);
+    return { ...r, asOptimizer: true, losses: r.items.map(i => ({ year: i.year, remaining: i.remaining - i.take })).filter(l => l.remaining > 0.005) };
+  }, [forYear, saleYears, year, stored]);
   const taxAfter = carry.deduction > 0 ? carry.tax : totals.tax;
   const taxAll = taxAfter + crypto.tax + dividends.due;
-  // Bieżący rok: do wczytania strat z lat ubiegłych (/api/tax-losses) bez kwoty —
+  // Do wczytania strat z lat ubiegłych (/api/tax-losses) bez kwoty —
   // inaczej na chwilę mignąłby podatek bez nich.
-  const pending = lossesLoading && year === currentYear;
+  const pending = lossesLoading;
 
   const fmt = (v, d = 2) => (v == null ? '—' : v.toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d }));
   const years = useMemo(() => [...new Set([year, ...saleYears])].sort((a, b) => b - a), [year, saleYears]);
@@ -129,7 +131,7 @@ export default function Pit38Card() {
             {carry.losses.length > 0 && (
               <p>{t('pit38_loss_left')} <span className={blur}>{carry.losses.map(l => `${l.year}: ${fmt(l.remaining)} zł`).join(', ')}</span>.</p>
             )}
-            <p className="mt-1 text-tiny text-faint">{t(year === currentYear ? 'pit38_loss_note_current' : 'pit38_loss_note')}</p>
+            <p className="mt-1 text-tiny text-faint">{t(carry.asOptimizer ? 'pit38_loss_note_current' : 'pit38_loss_note')}</p>
           </Callout>
         )}
         {!loading && totals.missingRates > 0 && (

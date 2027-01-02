@@ -1909,6 +1909,8 @@ if DATABASE_URL:
                     username    TEXT PRIMARY KEY,
                     losses_json TEXT NOT NULL DEFAULT '[]'
                 )""")
+            # Stan strat sprzed zeznania za ten rok. Wpisy bez roku powstały w 2026.
+            cur.execute("ALTER TABLE user_tax_losses ADD COLUMN IF NOT EXISTS as_of INTEGER NOT NULL DEFAULT 2026")
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS user_journal (
                     username     TEXT PRIMARY KEY,
@@ -2587,19 +2589,19 @@ if DATABASE_URL:
 
     def load_tax_losses(username):
         with _conn() as c, c.cursor() as cur:
-            cur.execute("SELECT losses_json FROM user_tax_losses WHERE username=%s", (username,))
+            cur.execute("SELECT losses_json, as_of FROM user_tax_losses WHERE username=%s", (username,))
             row = cur.fetchone()
-        return json.loads(row[0]) if row else None
+        return {'losses': json.loads(row[0]), 'asOf': row[1]} if row else {'losses': None, 'asOf': None}
 
-    def save_tax_losses(username, losses):
+    def save_tax_losses(username, losses, as_of):
         with _conn() as c, c.cursor() as cur:
             if losses is None:
                 cur.execute("DELETE FROM user_tax_losses WHERE username=%s", (username,))
                 return
             cur.execute("""
-                INSERT INTO user_tax_losses (username, losses_json) VALUES (%s, %s)
-                ON CONFLICT (username) DO UPDATE SET losses_json = EXCLUDED.losses_json
-            """, (username, json.dumps(losses)))
+                INSERT INTO user_tax_losses (username, losses_json, as_of) VALUES (%s, %s, %s)
+                ON CONFLICT (username) DO UPDATE SET losses_json = EXCLUDED.losses_json, as_of = EXCLUDED.as_of
+            """, (username, json.dumps(losses), as_of))
 
     def load_journal(username):
         with _conn() as c, c.cursor() as cur:
@@ -3000,16 +3002,17 @@ else:
     def load_tax_losses(username):
         f = BASE / f'taxlosses_{username}.json'
         try:
-            return json.loads(f.read_text(encoding='utf-8')) if f.exists() else None
+            saved = json.loads(f.read_text(encoding='utf-8'))
+            return saved if isinstance(saved, dict) else {'losses': saved, 'asOf': 2026}
         except Exception:
-            return None
+            return {'losses': None, 'asOf': None}
 
-    def save_tax_losses(username, losses):
+    def save_tax_losses(username, losses, as_of):
         f = BASE / f'taxlosses_{username}.json'
         if losses is None:
             f.unlink(missing_ok=True)
             return
-        f.write_text(json.dumps(losses), encoding='utf-8')
+        f.write_text(json.dumps({'losses': losses, 'asOf': as_of}), encoding='utf-8')
 
     def load_journal(username):
         f = BASE / f'journal_{username}.json'
@@ -7763,7 +7766,7 @@ class Handler(SimpleHTTPRequestHandler):
             if not username:
                 self.send_json(401, {'error': 'unauthorized'}); return
             try:
-                self.send_json(200, {'losses': load_tax_losses(username)})
+                self.send_json(200, load_tax_losses(username))
             except Exception as e:
                 self.send_server_error(e)
 
@@ -9692,11 +9695,17 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 body = self.read_json(max_size=8 * 1024)
                 losses = _clean_tax_losses(body.get('losses'))
+                as_of = body.get('asOf')
+                if as_of is None:            # wcześniejsza wersja aplikacji
+                    today = datetime.datetime.now(_WARSAW).date()
+                    as_of = today.year - (today.month <= 4)
+                if not isinstance(as_of, int) or isinstance(as_of, bool) or not 2000 <= as_of <= 2100:
+                    raise ValueError('bad asOf')
             except ValueError as e:
                 self.send_json(400, {'error': str(e)}); return
             try:
-                save_tax_losses(username, losses)
-                self.send_json(200, {'ok': True, 'losses': losses})
+                save_tax_losses(username, losses, as_of)
+                self.send_json(200, {'ok': True, 'losses': losses, 'asOf': None if losses is None else as_of})
             except Exception as e:
                 self.send_server_error(e)
 
