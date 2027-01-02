@@ -30,6 +30,7 @@ class _RealDictCursor: pass
 
 
 SOLD = set()      # portfele ze sprzedażą albo dywidendą
+LAST_TRADE = {}   # pid -> dzień ostatniej transakcji
 
 
 class FakeCursor:
@@ -46,8 +47,15 @@ class FakeCursor:
         self.rows = []
 
         if 'SELECT id FROM portfolio_list' in s:
-            self.rows = [{'id': pid} if self.dict_rows else (pid,)
-                         for pid in HOLDINGS.keys()]
+            pids = list(HOLDINGS)
+            if 'NOT EXISTS' in s:      # miniona noc: z wcześniejszym zapisem i bez późniejszych transakcji
+                pids = [x for x in pids if any(q == x and d < p[0] for q, d in SNAPSHOTS_WRITTEN) and (x, p[1]) not in SNAPSHOTS_WRITTEN and LAST_TRADE.get(x, '') <= p[2]]
+            self.rows = [{'id': pid} if self.dict_rows else (pid,) for pid in pids]
+
+        elif 'COUNT(s.date) FROM (SELECT DISTINCT portfolio_id' in s:
+            day, since, _ = (x.isoformat() for x in p)
+            active = {pid for pid, d in SNAPSHOTS_WRITTEN if since <= d < day}
+            self.rows = [(len(active), sum((pid, day) in SNAPSHOTS_WRITTEN for pid in active))]
 
         elif 'FROM portfolio_holdings' in s and 'qty>0' in s:
             pid = p[0]
@@ -476,6 +484,32 @@ demo = check_demo('demo z notowań')
 check('demo z notowań: cena zakupu z tamtego dnia', all(180 < x['price'] < 400 for x in demo['transactions'] if x['type'] == 'BUY'), demo['transactions'])
 check('demo z notowań: kursy pobrane raz na dzień', len(asked) == 6, len(asked))
 server.urllib.request.urlopen = real_open
+
+
+# ── Serwer nie działał przez dwie noce: brakujące dni z zamknięć i kursów z tamtych dni ──
+reset()
+ago = lambda n: (datetime.date.today() - datetime.timedelta(days=n)).isoformat()
+HOLDINGS.update({pid: [{'symbol': 'AAPL', 'qty': 10, 'avg_price': 150.0, 'currency': 'USD'}] for pid in ('bez zmian', 'po zakupie', 'nowy', 'zapisany')})
+CASH['bez zmian'] = [{'currency': 'PLN', 'amount': 100.0}]
+LAST_TRADE.update({'bez zmian': ago(30), 'po zakupie': ago(1), 'nowy': ago(30)})
+for n in (7, 6, 5, 4, 1):
+    for pid in ('bez zmian', 'po zakupie', 'zapisany'):
+        SNAPSHOTS_WRITTEN[(pid, ago(n))] = {'total': 1.0, 'invested': 1.0, 'fx_json': '{}', 'capital': 5000.0, 'capital_native': None}
+SNAPSHOTS_WRITTEN[('zapisany', ago(3))] = SNAPSHOTS_WRITTEN[('zapisany', ago(2))] = {'total': 2.0, 'invested': 1.0, 'fx_json': '{}', 'capital': 5000.0, 'capital_native': None}
+SNAPSHOTS_WRITTEN[('nowy', ago(1))] = {'total': 1.0, 'invested': 1.0, 'fx_json': '{}', 'capital': 5000.0, 'capital_native': None}
+before = dict(SNAPSHOTS_WRITTEN)
+d = lambda n: datetime.date.today() - datetime.timedelta(days=n)
+real_closes, real_hist, fetched = server._month_closes, server._nbp_historical_rates, []
+server._month_closes = lambda sym: (fetched.append(sym), ([(d(4), 200.0), (d(3), 210.0), (d(1), 300.0)], 'USD'))[1]      # dwa dni temu giełda nie działała
+server._nbp_historical_rates = lambda dates, currencies: {x: {'PLN': 1.0, 'USD': 4.0 if x == ago(3) else 4.1, 'EUR': 4.3, 'GBP': 5.1} for x in dates}
+server._fill_missed_snapshots()
+server._fill_missed_snapshots()      # drugi raz: nic nowego
+new = {k: v for k, v in SNAPSHOTS_WRITTEN.items() if k not in before}
+check('brakujące noce: tylko portfel bez późniejszych zmian i z wcześniejszym zapisem', set(new) == {('bez zmian', ago(3)), ('bez zmian', ago(2))}, sorted(new))
+check('brakująca noc: zamknięcie i kurs waluty z tamtego dnia', abs(new[('bez zmian', ago(3))]['total'] - (10 * 210 * 4.0 + 100)) < .01, new)
+check('noc w dniu bez sesji: ostatnie zamknięcie', abs(new[('bez zmian', ago(2))]['total'] - (10 * 210 * 4.1 + 100)) < .01 and new[('bez zmian', ago(2))]['capital'] == 5000.0, new)
+check('zapisane dni bez zmian, kursy pobrane raz', all(SNAPSHOTS_WRITTEN[k] == v for k, v in before.items()) and fetched == ['AAPL'] and not SYMBOL_PRICE_CACHE, fetched)
+server._month_closes, server._nbp_historical_rates = real_closes, real_hist
 
 
 print()

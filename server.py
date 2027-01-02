@@ -5184,9 +5184,27 @@ def _fetch_gpw_calendar(symbol, today):
     name, events = gpw_calendar.company_page(_bankier_page(f'notowania/akcje/{symbol[:-3]}/kalendarium'), _WARSAW)
     if not name and not events:
         raise ValueError('nieznany układ strony')
-    entry = gpw_calendar.entry(events, _GPW_DIVS['rows'].get(name, []), today)
+    rows, partial = _GPW_DIVS['rows'].get(name, []), {}
+    entry = gpw_calendar.entry(events, rows, today)
+    if not entry['earnings']:                    # od 1 stycznia strona pokazuje tylko nowy rok
+        try:
+            entry = gpw_calendar.entry(events + _gpw_report_days(symbol), rows, today)
+        except Exception as e:
+            log.warning(f'[calendar/gpw] {symbol}: {type(e).__name__}')
+            partial = {'partial': True}          # ponowimy za godzinę
     first = entry['dividends'][0] if entry['dividends'] else {}
-    return {**entry, **{k: first.get(k) for k in ('exDate', 'payDate', 'amount', 'currency')}, 'amountApprox': False, 'equity': True}
+    return {**entry, **{k: first.get(k) for k in ('exDate', 'payDate', 'amount', 'currency')}, 'amountApprox': False, 'equity': True, **partial}
+
+
+def _gpw_report_days(symbol):
+    """Dni raportów okresowych spółki z listy GPW, w postaci wydarzeń kalendarza."""
+    isin = _gpw_isins().get(symbol[:-3])
+    if not isin:
+        return []
+    q = [('action', 'GPWEspiReportUnion'), ('start', 'ajaxSearch'), ('page', 'komunikaty'), ('format', 'html'), ('lang', 'PL'), ('offset', 0), ('limit', 100),
+         ('categoryRaports[]', 'ESPI'), *(('typeRaports[]', k) for k in ('RB', 'P', 'Q', 'O', 'R')), ('searchText', isin)]
+    rows = gpw_reports.listing(_gpw_page('ajaxindex.php?' + urllib.parse.urlencode(q)))
+    return [(d, '', 'Wyniki spółek') for d in gpw_reports.periodic_days(r for r in rows if r['isin'] == isin)]
 
 
 # ── RAPORTY SPÓŁEK (ESPI/EBI) ─────────────────────────────────────────────────
@@ -5895,17 +5913,21 @@ def _change_over_days(points, days=7):
     return (last_c / prev - 1) * 100
 
 
-def _fetch_week_change(symbol):
+def _month_closes(symbol):
+    """Zamknięcia z ostatniego miesiąca: ([(dzień, kurs)], waluta notowań)."""
     url = (f'https://query1.finance.yahoo.com/v8/finance/chart/'
            f'{urllib.parse.quote(_yahoo_symbol(symbol))}?interval=1d&range=1mo')
     req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'})
+    with urllib.request.urlopen(req, timeout=12) as r:
+        res = (json.loads(r.read().decode()).get('chart', {}).get('result') or [{}])[0]
+    closes = ((res.get('indicators') or {}).get('quote') or [{}])[0].get('close') or []
+    return [(datetime.datetime.fromtimestamp(ts, _WARSAW).date(), float(c))
+            for ts, c in zip(res.get('timestamp') or [], closes) if c], (res.get('meta') or {}).get('currency')
+
+
+def _fetch_week_change(symbol):
     try:
-        with urllib.request.urlopen(req, timeout=12) as r:
-            res = (json.loads(r.read().decode()).get('chart', {}).get('result') or [{}])[0]
-        closes = ((res.get('indicators') or {}).get('quote') or [{}])[0].get('close') or []
-        points = [(datetime.datetime.fromtimestamp(ts, _WARSAW).date(), float(c))
-                  for ts, c in zip(res.get('timestamp') or [], closes) if c]
-        return _change_over_days(points)
+        return _change_over_days(_month_closes(symbol)[0])
     except Exception as e:
         log.warning(f'[push] weekly change {symbol}: {e}')
         return None
@@ -10960,15 +10982,59 @@ def _load_symbol_price_cache(max_age_days=14):
         return {}
 
 
-def _run_daily_snapshots():
-    """Compute and save today's portfolio snapshots for ALL portfolios in the DB."""
+def _prices_on(symbols, day, closes):
+    """Ostatnie zamknięcie do dnia `day` włącznie. closes: pamięć zamknięć między dniami."""
+    import concurrent.futures as _cf
+    def load(sym):
+        try:
+            closes[sym] = _month_closes(sym)
+        except Exception as e:
+            log.warning(f'[snapshot] zamknięcia {sym}: {type(e).__name__}')
+    with _cf.ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(load, [s for s in symbols if s not in closes]))
+    out = {}
+    for sym in symbols:
+        points, currency = closes.get(sym) or ([], None)
+        price = next((c for d, c in reversed(points) if d <= day), None)
+        if price:
+            q = _pence_to_pounds({'price': price, 'currency': currency})
+            _QUOTE_CCY[sym] = q['currency']
+            out[sym] = q['price']
+    return out
+
+
+def _fill_missed_snapshots():
+    """Noce z ostatniego tygodnia, w które serwer nie działał, więc większość portfeli nie ma zapisu:
+    wartość z zamknięć i kursów NBP z tamtego dnia. Bez tego zysk z końca roku trafiał do następnego."""
+    today = datetime.date.today()
+    closes = {}
+    for day in (today - datetime.timedelta(days=n) for n in range(7, 0, -1)):
+        with _conn() as conn, conn.cursor() as cur:
+            cur.execute("""SELECT COUNT(*), COUNT(s.date) FROM (SELECT DISTINCT portfolio_id FROM portfolio_snapshots
+                                                                WHERE NOT rebuilt AND date < %s AND date >= %s) a
+                           LEFT JOIN portfolio_snapshots s ON s.portfolio_id=a.portfolio_id AND s.date=%s""",
+                        (day, day - datetime.timedelta(days=7), day))
+            active, saved = cur.fetchone()
+        if saved * 2 < active:
+            _run_daily_snapshots(day, closes)
+
+
+def _run_daily_snapshots(past=None, closes=None):
+    """Compute and save today's portfolio snapshots for ALL portfolios in the DB.
+    past: miniony dzień zamiast dzisiejszego — tylko portfele bez zapisu z tego dnia, w których nic się od niego nie zmieniło."""
     if not DATABASE_URL:
         return
-    today = datetime.date.today().isoformat()
+    today = (past or datetime.date.today()).isoformat()
     log.info(f'[snapshot] Starting daily snapshot job — {today}')
     try:
         with _conn() as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            cur.execute("SELECT id FROM portfolio_list")
+            if past:
+                cur.execute("""SELECT id FROM portfolio_list l
+                               WHERE EXISTS (SELECT 1 FROM portfolio_snapshots s WHERE s.portfolio_id=l.id AND s.date<%s)
+                                 AND NOT EXISTS (SELECT 1 FROM portfolio_snapshots s WHERE s.portfolio_id=l.id AND s.date=%s)
+                                 AND NOT EXISTS (SELECT 1 FROM portfolio_transactions t WHERE t.portfolio_id=l.id AND t.date>%s)""", (today, today, today))
+            else:
+                cur.execute("SELECT id FROM portfolio_list")
             all_pids = [r['id'] for r in cur.fetchall()]
 
         if not all_pids:
@@ -11002,18 +11068,19 @@ def _run_daily_snapshots():
             return
 
         # Fetch prices with .WA fallback
-        prices = _fetch_all_prices(list(all_symbols))
+        prices = _prices_on(list(all_symbols), past, closes) if past else _fetch_all_prices(list(all_symbols))
         log.info(f'[snapshot] Prices fetched: {len(prices)}/{len(all_symbols)} symbols')
 
         # Zapisz swiezo pobrane ceny do cache — sluza jako fallback nastepnym
         # razem, gdy Yahoo nie zwroci wszystkiego (patrz komentarz przy tabeli).
-        _update_symbol_price_cache(prices)
+        if not past:
+            _update_symbol_price_cache(prices)
         cached_prices = _load_symbol_price_cache(max_age_days=14)
 
         # Kursy NBP — snapshoty ZAWSZE w PLN (spójnie z klientem Dashboard).
         # Wcześniej scheduler zapisywał w walucie natywnej bez fx — powodowało
         # rozjazd jednostek między dniami zapisanymi przez klienta a scheduler.
-        fx_rates = _nbp_rates()
+        fx_rates = _nbp_historical_rates([today], [c for c in _nbp_rates() if c != 'PLN'])[today] if past else _nbp_rates()
 
         # Compute and upsert snapshot per portfolio.
         # Historia: PR #4000fb3 wprowadzil twardy wymog pelnego pokrycia, bo
@@ -11097,7 +11164,7 @@ def _run_daily_snapshots():
                 cur.execute(
                     "SELECT capital, capital_native FROM portfolio_snapshots "
                     "WHERE portfolio_id=%s AND date<%s AND capital IS NOT NULL "
-                    "ORDER BY date DESC LIMIT 1", (pid, today))
+                    "ORDER BY date DESC LIMIT 1", (pid, '9999-12-31' if past else today))
                 prev = cur.fetchone()
                 capital, capital_native = (prev[0], prev[1]) if prev else (None, None)
                 if not holdings and not prev:
@@ -11123,6 +11190,8 @@ def _run_daily_snapshots():
             log.info(f'[snapshot] WARNING — {len(skipped)} portfolios skipped '
                   f'(no prices available): {skipped}')
         log.info(f'[snapshot] Done — {saved}/{len(all_pids)} portfolios saved for {today}')
+        if past:
+            return
 
         # Refresh stale financial data for all portfolio symbols in a background thread
         import threading as _threading
@@ -11229,6 +11298,10 @@ def _snapshot_scheduler():
                 _run_daily_snapshots()
     except Exception as e:
         log.warning(f'[snapshot] catchup check error: {e}')
+    try:
+        _fill_missed_snapshots()
+    except Exception as e:
+        log.warning(f'[snapshot] brakujące noce: {e}')
 
     while True:
         try:
