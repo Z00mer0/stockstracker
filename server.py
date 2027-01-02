@@ -527,11 +527,12 @@ def _client_ip(handler) -> str:
 def _client_addrs(handler):
     """(adres użytkownika, adres pośrednika). Strona łączy się przez Vercela, więc ostatnie wpisy
     to pośrednicy wspólni dla wielu osób, a użytkownik jest pierwszy. Kto łączy się z serwerem
-    wprost, może pierwszy wpis podrobić — dlatego jest też (wyższy) limit pośrednika."""
+    wprost, może pierwszy wpis podrobić — dlatego jest też (wyższy) limit pośrednika.
+    CF-Connecting-IP ustawia Cloudflare stojący przed Renderem; gdzie indziej wpisałby go sobie sam klient."""
     if _TRUSTED_PROXIES <= 0:
         return handler.client_address[0], handler.client_address[0]
     first = handler.headers.get('X-Forwarded-For', '').split(',')[0].strip()[:64]
-    return first or handler.client_address[0], handler.headers.get('CF-Connecting-IP') or _client_ip(handler)
+    return first or handler.client_address[0], (handler.headers.get('CF-Connecting-IP') if os.environ.get('RENDER') else None) or _client_ip(handler)
 
 # ── PASSKEY (WebAuthn, Face ID / Touch ID / klucz sprzętowy) ─────────────────
 # Origin strony musi się zgadzać z domeną, dla której utworzono klucz (rp_id).
@@ -632,15 +633,37 @@ def _too_many_tries(handler) -> bool:
     return _rate_limited(client) or _rate_limited('hop:' + hop, _RL_HOP_MAX)
 
 
-def _account_locked(username) -> bool:
+_DEVICE_COOKIE = 'zyskomierz_device'
+
+
+def _device_mark(nonce, username, password_hash):
+    return hmac.new(password_hash.encode(), f'{username}|{nonce}'.encode(), hashlib.sha256).hexdigest()
+
+
+def _tries_of(handler, username):
+    """Licznik nieudanych prób na konto. Urządzenie, na którym ta osoba jest albo już była zalogowana, ma własny:
+    inaczej obcy, celowo myląc hasło, blokowałby jej logowanie. Nowe hasło unieważnia znaczniki urządzeń."""
+    if _session_user(handler) == username:
+        return f'acct:{username}:sesja'
+    for part in handler.headers.get('Cookie', '').split(';'):
+        name, _, value = part.strip().partition('=')
+        nonce, _, mark = value.partition('.')
+        if name == _DEVICE_COOKIE and re.fullmatch(r'[a-f0-9]{24}', nonce):
+            entry = load_users().get(username)
+            if entry and hmac.compare_digest(mark.encode(), _device_mark(nonce, username, entry['password_hash']).encode()):
+                return f'acct:{username}:{nonce}'
+    return 'acct:' + username
+
+
+def _account_locked(handler, username) -> bool:
     """Za dużo nieudanych prób na to konto (samo sprawdzenie, bez zliczania)."""
-    now = time.time()
+    now, key = time.time(), _tries_of(handler, username)
     with _rl_lock:
-        return sum(now - t < _RL_WINDOW for t in _rl_store.get('acct:' + username, [])) >= _RL_ACC_MAX
+        return sum(now - t < _RL_WINDOW for t in _rl_store.get(key, [])) >= _RL_ACC_MAX
 
 
-def _account_failed(username):
-    _rate_limited('acct:' + username, _RL_ACC_MAX)
+def _account_failed(handler, username):
+    _rate_limited(_tries_of(handler, username), _RL_ACC_MAX)
 
 
 _ACCOUNT_LOCKED = {'ok': False, 'error': 'Za dużo nieudanych prób na tym koncie. Spróbuj ponownie za 15 minut.'}
@@ -660,6 +683,8 @@ def _weak_password(password, username):
     """Dlaczego hasło jest za słabe → komunikat albo None."""
     if len(password) < 8:
         return 'Hasło musi mieć co najmniej 8 znaków'
+    if len(password.encode()) > 72:                  # tyle przyjmuje bcrypt
+        return 'Hasło jest za długie. Zmieść się w 72 znakach (polskie litery liczą się podwójnie).'
     if password.lower() in _COMMON_PASSWORDS or password.lower() == username or len(set(password)) < 3:
         return 'To hasło jest zbyt łatwe do odgadnięcia. Wybierz inne.'
     return None
@@ -719,6 +744,29 @@ class _AllowlistRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 _proxy_opener = urllib.request.build_opener(_AllowlistRedirectHandler)
+
+def _finite(text):
+    try:
+        value = float(text)
+    except (TypeError, OverflowError):
+        value = math.nan
+    if not math.isfinite(value):
+        raise ValueError('Nieprawidłowa liczba')
+    return value
+
+
+def _whole(text):
+    _finite(text)
+    return int(text)
+
+
+def _body_json(raw):
+    """JSON od użytkownika. Python przyjmuje NaN i 1e999, a przeglądarka potem nie odczyta takiej odpowiedzi — portfel by się nie otwierał."""
+    try:
+        return json.loads(raw, parse_float=_finite, parse_int=_whole, parse_constant=_finite)
+    except RecursionError:
+        raise ValueError('Nieprawidłowy JSON') from None
+
 
 def _str(val, max_len: int, field: str) -> str:
     """Assert val is a string, strip whitespace, enforce max_len."""
@@ -2055,6 +2103,8 @@ if DATABASE_URL:
             # wygasłe tokeny i tak są odrzucane przy odczycie — to tylko żeby
             # tabela nie puchła w nieskończoność
             cur.execute("DELETE FROM sessions WHERE created_at < NOW() - INTERVAL '30 days'")
+            # Dawne sesje (pełny token, 48 znaków) → skrót, bez wylogowywania nikogo. Zob. _session_hash.
+            cur.execute("UPDATE sessions SET token=encode(sha256(token::bytea), 'hex') WHERE length(token)=48")
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS portfolio_bonds (
                     portfolio_id TEXT PRIMARY KEY,
@@ -2186,6 +2236,13 @@ if DATABASE_URL:
                   SET display_name  = EXCLUDED.display_name,
                       password_hash = EXCLUDED.password_hash
             """, (username, display_name, password_hash))
+
+    def create_user(username, display_name, password_hash):
+        """Nowe konto; False, gdy nazwa jest zajęta. Jednym poleceniem: dwie rejestracje naraz trafiały na to samo konto."""
+        with _conn() as c, c.cursor() as cur:
+            cur.execute("INSERT INTO users (username, display_name, password_hash) VALUES (%s, %s, %s) ON CONFLICT (username) DO NOTHING",
+                        (username, display_name, password_hash))
+            return cur.rowcount == 1
 
     def save_recovery_codes(username, code_hashes):
         with _conn() as c, c.cursor() as cur:
@@ -2356,6 +2413,11 @@ if DATABASE_URL:
             if _num(v) is None:
                 fixed.append(f'gotówka {k}={v}'); continue
             cash[k] = v
+        # Baza przyjmuje też „NaN” wpisane jako tekst; _finite zgłasza ValueError.
+        days = [data.get(k) or {} for k in ('snapshots', 'snapshotsInvested', 'snapshotsCapital')]
+        for v in [*(t.get(k) for t in txs for k in ('qty', 'price')), *(a.get('value') for a in data.get('otherAssets') or []), *(v for d in days for v in d.values())]:
+            if v is not None:
+                _finite(v)
         if fixed:
             log.warning(f'[save] portfolio {portfolio_id}: poprawione/pominięte wiersze: {fixed[:20]}')
         return {**data, 'portfolio': {**(data.get('portfolio') or {}), 'holdings': holdings},
@@ -2876,6 +2938,12 @@ else:
         users[username] = entry
         USERS_FILE.write_text(json.dumps(users, ensure_ascii=False, indent=2), encoding='utf-8')
 
+    def create_user(username, display_name, password_hash):
+        if username in load_users():
+            return False
+        save_user(username, display_name, password_hash)
+        return True
+
     def save_recovery_codes(username, code_hashes):
         users = load_users()
         if username in users:
@@ -3112,7 +3180,7 @@ else:
         return _wrapped
 
     for _fname in (
-        'load_users', 'save_user', 'save_recovery_codes', 'save_totp_secret',
+        'load_users', 'save_user', 'create_user', 'save_recovery_codes', 'save_totp_secret',
         'load_data', 'save_data', '_read_pfile', '_write_pfile',
         'list_portfolios', 'create_portfolio', 'update_portfolio', 'delete_portfolio',
         'load_portfolio_data', 'save_portfolio_data', 'get_data_version',
@@ -3437,6 +3505,25 @@ def _email(value):
     if not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', v):
         raise ValueError('Podaj poprawny adres e-mail.')
     return v
+
+
+_MAX_ACCOUNT, _MAX_ACCOUNT_DEMO = 40 * 1024 * 1024, 4 * 1024 * 1024     # największa znana historia z XTB (16 tys. transakcji) to ok. 4 MB
+_MAX_PORTFOLIOS = 50
+_ACCOUNT_FULL = {'error': 'Konto zajmuje za dużo miejsca. Usuń nieużywany portfel i spróbuj ponownie.'}
+_SIZED_TABLES = ('portfolio_transactions', 'portfolio_import_snapshots', 'portfolio_other_assets', 'portfolio_snapshots', 'portfolio_holdings', 'portfolio_bonds')
+
+
+def _account_full(username=None, portfolio_id=None):
+    """Czy konto (albo właściciel portfela) przekracza limit miejsca — żeby jedna osoba nie zapchała wspólnej bazy."""
+    if not DATABASE_URL:
+        return False
+    with _conn() as c, c.cursor() as cur:
+        if portfolio_id:
+            cur.execute('SELECT user_id FROM portfolio_list WHERE id=%s', (portfolio_id,))
+            username = (cur.fetchone() or [''])[0]
+        size = ' + '.join(f'(SELECT COALESCE(SUM(pg_column_size(t.*)), 0) FROM {t} t WHERE t.portfolio_id IN (SELECT id FROM portfolio_list WHERE user_id=%(u)s))' for t in _SIZED_TABLES)
+        cur.execute(f'SELECT {size} + (SELECT COALESCE(SUM(pg_column_size(f.*)), 0) FROM financials_own f WHERE f.username=%(u)s)', {'u': username})
+        return cur.fetchone()[0] > (_MAX_ACCOUNT_DEMO if username.startswith('demo-') else _MAX_ACCOUNT)
 
 
 def _user_by_email(email):
@@ -3786,6 +3873,11 @@ def _demo_seed_data():
 _SESSION_TTL = 30 * 86400   # 30 dni
 
 
+def _session_hash(token):
+    """W bazie jest tylko skrót: kto zobaczy jej kopię, nie zaloguje się na cudze konto."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
 def _session_put(token, username):
     """Zapisuje nową sesję w pamięci i w bazie; przy okazji czyści wygasłe wpisy."""
     SESSIONS[token] = (username, time.time())
@@ -3796,7 +3888,7 @@ def _session_put(token, username):
     if DATABASE_URL:
         try:
             with _conn() as c, c.cursor() as cur:
-                cur.execute("INSERT INTO sessions (token, username) VALUES (%s,%s) ON CONFLICT (token) DO NOTHING", (token, username))
+                cur.execute("INSERT INTO sessions (token, username) VALUES (%s,%s) ON CONFLICT (token) DO NOTHING", (_session_hash(token), username))
         except Exception as e:
             log.warning(f'[sessions] persist failed: {e}')
 
@@ -3806,7 +3898,7 @@ def _session_drop(token):
     if DATABASE_URL:
         try:
             with _conn() as c, c.cursor() as cur:
-                cur.execute("DELETE FROM sessions WHERE token=%s", (token,))
+                cur.execute("DELETE FROM sessions WHERE token=%s", (_session_hash(token),))
         except Exception as e:
             log.warning(f'[sessions] delete failed: {e}')
 
@@ -3819,9 +3911,12 @@ def _session_drop_all(username, keep=None):
     if DATABASE_URL:
         try:
             with _conn() as c, c.cursor() as cur:
-                cur.execute("DELETE FROM sessions WHERE username=%s AND token<>%s", (username, keep or ''))
+                cur.execute("DELETE FROM sessions WHERE username=%s AND token<>%s", (username, _session_hash(keep or '')))
                 # Wylogowane urządzenie nie dostaje powiadomień; to, które zostaje, zgłosi się samo (claimPush).
                 cur.execute("DELETE FROM push_subscriptions WHERE username=%s", (username,))
+                cur.execute("DELETE FROM widget_tokens WHERE username=%s", (username,))
+                if not keep:            # nowe hasło bez starego: ktoś obcy mógł dodać własny klucz dostępu
+                    cur.execute("DELETE FROM passkeys WHERE username=%s", (username,))
         except Exception as e:
             log.warning(f'[sessions] purge failed: {e}')
 
@@ -3892,13 +3987,13 @@ def _session_user(handler):
         with _conn() as c, c.cursor() as cur:
             # wiek liczy baza — created_at jest TIMESTAMPTZ, a porównywanie go
             # w Pythonie wywracałoby się na strefach czasowych
-            cur.execute("SELECT username, EXTRACT(EPOCH FROM (NOW() - created_at)) FROM sessions WHERE token=%s", (token,))
+            cur.execute("SELECT username, EXTRACT(EPOCH FROM (NOW() - created_at)) FROM sessions WHERE token=%s", (_session_hash(token),))
             row = cur.fetchone()
             if not row:
                 return None
             username, age = row[0], float(row[1])
             if age > _SESSION_TTL:
-                cur.execute("DELETE FROM sessions WHERE token=%s", (token,))
+                cur.execute("DELETE FROM sessions WHERE token=%s", (_session_hash(token),))
                 return None
             SESSIONS[token] = (username, time.time() - age)
             return username
@@ -4040,6 +4135,20 @@ def _quote_is_current(symbol, quote, now=None):
 
 
 _QUOTES_CHUNK = 60   # MAX_SYMBOLS po stronie api/quotes.js
+# Paczka jest wspólna dla wszystkich kont, a api/quotes.js odrzuca listę dłuższą niż 1000 znaków:
+# bez tego jeden zmyślony „symbol” (długi albo z przecinkami) zabierałby kursy innym.
+_SYMBOL_RE = re.compile(r'[^\s,][^,]{0,39}')
+
+
+def _quote_chunks(symbols):
+    chunk = []
+    for s in symbols:
+        if len(chunk) == _QUOTES_CHUNK or len(','.join([*chunk, s])) > 1000:
+            yield chunk
+            chunk = []
+        chunk.append(s)
+    if chunk:
+        yield chunk
 
 
 def _prefill_quotes(symbols, price_cache):
@@ -4054,9 +4163,8 @@ def _prefill_quotes(symbols, price_cache):
     Symbole, których paczka nie rozwiązała, zostają nietknięte — pobierze je
     _fetch_quote pojedynczo, razem z zapasem przez Finnhuba dla spółek US.
     """
-    missing = [s for s in dict.fromkeys(symbols) if s and s not in price_cache]
-    for i in range(0, len(missing), _QUOTES_CHUNK):
-        chunk = missing[i:i + _QUOTES_CHUNK]
+    missing = [s for s in dict.fromkeys(symbols) if isinstance(s, str) and _SYMBOL_RE.fullmatch(s) and s not in price_cache]
+    for chunk in _quote_chunks(missing):
         try:
             url = (f'{QUOTES_BASE}/api/quotes?format=map&symbols='
                    f'{urllib.parse.quote(",".join(chunk))}')
@@ -7154,11 +7262,11 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _password_confirmed(self, username, password):
         """Potwierdzenie hasłem zmian, które dają trwały dostęp do konta. Gdy się nie zgadza, odpowiada sama."""
-        if _account_locked(username):
+        if _account_locked(self, username):
             self.send_json(429, _ACCOUNT_LOCKED); return False
         if check_password(password, load_users().get(username, {}).get('password_hash', '')):
             return True
-        _account_failed(username)
+        _account_failed(self, username)
         # 403, nie 401: frontend traktuje 401 jako wygasłą sesję i wylogowuje.
         self.send_json(403, {'ok': False, 'error': 'Aktualne hasło jest nieprawidłowe'}); return False
 
@@ -7273,7 +7381,7 @@ class Handler(SimpleHTTPRequestHandler):
                 token = secrets.token_hex(24)
                 _session_put(token, username)
                 self.send_json(200, {'ok': True, 'username': username, 'display_name': users[username]['display_name']},
-                               cookies=[self.session_cookie(token)])
+                               cookies=self.login_cookies(token, username))
             except Exception as e:
                 self.send_server_error(e)
             return
@@ -7335,6 +7443,12 @@ class Handler(SimpleHTTPRequestHandler):
             parts.append('Secure')
         return '; '.join(parts)
 
+    def login_cookies(self, token, username):
+        """Ciasteczko sesji i znacznik znanego urządzenia (zob. _tries_of)."""
+        nonce = secrets.token_hex(12)
+        mark = f"{nonce}.{_device_mark(nonce, username, load_users()[username]['password_hash'])}"
+        return [self.session_cookie(token), self.session_cookie(mark).replace(_SESSION_COOKIE, _DEVICE_COOKIE, 1).replace(f'Max-Age={_SESSION_TTL}', f'Max-Age={365 * 86400}')]
+
     def clearing_cookie(self):
         parts = [f'{_SESSION_COOKIE}=', 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0']
         if self._is_https():
@@ -7345,7 +7459,7 @@ class Handler(SimpleHTTPRequestHandler):
         length = int(self.headers.get('Content-Length', 0))
         if length > max_size:
             raise ValueError('Request body too large')
-        body = json.loads(self.rfile.read(max(0, length)))
+        body = _body_json(self.rfile.read(max(0, length)))
         if not isinstance(body, dict):
             raise ValueError('Expected JSON object')
         return body
@@ -7457,7 +7571,7 @@ class Handler(SimpleHTTPRequestHandler):
             _save_consent(username, 'terms', TERMS_VERSION)
         token = secrets.token_hex(24)
         _session_put(token, username)
-        self.send_json(200, {'ok': True, 'display_name': name}, cookies=[self.session_cookie(token)])
+        self.send_json(200, {'ok': True, 'display_name': name}, cookies=self.login_cookies(token, username))
 
     def _try_email(self, path):
         try:
@@ -9406,7 +9520,7 @@ class Handler(SimpleHTTPRequestHandler):
                     username = _user_by_email(username.strip()) or username.strip()
                 elif not _USERNAME_RE.match(username):
                     self.send_json(400, {'ok': False, 'error': 'Nieprawidłowa nazwa użytkownika'}); return
-                if _account_locked(username):
+                if _account_locked(self, username):
                     self.send_json(429, _ACCOUNT_LOCKED); return
                 users = load_users()
                 entry  = users.get(username)
@@ -9430,15 +9544,15 @@ class Handler(SimpleHTTPRequestHandler):
                         self.send_json(401, {'ok': False, 'need_2fa': True,
                                              'error': 'Podaj kod z aplikacji uwierzytelniającej'}); return
                     if not second_factor_ok(username, entry, code):
-                        _account_failed(username)
+                        _account_failed(self, username)
                         self.send_json(401, {'ok': False, 'need_2fa': True, 'error': 'Nieprawidłowy kod'}); return
                 if authenticated:
                     token = secrets.token_hex(24)
                     _session_put(token, username)
                     self.send_json(200, {'ok': True, 'display_name': users[username]['display_name']},
-                                   cookies=[self.session_cookie(token)])
+                                   cookies=self.login_cookies(token, username))
                 else:
-                    _account_failed(username)
+                    _account_failed(self, username)
                     self.send_json(401, {'ok': False, 'error': 'Błędny login lub hasło'})
             except ValueError as e:
                 self.send_json(400, {'ok': False, 'error': str(e)})
@@ -9458,16 +9572,15 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_json(400, {'ok': False, 'error': weak}); return
                 if TERMS_VERSION and body.get('terms') != TERMS_VERSION:
                     self.send_json(400, _NO_TERMS); return
-                users = load_users()
-                if username in users:
+                # Konta „demo-…” kasują się po dobie, więc takiej nazwy nikt nie dostaje.
+                if username.startswith('demo-') or not create_user(username, display_name or username, hash_password(password)):
                     self.send_json(409, {'ok': False, 'error': 'Nazwa użytkownika już zajęta'}); return
-                save_user(username, display_name or username, hash_password(password))
                 if TERMS_VERSION and DATABASE_URL:
                     _save_consent(username, 'terms', TERMS_VERSION)
                 token = secrets.token_hex(24)
                 _session_put(token, username)
                 self.send_json(200, {'ok': True, 'display_name': display_name or username},
-                               cookies=[self.session_cookie(token)])
+                               cookies=self.login_cookies(token, username))
             except ValueError as e:
                 self.send_json(400, {'ok': False, 'error': str(e)})
             except Exception as e:
@@ -9540,7 +9653,7 @@ class Handler(SimpleHTTPRequestHandler):
                     return
                 save_user(username, users[username]['display_name'], hash_password(new_pw))
                 _session_drop_all(username, keep=_token_from(self))
-                self.send_json(200, {'ok': True})
+                self.send_json(200, {'ok': True}, cookies=self.login_cookies(_token_from(self), username)[1:])
             except ValueError as e:
                 self.send_json(400, {'ok': False, 'error': str(e)})
             except Exception as e:
@@ -9627,9 +9740,10 @@ class Handler(SimpleHTTPRequestHandler):
                 else:
                     password = _str(body.get('password', ''), 1024, 'password')
                     code     = _str(body.get('code', ''), 32, 'code')
-                    if not check_password(password, entry.get('password_hash', '')):
-                        self.send_json(403, {'ok': False, 'error': 'Hasło jest nieprawidłowe'}); return
+                    if not self._password_confirmed(username, password):
+                        return
                     if entry.get('totp_secret') and not second_factor_ok(username, entry, code):
+                        _account_failed(self, username)
                         self.send_json(403, {'ok': False, 'error': 'Nieprawidłowy kod'}); return
                     save_totp_secret(username, None)
                     self.send_json(200, {'ok': True})
@@ -9647,14 +9761,14 @@ class Handler(SimpleHTTPRequestHandler):
                 new_pw   = _str(body.get('new_password', ''), 1024, 'new_password')
                 if weak := _weak_password(new_pw, username):
                     self.send_json(400, {'ok': False, 'error': weak}); return
-                if _account_locked(username):
+                if _account_locked(self, username):
                     self.send_json(429, _ACCOUNT_LOCKED); return
                 users  = load_users()
                 entry  = users.get(username)
                 hashes = list((entry or {}).get('recovery_codes') or [])
                 ch     = recovery_code_hash(code)
                 if not entry or ch not in hashes:
-                    _account_failed(username)
+                    _account_failed(self, username)
                     self.send_json(401, {'ok': False, 'error': 'Nieprawidłowa nazwa użytkownika lub kod odzyskiwania'}); return
                 hashes.remove(ch)  # single-use
                 save_recovery_codes(username, hashes)
@@ -9675,7 +9789,7 @@ class Handler(SimpleHTTPRequestHandler):
                 length = int(self.headers.get('Content-Length', 0))
                 if length > 256 * 1024:
                     self.send_json(400, {'error': 'body too large'}); return
-                body = json.loads(self.rfile.read(max(0, length)))
+                body = _body_json(self.rfile.read(max(0, length)))
             except (ValueError, json.JSONDecodeError) as e:
                 self.send_json(400, {'error': str(e)}); return
             items = body if isinstance(body, list) else body.get('items', [])
@@ -9845,8 +9959,11 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(400, {'error': 'unsupported account type'}); return
             pid = secrets.token_hex(12)
             try:
-                if not _is_pro(username) and len(list_portfolios(username)) >= billing.FREE_PORTFOLIOS:
+                count = len(list_portfolios(username))
+                if not _is_pro(username) and count >= billing.FREE_PORTFOLIOS:
                     self.send_json(402, {'error': 'portfolio_limit'}); return
+                if count >= _MAX_PORTFOLIOS:
+                    self.send_json(409, {'error': f'Możesz mieć najwyżej {_MAX_PORTFOLIOS} portfeli.'}); return
                 create_portfolio(username, pid, name, currency, account_type)
                 if body.get('example') is True:
                     save_portfolio_data(pid, _demo_seed_data())
@@ -9870,7 +9987,9 @@ class Handler(SimpleHTTPRequestHandler):
                 if length > _MAX_BODY_DATA:
                     self.send_json(413, {'error': 'too large'}); return
                 raw = self.rfile.read(max(0, length))
-                data = json.loads(raw)
+                if _account_full(portfolio_id=pid):
+                    self.send_json(413, _ACCOUNT_FULL); return
+                data = _body_json(raw)
                 if not isinstance(data, dict):
                     self.send_json(400, {'error': 'expected object'}); return
                 expected = data.pop('_baseVersion', None)
@@ -10126,7 +10245,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if length > _MAX_BODY_DATA:
                     self.send_json(413, {'ok': False, 'error': 'Dane zbyt duże (max 8 MB)'}); return
                 raw    = self.rfile.read(max(0, length))
-                parsed = json.loads(raw)
+                parsed = _body_json(raw)
                 if not isinstance(parsed, dict):
                     self.send_json(400, {'ok': False, 'error': 'Oczekiwano obiektu JSON'}); return
                 save_data(username, raw)
@@ -10224,6 +10343,8 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_json(400, {'error': 'invalid period'}); return
                 if not isinstance(data, dict) or 'periods' not in data:
                     self.send_json(400, {'error': 'invalid data'}); return
+                if _account_full(username):
+                    self.send_json(413, _ACCOUNT_FULL); return
             except ValueError as e:
                 self.send_json(400, {'error': str(e)}); return
             try:
@@ -10573,6 +10694,8 @@ class Handler(SimpleHTTPRequestHandler):
                         VALUES (%s, %s, %s)
                         ON CONFLICT (username, endpoint) DO UPDATE SET subscription_json=EXCLUDED.subscription_json
                     """, (username, endpoint, json.dumps(sub)))
+                    cur.execute("""DELETE FROM push_subscriptions WHERE username=%s AND endpoint NOT IN
+                                   (SELECT endpoint FROM push_subscriptions WHERE username=%s ORDER BY created_at DESC LIMIT 20)""", (username, username))
                 self.send_json(200, {'ok': True})
             except Exception as e:
                 log.warning(f'[push] subscribe: {e}')
@@ -10817,7 +10940,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.end_headers()
             return
-        super().do_HEAD()
+        # Klasa bazowa szukałaby pliku w katalogu serwera i zdradzała, co w nim leży.
+        self.send_response(404); self.end_headers()
 
     def do_OPTIONS(self):
         self.send_response(200)
@@ -10967,8 +11091,9 @@ def _fetch_all_prices(symbols):
     missing = [s for s in symbols if s not in prices]
     if missing:
         log.info(f'[snapshot] Chart fallback for {len(missing)} symbols: {missing}')
+        until = time.time() + 300                # po jednym: długa lista zmyślonych symboli nie wstrzymuje zapisu wszystkim
         for sym in missing:
-            p = _fetch_price_chart(sym)
+            p = _fetch_price_chart(sym) if time.time() < until and _SYMBOL_RE.fullmatch(sym) else None
             if p is not None:
                 prices[sym] = p
 

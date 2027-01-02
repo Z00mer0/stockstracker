@@ -112,6 +112,15 @@ except Exception:
 check('awaria sieci nie leci na zewnatrz', ok)
 check('po awarii cache zostaje pusty — pobierze _fetch_quote', cache4 == {}, cache4)
 
+# ── 6. zmyślony „symbol” jednego konta nie zabiera kursów innym ─────────────
+long_ok = [f'SYMBOL-{i:030d}.WA' for i in range(60)]
+chunks = list(server._quote_chunks(long_ok))
+check('paczka mieści się w limicie 1000 znaków', max(len(','.join(c)) for c in chunks) <= 1000 and sum(chunks, []) == long_ok, [len(c) for c in chunks])
+server.urllib.request.urlopen = fake_urlopen
+calls.clear()
+server._prefill_quotes(['A', 'X' * 2000, 'B,C,D', 5, None, 'B'], {})
+check('za długi symbol i symbol z przecinkami nie trafiają do paczki', calls == [['A', 'B']], calls)
+
 print()
 if fails:
     print(f'BLEDY: {len(fails)}')

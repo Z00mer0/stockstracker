@@ -1,5 +1,7 @@
 """Prywatne opisy (private_notes.py): czyszczenie danych z plików biur i „każdy widzi swoje”. Dane zmyślone."""
+import base64
 import copy
+import gzip
 
 import private_notes as pn
 
@@ -48,4 +50,15 @@ assert pn.clean_changes(entry) is None
 
 row = {'memberNotes': {'ola': {'note': 'x'}}}
 assert pn.forget_member(row, 'ola') and row == {} and not pn.forget_member(row, 'ola')
+# Kopia sprzed importu: mały plik nie może się rozpakować do setek megabajtów; limit jest wspólny dla wszystkich importów.
+def packed(size):
+    return {'replaced': {'gz': base64.b64encode(gzip.compress(b'[' + b' ' * size + b']')).decode()}}
+pn.merge({}, {'importSnapshots': {'a': packed(pn.MAX_UNPACKED // 2 - 10)}}, 'ja', True)
+for snaps in ({'a': packed(pn.MAX_UNPACKED)}, {'a': packed(pn.MAX_UNPACKED // 2), 'b': packed(pn.MAX_UNPACKED // 2)}, {'a': {'replaced': {'gz': 'AAAA'}}}, {'a': {'replaced': {'gz': 5}}}):
+    for owner in (True, False):
+        try:
+            pn.merge({}, {'importSnapshots': snaps}, 'ja', owner)
+            assert False, 'kopia ponad limit albo uszkodzona przeszła'
+        except ValueError:
+            pass
 print('OK test_private_notes')

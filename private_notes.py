@@ -7,6 +7,7 @@ import base64
 import gzip
 import json
 import re
+import zlib
 
 PRIVATE = ('note', 'labels')
 LISTS = ('transactions', 'otherAssets')
@@ -68,8 +69,31 @@ def clean_changes(entry):
 # Transakcje sprzed importu schowane do cofnięcia (frontend: utils/pack.js).
 def unpack(packed):
     if isinstance(packed, dict) and packed.get('gz'):
-        return json.loads(gzip.decompress(base64.b64decode(packed['gz'])))
+        return json.loads(_gunzip(packed['gz'], MAX_UNPACKED))
     return packed if isinstance(packed, list) else []
+
+
+# Pełna historia z XTB (16 tys. transakcji) to około 4 MB. Bez limitu mały plik rozpakowywał się do setek MB.
+MAX_UNPACKED = 16 * 1024 * 1024
+
+
+def _gunzip(gz, limit):
+    try:
+        raw = zlib.decompressobj(31).decompress(base64.b64decode(gz), limit + 1)
+    except (zlib.error, TypeError) as e:
+        raise ValueError('Odrzucono zapis: uszkodzona kopia sprzed importu.') from e
+    if len(raw) > limit:
+        raise ValueError('Odrzucono zapis: kopia sprzed importu jest za duża.')
+    return raw
+
+
+def check_packed(snaps):
+    """ValueError, gdy schowane transakcje ze wszystkich importów razem przekraczają limit."""
+    left = MAX_UNPACKED
+    for s in (snaps or {}).values():
+        packed = s.get('replaced') if isinstance(s, dict) else None
+        if isinstance(packed, dict) and packed.get('gz'):
+            left -= len(_gunzip(packed['gz'], left))
 
 
 def repack(rows, like):
@@ -106,6 +130,7 @@ def view(data, viewer, owner):
 
 def merge(old, new, viewer, owner):
     """Zapis od tej osoby z opisami pozostałych, których ona nie widzi. Zmienia `new` w miejscu."""
+    check_packed(new.get('importSnapshots'))
     snaps = old.get('importSnapshots') or {}
     for key in LISTS:
         prev = {}
