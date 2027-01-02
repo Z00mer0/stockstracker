@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { priorLossDeduction, taxFor, lossesFromHistory, withLots, saleResult, optimizerPlan, lossSaving, yearEnd, daysLeft } from './taxOptimizer.js';
+import { filingYear, lossesFor, priorLossDeduction, taxFor, lossesFromHistory, withLots, saleResult, optimizerPlan, lossSaving, yearEnd, daysLeft } from './taxOptimizer.js';
 
 describe('priorLossDeduction', () => {
   it('strata od 2019: jednorazowo cała (do 5 mln), najpierw najstarsza', () => {
@@ -42,6 +42,38 @@ describe('lossesFromHistory', () => {
     expect(lossesFromHistory({ 2022: -4000, 2023: 1000, 2026: 500 }, 2026))
       .toEqual([{ year: 2022, amount: 4000, deducted: 1000, oneTimeUsed: false }]);
     expect(lossesFromHistory({ 2019: -100, 2026: 10 }, 2026)).toEqual([]);
+  });
+});
+
+describe('straty na przełomie roku', () => {
+  const stored = { asOf: 2026, losses: [{ year: 2023, amount: 4000, deducted: 1000, oneTimeUsed: true }] };
+  const at = (year, incomes, today = '2027-01-02', s = stored) => lossesFor(year, { stored: s, incomes, today });
+  it('zeznanie za poprzedni rok do końca kwietnia', () => {
+    expect([filingYear('2027-01-02'), filingYear('2027-04-30'), filingYear('2027-05-01'), filingYear('2026-12-31')]).toEqual([2026, 2026, 2027, 2026]);
+  });
+  it('PIT-38 za 2026 w styczniu odlicza wpisane straty tak samo jak w grudniu', () => {
+    expect(taxFor(3000, at(2026, { 2026: 3000 }, '2026-12-31'), 2026).tax).toBe(190);      // (3000 − 2000) × 19%
+    expect(taxFor(3000, at(2026, { 2026: 3000 }), 2026).tax).toBe(190);
+  });
+  it('na 2027 zostaje tylko to, czego nie odliczy zeznanie za 2026', () => {
+    expect(at(2027, { 2026: 3000 })).toEqual([{ year: 2023, amount: 4000, deducted: 3000, oneTimeUsed: true }]);
+    expect(at(2027, { 2026: 500 })[0].deducted).toBe(1500);
+    expect(at(2027, {})).toEqual(stored.losses);
+  });
+  it('strata z 2026 dochodzi do 2027, chyba że wpisano ją ręcznie', () => {
+    expect(at(2027, { 2026: -700.456 })).toEqual([...stored.losses, { year: 2026, amount: 700.46, deducted: 0, oneTimeUsed: false }]);
+    const typed = { asOf: 2026, losses: [{ year: 2026, amount: 900, deducted: 0, oneTimeUsed: false }] };
+    expect(at(2027, { 2026: -700 }, '2027-01-02', typed)).toEqual(typed.losses);
+  });
+  it('jednorazowe odliczenie z 2026 jest w 2027 wykorzystane', () => {
+    const s = { asOf: 2026, losses: [{ year: 2024, amount: 4000, deducted: 0, oneTimeUsed: false }] };
+    expect(at(2027, { 2026: 3000 }, '2027-01-02', s)).toEqual([{ year: 2024, amount: 4000, deducted: 3000, oneTimeUsed: true }]);
+  });
+  it('bez wpisu: historia aplikacji sprzed najbliższego zeznania; dawniejsze lata osobno', () => {
+    expect(at(2026, { 2024: -1000, 2026: 5000 }, '2027-01-02', null)).toEqual(at(2026, { 2024: -1000, 2026: 5000 }, '2026-12-31', null));
+    expect(at(2027, { 2024: -1000, 2026: 5000 }, '2027-01-02', null)[0].deducted).toBe(1000);
+    expect(at(2025, {}, '2027-01-02')).toBeNull();
+    expect(at(2026, {}, '2027-05-02', { ...stored, asOf: 2027 })).toBeNull();
   });
 });
 

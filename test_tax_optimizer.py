@@ -26,6 +26,19 @@ for bad in ([{'year': '2024', 'amount': 1}], [{'year': 2024, 'amount': -1}], [{'
     except ValueError:
         pass
 
+# Stan strat pamięta, sprzed którego zeznania pochodzi; starsze zapisy (sama lista) są z 2026
+import tempfile                                   # noqa: E402
+if not server.DATABASE_URL:
+    server.BASE = Path(tempfile.mkdtemp())
+    rows = [{'year': 2023, 'amount': 10.0, 'deducted': 0.0, 'oneTimeUsed': False}]
+    check(server.load_tax_losses('t') == {'losses': None, 'asOf': None}, 'brak wpisu')
+    (server.BASE / 'taxlosses_t.json').write_text(server.json.dumps(rows))
+    check(server.load_tax_losses('t') == {'losses': rows, 'asOf': 2026}, 'stary zapis')
+    server.save_tax_losses('t', rows, 2027)
+    check(server.load_tax_losses('t') == {'losses': rows, 'asOf': 2027}, 'nowy zapis')
+    server.save_tax_losses('t', None, 2027)
+    check(server.load_tax_losses('t')['losses'] is None, 'powrót do historii aplikacji')
+
 W = server._WARSAW
 D = datetime.date
 days = server._tax_reminder_days

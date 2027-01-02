@@ -8,7 +8,8 @@ import { cx } from '../../components/ui/cx.js';
 // Straty z lat ubiegłych (PIT-38, 5 lat wstecz): bez wpisu — liczone
 // z historii aplikacji (odliczenia po 50%); po edycji — zapisane na serwerze.
 // Tu dopisuje się straty od innych brokerów i to, co już odliczono w zeznaniach.
-export default function PriorLossesCard({ year, stored, loading, historyLosses, items, onSave }) {
+// filing: rok najbliższego zeznania; toEdit: stan sprzed niego (losses: stan na początek roku `year`).
+export default function PriorLossesCard({ year, filing, fromHistory, loading, losses, toEdit, items, onSave }) {
   const t = useT();
   const { locale } = useLanguage();
   const { isPrivate } = usePrivacy();
@@ -16,11 +17,10 @@ export default function PriorLossesCard({ year, stored, loading, historyLosses, 
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(false);
   const hidden = isPrivate ? 'privacy-blur focus-within:!filter-none' : undefined;   // edytowane pole widać
-  const fromHistory = stored == null;
-  const list = (stored ?? historyLosses).filter(l => year - l.year >= 1 && year - l.year <= 5);
+  const list = losses.filter(l => year - l.year >= 1 && year - l.year <= 5);
   const fmt = v => v.toLocaleString(locale, { maximumFractionDigits: 0 });
   const takeOf = y => items.find(i => i.year === y)?.take ?? 0;
-  const years = Array.from({ length: 5 }, (_, i) => year - 1 - i);
+  const years = Array.from({ length: 5 + year - filing }, (_, i) => year - 1 - i);
 
   async function save(next) {
     setBusy(true);
@@ -35,7 +35,7 @@ export default function PriorLossesCard({ year, stored, loading, historyLosses, 
     }
   }
 
-  const edit = () => setDraft(list.map(l => ({ ...l })));
+  const edit = () => setDraft(toEdit.filter(l => years.includes(l.year)).map(l => ({ ...l })));
   const upd = (i, patch) => setDraft(d => d.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const free = years.find(y => !draft?.some(l => l.year === y));
   const invalid = draft?.some(l => !(l.amount > 0) || l.deducted < 0 || l.deducted > l.amount);
@@ -48,6 +48,7 @@ export default function PriorLossesCard({ year, stored, loading, historyLosses, 
       <div className="space-y-3 px-4 pb-4 pt-1">
         <p className="text-small text-dim">
           {fromHistory ? t('txo_losses_from_history') : t('txo_losses_custom')}
+          {filing < year && <> {t(draft ? 'txo_losses_before_return' : 'txo_losses_after_return').replaceAll('{year}', filing)}</>}
         </p>
 
         {!draft && (list.length === 0 ? (

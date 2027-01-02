@@ -52,7 +52,7 @@ class FakeCursor:
                 pids = [x for x in pids if any(q == x and d < p[0] for q, d in SNAPSHOTS_WRITTEN) and (x, p[1]) not in SNAPSHOTS_WRITTEN and LAST_TRADE.get(x, '') <= p[2]]
             self.rows = [{'id': pid} if self.dict_rows else (pid,) for pid in pids]
 
-        elif 'COUNT(s.date) FROM (SELECT DISTINCT portfolio_id' in s:
+        elif 'COUNT(s.date) FROM (SELECT DISTINCT p.portfolio_id' in s:
             day, since, _ = (x.isoformat() for x in p)
             active = {pid for pid, d in SNAPSHOTS_WRITTEN if since <= d < day}
             self.rows = [(len(active), sum((pid, day) in SNAPSHOTS_WRITTEN for pid in active))]
